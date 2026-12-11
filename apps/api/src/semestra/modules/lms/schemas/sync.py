@@ -295,6 +295,37 @@ class SyncStatus(BaseModel):
     )
 
 
+class SyncSummary(BaseModel):
+    """What the status line shows of the Program's sync (M09 §4.1): the panel reads the lists
+    (`SyncStatus`) when it opens."""
+
+    program_id: str
+    provider: str | None = Field(description="The bound connection's provider, if any")
+    connection_error: str | None = Field(description="Why the connection does not work")
+    courses: int = Field(description="How many courses sync")
+    synced_at: datetime | None = Field(description="When the least recently synced one synced")
+    syncing: bool
+    round: SyncRound | None = Field(
+        default=None, description="Progress of a sync the user asked for, while it runs"
+    )
+    waiting: int = Field(
+        description="What waits for the user: new and removed assignments, each field asked "
+        "about, announcements whose changes wait for review"
+    )
+    problem_courses: list[str] = Field(
+        description="The courses whose last sync had a problem of Semestra's own, by name"
+    )
+    stale_courses: int = Field(
+        description="Courses whose last sync left something the platform did not give"
+    )
+    calendar_waiting: int = Field(
+        description="Courses whose calendar the sync has not read yet (M09 §4.8)"
+    )
+    calendar_unreadable: int = Field(
+        description="Courses whose calendar the sync tried and never could read"
+    )
+
+
 class SyncResolveInput(BaseModel):
     item_id: Id = Field(description="An item gone from the platform")
     choice: Literal["delete", "keep"] = Field(

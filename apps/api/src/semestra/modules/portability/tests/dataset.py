@@ -465,7 +465,6 @@ def populate(
                 **u,
                 id=task_id,
                 program_id=program.id,
-                term_id=term.id,
                 course_id=course.id,
                 list_id=task_list.id,
                 title="Study for the midterm",

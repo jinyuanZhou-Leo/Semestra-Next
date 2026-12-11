@@ -178,7 +178,7 @@ async def test_courses_whose_calendar_was_never_read_or_never_could_be(
         status = await api.sync(program_id)
         return status["calendar_waiting"], status["calendar_unreadable"]
 
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert (status["calendar_waiting"], status["calendar_unreadable"]) == (2, 0)
     # A rate limit or an outage only kept it from this round: still to read.
     fake.calendar_error = "lms.rate_limited"
@@ -220,7 +220,7 @@ async def test_an_ended_course_whose_calendar_cannot_be_read_says_why(api: Api, 
     program_id, course = await _ended_course(api)
     fake.calendar_error = "lms.forbidden"
     await _open(api, program_id)
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert status["calendar_unreadable"] == 1
     # Of a course the sync no longer visits, only its calendar is told (M09 表 5c, row 7).
     [row] = status["unreadable"]
@@ -273,7 +273,7 @@ async def test_opening_a_program_reads_at_most_a_round_of_calendars(
     fake.calls.clear()
     await _open(api, program_id)
     assert len([c for c in fake.calls if c[0] == "calendar_events"]) == 1
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert status["calendar_waiting"] == 1
 
 

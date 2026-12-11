@@ -3,6 +3,7 @@ import type {
   SyncMaterialChange,
   SyncProblem,
   SyncStatus,
+  SyncSummary,
   SyncUnreadable,
 } from '@semestra/api-client'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -16,6 +17,8 @@ import FollowButton from './FollowButton'
 import { AssessmentDialog } from '@/modules/grading/components/AssessmentDialog'
 import { assessment } from '@/modules/grading/test-data'
 import { SyncOnOpen } from './SyncOnOpen'
+import { useSyncLine } from './line'
+import { useQueryClient } from '@tanstack/react-query'
 import SyncSection from '../mobile/SyncSection'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -78,9 +81,34 @@ function status(overrides: Partial<SyncStatus> = {}): SyncStatus {
   }
 }
 
+/** The status line's summary as the server gives it with these lists (`lms.sync.summary`). */
+function summaryOf(current: SyncStatus): SyncSummary {
+  const asked = current.pending.reduce(
+    (n, i) => n + (i.kind === 'conflict' ? (i.conflicts ?? []).length : 1),
+    0,
+  )
+  return {
+    program_id: current.program_id,
+    provider: current.provider,
+    connection_error: current.connection_error,
+    courses: current.courses,
+    synced_at: current.synced_at,
+    syncing: current.syncing,
+    round: current.round ?? null,
+    waiting: asked + current.announcements.length,
+    problem_courses: [...new Set(current.problems.map((p) => p.course))].toSorted(),
+    stale_courses: new Set(
+      current.unreadable.filter((u) => u.kind !== 'area').map((u) => u.course_id),
+    ).size,
+    calendar_waiting: current.calendar_waiting,
+    calendar_unreadable: current.calendar_unreadable,
+  }
+}
+
 function handlers(current: SyncStatus) {
   return [
     http.get(`${API}/programs/p1/lms/sync`, () => HttpResponse.json(current)),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json(summaryOf(current))),
     http.get(`${API}/lms/providers`, () =>
       HttpResponse.json({
         items: [
@@ -102,6 +130,47 @@ function handlers(current: SyncStatus) {
     ),
   ]
 }
+
+test('the status line reads the summary only; the lists are read for the panel', async () => {
+  const current = status({
+    pending: [
+      item({ id: 'r1', title: 'A3' }),
+      item({
+        id: 'r2',
+        title: 'Lab 9',
+        kind: 'conflict',
+        conflicts: [
+          { field: 'title', mine: 'a', platform: 'b', edited: true, refused: null },
+          { field: 'due_at', mine: null, platform: null, edited: true, refused: null },
+        ],
+      }),
+    ],
+  })
+  let lists = 0
+  server.use(
+    http.get(`${API}/programs/p1/lms/sync`, () => {
+      lists += 1
+      return HttpResponse.json(current)
+    }),
+    ...handlers(current),
+  )
+  // The line as the shell draws it: its badge, and hovering it prefetches what the panel reads.
+  function Line() {
+    const line = useSyncLine()
+    const queryClient = useQueryClient()
+    return (
+      <button type="button" onPointerEnter={() => void line?.prefetch?.(queryClient)}>
+        {line?.badge}
+      </button>
+    )
+  }
+  renderWithRouter(<Line />, undefined, IN_PROGRAM)
+  // A new assignment and two fields asked about.
+  const line = await screen.findByRole('button', { name: '3' })
+  expect(lists).toBe(0)
+  await userEvent.hover(line)
+  await waitFor(() => expect(lists).toBe(1))
+})
 
 test('opening a Program syncs it; new assignments wait in the panel and can be ignored', async () => {
   const current = status({

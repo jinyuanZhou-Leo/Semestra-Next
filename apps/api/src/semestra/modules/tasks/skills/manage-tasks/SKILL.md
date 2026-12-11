@@ -29,8 +29,9 @@ metadata:
 # Managing tasks
 
 **Creating.** Pass the course and a due date when the user's words or the work context give
-them; otherwise create the task without them (it goes to the inbox). Dates are `YYYY-MM-DD` in the Program's time zone; `due_time` needs a `due_date`. The
-term is filled in from the course and the due date. For several tasks at once (a list the user
+them; otherwise create the task without them (it goes to the inbox). Dates are `YYYY-MM-DD` in the Program's time zone; `due_time` needs a `due_date`. A
+task's term is not set: it is the course's term (by due date for a course in several terms), or
+without a course the term its due date falls in. For several tasks at once (a list the user
 pasted) use `tasks.item.create_many`, not a loop of single creates. Tasks in a document are
 imported instead (`import-from-documents`).
 

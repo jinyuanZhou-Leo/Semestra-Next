@@ -8,7 +8,7 @@ import { type Priority, type Selection } from './types'
 export type NewTaskPlace = {
   /** The chip values a new task starts with. */
   initial: ChipValues
-  /** Filed under the term unless a course is picked (the course's term is used then). */
+  /** The term it is added in: pasted text is read against it. A task's own term follows from its course and due date (M05 §3). */
   termId?: string
   listId?: string
   /** The page it is added on, kept with text pasted there to be read (M05 §5.1). */
@@ -59,7 +59,6 @@ export function newTaskBody(
   // Left out while untouched, so the Program's default applies even before the settings load.
   if (values.priority !== place.initial.priority) body.priority = values.priority
   if (values.course_id) body.course_id = values.course_id
-  else if (place.termId) body.term_id = place.termId
   if (place.listId) body.list_id = place.listId
   if (values.location) body.location = values.location
   if (values.flagged) body.flagged = true

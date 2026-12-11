@@ -4,6 +4,7 @@ reminders. Read from the database only, so it answers at once while courses sync
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Any
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import delete, func, select, update
@@ -23,6 +24,7 @@ from semestra.modules.lms import (
 )
 from semestra.modules.lms.models import (
     LmsAssignment,
+    LmsConnection,
     LmsCourseLink,
     LmsImportedRef,
     LmsMaterial,
@@ -35,6 +37,7 @@ from semestra.modules.lms.schemas.sync import (
     SyncChange,
     SyncConflict,
     SyncDifference,
+    SyncField,
     SyncItem,
     SyncItemKind,
     SyncMaterialChange,
@@ -43,6 +46,7 @@ from semestra.modules.lms.schemas.sync import (
     SyncRemovedMaterial,
     SyncRound,
     SyncStatus,
+    SyncSummary,
     SyncUnreadable,
 )
 from semestra.modules.lms.settings import account, materials_of
@@ -62,9 +66,140 @@ def _due(raw: str | None) -> datetime | None:
     return datetime.fromisoformat(raw) if raw else None
 
 
+@dataclass
+class _Program:
+    """The Program's bound connection and its links, read once for the status or its summary."""
+
+    connection: LmsConnection
+    error: str | None
+    # The links the sync visits (`sync.syncable_links`), and all of them by id.
+    links: list[LmsCourseLink]
+    by_link: dict[str, LmsCourseLink]
+    courses: dict[str, AcademicsCourse]
+
+    @property
+    def paused(self) -> set[str]:
+        return {li.id for li in self.by_link.values() if not li.sync_enabled}
+
+    @property
+    def active(self) -> list[LmsCourseLink]:
+        return [li for li in self.by_link.values() if li.sync_enabled]
+
+    def label(self, course_id: str) -> str:
+        return _course_label(self.courses.get(course_id))
+
+
+def _program(ctx: SyncCtx, program_id: str) -> _Program | None:
+    """None when the Program has no connection."""
+    binding = service.binding_row(ctx, program_id)
+    if binding is None:
+        return None
+    connection = service.get_connection_row(ctx, binding.connection_id)
+    error = None
+    if not connection.credentials_encrypted:
+        error = "lms.credentials_missing"
+    elif connection.status == "error":
+        error = connection.last_error_code
+    by_link = {li.id: li for li in service.program_links(ctx, program_id)}
+    courses = {
+        c.id: c for c in academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
+    }
+    return _Program(connection, error, sync.syncable_links(ctx, program_id), by_link, courses)
+
+
+def _head(ctx: SyncCtx, p: _Program) -> dict[str, Any]:
+    """What the status and its summary both tell: the connection, how far the sync is."""
+    synced = [li.synced_at for li in p.links]
+    busy = sync.syncing_courses(ctx, [li.course_id for li in p.links])
+    round_ = sync.sync_round(ctx, [li.course_id for li in p.links])
+    return {
+        "provider": p.connection.provider,
+        "connection_error": p.error,
+        "courses": len(p.links),
+        "synced_at": None if not synced or None in synced else min(s for s in synced if s),
+        "syncing": bool(busy),
+        "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
+        **_calendars(list(p.by_link.values()), p.connection.provider, p.error),
+    }
+
+
+def _refs(ctx: SyncCtx, p: _Program) -> list[LmsImportedRef]:
+    """The imported refs of the courses that sync."""
+    paused = p.paused
+    refs = ctx.db.scalars(
+        select(LmsImportedRef).where(
+            LmsImportedRef.user_id == ctx.user_id,
+            LmsImportedRef.link_id.in_(list(p.by_link)),
+        )
+    )
+    return [r for r in refs if r.link_id not in paused]
+
+
+def _new(
+    ctx: SyncCtx, p: _Program, refs: Sequence[LmsImportedRef]
+) -> list[tuple[LmsAssignment, bool]]:
+    """The new assignments (table 3e), from the mirror: each with whether the user ignored it
+    (it would be new otherwise)."""
+    by_ext = {(r.link_id, r.external_id): r for r in refs}
+    out: list[tuple[LmsAssignment, bool]] = []
+    for row in _mirror(ctx, [li.id for li in p.active]):
+        assert row.link_id is not None
+        ref = by_ext.get((row.link_id, row.external_id))
+        if ref is not None and ref.target_id is not None:
+            continue
+        if not rules.is_new(
+            row.assignment, row.submission, imported=False, dismissed=False, now=ctx.now
+        ):
+            continue
+        out.append((row, ref is not None and ref.dismissed_at is not None))
+    return out
+
+
+def _asked(ref: LmsImportedRef) -> list[SyncField]:
+    """The fields of an imported item the sync asks about, in the order the panel lists them."""
+    return [name for name in FIELDS[ref.target_kind or "task"] if name in ref.conflicts]
+
+
+def summary(ctx: SyncCtx, program_id: str) -> SyncSummary:
+    """The status line's part of `status`: counts, without the lists."""
+    academics.get_program_row(ctx, program_id)  # owned, or not found
+    p = _program(ctx, program_id)
+    if p is None:
+        return SyncSummary(
+            program_id=program_id,
+            provider=None,
+            connection_error=None,
+            courses=0,
+            synced_at=None,
+            syncing=False,
+            waiting=0,
+            problem_courses=[],
+            stale_courses=0,
+            calendar_waiting=0,
+            calendar_unreadable=0,
+        )
+    refs = _refs(ctx, p)
+    waiting = sum(1 for _, ignored in _new(ctx, p, refs) if not ignored)
+    for ref in refs:
+        if ref.target_id is None:
+            continue
+        if ref.removed_at is not None:
+            waiting += 1
+        elif ref.conflicts:
+            waiting += len(_asked(ref))
+    waiting += len(announcement_changes.waiting(ctx, program_id))
+    syncs = sync_state.course_syncs(ctx, p.active, {li.id for li in p.links}).values()
+    return SyncSummary(
+        program_id=program_id,
+        **_head(ctx, p),
+        waiting=waiting,
+        problem_courses=sorted({p.label(c.link.course_id) for c in syncs if c.problems}),
+        stale_courses=sum(1 for c in syncs if c.parts or c.items),
+    )
+
+
 def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
     program = academics.get_program_row(ctx, program_id)
-    binding = service.binding_row(ctx, program_id)
     cfg = account(ctx)
     empty = SyncStatus(
         program_id=program_id,
@@ -88,52 +223,21 @@ def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
         calendar_waiting=0,
         calendar_unreadable=0,
     )
-    if binding is None:
+    p = _program(ctx, program_id)
+    if p is None:
         return empty
-    connection = service.get_connection_row(ctx, binding.connection_id)
-    error = None
-    if not connection.credentials_encrypted:
-        error = "lms.credentials_missing"
-    elif connection.status == "error":
-        error = connection.last_error_code
-    links = sync.syncable_links(ctx, program_id)
-    by_link = {li.id: li for li in service.program_links(ctx, program_id)}
-    courses = {
-        c.id: c for c in academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
-    }
-
-    def label(course_id: str) -> str:
-        return _course_label(courses.get(course_id))
-
-    refs = list(
-        ctx.db.scalars(
-            select(LmsImportedRef).where(
-                LmsImportedRef.user_id == ctx.user_id,
-                LmsImportedRef.link_id.in_(list(by_link)),
-            )
-        )
-    )
-    paused = {li.id for li in by_link.values() if not li.sync_enabled}
-    refs = [r for r in refs if r.link_id not in paused]
+    by_link, label = p.by_link, p.label
+    refs = _refs(ctx, p)
     tz = ZoneInfo(program.timezone)
     imported = [r for r in refs if r.target_id is not None and r.removed_at is None]
     local = local_values(ctx, imported)
     pending: list[SyncItem] = []
     ignored: list[SyncItem] = []
-    # New assignments (table 3e) come from the mirror, by mirror row id; so do the ignored ones
-    # (they would be new otherwise).
-    by_ext = {(r.link_id, r.external_id): r for r in refs}
-    for row in _mirror(ctx, [i for i in by_link if i not in paused]):
+    # New assignments (table 3e) come from the mirror, by mirror row id; so do the ignored ones.
+    for row, dismissed in _new(ctx, p, refs):
         assert row.link_id is not None
-        ref = by_ext.get((row.link_id, row.external_id))
-        if ref is not None and ref.target_id is not None:
-            continue
-        if not rules.is_new(
-            row.assignment, row.submission, imported=False, dismissed=False, now=ctx.now
-        ):
-            continue
         course_id = by_link[row.link_id].course_id
-        (ignored if ref is not None and ref.dismissed_at is not None else pending).append(
+        (ignored if dismissed else pending).append(
             SyncItem(
                 id=row.id,
                 course_id=course_id,
@@ -175,8 +279,7 @@ def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
                     edited=ref.conflicts[name].get("edited", True),
                     refused=ref.conflicts[name].get("refused"),
                 )
-                for name in FIELDS[ref.target_kind or "task"]
-                if name in ref.conflicts
+                for name in _asked(ref)
             ]
             pending.append(asked)
     order = {"conflict": 0, "removed": 1, "new": 2}
@@ -244,24 +347,12 @@ def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
         for change, ref in rows
         if ref.target_id is not None
     ]
-    materials, removed, removed_count = _materials(
-        ctx, [li for li in by_link.values() if li.id not in paused], label
-    )
-    unreadable, problems = _not_updated(
-        ctx, [li for li in by_link.values() if li.id not in paused], {li.id for li in links}, label
-    )
-    synced = [li.synced_at for li in links]
-    busy = sync.syncing_courses(ctx, [li.course_id for li in links])
-    round_ = sync.sync_round(ctx, [li.course_id for li in links])
+    materials, removed, removed_count = _materials(ctx, p.active, label)
+    unreadable, problems = _not_updated(ctx, p.active, {li.id for li in p.links}, label)
     return empty.model_copy(
         update={
-            "provider": connection.provider,
-            "connection_name": connection.display_name,
-            "connection_error": error,
-            "courses": len(links),
-            "synced_at": None if not synced or None in synced else min(s for s in synced if s),
-            "syncing": bool(busy),
-            "round": SyncRound(done=round_[0], total=round_[1]) if round_ else None,
+            **_head(ctx, p),
+            "connection_name": p.connection.display_name,
             "pending": pending,
             "announcements": _announcements(ctx, program_id),
             "ignored": ignored,
@@ -272,7 +363,6 @@ def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
             "removed_count": removed_count,
             "unreadable": unreadable,
             "problems": problems,
-            **_calendars(list(by_link.values()), connection.provider, error),
         }
     )
 

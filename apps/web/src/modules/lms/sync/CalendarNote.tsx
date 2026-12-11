@@ -1,8 +1,8 @@
-import type { SyncStatus } from '@semestra/api-client'
+import type { SyncSummary } from '@semestra/api-client'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { syncStatusOptions } from './status'
+import { syncSummaryOptions } from './status'
 
 /**
  * How many courses' calendars the sync has not read yet, or never could (M09 §4.8), a line each;
@@ -14,7 +14,7 @@ export function CalendarLines({
   unreadable = true,
   className,
 }: {
-  status: SyncStatus | undefined
+  status: Pick<SyncSummary, 'calendar_waiting' | 'calendar_unreadable'> | undefined
   /** The courses whose calendar can't be read: the sync panel lists them by course instead. */
   unreadable?: boolean
   className?: string
@@ -37,5 +37,5 @@ export function CalendarLines({
 
 /** Under the platform in the calendar's filters (`calendarSources` `Note`). */
 export function CalendarNote({ programId }: { programId: string }) {
-  return <CalendarLines status={useQuery(syncStatusOptions(programId)).data} className="pl-6" />
+  return <CalendarLines status={useQuery(syncSummaryOptions(programId)).data} className="pl-6" />
 }

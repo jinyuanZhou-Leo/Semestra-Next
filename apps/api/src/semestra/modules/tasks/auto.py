@@ -118,12 +118,7 @@ def sync(
     lookups: dict[str, _Program] = {}
     for program_id in {i.program_id for i in infos.values() if i.due_date is not None}:
         program = academics.get_program_row(ctx, program_id)
-        course_ids = [i.course_id for i in infos.values() if i.program_id == program_id]
-        lookups[program_id] = _Program(
-            program,
-            service.term_lookup(ctx, program, course_ids),
-            service.EndOfLists(ctx, program_id),
-        )
+        lookups[program_id] = _Program(program, service.EndOfLists(ctx, program_id))
     created: list[TasksItem] = []
     for assessment_id in ids:
         info = infos.get(assessment_id)
@@ -162,7 +157,6 @@ class _Program:
     """What new and changed tasks of one Program need, read once for the batch."""
 
     row: AcademicsProgram
-    terms: service.TermLookup
     ends: service.EndOfLists
 
 
@@ -199,7 +193,6 @@ def _apply(
 ) -> TasksItem | None:
     """Brings the assessment's task in line; returns the task it makes, if any (announced once
     the batch is flushed)."""
-    terms = program.terms
     # The same date and time as the assessment's, both in the Program's zone (M03 §2).
     assert info.due_date is not None
     due_date, due_time = info.due_date, info.due_time
@@ -220,7 +213,6 @@ def _apply(
                 fields,
                 default_priority="medium",
                 completed_at=ctx.now if info.scored else None,
-                terms=terms,
                 ends=program.ends,
                 assessment_id=info.id,
             )
@@ -232,11 +224,9 @@ def _apply(
     if (task.due_date, task.due_time) != (due_date, due_time):
         task.due_date, task.due_time = due_date, due_time
         changed.append("due")
-    if task.course_id != info.course_id or "due" in changed:
-        if task.course_id != info.course_id:
-            task.course_id = info.course_id
-            changed.append("course_id")
-        task.term_id = terms.infer(info.course_id, due_date)
+    if task.course_id != info.course_id:
+        task.course_id = info.course_id
+        changed.append("course_id")
     # Finishing follows the moment the score is set (or a to-do is taken over), not the state:
     # a to-do the user reopened stays open while the assessment changes in other ways.
     if info.scored and task.completed_at is None and (scoring or "assessment_id" in changed):

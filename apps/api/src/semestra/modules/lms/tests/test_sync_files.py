@@ -312,7 +312,7 @@ async def test_the_users_changes_win(api: Api, fake: FakeProvider, clock: Clock)
     await api.call("DELETE", f"/files/{items['Midterm 2025.pdf']['id']}")
     await api.call("PATCH", f"/folders/{lectures}", json={"name": "Slides"})
     # Listed as removed at once, before any sync.
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     [removed] = status["removed_materials"]
     assert (removed["title"], removed["course_id"]) == ("Midterm 2025.pdf", course)
     assert status["removed_count"] == 1
@@ -356,7 +356,7 @@ async def test_the_users_changes_win(api: Api, fake: FakeProvider, clock: Clock)
     # With the course's materials sync off nothing could bring a removed one back: none is
     # listed or restored. Turned on again, what came meanwhile is not told as new.
     await _materials_setting(api, course, sync=False)
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert (status["removed_materials"], status["removed_count"]) == ([], 0)
     r = await api.client.post(f"/lms/sync/materials/{removed['id']}:restore")
     assert r.json()["error"]["code"] == "lms.sync_nothing_to_resolve"
@@ -365,7 +365,7 @@ async def test_the_users_changes_win(api: Api, fake: FakeProvider, clock: Clock)
     clock.advance(minutes=1)
     await api.run_jobs()  # turning it on queued the sync
     assert (await _files(api, course))[1]["Lecture 4.pdf"]["unseen"] is False
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert "Lecture 4.pdf" not in {m["title"] for m in status["materials"]}
 
     # Restored: back with the sync queued at once, quietly (the user asked for it).
@@ -374,7 +374,7 @@ async def test_the_users_changes_win(api: Api, fake: FakeProvider, clock: Clock)
     await api.run_jobs()
     folders, items = await _files(api, course)
     assert items["Midterm 2025.pdf"]["unseen"] is False
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert "Midterm 2025.pdf" not in {m["title"] for m in status["materials"]}
 
 
@@ -387,7 +387,7 @@ async def test_a_restored_page_comes_back_and_one_gone_meanwhile_says_so(
     _, items = await _files(api, course)
     await api.call("DELETE", f"/files/{items['Course syllabus']['id']}")
     await api.call("DELETE", f"/files/{items['data.zip']['id']}")
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     removed = {r["title"]: r["id"] for r in status["removed_materials"]}
 
     # The page has not changed on the platform since it was deleted: restored, it comes back
@@ -404,7 +404,7 @@ async def test_a_restored_page_comes_back_and_one_gone_meanwhile_says_so(
     await api.call("POST", f"/lms/sync/materials/{removed['data.zip']}:restore")
     await api.run_jobs()
     assert "data.zip" not in (await _files(api, course))[1]
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert {m["title"]: m["change"] for m in status["materials"]}["data.zip"] == "gone"
     assert status["removed_materials"] == []
 
@@ -430,7 +430,7 @@ async def test_restore_all_and_a_restore_while_the_course_syncs(
     # Restored while a sync of the course reads it (its own queued sync merged into that one):
     # the course syncs again once that one ends.
     await api.call("DELETE", f"/files/{items['Course syllabus']['id']}")
-    [removed] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["removed_materials"]
+    [removed] = (await api.status(program_id))["removed_materials"]
     read_pages = fake.pages
     restored_meanwhile = False
 
@@ -448,7 +448,7 @@ async def test_restore_all_and_a_restore_while_the_course_syncs(
     assert restored_meanwhile
     # Back, and as restored: not marked new, nor listed as gone or added.
     assert (await _files(api, course))[1]["Course syllabus"]["unseen"] is False
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert "Course syllabus" not in {m["title"] for m in status["materials"]}
 
 
@@ -636,7 +636,7 @@ async def test_following_the_platform(api: Api, fake: FakeProvider, clock: Clock
     assert "Rubric.pdf" in items
     # New, changed and gone show in the panel; the new file is new until opened. A rename is not
     # news.
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     changes = {m["title"]: m for m in status["materials"]}
     assert {t: m["change"] for t, m in changes.items()} == {
         "Midterm 2025.pdf": "gone",
@@ -711,7 +711,7 @@ async def test_a_hidden_area_still_tells_what_left(api: Api, fake: FakeProvider,
     _, items = await _files(api, course)
     assert "data.zip" not in items
     assert "Lecture 1.pdf" in items
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     gone = {m["title"] for m in status["materials"] if m["change"] == "gone"}
     assert gone == {"Midterm 2025.pdf", "data.zip"}
 
@@ -743,7 +743,7 @@ async def test_an_item_deleted_where_its_area_is_hidden_is_handed_over(
     await api.run_jobs()
     _, items = await _files(api, course)
     assert items["Lecture 1.pdf"]["stored"]
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert "Lecture 1.pdf" in {
         m["title"] for m in status["materials"] if m["change"] == "handed_over"
     }
@@ -845,7 +845,7 @@ async def test_a_file_the_user_had_put_there_is_pointed_out(api: Api, fake: Fake
     # even on the first sync, whose new materials are otherwise not news.
     _, items = await _files(api, course)
     assert {"lecture 1.pdf", "Lecture 1.pdf"} <= set(items)
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert [(m["title"], m["change"]) for m in status["materials"]] == [
         ("Lecture 1.pdf", "duplicate")
     ]
@@ -1137,7 +1137,7 @@ async def test_stored_here_still_follows_the_platform(
     for name in ("Midterm 2025.pdf", "Set 1.pdf"):
         assert (items[name]["stored"], items[name]["follows_source"]) == (True, False)
     assert items["Midterm 2025.pdf"]["folder_id"] == midterm["folder_id"]
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     handed = {m["title"]: m for m in status["materials"] if m["change"] == "handed_over"}
     assert set(handed) == {"Midterm 2025.pdf", "Set 1.pdf"}
     assert handed["Midterm 2025.pdf"]["item_id"] == midterm["id"]
@@ -1150,7 +1150,7 @@ async def test_stored_here_still_follows_the_platform(
     got = await api.call("GET", f"/courses/{course}/files", params={"recursive": True})
     midterms = [i for i in got["items"] if i["display_name"].startswith("Midterm 2025")]
     assert sorted(i["follows_source"] for i in midterms) == [False, True]
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert {m["title"]: m["change"] for m in status["materials"]}["Midterm 2025.pdf"] == (
         "duplicate"
     )

@@ -40,11 +40,13 @@ def due_source(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) 
     # A day either side of the range covers the zone.
     first = (q.range_start.astimezone(zone) - timedelta(days=1)).date()
     last = (q.range_end.astimezone(zone) + timedelta(days=1)).date()
-    rows = service.program_rows(ctx, program.id, term_id=q.term_id, due_from=first, due_to=last)
+    plan = service.plan_of(frame.terms, {c.id: c.term_ids for c in frame.courses})
+    in_term = service.in_term(plan, q.term_id)
+    rows = service.program_rows(ctx, program.id, due_from=first, due_to=last, in_term=in_term)
     if q.include_overdue:
         # Unfinished ones due any time before; finished ones pile up, so they are not loaded.
         rows += service.program_rows(
-            ctx, program.id, term_id=q.term_id, open_only=True, due_to=first - timedelta(days=1)
+            ctx, program.id, open_only=True, due_to=first - timedelta(days=1), in_term=in_term
         )
     rows = [r for r in rows if q.wants_course(r.course_id)]
     out: list[Occurrence] = []
@@ -76,7 +78,10 @@ def due_source(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) 
                 if rules.is_overdue(r.due_date, r.due_time, False, now_local)
                 else None,
                 ref=OccurrenceRef(entity="tasks.item", id=r.id),
-                meta=OccurrenceMeta(term_id=r.term_id, assessment_id=r.assessment_id),
+                meta=OccurrenceMeta(
+                    term_id=next(iter(plan.of(r.course_id, r.due_date)), None),
+                    assessment_id=r.assessment_id,
+                ),
             )
         )
     return out

@@ -11,6 +11,8 @@ from sqlalchemy import select
 from semestra.core.context import system_ctx
 from semestra.modules.files.models import FilesItem
 from semestra.modules.lms import sync
+from semestra.modules.lms.announcements import UPDATED
+from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.schemas.dto import Announcement, Attachment, FileMeta
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
@@ -425,3 +427,33 @@ async def test_an_ended_term_is_read_when_the_user_asks(api: Api, fake: FakeProv
     await api.run_jobs()
     out = await api.call("GET", f"/courses/{course}/lms/announcements")
     assert (out["not_read"], [a["title"] for a in out["items"]]) == (None, ["Final grades"])
+
+
+async def test_a_course_whose_list_is_closed_is_announced_once_its_list_is_read(
+    api: Api, app: FastAPI, fake: FakeProvider, clock: Clock
+):
+    """Review 2026-12-11 (PR #687): a course whose announcements the platform would not list
+    told every open page its announcements changed, every round. Only the first read is news."""
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    board.post("n1", "Syllabus posted", clock.now - timedelta(days=3))
+    closed = True
+
+    async def read(*args: Any, **kw: Any) -> list[Announcement]:
+        if closed:
+            raise lms_error("lms.forbidden")
+        return await Board.read(board, *args, **kw)
+
+    fake.announcements = read  # pyright: ignore[reportAttributeAccessIssue]
+
+    async def told() -> int:
+        clock.advance(hours=1)
+        with collect_events(app, user_id) as messages:
+            await api.sync(program_id)
+        return sum(m["type"] == UPDATED for m in messages)
+
+    assert [await told(), await told()] == [0, 0]
+    closed = False
+    assert [await told(), await told()] == [1, 0]
+    assert list(await _listed(api, course)) == ["n1"]

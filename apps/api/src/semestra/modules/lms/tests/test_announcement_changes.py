@@ -150,7 +150,7 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     )  # fmt: skip
     session_id = changed["import_id"]
     assert changed["review_url"] == f"/p/{program_id}/c/{course}?import={session_id}"
-    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    [waiting] = (await api.status(program_id))["announcements"]
     assert (waiting["session_id"], waiting["course_id"], waiting["changes"]) == (
         session_id, course, 3,
     )  # fmt: skip
@@ -194,7 +194,7 @@ async def test_changes_are_offered_for_review_and_written_on_commit(
     )  # fmt: skip
     event = await api.call("GET", f"/events/{ids['midterm']}")
     assert (event["location"], event["start_at"]) == ("EX100", "2026-02-12T23:00:00Z")
-    assert (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"] == []
+    assert (await api.status(program_id))["announcements"] == []
     after = await _find(api, course, "n1")
     assert (after["n1"]["status"], after["n1"]["review_url"]) == ("read_before", None)
 
@@ -265,7 +265,7 @@ async def test_one_announcement_not_read_or_not_saved_leaves_the_others(
         "n2": ("failed", "ai.provider_error"),
         "n3": ("failed", "common.internal"),
     }
-    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    [waiting] = (await api.status(program_id))["announcements"]
     assert waiting["title"] == "Lab 3 again"
     # One that failed is read when asked again.
     model.answers["Lab 3 due Monday"] = []
@@ -344,12 +344,12 @@ async def test_waiting_until_reviewed_or_the_program_is_unbound(
     }
     await api.sync(program_id)
     await _find(api, course, "n1")
-    [waiting] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    [waiting] = (await api.status(program_id))["announcements"]
     # Still waiting when the course stops syncing, or is unlinked.
     await api.call("PATCH", f"/courses/{course}/lms-link", json={"sync_enabled": False})
-    assert len((await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]) == 1
+    assert len((await api.status(program_id))["announcements"]) == 1
     await api.call("DELETE", f"/courses/{course}/lms-link")
-    [listed] = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    [listed] = (await api.status(program_id))["announcements"]
     assert listed["course"] == waiting["course"] != ""
     session = await api.call("GET", f"/imports/{waiting['session_id']}")
     assert session["status"] == "ready"
@@ -459,7 +459,7 @@ async def test_the_same_new_event_in_two_courses_makes_one_in_each(
     await api.sync(program_id)
     await _find(api, first, "n1")
     await _find(api, second, "n2")
-    waiting = (await api.call("GET", f"/programs/{program_id}/lms/sync"))["announcements"]
+    waiting = (await api.status(program_id))["announcements"]
     assert {w["course_id"] for w in waiting} == {first, second}
     for w in waiting:
         await api.commit(w["session_id"])

@@ -39,7 +39,7 @@ TAGS = ("tasks",)
 
 # What agents get back (M00 §3.6): no positions, import refs or timestamps.
 _TASK_FIELDS = (
-    "id", "term_id", "course_id", "list_id", "title", "notes", "location", "due_date",
+    "id", "course_id", "list_id", "title", "notes", "location", "due_date",
     "due_time", "priority", "flagged", "completed_at", "overdue", "repeat", "source_kind",
 )  # fmt: skip
 
@@ -222,7 +222,7 @@ def item_create_many(ctx: SyncCtx, inp: TaskCreateManyInput) -> TaskCreateManyRe
     summary="Change a task's title, notes, due date and time, repeat, priority, flag, list or "
     "course.",
     description="""Partial update: only the fields that are sent change; null clears the nullable
-ones (due_date, due_time, repeat, course_id, list_id, term_id); clearing the due date also ends
+ones (due_date, due_time, repeat, course_id, list_id); clearing the due date also ends
 the repeat. Use tasks.item.complete to finish a task
 and tasks.item.move to reorder it. A task with an assessment_id takes its title, due date and
 course from the assessment: changing those is refused (tasks.managed_by_assessment); change the
@@ -261,7 +261,7 @@ current one. before_task_id places the task right before that task, otherwise it
     effect="write",
     http=Http("POST", "/tasks/{task_id}:move"),
     tags=TAGS,
-    agent_output_fields=("id", "title", "term_id", "course_id", "list_id"),
+    agent_output_fields=("id", "title", "course_id", "list_id"),
 )
 def item_move(ctx: SyncCtx, inp: TaskMoveInput) -> Task:
     return service.move_task(ctx, inp)

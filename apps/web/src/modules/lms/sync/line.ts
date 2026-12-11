@@ -1,9 +1,9 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { CircleAlert, School } from 'lucide-react'
 import { type StatusItem, preloadable } from '@/app/extensions'
 import { useNow } from '@/hooks/use-now'
 import { m } from '@/paraglide/messages'
-import { staleCourses, waitingCount } from './labels'
-import { hasSyncLine, syncedAgo, useProgramId, useSync } from './status'
+import { hasSyncLine, syncStatusOptions, syncedAgo, useProgramId, useSyncSummary } from './status'
 
 const SyncPanel = preloadable<{ onClose: () => void }>(() => import('./SyncPanel'))
 
@@ -16,12 +16,19 @@ const SyncPanel = preloadable<{ onClose: () => void }>(() => import('./SyncPanel
  */
 export function useSyncLine(): StatusItem | null {
   const programId = useProgramId()
-  const { status, provider } = useSync(programId)
+  const { summary, provider } = useSyncSummary(programId)
   const now = useNow()
-  if (!hasSyncLine(status) || !provider) return null
+  if (!hasSyncLine(summary) || !provider) return null
   // Each state names its rank, so a red line never ranks as a resting one.
-  const line = { icon: School, Panel: SyncPanel, label: provider } as const
-  if (status.connection_error) {
+  // The panel's lists: read when the line is hovered, not on every page.
+  const line = {
+    icon: School,
+    Panel: SyncPanel,
+    label: provider,
+    prefetch: (queryClient: QueryClient) =>
+      queryClient.ensureQueryData(syncStatusOptions(programId)),
+  } as const
+  if (summary.connection_error) {
     return {
       ...line,
       rank: 'error',
@@ -32,11 +39,11 @@ export function useSyncLine(): StatusItem | null {
     }
   }
   // An announcement's changes are reviewed here, on a computer (M09 §4.7).
-  const pending = waitingCount(status)
+  const pending = summary.waiting
   const waiting =
     pending > 0 ? { rank: 'attention' as const, badge: pending } : { rank: 'idle' as const }
-  if (status.syncing) {
-    const round = status.round
+  if (summary.syncing) {
+    const round = summary.round
     return {
       ...line,
       ...waiting,
@@ -48,10 +55,8 @@ export function useSyncLine(): StatusItem | null {
   if (pending > 0) {
     return { ...line, ...waiting, hint: m.lms_sync_line_pending({ provider, count: pending }) }
   }
-  if (status.problems.length > 0) {
-    const courses = [...new Set(status.problems.map((p) => p.course))].join(
-      m.lms_sync_list_separator(),
-    )
+  if (summary.problem_courses.length > 0) {
+    const courses = summary.problem_courses.join(m.lms_sync_list_separator())
     return {
       ...line,
       rank: 'error',
@@ -60,12 +65,12 @@ export function useSyncLine(): StatusItem | null {
       hint: m.lms_sync_hint_failed({ courses }),
     }
   }
-  if (!status.synced_at) return { ...line, rank: 'idle', meta: m.lms_sync_meta_waiting() }
-  const stale = staleCourses(status).length
+  if (!summary.synced_at) return { ...line, rank: 'idle', meta: m.lms_sync_meta_waiting() }
+  const stale = summary.stale_courses
   return {
     ...line,
     rank: 'idle',
-    meta: syncedAgo(status.synced_at, now),
+    meta: syncedAgo(summary.synced_at, now),
     hint: stale > 0 ? m.lms_sync_hint_stale({ count: stale }) : undefined,
   }
 }

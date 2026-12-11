@@ -230,7 +230,7 @@ async def test_what_changed_again_since_is_neither_asked_about_nor_undone(
     err = await api.call("POST", f"/lms/sync/changes/{first['id']}:revert", 409)
     assert err["error"]["code"] == "lms.sync_change_outdated"
     await api.call("PATCH", f"/assessments/{lab['id']}", json={"due_date": "2026-02-20"})
-    status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+    status = await api.status(program_id)
     assert not next(c for c in status["recent"] if c["id"] == second["id"])["toggleable"]
     err = await api.call("POST", f"/lms/sync/changes/{second['id']}:revert", 409)
     assert err["error"]["code"] == "lms.sync_change_outdated"
@@ -344,7 +344,7 @@ async def test_new_assignments_wait_for_the_user(api: Api, fake: FakeProvider):
         "POST", f"/courses/{course}/lms/imports:assignments", json={"external_ids": ["a3"]}
     )
     await api.commit(started["session_id"])
-    assert [i["id"] for i in (await api.call("GET", f"/programs/{program_id}/lms/sync"))[
+    assert [i["id"] for i in (await api.status(program_id))[
         "pending"
     ]] == [lab2["id"]]  # fmt: skip
     assert "a3" in await _assessments(api, course)
@@ -511,7 +511,7 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
         async with system_ctx(app.state) as ctx:
             await sync.sync_due(ctx)
             await ctx.commit()
-        status = await api.call("GET", f"/programs/{program_id}/lms/sync")
+        status = await api.status(program_id)
         await api.run_jobs()
         assert status["round"] is None  # the background's own: no progress shown
         return int(status["syncing"])
@@ -588,7 +588,7 @@ async def test_the_server_sets_the_shortest_interval(api: Api, app: FastAPI, clo
     async with system_ctx(app.state) as ctx:
         await sync.sync_due(ctx)
         await ctx.commit()
-    assert not (await api.call("GET", f"/programs/{program_id}/lms/sync"))["syncing"]
+    assert not (await api.status(program_id))["syncing"]
 
 
 async def test_the_shortest_interval_holds_when_the_app_asks(
@@ -781,6 +781,38 @@ async def test_the_mirror_changes_only_with_the_platform(
     with collect_events(app, user_id) as events:
         await api.sync(program_id)
     assert [e["type"] for e in events].count("lms.assignments.updated") == 1
+
+
+async def test_a_course_as_kept_is_neither_written_nor_announced(
+    api: Api, app: FastAPI, fake: FakeProvider, clock: Clock
+):
+    """The course stage writes the course's name, code, term and address only when the platform
+    changed them: a round that finds them as kept tells nobody the link changed and keeps the
+    course's overview read, which would otherwise be read from the platform again."""
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    await api.call("GET", f"/courses/{course}/lms")
+    clock.advance(minutes=1)
+    with collect_events(app, user_id) as events:
+        await api.sync(program_id)
+    assert "lms.course.link_updated" not in [e["type"] for e in events]
+    reads = len(fake.calls)
+    await api.call("GET", f"/courses/{course}/lms")
+    assert fake.calls[reads:] == []
+
+    fake.courses[0] = fake.courses[0].model_copy(update={"name": "Computer Fundamentals II"})
+    clock.advance(minutes=1)
+    with collect_events(app, user_id) as events:
+        await api.sync(program_id)
+    changed = [e for e in events if e["type"] == "lms.course.link_updated"]
+    assert [e["data"] for e in changed] == [{"course_id": course, "program_id": program_id}]
+    assert (await api.call("GET", f"/courses/{course}/lms-link"))["link"]["external_name"] == (
+        "Computer Fundamentals II"
+    )
+    reads = len(fake.calls)
+    await api.call("GET", f"/courses/{course}/lms")
+    assert [name for name, _ in fake.calls[reads:]] == ["get_course"]
 
 
 async def test_a_read_that_adds_to_the_list_failing_keeps_what_it_gave(

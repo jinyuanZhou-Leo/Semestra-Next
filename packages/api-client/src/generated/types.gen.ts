@@ -14618,6 +14618,81 @@ export type SyncStatus = {
 };
 
 /**
+ * SyncSummary
+ *
+ * What the status line shows of the Program's sync (M09 §4.1): the panel reads the lists
+ * (`SyncStatus`) when it opens.
+ */
+export type SyncSummary = {
+    /**
+     * Program Id
+     */
+    program_id: string;
+    /**
+     * Provider
+     *
+     * The bound connection's provider, if any
+     */
+    provider: string | null;
+    /**
+     * Connection Error
+     *
+     * Why the connection does not work
+     */
+    connection_error: string | null;
+    /**
+     * Courses
+     *
+     * How many courses sync
+     */
+    courses: number;
+    /**
+     * Synced At
+     *
+     * When the least recently synced one synced
+     */
+    synced_at: string | null;
+    /**
+     * Syncing
+     */
+    syncing: boolean;
+    /**
+     * Progress of a sync the user asked for, while it runs
+     */
+    round?: SyncRound | null;
+    /**
+     * Waiting
+     *
+     * What waits for the user: new and removed assignments, each field asked about, announcements whose changes wait for review
+     */
+    waiting: number;
+    /**
+     * Problem Courses
+     *
+     * The courses whose last sync had a problem of Semestra's own, by name
+     */
+    problem_courses: Array<string>;
+    /**
+     * Stale Courses
+     *
+     * Courses whose last sync left something the platform did not give
+     */
+    stale_courses: number;
+    /**
+     * Calendar Waiting
+     *
+     * Courses whose calendar the sync has not read yet (M09 §4.8)
+     */
+    calendar_waiting: number;
+    /**
+     * Calendar Unreadable
+     *
+     * Courses whose calendar the sync tried and never could read
+     */
+    calendar_unreadable: number;
+};
+
+/**
  * SyncUnreadable
  *
  * What the platform did not give, kept as last read until it reads back (M09 表 5c, rows
@@ -14719,10 +14794,6 @@ export type Task = {
      * Program Id
      */
     program_id: string;
-    /**
-     * Term Id
-     */
-    term_id: string | null;
     /**
      * Course Id
      */
@@ -15012,15 +15083,9 @@ export type TaskCreateInputBody = {
      */
     repeat?: Repeat | null;
     /**
-     * Term Id
-     *
-     * Term; inferred from the course and due date when omitted
-     */
-    term_id?: string | null;
-    /**
      * Course Id
      *
-     * Course the task is for
+     * Course the task is for; its term is the course's (by due date when the course runs in several). A task without a course belongs to the term its due date falls in
      */
     course_id?: string | null;
     /**
@@ -15198,15 +15263,9 @@ export type TaskFields = {
      */
     repeat?: Repeat | null;
     /**
-     * Term Id
-     *
-     * Term; inferred from the course and due date when omitted
-     */
-    term_id?: string | null;
-    /**
      * Course Id
      *
-     * Course the task is for
+     * Course the task is for; its term is the course's (by due date when the course runs in several). A task without a course belongs to the term its due date falls in
      */
     course_id?: string | null;
     /**
@@ -15598,12 +15657,6 @@ export type TaskUpdateInputBody = {
      * Repeat; needs a due date. Null stops repeating
      */
     repeat?: Repeat | null;
-    /**
-     * Term Id
-     *
-     * Term; null clears it
-     */
-    term_id?: string | null;
     /**
      * Course Id
      *
@@ -28187,6 +28240,38 @@ export type LmsSyncResolveResponses = {
 
 export type LmsSyncResolveResponse = LmsSyncResolveResponses[keyof LmsSyncResolveResponses];
 
+export type LmsSyncSummaryData = {
+    body?: never;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program id
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/lms/sync/summary';
+};
+
+export type LmsSyncSummaryErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type LmsSyncSummaryError = LmsSyncSummaryErrors[keyof LmsSyncSummaryErrors];
+
+export type LmsSyncSummaryResponses = {
+    /**
+     * Successful Response
+     */
+    200: SyncSummary;
+};
+
+export type LmsSyncSummaryResponse = LmsSyncSummaryResponses[keyof LmsSyncSummaryResponses];
+
 export type LmsTermAnnouncementListData = {
     body?: never;
     path: {
@@ -30154,7 +30239,7 @@ export type TasksItemQueryData = {
          *
          * Agent/MCP only: return just these fields of each task (and its id)
          */
-        fields?: Array<'program_id' | 'term_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'location' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
+        fields?: Array<'program_id' | 'course_id' | 'list_id' | 'title' | 'notes' | 'location' | 'due_date' | 'due_time' | 'priority' | 'flagged' | 'completed_at' | 'overdue' | 'repeat' | 'position' | 'source_kind' | 'source_ref' | 'assessment_id' | 'created_at' | 'updated_at'> | null;
         /**
          * Cursor
          *
