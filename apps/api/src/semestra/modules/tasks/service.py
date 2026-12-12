@@ -29,6 +29,7 @@ from semestra.core.events import events
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
+from semestra.modules.schedule.calendar import CALENDAR_CHANGED, unchanged
 from semestra.modules.settings import service as settings_service
 from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
@@ -227,7 +228,9 @@ def announce_item(
     }
     events.publish(ctx, f"tasks.item.{kind}", data)
     if calendar:
-        events.publish(ctx, "calendar.changed", {"program_id": row.program_id})
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": row.program_id})
+    else:
+        unchanged(ctx, TasksItem)  # not on the calendar (no due date), or only its place in a list
 
 
 # --- lists ----------------------------------------------------------------------------------
@@ -340,7 +343,9 @@ def delete_rows(ctx: SyncCtx, program_id: str, rows: Sequence[TasksItem]) -> Non
         ctx, "tasks.item.deleted", {"task_ids": ids, "program_id": program_id, "changed": []}
     )
     if any(r.due_date for r in rows):
-        events.publish(ctx, "calendar.changed", {"program_id": program_id})
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": program_id})
+    else:
+        unchanged(ctx, TasksItem)  # none was on the calendar
 
 
 def _to_inbox(ctx: SyncCtx, items: Iterable[TasksItem]) -> None:
@@ -362,6 +367,7 @@ def _to_inbox(ctx: SyncCtx, items: Iterable[TasksItem]) -> None:
         item.position = top
         item.updated_at = ctx.now
     ctx.db.flush()
+    unchanged(ctx, TasksItem)  # the list a task is in is not on the calendar
 
 
 def reorder_lists(ctx: SyncCtx, program_id: str, list_ids: Sequence[str]) -> TaskListOut:

@@ -44,6 +44,33 @@ from semestra.modules.schedule.rules import overlaps
 
 CALENDAR_CHANGED = "calendar.changed"
 events.coalesce(CALENDAR_CHANGED)
+# On a transaction's session: the tables each `unchanged` call named, in call order.
+UNCHANGED = "semestra_calendar_unchanged"
+
+
+def unchanged(ctx: SyncCtx, table: Any, *more: Any) -> None:
+    """Says that this transaction's writes so far to the named tables (models or table names),
+    which the calendar reads, changed no occurrence (a to-do without a due date, the built-in
+    types of a new Program), so they need no `calendar.changed`. It vouches for nothing else:
+    not for other tables, and not for writes to these tables after the call (it flushes first,
+    so pending writes count as made so far). A `calendar.changed` published in the transaction
+    covers all of its writes. The tests check that every write to those tables is covered by one
+    or the other (`testing.py`); nothing else reads this."""
+    ctx.db.flush()
+    names = frozenset(t if isinstance(t, str) else t.__tablename__ for t in (table, *more))
+    ctx.db.info.setdefault(UNCHANGED, []).append(names)
+
+
+def changed_everywhere(ctx: SyncCtx, tables: Sequence[str]) -> None:
+    """`calendar.changed` for each of the user's Programs: after writes that touch every one
+    (restoring a backup). None left: no calendar to change, so the writes to `tables` are
+    `unchanged`."""
+    programs = academics.program_rows(ctx)
+    for program in programs:
+        events.publish(ctx, CALENDAR_CHANGED, {"program_id": program.id})
+    if not programs and tables:
+        unchanged(ctx, *tables)
+
 
 OccurrenceKind = Literal["class", "event", "task"]
 OccurrenceStatus = Literal["cancelled", "moved", "done", "overdue"]

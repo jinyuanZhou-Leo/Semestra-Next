@@ -3,7 +3,7 @@
 from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
 from semestra.modules.schedule import cleanup, event_types
-from semestra.modules.schedule.calendar import CALENDAR_CHANGED
+from semestra.modules.schedule.calendar import CALENDAR_CHANGED, unchanged
 
 
 @events.subscribe("academics.program.created", in_transaction=True)
@@ -15,16 +15,22 @@ def on_program_created(ctx: SyncCtx, event: Event) -> None:
 @events.subscribe("academics.course.deleting", in_transaction=True)
 def on_course_deleting(ctx: SyncCtx, event: Event) -> None:
     cleanup.delete_for_courses(ctx, event.data["course_ids"])
+    # Their classes, events and to-dos leave the calendar (and their reminders go).
+    events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
 
 
 @events.subscribe("academics.term.deleting", in_transaction=True)
 def on_term_deleting(ctx: SyncCtx, event: Event) -> None:
     cleanup.delete_for_terms(ctx, event.data["term_ids"])
+    events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
 
 
 @events.subscribe("academics.program.deleting", in_transaction=True)
 def on_program_deleting(ctx: SyncCtx, event: Event) -> None:
     cleanup.delete_for_program(ctx, event.data["program_id"])
+    unchanged(
+        ctx, *cleanup.PROGRAM_TABLES
+    )  # the Program goes with its calendar (and its reminders, by foreign key)
 
 
 @events.subscribe("academics.course.terms_removing", in_transaction=True)

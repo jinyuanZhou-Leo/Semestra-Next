@@ -9,6 +9,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
+from semestra.modules.schedule.calendar import unchanged
 from semestra.modules.schedule.common import announce, columns
 from semestra.modules.schedule.models import (
     ScheduleEvent,
@@ -46,6 +47,7 @@ def create_builtin_types(ctx: SyncCtx, program_id: str) -> None:
         for i, (code, name, icon) in enumerate(BUILTIN_TYPES)
     )
     ctx.db.flush()
+    unchanged(ctx, ScheduleEventType)  # a new Program has nothing on its calendar yet
 
 
 def type_rows(ctx: SyncCtx, program_id: str) -> list[ScheduleEventType]:
