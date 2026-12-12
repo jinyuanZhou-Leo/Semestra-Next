@@ -39,6 +39,15 @@ import {
   Scale,
   School,
   BookOpen,
+  BadgeCheck,
+  CalendarClock,
+  ClipboardPaste,
+  FileText,
+  FolderSync,
+  Layers,
+  ListTodo,
+  PartyPopper,
+  Wallet,
 } from 'lucide-react'
 import { Nav } from '@/components/Nav'
 import { ExploreButton, GitHubButton, StartButton, StartLink } from '@/components/Cta'
@@ -64,7 +73,7 @@ const integrations = [
   'Model Context Protocol',
 ]
 const todayIcons = [Clock, Flag]
-const tasksIcons = [Sparkles, CircleCheck, CalendarDays]
+const tasksIcons = [Sparkles, CircleCheck, ClipboardPaste]
 const notifyIcons = [Clock, Megaphone, MoonStar]
 const paletteIcons = [Search, ArrowUpDown]
 // The captions follow their clip: each shows for a stretch of the scroll (a fraction of the block,
@@ -77,7 +86,7 @@ const beat = (clip: string, ...marks: string[]) => {
 // Sem's notes: from the start to Sem at work, its work, then the changes until you decide.
 const semNotes = beat(`sem-dark-${l}`, 'sent', 'proposed', 'decide').slice(0, 3)
 const tasksBeats = beat(`quickadd-light-${l}`, 'added')
-const lmsIcons = [ClipboardList, Scale, BookOpen]
+const lmsIcons = [ClipboardList, Scale, BookOpen, FileText, FolderSync, Megaphone]
 const more = [
   [Cpu, t.more.local],
   [Code, t.more.open],
@@ -85,6 +94,9 @@ const more = [
   [Blocks, t.more.plugins],
   [KeyRound, t.more.passkey],
   [Download, t.more.data],
+  [ListTodo, t.more.reminders],
+  [Wallet, t.more.limit],
+  [PartyPopper, t.more.holiday],
 ] as const
 const login = `${APP_URL}/login`
 ---
@@ -245,6 +257,10 @@ const login = `${APP_URL}/login`
               <div class="big-ic"><SlidersHorizontal aria-hidden="true" /></div>
             </div>
             <div class="card">
+              <div class="t"><h3>{t.grades.passfail[0]}</h3><p>{t.grades.passfail[1]}</p></div>
+              <div class="big-ic"><BadgeCheck aria-hidden="true" /></div>
+            </div>
+            <div class="card">
               <div class="t"><h3>{t.grades.hide[0]}</h3><p>{t.grades.hide[1]}</p></div>
               <div class="big-ic"><EyeOff aria-hidden="true" /></div>
             </div>
@@ -292,6 +308,14 @@ const login = `${APP_URL}/login`
               <div class="t"><h3>{t.sem.recall[0]}</h3><p>{t.sem.recall[1]}</p></div>
               <div class="big-ic"><History aria-hidden="true" /></div>
             </div>
+            <div class="card text span2" data-reveal>
+              <div class="t"><h3>{t.sem.routines[0]}</h3><p>{t.sem.routines[1]}</p></div>
+              <div class="big-ic"><CalendarClock aria-hidden="true" /></div>
+            </div>
+            <div class="card text" data-reveal style="--d: 1">
+              <div class="t"><h3>{t.sem.models[0]}</h3><p>{t.sem.models[1]}</p></div>
+              <div class="big-ic"><Layers aria-hidden="true" /></div>
+            </div>
           </div>
         </div>
       </section>
@@ -335,7 +359,7 @@ const login = `${APP_URL}/login`
             {t.lms.cards.map(([title, text], i) => {
               const Icon = lmsIcons[i]!
               return (
-                <div class="card" data-reveal style={`--d: ${i}`}>
+                <div class="card" data-reveal style={`--d: ${i % 3}`}>
                   <span class="ic"><Icon aria-hidden="true" /></span>
                   <h3>{title}</h3>
                   <p>{text}</p>
