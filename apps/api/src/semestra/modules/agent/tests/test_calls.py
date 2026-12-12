@@ -9,11 +9,14 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from sqlalchemy import event, update
 from sqlalchemy.engine import Engine
 
-from semestra.modules.agent import calls
+from semestra.core.context import SyncCtx
+from semestra.modules.agent import calls, history, service, tools
 from semestra.modules.agent.models import AgentCall
+from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, say
 from semestra.testing import Clock, direct_session
 
@@ -120,3 +123,83 @@ async def test_a_card_cut_off_while_it_ran_shows_as_interrupted_until_the_chat_g
     await agent.send(session, "did it save?")
     assert _status(app, card["id"]) == ("failed", calls.INTERRUPTED)
     assert "interrupted" in str(model.results(-1)[0].content)
+
+
+async def test_a_card_cut_off_while_it_ran_may_have_changed_data(
+    app: FastAPI, agent: Agent, model: FakeModel
+):
+    # 2.17.0 review S4: the approved card's write may have run before the server stopped, so
+    # regenerating (which drops the answer and its card) is refused, as for any write without
+    # an outcome.
+    session, card = await _card(agent, model)
+    with direct_session(app) as db:
+        db.execute(update(AgentCall).where(AgentCall.id == card["id"]).values(status="executing"))
+        db.commit()
+    detail = await agent.detail(session)
+    assert detail["regenerable"] is None
+    answer = next(m["id"] for m in detail["messages"] if m["role"] == "assistant")
+    out = await agent.stream(
+        f"/agent/sessions/{session}/messages/{answer}:regenerate", {}, status=409
+    )
+    assert out[0][1]["error"]["code"] == "agent.cannot_regenerate"
+
+
+async def test_a_cut_result_of_an_approved_card_can_be_read_on_later(
+    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+):
+    # 2.17.0 review O2: the uncut text of a card's result, cut when the run resumed, was only
+    # kept for that turn, so a later `read_tool_result` found nothing.
+    monkeypatch.setattr(tools, "RESULT_LIMIT", 40)
+    _, _, lab = await agent.course_with_lab()
+    session = (await agent.session())["id"]
+    model.then(
+        call(
+            "grading.assessment.update",
+            {"assessment_id": lab["id"], "score_percentage": 9},
+            call_id="c1",
+        )
+    )
+    [card] = cards(await agent.send(session, "9 on lab 3"))
+    model.then(say("Saved."))
+    await agent.decide(session, card["id"])
+    assert "offset 40" in str(model.results(-1)[0].content)
+
+    model.then(call("read_tool_result", {"call_id": "c1", "offset": 40}), say("ok"))
+    await agent.send(session, "show me the rest")
+    rest = str(model.results(-1)[-1].content)
+    assert "common.not_found" not in rest
+    assert "[characters 40-" in rest
+
+
+async def test_a_write_whose_result_never_reached_the_model_is_told_it_ran(
+    app: FastAPI, agent: Agent, model: FakeModel
+):
+    # 2.17.0 review O3: the server stopped after an auto-approved write ran and its row said so,
+    # but before the result went into the model's history; the next message told the model
+    # its result was `null`.
+    _, _, lab = await agent.course_with_lab()
+    session_id = (await agent.session())["id"]
+    me = (await agent.call("GET", "/account/me"))["id"]
+
+    def write(ctx: SyncCtx) -> None:
+        session = service.get_session_row(ctx, session_id)
+        service.add_message(ctx, session, "user", [{"type": "text", "text": "make it 70"}])
+        args = {"assessment_id": lab["id"], "score_percentage": 70}
+        response = ModelResponse(parts=[ToolCallPart("grading__assessment__update", args, "c1")])
+        answer = service.add_message(
+            ctx, session, "assistant", [], model_parts=history.dump(response)
+        )
+        ctx.db.flush()
+        [row] = calls.create(ctx, session.id, answer.id, response)
+        ctx.db.flush()
+        calls.move(ctx, row, "executed", changed=True, executed_at=ctx.now)
+
+    async with agent_ctx(app.state, me, scope=None) as ctx:
+        await ctx.run(write)
+        await ctx.commit()
+    model.then(say("It is saved."))
+    await agent.send(session_id, "did it work?")
+    result = model.results(-1)[-1]
+    assert result.tool_call_id == "c1"
+    assert result.content != "null"
+    assert "ran" in str(result.content)

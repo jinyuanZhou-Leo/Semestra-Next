@@ -54,6 +54,11 @@ INTERRUPTED = "agent.interrupted"
 
 PENDING = "Waiting for the user's decision on the confirmation card; not executed yet."
 EXPIRED = "The confirmation card expired without a decision; the action was not executed."
+LOST = (
+    "This call ran and succeeded, but its result was lost before it reached you (the server "
+    "stopped). Any change it made is saved, so do not repeat it; read the data again if you need "
+    "the details."
+)
 
 
 def move(ctx: SyncCtx, row: AgentCall, to: CallStatus, **values: Any) -> bool:
@@ -123,18 +128,20 @@ def shown_status(row: AgentCall, now: datetime, generating: bool) -> tuple[Shown
     return row.status, row.error_code  # pyright: ignore[reportReturnType]
 
 
+def unknown(row: AgentCall) -> bool:
+    """Whether the call may have run without its outcome being stored: it is still open (running,
+    or cut off when the server stopped) or was recorded as interrupted (`interrupt`)."""
+    return row.status in OPEN or (row.status == "failed" and row.error_code == INTERRUPTED)
+
+
 def touched_data(row: AgentCall) -> bool:
-    """Whether the call changed, or may have changed, the user's data: a card that ran (a failed
-    write may have done part of it), a write that went through, or a write without an outcome
-    (the stream was cut while it may have run)."""
-    if row.capability == tools.ASK_USER:
-        return False
-    if row.card:
-        return row.status in ("executed", "failed")
-    cap = capability(row.capability)
+    """Whether the call changed the user's data (a write that went through: `changed`), or may
+    have: a write without an outcome (`unknown`), card or not. A write that failed was rolled
+    back (`outcome.invoke`), and a question changes nothing."""
+    cap = None if row.capability == tools.ASK_USER else capability(row.capability)
     if cap is None or cap.effect == "read":
         return False
-    return row.changed or row.status in OPEN
+    return row.changed or unknown(row)
 
 
 def applied(row: AgentCall) -> str | None:
@@ -145,9 +152,14 @@ def applied(row: AgentCall) -> str | None:
 
 
 def outcome(row: AgentCall, now: datetime) -> Outcome:
-    """What a card gave, as the tool's result the model gets."""
+    """What the call gave, as the tool's result the model gets when the history has none: a
+    card's stored outcome (`decided`). A call that ran at once hands its result to the model in
+    the next request, which keeps it (`store.Store.sync`); the row only says how it ended, so when
+    the server stopped in between, the model hears that it ran (`LOST`)."""
     shown_ = row.display or {}
     status = "expired" if expired(row, now) else row.status
+    if status == "executed" and not row.card:
+        return Outcome(True, {"note": LOST}, display=shown_)
     if status == "executed":
         return Outcome(True, row.result, citations=citations(row.result), display=shown_)
     if status == "failed":
@@ -287,12 +299,21 @@ def interrupt(ctx: SyncCtx, row: AgentCall) -> None:
 
 
 def finish(ctx: SyncCtx, row: AgentCall, part: ToolReturnPart) -> bool:
-    """Stores the result a call that ran at once got; False when the row already has one (a
-    decided card being resumed, a result stored as it arrived)."""
-    if row.status != "called":
-        return False
+    """Stores what the result the model got tells (`result_fields`), whatever the row's status:
+    the outcome of a call that ran at once, which ends it; and the uncut text when the model got
+    it cut, which `read_tool_result` reads on in, a decided card's too (its outcome was stored by
+    `decided`, but the cut is made only as the run hands it to the model). True when the call
+    ended here; False when the row already had its outcome (a decided card being resumed, a
+    result stored as it arrived)."""
     fields = result_fields(part)
-    to: CallStatus = "failed" if fields.pop("failed") else "executed"
+    failed = fields.pop("failed")
+    if row.status != "called":
+        if fields["full"] is not None and row.full is None:
+            ctx.db.execute(
+                update(AgentCall).where(AgentCall.id == row.id).values(full=fields["full"])
+            )
+        return False
+    to: CallStatus = "failed" if failed else "executed"
     return move(ctx, row, to, executed_at=ctx.now, **fields)
 
 
