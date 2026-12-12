@@ -23,16 +23,18 @@ waits on. Only synced courses of a running, upcoming or recent term are synced, 
 accounts used in the last weeks; a returning user's courses sync when the app opens.
 """
 
+import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Generator, Sequence
+from collections.abc import Awaitable, Callable, Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Protocol
 
 import structlog
 from pydantic import BaseModel
 from sqlalchemy import ColumnElement, func, or_, select, update
+from sqlalchemy.orm import Mapped
 from starlette.datastructures import State
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
@@ -217,6 +219,88 @@ class Shared[T]:
                 raise
             self._done = True
         return self._value  # type: ignore[return-value]
+
+
+class Listed(Protocol):
+    """An item of a list a stage mirrors (`mirror`)."""
+
+    @property
+    def external_id(self) -> str: ...
+    @property
+    def title(self) -> str: ...
+    @property
+    def web_url(self) -> str | None: ...
+
+
+class Kept(Protocol):
+    """A stored row of a list a stage mirrors (`mirror`)."""
+
+    title: Mapped[str]
+
+
+async def cleaned[T: Listed](
+    b: Bound, items: Sequence[T], course: str, html: Callable[[T], str | None]
+) -> dict[str, str | Exception | None]:
+    """The HTML of the listed items, cleaned (`Bound.clean`) before the stage takes the write
+    lock: cleaning is the slowest part of writing one, and nothing else waits on it out here.
+    One that fails to clean fails only its item: its writer raises what it got
+    (`cleaned_html`)."""
+
+    def run() -> dict[str, str | Exception | None]:
+        out: dict[str, str | Exception | None] = {}
+        for item in items:
+            try:
+                out[item.external_id] = b.clean(html(item), item.web_url, course)
+            except Exception as exc:
+                out[item.external_id] = exc
+        return out
+
+    # In a worker thread: neither the write lock nor the event loop waits on it.
+    return await asyncio.to_thread(run)
+
+
+def cleaned_html(html: dict[str, str | Exception | None], external_id: str) -> str | None:
+    """An item's cleaned HTML (`cleaned`); what cleaning it raised, raised in its own item."""
+    value = html.get(external_id)
+    if isinstance(value, Exception):
+        raise value
+    return value
+
+
+def mirror[T: Listed, R: Kept](
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    result: StageResult,
+    kind: str,
+    found: Iterable[T],
+    rows: Mapping[str, R],
+    write: Callable[[T, R | None], tuple[bool, list[Notice]]],
+    gone: Callable[[set[str]], Iterable[str]],
+    drop: Callable[[R], None],
+) -> bool:
+    """Keeps the stored rows of a list (`rows`, by platform id) as the platform has it: writes
+    each listed item once (`write`: whether it changed, what to tell of it), then drops the
+    stored ones `gone(listed ids)` says are gone from the platform, each in an item of its own
+    (`one_item`). Whether anything changed. Called after `hold`."""
+    changed = False
+    seen: set[str] = set()
+    for x in found:
+        if not x.external_id or x.external_id in seen:
+            continue
+        seen.add(x.external_id)
+        with one_item(ctx, link, result, kind, x.external_id, x.title) as item:
+            wrote, news = write(x, rows.get(x.external_id))
+        if item.ok:
+            changed |= wrote
+            result.notices += news
+    for external_id in gone(seen):
+        if (row := rows.get(external_id)) is None or external_id in seen:
+            continue
+        with one_item(ctx, link, result, kind, external_id, row.title) as item:
+            drop(row)
+            ctx.db.flush()
+        changed |= item.ok
+    return changed
 
 
 StageRun = Callable[[Ctx, LmsCourseLink, Bound, SyncRound], Awaitable[StageResult]]
