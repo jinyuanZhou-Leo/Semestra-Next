@@ -18,6 +18,7 @@ the next message or Continue records the interruption (`decisions.close_calls`).
 """
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -26,7 +27,7 @@ from sqlalchemy import select, update
 
 from semestra.core.capability import Capability, registry
 from semestra.core.context import AnyCtx, SyncCtx
-from semestra.core.errors import AppError
+from semestra.core.errors import AppError, agent_hints
 from semestra.modules.agent import history, shown, tools
 from semestra.modules.agent.models import AgentCall, AgentMessage
 from semestra.modules.agent.outcome import (
@@ -36,6 +37,7 @@ from semestra.modules.agent.outcome import (
     SKIPPED,
     Outcome,
     citations,
+    error,
 )
 from semestra.modules.agent.schemas import AgentCallOut, ShownStatus
 
@@ -54,10 +56,19 @@ INTERRUPTED = "agent.interrupted"
 
 PENDING = "Waiting for the user's decision on the confirmation card; not executed yet."
 EXPIRED = "The confirmation card expired without a decision; the action was not executed."
+MAY_HAVE_RUN = "may have run: it was cut off before its outcome was stored"
 LOST = (
     "This call ran and succeeded, but its result was lost before it reached you (the server "
     "stopped). Any change it made is saved, so do not repeat it; read the data again if you need "
     "the details."
+)
+
+agent_hints(
+    {
+        INTERRUPTED: "This call was cut off (the server stopped) before its outcome was stored, "
+        "so it may have run. If it changes data, read that data first to see whether the change "
+        "took effect before making it again.",
+    }
 )
 
 
@@ -135,37 +146,45 @@ def unknown(row: AgentCall) -> bool:
 
 
 def touched_data(row: AgentCall) -> bool:
-    """Whether the call changed the user's data (a write that went through: `changed`), or may
-    have: a write without an outcome (`unknown`), card or not. A write that failed was rolled
-    back (`outcome.invoke`), and a question changes nothing."""
-    cap = None if row.capability == tools.ASK_USER else capability(row.capability)
-    if cap is None or cap.effect == "read":
+    """Whether the call changed the user's data (a write that went through: `changed`, even if
+    its capability was renamed since), or may have: a write without an outcome (`unknown`), card
+    or not. A write that failed was rolled back (`outcome.invoke`), and a question changes
+    nothing."""
+    if row.changed:
+        return True
+    if not unknown(row) or row.capability == tools.ASK_USER:
         return False
-    return row.changed or unknown(row)
+    cap = capability(row.capability)
+    return cap is not None and cap.effect != "read"
 
 
 def applied(row: AgentCall) -> str | None:
-    """A change that went through, as `capability(args)` (what an edited message notes)."""
-    if not row.changed:
+    """A change that went through or may have (`touched_data`), as `capability(args)`: what an
+    edited message notes."""
+    if not touched_data(row):
         return None
-    return f"{row.capability}({tools.summarize_args(row.args or {})})"
+    done = f"{row.capability}({tools.summarize_args(row.args or {})})"
+    return done if row.changed else f"{done} ({MAY_HAVE_RUN})"
 
 
 def outcome(row: AgentCall, now: datetime) -> Outcome:
     """What the call gave, as the tool's result the model gets when the history has none: a
     card's stored outcome (`decided`). A call that ran at once hands its result to the model in
     the next request, which keeps it (`store.Store.sync`); the row only says how it ended, so when
-    the server stopped in between, the model hears that it ran (`LOST`)."""
+    the server stopped in between, the model hears that it ran (`LOST`). A call without an
+    outcome (`unknown`) is `agent.interrupted`, whose hint says it may have run."""
     shown_ = row.display or {}
+    if unknown(row):
+        return replace(error(INTERRUPTED), display=shown_)
     status = "expired" if expired(row, now) else row.status
     if status == "executed" and not row.card:
         return Outcome(True, {"note": LOST}, display=shown_)
     if status == "executed":
         return Outcome(True, row.result, citations=citations(row.result), display=shown_)
     if status == "failed":
-        code = row.error_code or INTERRUPTED
-        payload = row.result if row.result is not None else {"error": {"code": code, "params": {}}}
-        return Outcome(False, payload, code, display=shown_)
+        if row.result is None:
+            return replace(error(row.error_code or INTERRUPTED), display=shown_)
+        return Outcome(False, row.result, row.error_code, display=shown_)
     if status == "rejected":
         message = (row.result or {}).get("message") if isinstance(row.result, dict) else None
         default = SKIPPED if row.capability == tools.ASK_USER else REJECTED

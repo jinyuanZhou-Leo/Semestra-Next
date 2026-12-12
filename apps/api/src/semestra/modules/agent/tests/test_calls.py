@@ -2,6 +2,7 @@
 conversation writes nothing: what time (an expired card) and a lost turn (an interrupted call)
 make of a call is worked out when it is read, and recorded only when the conversation moves on."""
 
+import json
 from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -9,14 +10,11 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from pydantic_ai.messages import ModelResponse, ToolCallPart
-from sqlalchemy import event, update
+from sqlalchemy import delete, event, select, update
 from sqlalchemy.engine import Engine
 
-from semestra.core.context import SyncCtx
-from semestra.modules.agent import calls, history, service, tools
-from semestra.modules.agent.models import AgentCall
-from semestra.modules.agent.runtime import agent_ctx
+from semestra.modules.agent import calls, tools
+from semestra.modules.agent.models import AgentCall, AgentMessage
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, say
 from semestra.testing import Clock, direct_session
 
@@ -171,35 +169,119 @@ async def test_a_cut_result_of_an_approved_card_can_be_read_on_later(
     assert "[characters 40-" in rest
 
 
+async def _auto_write(agent: Agent, model: FakeModel, score: int) -> tuple[str, str]:
+    """An auto-approved write run as usual: the session and the course."""
+    _, course, lab = await agent.course_with_lab()
+    await agent.call(
+        "PATCH", "/agent/preferences", json={"auto_approve": ["grading.assessment.update"]}
+    )
+    session = (await agent.session())["id"]
+    args = {"assessment_id": lab["id"], "score_percentage": score}
+    model.then(call("grading.assessment.update", args, call_id="c1"), say("Saved."))
+    await agent.send(session, f"{score} on lab 3")
+    return session, course["id"]
+
+
+def _forget_after_the_call(app: FastAPI, session: str, **row: Any) -> None:
+    """What the server stopping right after the write leaves: the call's response is stored but
+    nothing after it (its result, the answer); `row` is what its call row says by then."""
+    with direct_session(app) as db:
+        stored = db.scalars(
+            select(AgentMessage)
+            .where(AgentMessage.session_id == session)
+            .order_by(AgentMessage.created_at, AgentMessage.id)
+        ).all()
+        assert [m.role for m in stored] == ["user", "assistant", "tool", "assistant"]
+        db.execute(delete(AgentMessage).where(AgentMessage.id.in_([m.id for m in stored[2:]])))
+        if row:
+            db.execute(update(AgentCall).where(AgentCall.session_id == session).values(**row))
+        db.commit()
+
+
 async def test_a_write_whose_result_never_reached_the_model_is_told_it_ran(
     app: FastAPI, agent: Agent, model: FakeModel
 ):
     # 2.17.0 review O3: the server stopped after an auto-approved write ran and its row said so,
     # but before the result went into the model's history; the next message told the model
     # its result was `null`.
-    _, _, lab = await agent.course_with_lab()
-    session_id = (await agent.session())["id"]
-    me = (await agent.call("GET", "/account/me"))["id"]
-
-    def write(ctx: SyncCtx) -> None:
-        session = service.get_session_row(ctx, session_id)
-        service.add_message(ctx, session, "user", [{"type": "text", "text": "make it 70"}])
-        args = {"assessment_id": lab["id"], "score_percentage": 70}
-        response = ModelResponse(parts=[ToolCallPart("grading__assessment__update", args, "c1")])
-        answer = service.add_message(
-            ctx, session, "assistant", [], model_parts=history.dump(response)
-        )
-        ctx.db.flush()
-        [row] = calls.create(ctx, session.id, answer.id, response)
-        ctx.db.flush()
-        calls.move(ctx, row, "executed", changed=True, executed_at=ctx.now)
-
-    async with agent_ctx(app.state, me, scope=None) as ctx:
-        await ctx.run(write)
-        await ctx.commit()
+    session, _ = await _auto_write(agent, model, 70)
+    _forget_after_the_call(app, session)
     model.then(say("It is saved."))
-    await agent.send(session_id, "did it work?")
+    await agent.send(session, "did it work?")
     result = model.results(-1)[-1]
     assert result.tool_call_id == "c1"
     assert result.content != "null"
-    assert "ran" in str(result.content)
+    assert str(result.content) == tools.serialize({"note": calls.LOST})
+
+
+async def test_a_write_cut_off_while_it_ran_tells_the_model_it_may_have_run(
+    app: FastAPI, agent: Agent, model: FakeModel
+):
+    # 2.17.0 batch review 711-1: a write with no outcome (the server stopped while it ran) was
+    # told to the model as a bare `agent.interrupted` error, so an auto-approved write looked
+    # failed and the model did it again; the user is told to check first, and so is the model.
+    session, course = await _auto_write(agent, model, 70)
+    _forget_after_the_call(app, session, status="called", changed=False, executed_at=None)
+    items = (await agent.call("GET", f"/courses/{course}/assessments"))["items"]
+    assert items[0]["score_percentage"] == 70  # it did run
+
+    model.then(say("Let me check."))
+    await agent.send(session, "did it work?")
+    [result] = model.results(-1)
+    error = json.loads(str(result.content))["error"]
+    assert error["code"] == calls.INTERRUPTED
+    assert "may have run" in error["hint"]
+
+
+def test_what_may_have_changed_data():
+    # 2.17.0 batch review 711-4: one rule for cards and calls that ran at once. A write changed
+    # data when it went through, and may have when it has no outcome (still open, or recorded
+    # as interrupted); a failed one was rolled back, so its answer can be regenerated.
+    def touched(
+        capability: str,
+        status: str,
+        *,
+        changed: bool = False,
+        error_code: str | None = None,
+        card: bool = False,
+    ) -> bool:
+        row: Any = SimpleNamespace(
+            capability=capability,
+            status=status,
+            changed=changed,
+            error_code=error_code,
+            card=card,
+        )
+        return calls.touched_data(row)
+
+    write, read = "grading.assessment.update", "grading.assessment.find"
+    for card in (False, True):
+        for status in STATUSES:
+            unknown = status in ("called", "executing")
+            assert touched(write, status, card=card) is unknown, (status, card)
+            assert touched(read, status, card=card) is False
+            assert touched(tools.ASK_USER, status, card=card) is False
+        assert touched(write, "executed", changed=True, card=card)
+        assert touched(write, "failed", error_code=calls.INTERRUPTED, card=card)
+        assert not touched(write, "failed", error_code="common.not_found", card=card)
+        assert not touched(read, "failed", error_code=calls.INTERRUPTED, card=card)
+    # A change stays one when its capability was renamed or removed since.
+    assert touched("gone.capability", "executed", changed=True)
+    assert not touched("gone.capability", "called")
+
+
+async def test_editing_after_a_write_cut_off_while_it_ran_notes_it_may_have_run(
+    app: FastAPI, agent: Agent, model: FakeModel
+):
+    # 2.17.0 batch review 711 (optional): the note on an edited message listed only the writes
+    # that went through; one without an outcome may have run as well.
+    session, _ = await _auto_write(agent, model, 70)
+    _forget_after_the_call(app, session, status="called", changed=False, executed_at=None)
+    first = (await agent.detail(session))["messages"][0]
+
+    model.then(say("OK."))
+    await agent.stream(f"/agent/sessions/{session}/messages/{first['id']}:edit", {"text": "80"})
+    [user] = model.prompts(-1)
+    note = next(t for t in user if isinstance(t, str) and "Already done" in t)
+    assert "grading.assessment.update" in note
+    assert "may have run" in note
