@@ -11,6 +11,8 @@ const ctx = await b.newContext({
   deviceScaleFactor: 2,
   colorScheme: scheme,
   locale,
+  // Numbers count up when they change; settled values only.
+  reducedMotion: 'reduce',
   storageState: OUT + '/state.json',
   // The fake clock breaks @date-fns/tz unless the browser is already in the Program's zone.
   timezoneId: 'America/Toronto',
@@ -47,17 +49,22 @@ await part(
 )
 await p.close()
 
-p = await open(`${P}/c/${ids.courses.ECE244H1}/grades`)
+// Tall enough for the whole gradebook below the summary cards.
+p = await open(`${P}/c/${ids.courses.ECE244H1}/grades`, 1700)
 await exitPlan(p)
-const gpa = p.locator('aside section').first()
-await part(p, `gpa-${tag}`, gpa, { cut: true })
-await part(p, `forecast-${tag}`, p.locator('aside section').nth(1), { cut: true })
 await part(
   p,
   `gradebook-${tag}`,
   p.locator('main table').first().locator('xpath=ancestor::*[contains(@class, "rounded")][1]'),
   { cut: true },
 )
+await p.close()
+
+// Narrow, so the summary cards come out about as wide as they are tall, like the site's cards.
+p = await open(`${P}/c/${ids.courses.ECE244H1}/grades`, 1200, 960)
+await exitPlan(p)
+await part(p, `gpa-${tag}`, p.locator('aside section').first(), { cut: true })
+await part(p, `forecast-${tag}`, p.locator('aside section').nth(1), { cut: true })
 await p
   .locator('button', { hasText: /^(Plan|规划)$/ })
   .first()
@@ -68,8 +75,9 @@ await p
   .first()
   .click()
   .catch(() => {})
-await p.waitForTimeout(1500)
-await part(p, `gpaplan-${tag}`, p.locator('aside').first())
+await p.waitForTimeout(2500)
+// Plan mode turns the forecast card into the plan.
+await part(p, `gpaplan-${tag}`, p.locator('aside section').nth(1), { cut: true })
 await exitPlan(p)
 await p.close()
 

@@ -146,8 +146,8 @@ const login = `${APP_URL}/login`
               <div class="win">
                 <Shot class="screen" src="shots/today" lang={lang} width={2000} height={1250} eager />
                 <div class="float a"><Shot cut src="parts/upcoming" lang={lang} width={1128} height={680} eager /></div>
-                <div class="float b"><Shot cut src="parts/proposal" lang={lang} width={1496} height={428} eager /></div>
-                <div class="float c"><Shot src="parts/lmsnew" lang={lang} width={768} height={340} eager /></div>
+                <div class="float b"><Shot cut src="parts/proposal" lang={lang} width={1496} height={538} eager /></div>
+                <div class="float c"><Shot src="parts/lmsnew" lang={lang} width={832} height={292} eager /></div>
               </div>
             </div>
           </div>
@@ -197,11 +197,11 @@ const login = `${APP_URL}/login`
           <div class="bento">
             <div class="card span2 row2" data-reveal>
               <div class="t"><h3>{t.calendar.week[0]}</h3><p>{t.calendar.week[1]}</p></div>
-              <div class="peek"><Shot src="parts/week" lang={lang} width={1600} height={1368} /></div>
+              <div class="peek"><Shot src="parts/week" lang={lang} width={1600} height={1391} /></div>
             </div>
             <div class="card" data-reveal style="--d: 1">
               <div class="t"><h3>{t.calendar.filters[0]}</h3><p>{t.calendar.filters[1]}</p></div>
-              <div class="peek"><Shot style="width: 72%" src="parts/filters" lang={lang} width={480} height={690} /></div>
+              <div class="peek"><Shot style="width: 72%" src="parts/filters" lang={lang} width={512} height={690} /></div>
             </div>
             <div class="card text" data-reveal style="--d: 2">
               <div class="t"><h3>{t.calendar.subscribe[0]}</h3><p>{t.calendar.subscribe[1]}</p></div>
@@ -238,19 +238,19 @@ const login = `${APP_URL}/login`
           <div class="track" id="track">
             <div class="card">
               <div class="t"><h3>{t.grades.live[0]}</h3><p>{t.grades.live[1]}</p></div>
-              <div class="peek fit"><Shot cut src="parts/gpa" lang={lang} width={648} height={684} /></div>
+              <div class="peek fit"><Shot cut src="parts/gpa" lang={lang} width={648} height={760} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.forecast[0]}</h3><p>{t.grades.forecast[1]}</p></div>
-              <div class="peek fit"><Shot cut src="parts/forecast" lang={lang} width={648} height={688} /></div>
+              <div class="peek fit"><Shot cut src="parts/forecast" lang={lang} width={648} height={760} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.book[0]}</h3><p>{t.grades.book[1]}</p></div>
-              <div class="peek"><Shot cut src="parts/gradebook" lang={lang} width={1592} height={990} /></div>
+              <div class="peek"><Shot cut src="parts/gradebook" lang={lang} width={1600} height={695} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.plan[0]}</h3><p>{t.grades.plan[1]}</p></div>
-              <div class="peek fit"><Shot src="parts/gpaplan" lang={lang} width={704} height={1530} /></div>
+              <div class="peek fit"><Shot src="parts/gpaplan" lang={lang} width={648} height={840} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.scales[0]}</h3><p>{t.grades.scales[1]}</p></div>
@@ -341,7 +341,7 @@ const login = `${APP_URL}/login`
             <div class="words-cta"><StartLink label={t.tasks.cta} /></div>
           </div>
           <div data-reveal style="--d: 1">
-            <Clip src="clips/quickadd" lang={lang} width={2400} height={962} camera={clips[`quickadd-light-${l}`].focus} />
+            <Clip src="clips/quickadd" lang={lang} width={2400} height={946} camera={clips[`quickadd-light-${l}`].focus} />
           </div>
         </div>
       </section>
@@ -353,7 +353,7 @@ const login = `${APP_URL}/login`
           <p class="sub" data-reveal style="--d: 2">{t.lms.sub}</p>
           <div class="lms-stage" data-reveal style="--d: 2">
             <Shot src="parts/lms" lang={lang} width={1600} height={1138} />
-            <Shot cut class="lms-sync" src="parts/lmssync" lang={lang} width={776} height={492} />
+            <Shot cut class="lms-sync" src="parts/lmssync" lang={lang} width={840} height={550} />
           </div>
           <div class="mini">
             {t.lms.cards.map(([title, text], i) => {

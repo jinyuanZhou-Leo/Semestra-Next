@@ -118,7 +118,7 @@ def route(path, query):
     if m := re.fullmatch(r"/courses/(\d+)/enrollments", path):
         score = {"101": 84.6, "102": 84.1, "103": 92.5, "104": 79.8, "105": 94.0}[m[1]]
         return [{"id": int(m[1]) * 10, "grades": {"current_score": score, "current_grade": None}}]
-    if re.fullmatch(r"/courses/\d+/(modules|quizzes|pages|discussion_topics|files)", path) or path in (
+    if re.fullmatch(r"/courses/\d+/(modules|quizzes|pages|discussion_topics|files|folders|students/submissions)", path) or path in (
         "/calendar_events",
         "/planner/items",
     ):
