@@ -3,6 +3,39 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.17.0 (2026-12-12)
+
+### Improved
+
+- **Calendar:** The first day of the week is now an account setting, and week numbers follow it on the web, in calendar subscriptions and in reminders. "Follow language" is gone: Chinese accounts keep Monday and others start on Sunday; if your interface language is "Follow browser", check it in Settings → Language and time.
+- **Tasks:** A to-do's term now follows its course and due date automatically; to-dos with no course and no due date show in every term.
+- **Canvas:** Add an assignment to the gradebook from its details.
+
+### Fixed
+
+- **General:** Fixed background work that could fail after pausing for a few seconds.
+- **General:** Fewer repeated loads of the same data after you change something.
+- **General:** Fixed several search boxes missing a clear button and Esc to clear.
+- **Sem:** Fixed Sem's memory and approval settings not updating after a change.
+- **Terms & courses:** Fixed the current term not updating on a page left open past midnight.
+- **Terms & courses:** Fixed new programs sometimes losing the grading scale chosen at setup or their class types.
+- **Tasks:** Fixed reopened assessment to-dos being checked off again, and overdue marks going stale on a page left open.
+- **Tasks:** Apple Reminders now syncs every task in Inbox and in lists for every term, including next term's, and leaves out only tasks for courses that are over.
+- **Notifications:** Fixed reminders still coming for a deleted course or term, and after restoring a backup.
+- **Notifications:** Faster saving while reminders are being planned.
+- **Files:** Faster uploads of many files at once: each file shows as soon as it is in.
+- **Import:** Fixed a course's year-long change showing without its name in the import review.
+- **Import:** Fixed a syllabus that doesn't say how long the course runs proposing to shorten a full-year course.
+- **Import:** Fixed deadlines read from a syllabus losing their place.
+- **Canvas:** Fixed to-dos worth no points not being addable to the gradebook.
+- **Canvas:** Fixed course link suggestions picking the wrong term's Canvas course, including when the course opens a few days before the term.
+- **Canvas:** Faster LMS syncing, and pages stay responsive while it runs.
+- **Canvas:** Fixed paper assignments with no due date showing as waiting for a grade.
+- **Plugins:** Fixed habit cards not updating when Sem checks in a day.
+- **AI:** Lower server memory use.
+- **Account:** Fixed the email-change code not being resendable.
+- **Account:** Fixed account settings not updating after a change on another device.
+
 ## 2.16.1 (2026-12-10)
 
 ### Fixed

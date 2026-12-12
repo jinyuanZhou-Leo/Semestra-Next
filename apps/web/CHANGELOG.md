@@ -1,5 +1,97 @@
 # @semestra/web
 
+## 2.17.0
+
+### Minor Changes
+
+- 1676e9f: <!-- area: canvas -->
+  <!-- improved -->
+  <!-- en -->
+  Add an assignment to the gradebook from its details.
+  <!-- zh -->
+  可以在作业详情里把作业加入成绩册。
+- 0d22368: <!-- area: tasks -->
+  <!-- improved -->
+  <!-- en -->
+  A to-do's term now follows its course and due date automatically; to-dos with no course and no due date show in every term.
+  <!-- zh -->
+  待办的学期改为按课程和截止日期自动确定；没有课程也没有截止日期的待办在每个学期都会显示。
+- 613eb83: <!-- area: calendar -->
+  <!-- improved -->
+  <!-- en -->
+  The first day of the week is now an account setting, and week numbers follow it on the web, in calendar subscriptions and in reminders. "Follow language" is gone: Chinese accounts keep Monday and others start on Sunday; if your interface language is "Follow browser", check it in Settings → Language and time.
+  <!-- zh -->
+  一周起始日改为账户设置，网页、订阅日历和提醒的周次都按它划分。去掉了“跟随语言”：中文账户仍从周一开始，其他从周日开始；界面语言是“跟随浏览器”的，请在设置 → 语言与时间里确认。
+
+### Patch Changes
+
+- baf53fc: <!-- area: courses -->
+  <!-- en -->
+  Fixed the current term not updating on a page left open past midnight.
+  <!-- zh -->
+  修复页面开着跨过午夜后当前学期不更新。
+- 4004e2f: <!-- area: account -->
+  <!-- en -->
+  Fixed the email-change code not being resendable.
+  <!-- zh -->
+  修复更换邮箱时验证码无法重新发送。
+- 53bef12: <!-- area: tasks -->
+  <!-- en -->
+  Fixed reopened assessment to-dos being checked off again, and overdue marks going stale on a page left open.
+  <!-- zh -->
+  修复考核待办重新打开后又被勾掉，以及页面开着时逾期标记不更新。
+- 1861d82: <!-- area: plugins -->
+  <!-- en -->
+  Fixed habit cards not updating when Sem checks in a day.
+  <!-- zh -->
+  修复 Sem 帮你打卡后习惯卡片不更新。
+- 043cae2: <!-- area: imports -->
+  <!-- en -->
+  Fixed a course's year-long change showing without its name in the import review.
+  <!-- zh -->
+  修复导入审核中课程“全年课”的变更不显示名称。
+- 1676e9f: <!-- area: canvas -->
+  <!-- en -->
+  Fixed to-dos worth no points not being addable to the gradebook.
+  <!-- zh -->
+  修复没有分值的待办无法加入成绩册。
+- dcf9347: <!-- area: canvas -->
+  <!-- en -->
+  Faster LMS syncing, and pages stay responsive while it runs.
+  <!-- zh -->
+  优化 LMS 同步时的速度与页面响应。
+- 44ff3eb: <!-- area: canvas -->
+  <!-- en -->
+  Fixed paper assignments with no due date showing as waiting for a grade.
+  <!-- zh -->
+  修复没有截止日的纸面作业被显示为“等待评分”。
+- 1861d82: <!-- area: general -->
+  <!-- en -->
+  Fewer repeated loads of the same data after you change something.
+  <!-- zh -->
+  优化自己改动之后的刷新：同一份数据不再重复加载。
+- 3c4adfb: <!-- area: general -->
+  <!-- en -->
+  Fixed several search boxes missing a clear button and Esc to clear.
+  <!-- zh -->
+  修复部分搜索框缺少清除按钮和 Esc 清除。
+- 1861d82: <!-- area: sem -->
+  <!-- en -->
+  Fixed Sem's memory and approval settings not updating after a change.
+  <!-- zh -->
+  修复 Sem 的记忆与审批设置修改后不更新。
+- 1861d82: <!-- area: account -->
+  <!-- en -->
+  Fixed account settings not updating after a change on another device.
+  <!-- zh -->
+  修复在其他设备修改后账户设置不更新。
+- 820c30b: <!-- area: files -->
+  <!-- en -->
+  Faster uploads of many files at once: each file shows as soon as it is in.
+  <!-- zh -->
+  优化一次上传多个文件：每个文件传完就显示在列表里。
+- @semestra/api-client@2.17.0
+
 ## 2.16.1
 
 ### Patch Changes
