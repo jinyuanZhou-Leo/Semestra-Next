@@ -63,8 +63,8 @@ def _insert(ctx: SyncCtx, upload: ImportsUpload) -> None:
 
 
 def get_upload(ctx: SyncCtx, upload_id: str) -> ImportsUpload:
-    upload = ctx.db.get(ImportsUpload, upload_id)
-    if upload is None or upload.user_id != ctx.user_id:
+    upload = ctx.get_owned(ImportsUpload, upload_id)
+    if upload is None:
         raise not_found("upload", upload_id)
     return upload
 

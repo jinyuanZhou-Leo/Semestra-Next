@@ -175,8 +175,8 @@ Refused with ai.usage_limit_reached once the month's AI cost reached the user's 
     tags=TAGS,
 )
 def run_again(ctx: SyncCtx, inp: RunRef) -> RunStarted:
-    before = ctx.db.get(AgentRoutineRun, inp.id)
-    if before is None or before.user_id != ctx.user_id:
+    before = ctx.get_owned(AgentRoutineRun, inp.id)
+    if before is None:
         raise not_found()
     row = views.get_row(ctx, before.routine_id)
     if before.trigger is None or before.status in states.OPEN:

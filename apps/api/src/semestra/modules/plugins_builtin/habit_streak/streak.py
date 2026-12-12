@@ -2,14 +2,8 @@
 
 from collections.abc import Collection
 from datetime import date, timedelta
-from typing import Literal
 
-WeekStart = Literal[1, 7]
-
-
-def week_start_of(day: date, week_start: WeekStart) -> date:
-    offset = day.weekday() if week_start == 1 else (day.weekday() + 1) % 7
-    return day - timedelta(days=offset)
+from semestra.modules.academics.rules import WeekStart, week_start_of
 
 
 def _runs(sorted_units: list[int]) -> int:

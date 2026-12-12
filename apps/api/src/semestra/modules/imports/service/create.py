@@ -84,8 +84,8 @@ def _course_term(ctx: SyncCtx, program: AcademicsProgram, course: AcademicsCours
 def _claim_uploads(ctx: SyncCtx, session_id: str, upload_ids: Sequence[str]) -> list[ImportsUpload]:
     uploads: list[ImportsUpload] = []
     for upload_id in upload_ids:
-        upload = ctx.db.get(ImportsUpload, upload_id)
-        if upload is None or upload.user_id != ctx.user_id or upload.session_id is not None:
+        upload = ctx.get_owned(ImportsUpload, upload_id)
+        if upload is None or upload.session_id is not None:
             raise not_found()
         upload.session_id = session_id
         uploads.append(upload)
