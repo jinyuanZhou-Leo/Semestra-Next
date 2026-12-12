@@ -199,9 +199,10 @@ async def test_courses_of_two_terms_each_get_the_platform_course_opening_just_be
 ):
     program_id = await api.program()
     fall, winter = await _two_terms(api, program_id)
-    # Created winter first: by creation order alone it would take the first platform course.
-    w = await api.course(program_id, winter)
+    # Fall first: with no term dates to go on, the newest platform course would take the
+    # first-created course (fall), so a broken term wiring fails one of the two orders.
     f = await api.course(program_id, fall)
+    w = await api.course(program_id, winter)
     _platform(fake, *starts)
     await _bound(api, program_id)
     by_start = {AUG: f, JAN: w}
