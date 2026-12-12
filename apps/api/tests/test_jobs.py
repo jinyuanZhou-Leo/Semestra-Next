@@ -10,7 +10,13 @@ from pydantic import BaseModel
 from sqlalchemy import event, select, text, update
 
 from semestra.core import jobs
-from semestra.core.context import SyncCtx, own_session, run_after_commit, system_ctx
+from semestra.core.context import (
+    SyncCtx,
+    own_session,
+    run_after_commit,
+    session_turn,
+    system_ctx,
+)
 from semestra.core.errors import AppError
 from semestra.core.jobs import CoreJob, JobCtx, JobRunner, enqueue, job_handler, run_periodic
 from semestra.testing import Clock, MakeUser, collect_events, direct_session
@@ -197,6 +203,24 @@ async def writes_then_beats(ctx: JobCtx, payload: Payload) -> Result:
         return sync.db.scalar(select(CoreJob.lease_expires_at).where(CoreJob.id == ctx.job_id))
 
     beat["lease"] = await ctx.run(lease)
+    return Result()
+
+
+@job_handler("test.reads_while_beating")
+async def reads_while_beating(ctx: JobCtx, payload: Payload) -> Result:
+    # As while a long `ctx.run` that does not write is under way: its thread holds the
+    # session's turn, not the write lock.
+    async with session_turn(ctx.db):
+        beat["clock"].advance(seconds=30)
+        beat["reading"].set()
+        async with asyncio.timeout(10):  # far beyond a beat; the old code never got there
+            await beat["beaten"].wait()
+
+        def lease(db: Any) -> Any:
+            return db.scalar(select(CoreJob.lease_expires_at).where(CoreJob.id == ctx.job_id))
+
+        # Read through a session of its own: the beat committed, it is not waiting in ours.
+        beat["lease"] = await own_session(ctx.state, lease)
     return Result()
 
 
@@ -872,6 +896,33 @@ async def test_the_heartbeat_renews_a_lease_while_its_job_holds_the_write_lock(
     monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
     user = await make_user()
     job_id = await start(app, user.id, "test.writes_then_beats")
+    await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)
+
+
+async def test_the_heartbeat_renews_a_lease_while_its_job_reads_for_long(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    """A job in a long `ctx.run` that does not write holds its session's turn, not the write
+    lock: the beat commits the lease on its own meanwhile. Waiting for the turn, it waited for
+    the whole call, and a call longer than the lease let another worker take the job and
+    throw away its work."""
+    beat.update(clock=clock, reading=asyncio.Event(), beaten=asyncio.Event())
+    beats = 0
+
+    async def until_next_beat() -> None:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            await beat["reading"].wait()
+        else:  # the first beat was written
+            beat["beaten"].set()
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
+    user = await make_user()
+    job_id = await start(app, user.id, "test.reads_while_beating")
     await app.state.jobs.run_until_idle()
     assert (await get(app, job_id)).status == "succeeded"
     assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)

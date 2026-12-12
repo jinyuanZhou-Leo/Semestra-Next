@@ -4,7 +4,7 @@ import time
 import pytest
 from sqlalchemy import insert, select, text, update
 
-from semestra.core.context import own_session, system_ctx
+from semestra.core.context import own_session, system_ctx, where_locked
 from semestra.core.db import WriteLockHeld
 from semestra.modules.auth.models import AuthUser
 from semestra.modules.settings.models import SettingsUiState
@@ -92,3 +92,35 @@ async def test_a_read_beside_the_tasks_own_write_lock_goes_through(app, make_use
         await ctx.run(_hold, user.id)
         assert await own_session(app.state, lambda db: read(db, user.id)) == user.id
         await ctx.commit()
+
+
+async def test_bookkeeping_written_as_its_session_begins_to_write_lands_in_that_transaction(
+    app, make_user
+):
+    """`where_locked` picks a session of its own without waiting for the session's turn, and
+    the session is noted as writing only when its call ends: a call under way may take the
+    lock while the bookkeeping writes. The bookkeeping then gives up waiting for the lock and
+    is written in the session's transaction, committed with it, instead of failing."""
+    user = await make_user()
+    threads = app.state.db_threads
+    async with system_ctx(app.state, user.id) as ctx:
+
+        def bookkeeping(db):
+            if db is not ctx.db:
+                # The session's call under way writes, and is noted as writing as it ends.
+                _hold(ctx.sync_view(), user.id)
+                threads.writing[ctx.db] = None
+                # Give up at once rather than after `busy_timeout` (this test's own database).
+                db.connection().exec_driver_sql("PRAGMA busy_timeout = 0")
+            db.execute(insert(SettingsUiState).values(user_id=user.id, key="lock.test", value=1))
+
+        await where_locked(app.state, ctx.db, bookkeeping)
+        await ctx.commit()
+
+    def saved(db):
+        locale = db.scalar(select(AuthUser.locale).where(AuthUser.id == user.id))
+        return locale, db.scalar(
+            select(SettingsUiState.value).where(SettingsUiState.user_id == user.id)
+        )
+
+    assert await own_session(app.state, saved) == ("zh-CN", 1)
