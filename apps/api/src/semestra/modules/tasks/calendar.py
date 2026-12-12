@@ -41,7 +41,7 @@ def due_source(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) 
     first = (q.range_start.astimezone(zone) - timedelta(days=1)).date()
     last = (q.range_end.astimezone(zone) + timedelta(days=1)).date()
     plan = service.plan_of(frame.terms, {c.id: c.term_ids for c in frame.courses})
-    in_term = service.in_term(plan, q.term_id)
+    in_term = service.view_condition(ctx, program.id, q.term_id, plan=plan)
     rows = service.program_rows(ctx, program.id, due_from=first, due_to=last, in_term=in_term)
     if q.include_overdue:
         # Unfinished ones due any time before; finished ones pile up, so they are not loaded.

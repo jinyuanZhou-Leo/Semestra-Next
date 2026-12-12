@@ -32,7 +32,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
-from semestra.modules.academics.models import AcademicsProgram
+from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
 from semestra.modules.academics.schemas import Course
 from semestra.modules.caldav import palette, vtodo
 from semestra.modules.caldav.models import CaldavCollection, CaldavItem
@@ -163,18 +163,30 @@ class Store:
         self.ctx = ctx
         self.program = program
         self.zone = ZoneInfo(program.timezone)
-        self._term_id: str | None = None
-        self._term_loaded = False
+
+    @cached_property
+    def _current_term(self) -> AcademicsTerm | None:
+        terms = academics.program_terms(self.ctx, self.program.id)
+        return academic_rules.current_term(terms, academics.program_today(self.ctx, self.program))
 
     def term_id(self) -> str | None:
-        if not self._term_loaded:
-            terms = academics.program_terms(self.ctx, self.program.id)
-            term = academic_rules.current_term(
-                terms, academics.program_today(self.ctx, self.program)
-            )
-            self._term_id = term.id if term else None
-            self._term_loaded = True
-        return self._term_id
+        return self._current_term.id if self._current_term else None
+
+    @cached_property
+    def _past_courses(self) -> list[str]:
+        """Courses whose terms all started before the current term: their tasks (unfinished
+        assessments of years ago) stay off the inbox and the Program-wide lists. Nothing else is
+        held back: a device writes tasks without a course or with one of the current term
+        (`_course_named`), so whatever it writes reads back (else it deletes its own copy)."""
+        current = self._current_term
+        if current is None:
+            return []
+        plan = tasks.term_plan(self.ctx, self.program.id)
+        return sorted(
+            course_id
+            for course_id, spans in plan.course_terms.items()
+            if spans and all(span.start < current.start_date for span in spans)
+        )
 
     # --- collections ----------------------------------------------------------------------
 
@@ -241,10 +253,11 @@ class Store:
             stmt = stmt.where(TasksItem.list_id.is_(None))
         else:
             stmt = stmt.where(TasksItem.list_id == collection.list_id)
-        row = self.ctx.db.get(TasksList, collection.list_id) if collection.list_id else None
-        if row is None or row.term_id is None:
-            plan = tasks.term_plan(self.ctx, self.program.id)
-            stmt = stmt.where(tasks.shown_in_term(plan, self.term_id()))
+        if collection.term_id is None and self._past_courses:
+            # The current term's own list shows all it holds, like in the app.
+            stmt = stmt.where(
+                or_(TasksItem.course_id.is_(None), TasksItem.course_id.not_in(self._past_courses))
+            )
         return stmt
 
     def _rows(self, collection: Collection) -> list[TasksItem]:

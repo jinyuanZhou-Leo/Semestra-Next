@@ -15037,11 +15037,11 @@ export type TaskCounts = {
         [key: string]: number;
     };
     /**
-     * Next Change At
+     * Next Change In
      *
-     * When the counts next change by themselves (see `TaskPage.next_change_at`)
+     * Seconds until the counts next change by themselves (see `TaskPage.next_change_in`)
      */
-    next_change_at: string;
+    next_change_in: number;
 };
 
 /**
@@ -15519,11 +15519,11 @@ export type TaskPage = {
      */
     total: number;
     /**
-     * Next Change At
+     * Next Change In
      *
-     * When what is due today and overdue next changes by itself (Program's day end, or a task due today passing its time): read the tasks again then
+     * Seconds until what is due today and overdue next changes by itself (Program's day end, or a task due today passing its time): read the tasks again then
      */
-    next_change_at: string;
+    next_change_in: number;
 };
 
 /**

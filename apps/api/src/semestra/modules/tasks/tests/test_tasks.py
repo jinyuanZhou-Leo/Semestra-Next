@@ -390,17 +390,17 @@ async def test_lists_and_counts_say_when_the_answer_next_changes_by_itself(api: 
     await api.task(pid, "afternoon", due_date="2026-01-15", due_time="14:00")
     await api.task(pid, "tomorrow", due_date="2026-01-16", due_time="08:00")
 
-    async def changes() -> tuple[str, str]:
+    async def changes() -> tuple[int, int]:
         counts = await api.call("GET", f"/programs/{pid}/task-counts")
         page = await api.call("GET", f"/programs/{pid}/tasks", params={"view": "all"})
-        return counts["next_change_at"], page["next_change_at"]
+        return counts["next_change_in"], page["next_change_in"]
 
     clock.now = datetime(2026, 1, 15, 14, 0, tzinfo=UTC)  # 09:00 in Toronto: due, not overdue
-    assert await changes() == ("2026-01-15T14:00:01Z",) * 2
-    clock.now = datetime(2026, 1, 15, 14, 30, tzinfo=UTC)  # 09:30
-    assert await changes() == ("2026-01-15T19:00:01Z",) * 2
+    assert await changes() == (1,) * 2  # 09:00:01
+    clock.now = datetime(2026, 1, 15, 14, 30, 0, 500_000, tzinfo=UTC)  # 09:30:00.5
+    assert await changes() == (16201,) * 2  # 14:00:01, rounded up
     clock.now = datetime(2026, 1, 15, 20, 0, tzinfo=UTC)  # 15:00: nothing left today
-    assert await changes() == ("2026-01-16T05:00:00Z",) * 2
+    assert await changes() == (9 * 3600,) * 2  # midnight
 
 
 async def test_term_views_include_tasks_without_a_term(api: Api):
@@ -851,6 +851,28 @@ async def test_clear_completed_in_a_term_includes_tasks_without_a_term(api: Api)
     r = await api.call("POST", f"/programs/{pid}/tasks:clear-completed", json={"term_id": winter})
     assert r == {"deleted": 2}  # what the winter view shows: its own and the term-less ones
     assert await api.titles(pid, view="completed") == ["fall"]
+
+
+async def test_clearing_a_term_leaves_another_terms_lists_alone(api: Api):
+    """Clearing the fall page deletes what it counts as completed: not the finished tasks of the
+    winter list, which belong to winter (also for one course, a full-year one)."""
+    s = await api.setup()
+    pid, fall, winter = s["program"], s["terms"]["fall"], s["terms"]["winter"]
+    year = s["courses"]["year"]
+    winter_list = await api.call(
+        "POST", f"/programs/{pid}/task-lists", json={"name": "Winter list", "term_id": winter}
+    )
+    for title, course_id in (("Errand", None), ("Problem set", year)):
+        task = await api.task(
+            pid, title, list_id=winter_list["id"], course_id=course_id, due_date="2026-02-10"
+        )
+        await api.call("POST", f"/tasks/{task['id']}:complete", json={})
+
+    for scope in ({"term_id": fall, "course_id": year}, {"term_id": fall}):
+        counts = await api.call("GET", f"/programs/{pid}/task-counts", params=scope)
+        cleared = await api.call("POST", f"/programs/{pid}/tasks:clear-completed", json=scope)
+        assert cleared["deleted"] == counts["completed"] == 0
+    assert await api.titles(pid, view="completed", term_id=winter) == ["Problem set", "Errand"]
 
 
 async def test_completed_count_in_a_term_includes_tasks_without_a_term(api: Api):

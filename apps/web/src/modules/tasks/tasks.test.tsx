@@ -71,9 +71,12 @@ let changes: string[]
 let serverLag: number
 /** Its count of overdue tasks. */
 let overdueCount: number
-/** What it says now: the first of those instants still to come by its clock. */
-const nextChangeAt = () =>
-  changes.find((at) => Date.parse(at) > Date.now() - serverLag) ?? '2099-01-01T00:00:00Z'
+/** What it says now: in how many seconds the first of those instants still to come by its clock is. */
+const nextChangeIn = () => {
+  const serverNow = Date.now() - serverLag
+  const at = changes.map((iso) => Date.parse(iso)).find((t) => t > serverNow)
+  return at === undefined ? 86_400 : Math.ceil((at - serverNow) / 1000)
+}
 
 beforeEach(() => {
   slow = false
@@ -97,7 +100,7 @@ beforeEach(() => {
       HttpResponse.json({
         today: 0,
         overdue: overdueCount,
-        next_change_at: nextChangeAt(),
+        next_change_in: nextChangeIn(),
         scheduled: 0,
         all: items.length,
         inbox: items.length,
@@ -118,7 +121,7 @@ beforeEach(() => {
         items: rows.slice(0, limit),
         next_cursor: rows.length > limit ? String(limit) : null,
         total: rows.length,
-        next_change_at: nextChangeAt(),
+        next_change_in: nextChangeIn(),
       })
     }),
     http.post(`${API}/programs/p1/tasks`, async ({ request }) => {
@@ -571,7 +574,8 @@ test('a task due today at a set time turns overdue, and is counted so, when its 
       await vi.advanceTimersByTimeAsync(4 * 60_000)
     })
     expect(log.queries.length).toBe(reads)
-    // ...and the page asks once it has passed, getting the backend's answer.
+    // ...and the page asks on the clock's next tick (every 30 s) once it has passed, getting
+    // the backend's answer.
     items = [
       task({
         id: 't1',
@@ -582,7 +586,7 @@ test('a task due today at a set time turns overdue, and is counted so, when its 
       }),
     ]
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(61_000)
+      await vi.advanceTimersByTimeAsync(91_000)
     })
     await waitFor(() =>
       expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull(),
@@ -593,12 +597,13 @@ test('a task due today at a set time turns overdue, and is counted so, when its 
   }
 })
 
-test('a clock ahead of the server is not read in a loop: the tasks are asked for again a moment later', async () => {
-  fakeClock('2026-01-12T18:59:50Z')
+test('a clock ahead of the server reads the tasks once, when the server says they changed, not in a loop', async () => {
+  // The page's clock is 2 minutes ahead: 13:59:50 in Toronto by the server's.
+  fakeClock('2026-01-12T19:01:50Z')
   try {
     items = [task({ id: 't1', title: 'Hand in', due_date: '2026-01-12', due_time: '14:00:00' })]
     changes = ['2026-01-12T19:00:01Z', '2026-01-13T05:00:00Z']
-    serverLag = 5000 // The page's clock is 5 s ahead.
+    serverLag = 120_000
     renderWithRouter(
       <>
         <DueWatch programId="p1" />
@@ -608,18 +613,6 @@ test('a clock ahead of the server is not read in a loop: the tasks are asked for
     const title = await screen.findByText('Hand in')
     const reads = () => log.queries.length
     const first = reads()
-
-    // Its time has passed by the page's clock; the server's has not: it says the same again.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(11_500)
-    })
-    await waitFor(() => expect(reads()).toBe(first + 1))
-    expect(title.closest('li')!.querySelector('.text-destructive')).toBeNull()
-    // It does not ask again at once, but a few seconds later, and gets the answer.
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000)
-    })
-    expect(reads()).toBe(first + 1)
     items = [
       task({
         id: 't1',
@@ -629,13 +622,48 @@ test('a clock ahead of the server is not read in a loop: the tasks are asked for
         overdue: true,
       }),
     ]
+
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(3000)
+      await vi.advanceTimersByTimeAsync(3 * 60_000)
     })
     await waitFor(() =>
       expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull(),
     )
-    expect(reads()).toBe(first + 2)
+    expect(reads()).toBe(first + 1)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('after the computer slept past the change, the next tick of the clock reads the tasks once', async () => {
+  // 20:00 on 12 January in Toronto: the day ends in 4 hours.
+  fakeClock('2026-01-13T01:00:00Z')
+  try {
+    items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-12' })]
+    changes = ['2026-01-13T05:00:00Z', '2026-01-14T05:00:00Z']
+    renderWithRouter(
+      <>
+        <DueWatch programId="p1" />
+        <TodayCard {...ONE_CARD} />
+      </>,
+    )
+    const title = await screen.findByText('Pay fees')
+    const reads = () => log.queries.length
+    const first = reads()
+    items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-12', overdue: true })]
+
+    // Asleep overnight: the clock moves on, no timer runs.
+    vi.setSystemTime(Date.parse('2026-01-13T12:00:00Z'))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000)
+    })
+    await waitFor(() =>
+      expect(title.closest('li')!.querySelector('.text-destructive')).not.toBeNull(),
+    )
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(reads()).toBe(first + 1)
   } finally {
     vi.useRealTimers()
   }
@@ -661,7 +689,7 @@ test('a board with only the counter card reads the counts again when a task goes
     expect(screen.queryByText(/overdue/i)).toBeNull()
     overdueCount = 1
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(12_000)
+      await vi.advanceTimersByTimeAsync(30_000)
     })
     expect(await screen.findByText(/1 overdue/i)).toBeTruthy()
   } finally {
