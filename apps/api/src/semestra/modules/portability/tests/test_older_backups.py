@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, date, datetime, time
 from pathlib import Path
 
+import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -64,7 +65,8 @@ async def test_a_1_15_backup_restores(
     assert done["report"]["skipped"] == {}
 
     with direct_session(app) as db:
-        # The week start followed the browser's language (0): Sunday, as feeds used (0114).
+        # The week start followed the language (0), the browser's: the account's language
+        # (English) gave Sunday (0114).
         prefs = db.get(SettingsPreferences, user.id)
         assert prefs is not None
         assert (prefs.week_start, prefs.theme) == (7, "dark")
@@ -188,3 +190,65 @@ async def test_a_1_15_backup_restores(
         modules = json.loads(z.read("manifest.json"))["modules"]
     current = {a.module: a.schema_version for a in registry.adapters()}
     assert modules == {m: current[m] for m in modules}
+
+
+@pytest.mark.parametrize(("account", "week_start"), [("zh-CN", 1), (None, 7)])
+async def test_a_week_start_that_followed_the_browser_is_the_accounts_language(
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: LoginAs,
+    run_jobs: RunJobs,
+    account: str | None,
+    week_start: int,
+) -> None:
+    """A backup made before migration 0114 whose week start followed the language, and the
+    language the browser's, gets the week start of the account's language, as the migration
+    gives it (M11 §2): a backup holds no account, so it is the language of the account it is
+    restored into, the one that account's own row would be read by."""
+    user = await make_user(locale=account)
+    await login_as(client, user)
+    manifest = {
+        "format": "semestra-backup",
+        "version": 1,
+        "exported_at": "2026-12-10T00:00:00Z",
+        "app_version": "2.16.1",
+        "db_revision": "0112",
+        "modules": {"settings": 2},
+        "include_files": False,
+        "counts": {"settings.preferences": 1},
+    }
+    preferences = {
+        "locale": None,
+        "theme": "dark",
+        "accent": "blue",
+        "time_format": "auto",
+        "week_start": 0,
+        "reduce_motion": "system",
+        "start_page": "today",
+        "keep_course_tab": True,
+        "active_program_id": None,
+        "updated_at": "2026-12-01T00:00:00+00:00",
+    }
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as z:
+        z.writestr("manifest.json", json.dumps(manifest))
+        z.writestr(
+            "data/settings.json",
+            json.dumps(
+                {"schema_version": 2, "preferences": [preferences], "ui_state": [], "values": []}
+            ),
+        )
+    uploaded = await client.post(
+        "/me/imports", files={"file": ("backup.zip", out.getvalue(), "application/zip")}
+    )
+    assert uploaded.status_code == 200, uploaded.text
+    started = await client.post(
+        f"/me/imports/{uploaded.json()['id']}:start",
+        json={"mode": "merge", "include_preferences": True},
+    )
+    assert started.status_code == 200, started.text
+    await run_jobs()
+    done = (await client.get(f"/me/imports/{uploaded.json()['id']}")).json()
+    assert done["status"] == "imported", done
+    got = (await client.get("/me/preferences")).json()
+    assert (got["week_start"], got["theme"]) == (week_start, "dark")

@@ -44,6 +44,13 @@ def on_terms_removing(ctx: SyncCtx, event: Event) -> None:
 _TERM_CALENDAR_FIELDS = {"start_date", "end_date", "breaks", "count_break_weeks"}
 
 
+@events.subscribe("academics.term.created")
+def on_term_created(ctx: SyncCtx, event: Event) -> None:
+    # To-dos without a course due in its dates now belong to it (M05 §3): the term calendars'
+    # `tasks.due` items change.
+    events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
+
+
 @events.subscribe("academics.term.updated")
 def on_term_updated(ctx: SyncCtx, event: Event) -> None:
     if _TERM_CALENDAR_FIELDS & set(event.data.get("fields") or []):

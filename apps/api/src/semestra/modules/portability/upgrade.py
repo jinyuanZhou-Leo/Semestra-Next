@@ -52,6 +52,7 @@ class _Before:
     payloads: Mapping[str, dict[str, Any] | None]
     now: datetime
     preferences: bool
+    account_locale: str | None
 
     def payload(self, module: str) -> dict[str, Any] | None:
         return self.payloads.get(module)
@@ -67,6 +68,7 @@ class Payloads:
         manifest: Manifest,
         now: datetime,
         *,
+        account_locale: str | None,
         preferences: bool = True,
     ) -> None:
         self._read = read
@@ -74,6 +76,7 @@ class Payloads:
         self._revision = int(revision_of(manifest))
         self.now = now
         self.preferences = preferences
+        self.account_locale = account_locale
         self._done: dict[str, dict[str, Any] | None] = {}
         self._converting: set[str] = set()
         self._current: dict[str, dict[str, Any] | None] | None = None
@@ -92,7 +95,7 @@ class Payloads:
         for revision, steps in sorted(reshapes().items()):
             if int(revision) <= self._revision:
                 continue
-            before = _Before(dict(current), self.now, self.preferences)
+            before = _Before(dict(current), self.now, self.preferences, self.account_locale)
             for module, step in steps.items():
                 if (data := before.payload(module)) is not None:
                     current[module] = step(data, before)
@@ -129,6 +132,7 @@ class _Upgrading:
         self._payloads = payloads
         self.now = payloads.now
         self.preferences = payloads.preferences
+        self.account_locale = payloads.account_locale
 
     def payload(self, module: str) -> dict[str, Any] | None:
         return self._payloads._upgraded(module)  # pyright: ignore[reportPrivateUsage]

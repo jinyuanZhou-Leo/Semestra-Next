@@ -16,7 +16,7 @@ from typing import Any
 import structlog
 from pydantic import BaseModel
 
-from semestra.core.capability import Capability, registry
+from semestra.core.capability import HTTP_ONLY_KEY, Capability, registry
 from semestra.core.context import Ctx
 from semestra.core.errors import AppError
 from semestra.core.labels import lookup
@@ -349,8 +349,8 @@ def shown_fields(cap: Capability) -> set[str]:
             walk(own["items"], nested, seen)
         props: dict[str, Any] = own.get("properties") or {}
         for key, inner in props.items():
-            if key in _BOOKKEEPING:
-                continue
+            if key in _BOOKKEEPING or inner.get(HTTP_ONLY_KEY):
+                continue  # an app-only argument is not offered to the assistant
             if key in _CATALOG:
                 found.add(_CATALOG[key])
             elif key.endswith("_ref") or (nested and key.endswith("_id")):

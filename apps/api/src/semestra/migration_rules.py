@@ -7,14 +7,14 @@ Each rule is named for its migration (`synced_name_0061`) and is frozen with it:
 do tomorrow what it did when it was written, so a rule depends on the standard library only, never
 on the application's code, and it changes only to mend what the migration and the backup step got
 wrong alike. A later change of the same rule is a new function for the new migration.
-`tests/test_migration_rules.py` (in `modules/lms`) checks that each migration and `older_backups`
-call the rule named for it, and that nothing here imports the application.
+`tests/test_migration_rules.py` checks that each migration and one of its reshape steps call the
+rule named for it, and that nothing here imports the application.
 """
 
 import hashlib
 import json
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Literal
 
@@ -187,3 +187,125 @@ def claimed_refs_0094(rows: Iterable[tuple[str, Any, Any, bool, str]]) -> dict[s
             new = f"lms:{course}:assignment:{m['id']}"
             wanted.setdefault((scope, new), []).append((bool(followed), id_))
     return {max(found)[1]: ref for (_, ref), found in wanted.items()}
+
+
+# --- 0114: the first day of the week is stored on the account ----------------------------------
+
+
+def week_start_0114(locale: str | None, account_locale: str | None) -> int:
+    """The week start (1 Monday, 7 Sunday) of a preference that followed the language, as 2.16.1
+    read it: by the preference's language, else (it followed the browser) by the account's
+    (`auth_users.locale`, the language last chosen; empty once "follow the browser" was chosen),
+    which feeds and reminders used. Monday for Chinese, else Sunday. An account that chose "follow
+    the browser" has neither, so it gets Sunday (the browser's language is not in the database)."""
+    language = locale or account_locale
+    return 1 if language is not None and language.startswith("zh") else 7
+
+
+# --- 0115: every Program has its scale and built-in class types, every course its grading row --
+
+# The default preset (uoft_4_0) and the built-in categories and class types, as of 0115.
+_BANDS_0115 = (
+    (90, 100, 4.0, "A+"),
+    (85, 89, 4.0, "A"),
+    (80, 84, 3.7, "A-"),
+    (77, 79, 3.3, "B+"),
+    (73, 76, 3.0, "B"),
+    (70, 72, 2.7, "B-"),
+    (67, 69, 2.3, "C+"),
+    (63, 66, 2.0, "C"),
+    (60, 62, 1.7, "C-"),
+    (57, 59, 1.3, "D+"),
+    (53, 56, 1.0, "D"),
+    (50, 52, 0.7, "D-"),
+    (0, 49, 0.0, "F"),
+)
+_CATEGORIES_0115 = (
+    ("quiz", "Quiz", "subject-8"),
+    ("exam", "Exam", "subject-3"),
+    ("assignment", "Assignment", "subject-5"),
+    ("project", "Project", "subject-9"),
+    ("lab", "Lab", "subject-7"),
+    ("presentation", "Presentation", "subject-11"),
+    ("participation", "Participation", "subject-12"),
+)
+_TYPES_0115 = (
+    ("LEC", "Lecture", "presentation"),
+    ("PRA", "Practical", "flask-conical"),
+    ("TUT", "Tutorial", "users"),
+    ("OH", "Office hours", "door-open"),
+)
+
+
+def default_scale_0115() -> dict[str, Any]:
+    """The columns of the scale a Program without one gets: the default preset (the preset
+    picked when the Program was made is not known any more)."""
+    return {
+        "bands": [
+            {"min": lo, "max": hi, "points": points, "letter": letter}
+            for lo, hi, points, letter in _BANDS_0115
+        ],
+        "max_points": 4.0,
+        "year_course_attribution": "end_term",
+        "default_forecast_model": "auto",
+        "default_categories": [
+            {"key": key, "name": name, "color": color} for key, name, color in _CATEGORIES_0115
+        ],
+        "hide_grades": False,
+        "round_before_lookup": True,
+    }
+
+
+def course_grading_0115(
+    scale: Mapping[str, Any], taken: Collection[object]
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """What a course without its grading row gets from its Program's scale: the row's columns,
+    and its categories (`key`, `name`, `color`, `position`, `archived`) from the scale's
+    templates, leaving out a template whose key a category the user made since has (`taken`)."""
+    result = {
+        "basis": "percentage",
+        "forecast_model": scale.get("default_forecast_model") or "auto",
+    }
+    categories = [
+        {
+            "key": template["key"],
+            "name": template["name"],
+            "color": template["color"],
+            "position": position,
+            "archived": False,
+        }
+        for position, template in enumerate(scale.get("default_categories") or [])
+        if isinstance(template, dict) and template.get("key") not in taken
+    ]
+    return result, categories
+
+
+def missing_types_0115(
+    types: Iterable[tuple[str, str, int]], programs: Iterable[str]
+) -> list[dict[str, Any]]:
+    """The built-in class types each of `programs` lacks (by code), after its own types
+    (`types`: program, code, position of each there is), in order: each `program_id`, `code`,
+    `name`, `color`, `icon`, `builtin` and `position`."""
+    codes: dict[str, set[str]] = {}
+    last: dict[str, int] = {}
+    for program_id, code, position in types:
+        codes.setdefault(program_id, set()).add(code)
+        last[program_id] = max(last.get(program_id, -1), position)
+    missing: list[dict[str, Any]] = []
+    for program_id in programs:
+        for code, name, icon in _TYPES_0115:
+            if code in codes.get(program_id, set()):
+                continue
+            last[program_id] = last.get(program_id, -1) + 1
+            missing.append(
+                {
+                    "program_id": program_id,
+                    "code": code,
+                    "name": name,
+                    "color": None,
+                    "icon": icon,
+                    "builtin": True,
+                    "position": last[program_id],
+                }
+            )
+    return missing

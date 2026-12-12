@@ -14,10 +14,12 @@ What time and a lost turn make of a row is shown (`shown_status`), never written
 a card pending longer than `TTL` has expired, and a call still `called` or `executing` while no
 turn of its conversation runs was interrupted (the turn was stopped before it ran, or the server
 stopped) and shows as failed with `agent.interrupted`. A decision on an expired card is refused;
-the next message or Continue records the interruption (`decisions.close_calls`).
+the next message or Continue records the interruption (`decisions.close_calls`; for a card the
+conversation had moved past, `decisions.close_late_cards`, which also tells the model).
 """
 
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -26,7 +28,7 @@ from sqlalchemy import select, update
 
 from semestra.core.capability import Capability, registry
 from semestra.core.context import AnyCtx, SyncCtx
-from semestra.core.errors import AppError
+from semestra.core.errors import AppError, agent_hints
 from semestra.modules.agent import history, shown, tools
 from semestra.modules.agent.models import AgentCall, AgentMessage
 from semestra.modules.agent.outcome import (
@@ -36,6 +38,7 @@ from semestra.modules.agent.outcome import (
     SKIPPED,
     Outcome,
     citations,
+    error,
 )
 from semestra.modules.agent.schemas import AgentCallOut, ShownStatus
 
@@ -54,6 +57,19 @@ INTERRUPTED = "agent.interrupted"
 
 PENDING = "Waiting for the user's decision on the confirmation card; not executed yet."
 EXPIRED = "The confirmation card expired without a decision; the action was not executed."
+MAY_HAVE_RUN = "may have run: it was cut off before its outcome was stored"
+LOST = (
+    "This call ran and succeeded, but its result was lost before it reached you. Any change it "
+    "made is saved, so do not repeat it; read the data again if you need the details."
+)
+
+agent_hints(
+    {
+        INTERRUPTED: "This call was cut off before its outcome was stored, so it may have run. If "
+        "it changes data, read that data first to see whether the change took effect before "
+        "making it again.",
+    }
+)
 
 
 def move(ctx: SyncCtx, row: AgentCall, to: CallStatus, **values: Any) -> bool:
@@ -123,37 +139,52 @@ def shown_status(row: AgentCall, now: datetime, generating: bool) -> tuple[Shown
     return row.status, row.error_code  # pyright: ignore[reportReturnType]
 
 
+def unknown(row: AgentCall) -> bool:
+    """Whether the call may have run without its outcome being stored: it is still open (running,
+    or cut off) or was recorded as interrupted (`interrupt`)."""
+    return row.status in OPEN or (row.status == "failed" and row.error_code == INTERRUPTED)
+
+
 def touched_data(row: AgentCall) -> bool:
-    """Whether the call changed, or may have changed, the user's data: a card that ran (a failed
-    write may have done part of it), a write that went through, or a write without an outcome
-    (the stream was cut while it may have run)."""
-    if row.capability == tools.ASK_USER:
+    """Whether the call changed the user's data (a write that went through: `changed`, even if
+    its capability was renamed since), or may have: a write without an outcome (`unknown`), card
+    or not. A write that failed was rolled back (`outcome.invoke`), and a question changes
+    nothing."""
+    if row.changed:
+        return True
+    if not unknown(row) or row.capability == tools.ASK_USER:
         return False
-    if row.card:
-        return row.status in ("executed", "failed")
     cap = capability(row.capability)
-    if cap is None or cap.effect == "read":
-        return False
-    return row.changed or row.status in OPEN
+    return cap is not None and cap.effect != "read"
 
 
 def applied(row: AgentCall) -> str | None:
-    """A change that went through, as `capability(args)` (what an edited message notes)."""
-    if not row.changed:
+    """A change that went through or may have (`touched_data`), as `capability(args)`: what an
+    edited message notes."""
+    if not touched_data(row):
         return None
-    return f"{row.capability}({tools.summarize_args(row.args or {})})"
+    done = f"{row.capability}({tools.summarize_args(row.args or {})})"
+    return done if row.changed else f"{done} ({MAY_HAVE_RUN})"
 
 
 def outcome(row: AgentCall, now: datetime) -> Outcome:
-    """What a card gave, as the tool's result the model gets."""
+    """What the call gave, as the tool's result the model gets when the history has none: a
+    card's stored outcome (`decided`). A call that ran at once hands its result to the model in
+    the next request, which keeps it (`store.Store.sync`); the row only says how it ended, so when
+    the turn was cut off in between, the model hears that it ran (`LOST`). A call without an
+    outcome (`unknown`) is `agent.interrupted`, whose hint says it may have run."""
     shown_ = row.display or {}
+    if unknown(row):
+        return replace(error(INTERRUPTED), display=shown_)
     status = "expired" if expired(row, now) else row.status
+    if status == "executed" and not row.card:
+        return Outcome(True, {"note": LOST}, display=shown_)
     if status == "executed":
         return Outcome(True, row.result, citations=citations(row.result), display=shown_)
     if status == "failed":
-        code = row.error_code or INTERRUPTED
-        payload = row.result if row.result is not None else {"error": {"code": code, "params": {}}}
-        return Outcome(False, payload, code, display=shown_)
+        if row.result is None:
+            return replace(error(row.error_code or INTERRUPTED), display=shown_)
+        return Outcome(False, row.result, row.error_code, display=shown_)
     if status == "rejected":
         message = (row.result or {}).get("message") if isinstance(row.result, dict) else None
         default = SKIPPED if row.capability == tools.ASK_USER else REJECTED
@@ -287,12 +318,21 @@ def interrupt(ctx: SyncCtx, row: AgentCall) -> None:
 
 
 def finish(ctx: SyncCtx, row: AgentCall, part: ToolReturnPart) -> bool:
-    """Stores the result a call that ran at once got; False when the row already has one (a
-    decided card being resumed, a result stored as it arrived)."""
-    if row.status != "called":
-        return False
+    """Stores what the result the model got tells (`result_fields`), whatever the row's status:
+    the outcome of a call that ran at once, which ends it; and the uncut text when the model got
+    it cut, which `read_tool_result` reads on in, a decided card's too (its outcome was stored by
+    `decided`, but the cut is made only as the run hands it to the model). True when the call
+    ended here; False when the row already had its outcome (a decided card being resumed, a
+    result stored as it arrived)."""
     fields = result_fields(part)
-    to: CallStatus = "failed" if fields.pop("failed") else "executed"
+    failed = fields.pop("failed")
+    if row.status != "called":
+        if fields["full"] is not None and row.full is None:
+            ctx.db.execute(
+                update(AgentCall).where(AgentCall.id == row.id).values(full=fields["full"])
+            )
+        return False
+    to: CallStatus = "failed" if failed else "executed"
     return move(ctx, row, to, executed_at=ctx.now, **fields)
 
 

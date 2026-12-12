@@ -1,9 +1,10 @@
 """Lists and tasks (M05). Capabilities, subscribers and the auto-task sync call into here."""
 
+import math
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import date, datetime, time
-from typing import Any, cast
+from typing import Any, Literal, cast
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import (
@@ -35,6 +36,7 @@ from semestra.modules.tasks import rules
 from semestra.modules.tasks.models import TasksItem, TasksList
 from semestra.modules.tasks.schemas import (
     Repeat,
+    SavedTask,
     Task,
     TaskCandidate,
     TaskCandidates,
@@ -57,7 +59,9 @@ from semestra.modules.tasks.schemas import (
     TaskQueryInput,
     TaskRef,
     TaskSkipped,
+    TaskTerm,
     TaskUpdateInput,
+    TaskViewing,
     View,
 )
 from semestra.modules.tasks.settings import TasksSettings
@@ -136,8 +140,10 @@ def _now_local(ctx: SyncCtx, program: AcademicsProgram) -> datetime:
     return ctx.now.astimezone(ZoneInfo(program.timezone))
 
 
-def next_change_at(ctx: SyncCtx, program: AcademicsProgram, now_local: datetime) -> datetime:
-    """When the overdue answer of the Program's tasks next changes by itself (`TaskPage`)."""
+def next_change_in(ctx: SyncCtx, program: AcademicsProgram, now_local: datetime) -> int:
+    """In how many seconds (rounded up) the overdue answer of the Program's tasks next changes
+    by itself (`TaskPage`). A span from now, not an instant: the page measures it with its own
+    clock from when the answer came, so a browser clock off the server's does not matter."""
     earliest = ctx.db.scalar(
         select(func.min(TasksItem.due_time)).where(
             TasksItem.user_id == ctx.user_id,
@@ -147,7 +153,7 @@ def next_change_at(ctx: SyncCtx, program: AcademicsProgram, now_local: datetime)
             TasksItem.due_time >= now_local.time().replace(tzinfo=None),
         )
     )
-    return rules.next_overdue_change(now_local, earliest)
+    return math.ceil((rules.next_overdue_change(now_local, earliest) - ctx.now).total_seconds())
 
 
 def repeat_out(text: str | None) -> Repeat | None:
@@ -973,8 +979,7 @@ def _completed_rows(ctx: SyncCtx, inp: TaskClearInput) -> list[TasksItem]:
         ctx,
         inp.program_id,
         course_id=inp.course_id,
-        list_id=inp.list_id,
-        in_term=_listed_in_term(ctx, term_condition(ctx, inp.program_id, inp.term_id)),
+        in_view=view_condition(ctx, inp.program_id, inp.term_id, list_id=inp.list_id),
     ).where(TasksItem.completed_at.is_not(None), TasksItem.assessment_id.is_(None))
     return list(ctx.db.scalars(stmt.order_by(TasksItem.completed_at.desc())))
 
@@ -1004,25 +1009,59 @@ def shown_in_term(plan: rules.TermPlan, term_id: str | None) -> Any:
     return _in_term(plan.scope(term_id))
 
 
-def in_term(plan: rules.TermPlan, term_id: str | None) -> Any:
-    """The term filter of a view: `shown_in_term`, or None (no filter) without a term."""
-    return None if term_id is None else shown_in_term(plan, term_id)
+def view_condition(
+    ctx: SyncCtx,
+    program_id: str,
+    term_id: str | None,
+    *,
+    list_id: str | Literal["each"] | None = None,
+    plan: rules.TermPlan | None = None,
+) -> Any:
+    """The filter of a page's view by term and list (M05 §5.1), the one rule its rows, its
+    counts, "clear completed" and the "left this page" answer (`left_for`) share; None (no
+    filter) without either. A term's view shows the tasks `shown_in_term`. A list's view
+    (`list_id`; `"each"` is every list as its own view, for counts grouped by list) also shows
+    every task of the term's own lists, also one that belongs to another term (a full-year
+    course's, due in the next term), since it was filed there; a Program-wide list still shows
+    only the term's tasks."""
+    of_list = None if list_id in (None, "each") else TasksItem.list_id == list_id
+    if term_id is None:
+        return of_list
+    shown = shown_in_term(plan or term_plan(ctx, program_id), term_id)
+    if list_id is None:
+        return shown
+    own = select(TasksList.id).where(TasksList.user_id == ctx.user_id, TasksList.term_id == term_id)
+    in_term = or_(shown, TasksItem.list_id.in_(own))
+    return in_term if of_list is None else and_(of_list, in_term)
 
 
-def term_condition(ctx: SyncCtx, program_id: str, term_id: str | None) -> Any:
-    return None if term_id is None else in_term(term_plan(ctx, program_id), term_id)
+def page_shows(
+    ctx: SyncCtx, task_id: str, viewing: TaskViewing, plan: rules.TermPlan | None = None
+) -> bool:
+    """Whether the term page `viewing` shows the task, by its term and open list (not by the
+    list's other filters, such as Today or Flagged): `view_condition`."""
+    row = get_item_row(ctx, task_id)
+    shown = view_condition(ctx, row.program_id, viewing.term_id, list_id=viewing.list_id, plan=plan)
+    return ctx.db.scalar(select(TasksItem.id).where(TasksItem.id == row.id, shown)) is not None
 
 
-def _listed_in_term(ctx: SyncCtx, in_term: Any) -> Any:
-    """What a term's page shows of its lists: the term's tasks (`in_term`), and every task of a
-    term's own list, also one that belongs to another term (a full-year course's, due in the
-    next term), since it was filed there. The list views and their counts both use this."""
-    if in_term is None:
-        return None
-    own = select(TasksList.id).where(
-        TasksList.user_id == ctx.user_id, TasksList.term_id.is_not(None)
-    )
-    return or_(in_term, TasksItem.list_id.in_(own))
+def saved(ctx: SyncCtx, task: Task, viewing: TaskViewing | None) -> SavedTask:
+    """A task just created on, or edited while shown on, the term page `viewing`, with
+    `left_for` (M05 §10): the term it now belongs to when that page no longer shows it because
+    its term changed (`TermPlan.of`; the term's own list open on the page still shows it)."""
+    out = SavedTask.model_validate({**task.model_dump(), "left_for": None})
+    if viewing is None:
+        return out
+    terms = academics.program_terms(ctx, task.program_id)
+    if all(t.id != viewing.term_id for t in terms):
+        return out
+    plan = plan_of(terms, academics.program_links(ctx, task.program_id))
+    belongs = plan.of(task.course_id, task.due_date)
+    if not belongs or viewing.term_id in belongs or page_shows(ctx, task.id, viewing, plan):
+        return out
+    term = next(t for t in terms if t.id == belongs[0])
+    out.left_for = TaskTerm(id=term.id, name=term.name)
+    return out
 
 
 def program_rows(
@@ -1030,25 +1069,15 @@ def program_rows(
     program_id: str,
     *,
     term_id: str | None = None,
-    course_id: str | None = None,
-    list_id: str | None = None,
     open_only: bool = False,
     due_from: date | None = None,
     due_to: date | None = None,
-    in_term: Any = None,
+    in_view: Any = None,
 ) -> list[TasksItem]:
     """Tasks of the Program. `open_only` leaves out completed ones and `due_from`/`due_to` the
     ones due outside those days (or not due at all): completed tasks pile up over the years, so
     readers that do not need them should not load them."""
-    stmt = _program_query(
-        select(TasksItem),
-        ctx,
-        program_id,
-        term_id=term_id,
-        course_id=course_id,
-        list_id=list_id,
-        in_term=in_term,
-    )
+    stmt = _program_query(select(TasksItem), ctx, program_id, term_id=term_id, in_view=in_view)
     if open_only:
         stmt = stmt.where(TasksItem.completed_at.is_(None))
     return list(ctx.db.scalars(_due_range(stmt, due_from, due_to)))
@@ -1069,19 +1098,17 @@ def _program_query[S: Select[Any]](
     *,
     term_id: str | None = None,
     course_id: str | None = None,
-    list_id: str | None = None,
-    in_term: Any = None,
+    in_view: Any = None,
 ) -> S:
-    """`in_term` is `term_condition` made once by a caller that runs several queries."""
+    """`in_view` is `view_condition`, made by a caller with a list or that runs several
+    queries; otherwise it is made here for `term_id`."""
     stmt = stmt.where(TasksItem.user_id == ctx.user_id, TasksItem.program_id == program_id)
-    if in_term is None:
-        in_term = term_condition(ctx, program_id, term_id)
-    if in_term is not None:
-        stmt = stmt.where(in_term)
+    if in_view is None:
+        in_view = view_condition(ctx, program_id, term_id)
+    if in_view is not None:
+        stmt = stmt.where(in_view)
     if course_id is not None:
         stmt = stmt.where(TasksItem.course_id == course_id)
-    if list_id is not None:
-        stmt = stmt.where(TasksItem.list_id == list_id)
     return stmt
 
 
@@ -1145,14 +1172,12 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
     normalized in Python) read every matching row."""
     program = academics.get_program_row(ctx, inp.program_id)
     now_local = _now_local(ctx, program)
-    in_term = term_condition(ctx, program.id, inp.term_id)
     stmt = _program_query(
         select(TasksItem),
         ctx,
         program.id,
         course_id=inp.course_id,
-        list_id=inp.list_id,
-        in_term=in_term if inp.list_id is None else _listed_in_term(ctx, in_term),
+        in_view=view_condition(ctx, program.id, inp.term_id, list_id=inp.list_id),
     )
     if inp.view != "completed":
         stmt = stmt.where(
@@ -1188,7 +1213,7 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
         items=[task_out(r, now_local) for r in page],
         next_cursor=str(offset + inp.limit) if more else None,
         total=total,
-        next_change_at=next_change_at(ctx, program, now_local),
+        next_change_in=next_change_in(ctx, program, now_local),
     )
 
 
@@ -1249,19 +1274,22 @@ def counts(
         n(open_, TasksItem.flagged),
         n(TasksItem.completed_at.is_not(None)),
     )
-    in_term = term_condition(ctx, program.id, term_id)
-    stmt = _program_query(columns, ctx, program.id, course_id=course_id, in_term=in_term)
+    plan = term_plan(ctx, program.id) if term_id is not None else None
+    in_term = view_condition(ctx, program.id, term_id, plan=plan)
+    stmt = _program_query(columns, ctx, program.id, course_id=course_id, in_view=in_term)
     totals = tuple((ctx.db.execute(stmt)).one())
 
     def per(column: Any, shown: Any) -> dict[str, int]:
         grouped: Any = select(column, func.count())
-        stmt: Any = _program_query(grouped, ctx, program.id, course_id=course_id, in_term=shown)
+        stmt: Any = _program_query(grouped, ctx, program.id, course_id=course_id, in_view=shown)
         stmt = stmt.where(open_, column.is_not(None)).group_by(column)
         result: Any = ctx.db.execute(stmt)
         return dict(result.all())
 
-    # Each list counts what its view shows (`_listed_in_term`).
-    lists = per(TasksItem.list_id, _listed_in_term(ctx, in_term))
+    # Each list counts what its view shows.
+    lists = per(
+        TasksItem.list_id, view_condition(ctx, program.id, term_id, list_id="each", plan=plan)
+    )
     courses = per(TasksItem.course_id, in_term)
     today_n, overdue_n, scheduled_n, all_n, inbox_n, flagged_n, completed_n = totals
     return TaskCounts(
@@ -1274,7 +1302,7 @@ def counts(
         completed=completed_n,
         lists=lists,
         courses=courses,
-        next_change_at=next_change_at(ctx, program, now_local),
+        next_change_in=next_change_in(ctx, program, now_local),
     )
 
 

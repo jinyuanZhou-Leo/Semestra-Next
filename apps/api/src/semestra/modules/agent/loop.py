@@ -77,7 +77,7 @@ from semestra.modules.agent import (
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
 from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
-from semestra.modules.agent.decisions import close_calls, edited
+from semestra.modules.agent.decisions import close_calls, close_late_cards, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
     AgentAttachment,
@@ -517,11 +517,17 @@ def _history_rows(
     ctx: SyncCtx, session: AgentSession, *, with_calls: bool
 ) -> tuple[list[AgentMessage], dict[str, AgentCall], WorkContext, list[AgentAttachment]]:
     """What the model's history is made from: the rows, the last response's calls by call id
-    (when asked), the work context and the conversation's attachments."""
+    (when asked: for a turn, which first closes the cards cut off after the conversation moved
+    past them, `close_late_cards`), the work context and the conversation's attachments. The
+    rows and calls are read once, here."""
     rows = service.messages(ctx, session.id)
-    last = calls.of_message(calls.of_session(ctx, session.id), calls.last_response(rows))
+    last: dict[str, AgentCall] = {}
+    if with_calls:
+        session_calls = calls.of_session(ctx, session.id)
+        rows += close_late_cards(ctx, session, rows, session_calls)
+        last = calls.of_message(session_calls, calls.last_response(rows))
     work = work_context(ctx, ctx.scope)
-    return rows, last if with_calls else {}, work, service.attachments(ctx, session.id)
+    return rows, last, work, service.attachments(ctx, session.id)
 
 
 async def _messages(

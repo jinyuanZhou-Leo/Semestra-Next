@@ -454,6 +454,34 @@ async def test_repeats_both_ways(
     ]
 
 
+async def test_a_reminder_due_next_term_stays_on_the_device(
+    app: FastAPI,
+    client: AsyncClient,
+    user: UserHandle,
+    login_as: LoginAs,
+    clock: Clock,
+    caldav_on: None,
+):
+    """In December a reminder due in January (next term, no course) is written to the inbox:
+    it reads back, so the device keeps it (M05 §11)."""
+    s = await setup(client)
+    pid = s["program"]
+    await call(
+        client,
+        "POST",
+        f"/programs/{pid}/terms",
+        json={"name": "Fall 2025", "start_date": "2025-09-02", "end_date": "2025-12-20"},
+    )
+    clock.now = datetime(2025, 12, 10, 17, 0, tzinfo=UTC)
+    await login_as(client, user)
+    device = await connect(app, client, pid)
+    inbox = (await device.lists())["Inbox"]["href"]
+    body = vtodo("RENT-1", "Pay rent", "DUE;VALUE=DATE:20260110")
+    r = await device.request("PUT", f"{inbox}RENT-1.ics", body, **{"If-None-Match": "*"})
+    assert r.status_code == 201
+    assert set(await device.todos(inbox)) == {"Pay rent"}
+
+
 async def test_semestra_tasks_edited_on_the_device(
     app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
 ):

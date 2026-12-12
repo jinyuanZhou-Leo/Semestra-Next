@@ -21,6 +21,7 @@ import anyio
 import anyio.to_thread
 import structlog
 from fastapi import Depends, Request, Response
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.datastructures import State
 
@@ -400,9 +401,19 @@ async def where_locked[R](state: State, db: Session | None, fn: Callable[[Sessio
     """Bookkeeping written beside `db`'s work (a job's progress, its lease): `fn(db)` in `db`'s
     own transaction while that holds the write lock, else `fn` with a session of its own
     (`own_session`), committed. A session of its own could not write while `db` holds the
-    lock (it would wait for it, `WriteLockHeld` when the same task asks). Decided in `db`'s
-    turn (`session_turn`), so `db` cannot begin to write in between. No `db` (no work beside
-    it yet): a session of its own."""
+    lock (it would wait for it, `WriteLockHeld` when the same task asks). No `db` (no work
+    beside it yet): a session of its own.
+
+    Only writing in `db`'s transaction waits for `db`'s turn (`session_turn`). A call on `db`
+    that does not write (a long read or computation, or one queued for a thread) holds the
+    turn but not the lock, and waiting for the turn would hold the bookkeeping (a job's lease)
+    for the whole call; so the session of its own is chosen without it. `db` is noted as
+    writing when the call that began to write ends (`DbThreads.note`), so such a call may take
+    the lock while the session of its own writes: that write then waits for the lock
+    (`busy_timeout`), and if `db` is writing by the time it gives up, `fn` is written in `db`'s
+    transaction instead. That is decided again in `db`'s turn, where `db` cannot begin or end
+    a write in between. Nothing waits in a circle: the session of its own holds no lock once
+    it gave up, and `db`'s calls after its first write run in the writers' lane."""
 
     def own(session: Session) -> R:
         result = fn(session)
@@ -411,10 +422,18 @@ async def where_locked[R](state: State, db: Session | None, fn: Callable[[Sessio
 
     if db is None:
         return await own_session(state, own)
-    async with session_turn(db):
-        if db in state.db_threads.writing:
-            return await _in_session_thread(state, db, fn, db)
-        return await own_session(state, own)
+    writing = state.db_threads.writing
+    while True:
+        if db not in writing:
+            try:
+                return await own_session(state, own)
+            except OperationalError:  # the lock, held by `db` or by someone else
+                if db not in writing:
+                    raise
+        async with session_turn(db):
+            if db in writing:
+                return await _in_session_thread(state, db, fn, db)
+        # `db` committed or rolled back meanwhile: a session of its own after all.
 
 
 async def close_session(state: State, session: Session) -> None:

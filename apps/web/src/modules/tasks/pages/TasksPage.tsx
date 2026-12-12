@@ -17,6 +17,7 @@ import {
 import type { Task } from '@semestra/api-client'
 import { tasksItemGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, ChevronRight, CircleCheck, ListChecks, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useLinkedTask } from '../linked'
@@ -28,6 +29,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { PAGE_HEADING, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
+import { termPath } from '@/modules/academics/paths'
 import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -109,7 +111,17 @@ export default function TasksPage({ scope }: PageProps) {
   const ready = selectionLoaded && viewLoaded
   // Only the finished section depends on the settings (whether it is shown folded or open).
   const doneReady = ready && settingsLoaded
-  const { actions, pending } = useTaskActions()
+  const navigate = useNavigate()
+  // A task saved into another term leaves this term's page; a toast says where it went (M05 §10).
+  const { actions, pending } = useTaskActions(
+    termId
+      ? {
+          termId,
+          listId: selection.kind === 'list' ? selection.listId : undefined,
+          open: (id) => void navigate({ to: termPath(programId, id, 'tasks') }),
+        }
+      : undefined,
+  )
   const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
   const counts = useTaskCounts(taskScope)

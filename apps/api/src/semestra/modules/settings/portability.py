@@ -11,12 +11,14 @@ M09's materials settings were per Program, and its `display` was the Canvas tab'
 
 Migration 0109's step is here (`_0109`), since it moves two modules' namespaces for the settings
 dialog: calendar settings became personal, materials settings went back to the Program. Migration
-0114's (`_0114`) gives preferences that followed the language a week start of their own.
+0114's (`_0114`) gives preferences that followed the language a week start of their own, by the
+rule the migration applies (`migration_rules.week_start_0114`).
 """
 
 from collections.abc import Callable
 from typing import Any
 
+from semestra.migration_rules import week_start_0114
 from semestra.modules.portability import Table
 from semestra.modules.portability.registry import (
     OlderArchive,
@@ -117,14 +119,16 @@ def _0109(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 
 
 def _0114(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
-    """As migration 0114: a week start that followed the language (0) becomes Monday for
-    Chinese, else Sunday."""
-    del archive
+    """As migration 0114 (`week_start_0114`): a week start that followed the language gets the
+    one its language gave; when the language followed the browser, the account's. A backup holds
+    no account row, so that is the account it is restored into (`archive.account_locale`), the
+    language the account's own row would have been read by."""
     rows: list[Any] = []
     for row in payload.get("preferences") or []:
         if isinstance(row, dict) and row.get("week_start") not in (1, 7):  # pyright: ignore[reportUnknownMemberType]
             locale = row.get("locale")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-            week_start = 1 if isinstance(locale, str) and locale.startswith("zh") else 7
+            locale = locale if isinstance(locale, str) else None
+            week_start = week_start_0114(locale, archive.account_locale)
             row = {**row, "week_start": week_start}  # pyright: ignore[reportUnknownVariableType]
         rows.append(row)
     return {**payload, "preferences": rows}

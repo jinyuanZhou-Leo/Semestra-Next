@@ -1,7 +1,9 @@
 from datetime import date, datetime, time
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
+
+from semestra.core.capability import HTTP_ONLY
 
 Id = Annotated[str, Field(min_length=1, max_length=64)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -129,6 +131,39 @@ class Task(BaseModel):
     updated_at: datetime
 
 
+class TaskTerm(BaseModel):
+    id: str
+    name: str
+
+
+class SavedTask(Task):
+    """A created or edited task, as the page it was saved on sees it."""
+
+    left_for: TaskTerm | None = Field(
+        default=None,
+        description="Only when `viewing` was sent: the term the task now belongs to, when the "
+        "viewed page (its open list, if any) no longer shows it; a task's term follows its "
+        "course and due date (M05 §3)",
+    )
+
+
+class TaskViewing(BaseModel):
+    """The term page a task is saved on (M05 §10): its term and the list open there."""
+
+    term_id: Id = Field(description="Term of the page")
+    list_id: Id | None = Field(default=None, description="The list open on the page, if one is")
+
+
+def _viewing() -> Any:
+    """Sent by the app's term pages only (not offered to Sem or MCP); `SavedTask.left_for`
+    answers it."""
+    return Field(
+        default=None,
+        description="The term page the task is saved on; the answer says if it left that page",
+        json_schema_extra=HTTP_ONLY,
+    )
+
+
 TaskField = Literal[
     "program_id",
     "course_id",
@@ -184,6 +219,7 @@ class TaskFields(BaseModel):
 
 class TaskCreateInput(TaskFields):
     program_id: Id = Field(description="Program id")
+    viewing: TaskViewing | None = _viewing()
 
 
 class TaskCreateManyInput(BaseModel):
@@ -219,6 +255,7 @@ class TaskUpdateInput(BaseModel):
     )
     course_id: Id | None = Field(default=None, description="Course; null clears it")
     list_id: Id | None = Field(default=None, description="List; null moves to the inbox")
+    viewing: TaskViewing | None = _viewing()
 
 
 class TaskCompleteInput(BaseModel):
@@ -283,9 +320,9 @@ class TaskPage(BaseModel):
     items: list[Task]
     next_cursor: str | None
     total: int = Field(description="How many tasks match, over all pages")
-    next_change_at: datetime = Field(
-        description="When what is due today and overdue next changes by itself (Program's day "
-        "end, or a task due today passing its time): read the tasks again then"
+    next_change_in: int = Field(
+        description="Seconds until what is due today and overdue next changes by itself "
+        "(Program's day end, or a task due today passing its time): read the tasks again then"
     )
 
 
@@ -344,6 +381,7 @@ class TaskCounts(BaseModel):
     completed: int
     lists: dict[str, int] = Field(description="Unfinished tasks per list id")
     courses: dict[str, int] = Field(description="Unfinished tasks per course id")
-    next_change_at: datetime = Field(
-        description="When the counts next change by themselves (see `TaskPage.next_change_at`)"
+    next_change_in: int = Field(
+        description="Seconds until the counts next change by themselves "
+        "(see `TaskPage.next_change_in`)"
     )

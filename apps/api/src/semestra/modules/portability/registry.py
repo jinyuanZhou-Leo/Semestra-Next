@@ -123,6 +123,10 @@ class OlderArchive(Protocol):
     now: datetime
     # Whether the account's own settings and preferences are imported (`include_preferences`).
     preferences: bool
+    # The language of the account the backup is restored into (`auth_users.locale`, the one it
+    # signed up in): a backup holds no account row, and this is the language that account's own
+    # rows are read by (migration 0114 reads a preference that followed the browser by it).
+    account_locale: str | None
 
     def payload(self, module: str) -> dict[str, Any] | None:
         """Another module's payload: for an upgrade step, at that module's current schema
