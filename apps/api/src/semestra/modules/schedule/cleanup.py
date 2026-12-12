@@ -1,8 +1,9 @@
 """Clean-up when courses, terms or Programs go (M04 §4 subscriptions).
 
-Deleting a course, term or Program publishes no `calendar.changed`: the academics event that
-caused it already tells the app to refetch the calendar. Only a course leaving some terms
-(`unlink_course_terms`) does, since no academics event covers the sections and events it changes."""
+Deleting a course or term publishes `calendar.changed` (their reminders are planned from the
+calendar, so the plan has to follow), and so does a course leaving some terms
+(`unlink_course_terms`). Deleting a Program doesn't: it declares the tables `unchanged`, and its
+reminders go with it by foreign key."""
 
 from collections.abc import Sequence
 

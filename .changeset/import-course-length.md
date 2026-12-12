@@ -4,6 +4,6 @@
 
 <!-- area: imports -->
 <!-- en -->
-Reading a syllabus that says a course runs all year now offers to mark the course as full-year.
+Fixed a syllabus that doesn't say how long the course runs proposing to shorten a full-year course.
 <!-- zh -->
-读取写明全年课的课程大纲时，会提议把课程设为全年课。
+修复大纲没写课程时长时，导入审核误提议把全年课改短。
