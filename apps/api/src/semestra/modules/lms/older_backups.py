@@ -25,14 +25,10 @@ from semestra.migration_rules import (
     saved_in_2_0_0066,
     synced_name_0061,
 )
-from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.portability.registry import OlderArchive, payload_rows, register_reshape
 from semestra.modules.settings.portability import move_rows
 
 Row = dict[str, Any]
-
-
-def _rows(payload: Mapping[str, Any] | None, key: str) -> list[Row]:
-    return [r for r in (payload or {}).get(key) or [] if isinstance(r, dict)]
 
 
 def _material_row(ref: Row) -> Row:
@@ -61,14 +57,14 @@ def _0056(lms: Row, archive: OlderArchive) -> Row:
     """The materials leave the refs for a table of their own; the refs keep the assignments
     (the type folders the sync kept among them went to the files in 0054)."""
     del archive
-    refs = _rows(lms, "refs")
+    refs = payload_rows(lms, "refs")
     moved = [_material_row(r) for r in refs if r.get("external_kind") in ("file", "page", "link")]
     kept = [
         {k: v for k, v in r.items() if k != "external_kind"}
         for r in refs
         if r.get("external_kind", "assignment") == "assignment"
     ]
-    return {**lms, "refs": kept, "materials": [*_rows(lms, "materials"), *moved]}
+    return {**lms, "refs": kept, "materials": [*payload_rows(lms, "materials"), *moved]}
 
 
 def _0057(lms: Row, archive: OlderArchive) -> Row:
@@ -88,7 +84,7 @@ def _0057(lms: Row, archive: OlderArchive) -> Row:
             else "synced",
             "state_at": r.get("deleted_at"),
         }
-        for r in _rows(lms, "materials")
+        for r in payload_rows(lms, "materials")
     ]
     return {**lms, "materials": materials}
 
@@ -98,11 +94,11 @@ def _0060(lms: Row, archive: OlderArchive) -> Row:
     folder (the files' `type_folders`), the folder it is offered back from."""
     folders = {
         (f.get("course_id"), f.get("type")): f.get("folder_id")
-        for f in _rows(archive.payload("files"), "type_folders")
+        for f in payload_rows(archive.payload("files"), "type_folders")
     }
-    courses = {k.get("id"): k.get("course_id") for k in _rows(lms, "links")}
+    courses = {k.get("id"): k.get("course_id") for k in payload_rows(lms, "links")}
     materials: list[Row] = []
-    for r in _rows(lms, "materials"):
+    for r in payload_rows(lms, "materials"):
         kind = r.get("type")
         r = {k: v for k, v in r.items() if k not in ("type", "sorted_by_model")}
         if r.get("state") == "synced" and kind is not None:
@@ -121,7 +117,7 @@ def _0061(lms: Row, archive: OlderArchive) -> Row:
         {**r, "name": synced_name_0061(r.get("kind"), r["title"])}
         if r.get("state") == "synced" and isinstance(r.get("title"), str)
         else r
-        for r in _rows(lms, "materials")
+        for r in payload_rows(lms, "materials")
         if r.get("state") in ("synced", "dismissed")
     ]
     return {**lms, "materials": materials}
@@ -133,14 +129,14 @@ def _0063(lms: Row, archive: OlderArchive) -> Row:
     (`dismissed`, listed so it can be restored)."""
     own = {
         i.get("id"): i.get("updated_at")
-        for i in _rows(archive.payload("files"), "items")
+        for i in payload_rows(archive.payload("files"), "items")
         if i.get("kind") == "file" and i.get("source_ref") is None
     }
     materials = [
         {**r, "state": "dismissed", "state_at": own[r["item_id"]], "item_id": None}
         if r.get("state") == "synced" and r.get("item_id") in own
         else r
-        for r in _rows(lms, "materials")
+        for r in payload_rows(lms, "materials")
     ]
     return {**lms, "materials": materials}
 
@@ -149,15 +145,15 @@ def _saved_in_2_0(files: Row | None, lms: Row | None) -> dict[str, tuple[str, Ro
     """The files 2.0's Canvas tab saved (`lms:<provider>:<connection>:file:<id>`, no material),
     as migration 0066 reads them: each file's id → its provider and the link whose material it
     becomes (oldest first; None: it is the user's own)."""
-    links = {(r.get("course_id"), r.get("connection_id")): r for r in _rows(lms, "links")}
+    links = {(r.get("course_id"), r.get("connection_id")): r for r in payload_rows(lms, "links")}
     taken = {
         (r.get("link_id"), r.get("external_id"))
-        for r in _rows(lms, "materials")
+        for r in payload_rows(lms, "materials")
         if r.get("kind") == "file" and r.get("state") == "synced" and r.get("item_id")
     }
     found: dict[str, tuple[str, Row | None]] = {}
     items = sorted(
-        _rows(files, "items"), key=lambda r: (str(r.get("created_at")), str(r.get("id")))
+        payload_rows(files, "items"), key=lambda r: (str(r.get("created_at")), str(r.get("id")))
     )
     for item in items:
         parsed = saved_in_2_0_0066(item.get("source_ref")) if item.get("kind") == "file" else None
@@ -177,8 +173,8 @@ def _saved_in_2_0(files: Row | None, lms: Row | None) -> dict[str, tuple[str, Ro
 def _0066(lms: Row, archive: OlderArchive) -> Row:
     """A file 2.0's Canvas tab saved is its material's item, as if saved now, on the course
     still linked through the same connection (unless the material has an item already)."""
-    files = {str(r.get("id")): r for r in _rows(archive.payload("files"), "items")}
-    materials = _rows(lms, "materials")
+    files = {str(r.get("id")): r for r in payload_rows(archive.payload("files"), "items")}
+    materials = payload_rows(lms, "materials")
     for item_id, (_, link) in _saved_in_2_0(archive.payload("files"), lms).items():
         if link is None:
             continue
@@ -217,10 +213,10 @@ def _0072(lms: Row, archive: OlderArchive) -> Row:
     holds only what was imported until a sync reads the whole list, so the courses read their
     assignments from the platform till then (no `read_at` of the area, §3.1)."""
     del archive
-    refs = _rows(lms, "refs")
+    refs = payload_rows(lms, "refs")
     imported = {(r.get("target_kind"), r.get("target_id")): r for r in refs if r.get("target_id")}
-    assignments = _rows(lms, "assignments")
-    for row in _rows(lms, "feedback"):
+    assignments = payload_rows(lms, "assignments")
+    for row in payload_rows(lms, "feedback"):
         kind, target = (
             ("assessment", row.get("assessment_id"))
             if row.get("assessment_id")
@@ -253,7 +249,7 @@ def _0072(lms: Row, archive: OlderArchive) -> Row:
                     if k != "assignments" or assignments_closed_0072(v or {})
                 },
             }
-            for li in _rows(lms, "links")
+            for li in payload_rows(lms, "links")
         ],
         "refs": [r for r in refs if r.get("target_id") or r.get("dismissed_at")],
         "assignments": assignments,
@@ -265,7 +261,7 @@ def _files_0066(files: Row, archive: OlderArchive) -> Row:
     user's own (their copy's hash back from `source_version`, where 0062 put it)."""
     saved = _saved_in_2_0(files, archive.payload("lms"))
     items: list[Row] = []
-    for item in _rows(files, "items"):
+    for item in payload_rows(files, "items"):
         got = saved.get(str(item.get("id")))
         if got is not None:
             provider, link = got
@@ -373,13 +369,15 @@ def _forgotten(m: Row, *, item_id: str | None) -> Row:
 
 def _0070(lms: Row, archive: OlderArchive) -> Row:
     _, materials = follow_once_0070(
-        _rows(archive.payload("files"), "items"), _rows(lms, "materials")
+        payload_rows(archive.payload("files"), "items"), payload_rows(lms, "materials")
     )
     return {**lms, "materials": materials}
 
 
 def _files_0070(files: Row, archive: OlderArchive) -> Row:
-    items, _ = follow_once_0070(_rows(files, "items"), _rows(archive.payload("lms"), "materials"))
+    items, _ = follow_once_0070(
+        payload_rows(files, "items"), payload_rows(archive.payload("lms"), "materials")
+    )
     return {**files, "items": items}
 
 
@@ -402,10 +400,11 @@ def _settings_0060(settings: Row, archive: OlderArchive) -> Row:
             return rows
         set_ = {str(r.get("scope_id")): dict(r.get("data") or {}) for r in programs_rows}
         programs = {
-            str(p.get("id")): set_.get(str(p.get("id")), {}) for p in _rows(academics, "programs")
+            str(p.get("id")): set_.get(str(p.get("id")), {})
+            for p in payload_rows(academics, "programs")
         }
         courses: dict[str, list[str]] = {}
-        for c in _rows(academics, "courses"):
+        for c in payload_rows(academics, "courses"):
             courses.setdefault(str(c.get("program_id")), []).append(str(c.get("id")))
         kept = [r for r in rows if r.get("scope_type") != "program"]
         own = {
@@ -467,13 +466,15 @@ def _settings_0064(settings: Row, archive: OlderArchive) -> Row:
 
 def _assessment_courses_0094(archive: OlderArchive) -> dict[Any, Any]:
     return {
-        a.get("id"): a.get("course_id") for a in _rows(archive.payload("grading"), "assessments")
+        a.get("id"): a.get("course_id")
+        for a in payload_rows(archive.payload("grading"), "assessments")
     }
 
 
 def _course_programs_0094(archive: OlderArchive) -> dict[Any, Any]:
     return {
-        c.get("id"): c.get("program_id") for c in _rows(archive.payload("academics"), "courses")
+        c.get("id"): c.get("program_id")
+        for c in payload_rows(archive.payload("academics"), "courses")
     }
 
 
@@ -487,12 +488,13 @@ def _other_program_0094(lms: Mapping[str, Any] | None, archive: OlderArchive) ->
     """The records (by course link and assignment) that point at a to-do of another Program than
     their course's."""
     programs = {
-        t.get("id"): _program_of_0094(t, archive) for t in _rows(archive.payload("tasks"), "items")
+        t.get("id"): _program_of_0094(t, archive)
+        for t in payload_rows(archive.payload("tasks"), "items")
     }
-    links = {k.get("id"): k.get("program_id") for k in _rows(lms, "links")}
+    links = {k.get("id"): k.get("program_id") for k in payload_rows(lms, "links")}
     return {
         _record(r)
-        for r in _rows(lms, "refs")
+        for r in payload_rows(lms, "refs")
         if r.get("target_kind") == "task"
         and r.get("target_id") in programs
         and programs[r.get("target_id")] != links.get(r.get("link_id"))
@@ -524,14 +526,14 @@ def _0094(lms: Row, archive: OlderArchive) -> Row:
     """A record that points at a to-do of another Program goes: the assignment is new again in
     its course (migration 0094; the sync's changes are not in backups)."""
     other = _other_program_0094(lms, archive)
-    return {**lms, "refs": [r for r in _rows(lms, "refs") if _record(r) not in other]}
+    return {**lms, "refs": [r for r in payload_rows(lms, "refs") if _record(r) not in other]}
 
 
 def _term_0094(course_id: Any, due: Any, academics: Row | None) -> Any:
     """The course term that holds the due date, else the course's earliest (as the migration)."""
-    terms = {t.get("id"): t for t in _rows(academics, "terms")}
+    terms = {t.get("id"): t for t in payload_rows(academics, "terms")}
     own = sorted(
-        (terms[ct.get("term_id")] for ct in _rows(academics, "course_terms")
+        (terms[ct.get("term_id")] for ct in payload_rows(academics, "course_terms")
          if ct.get("course_id") == course_id and ct.get("term_id") in terms),
         key=lambda t: (str(t.get("start_date")), str(t.get("id"))),
     )  # fmt: skip
@@ -544,16 +546,16 @@ def _tasks_0094(tasks: Row, archive: OlderArchive) -> Row:
     list, in the course term that holds its due date); a to-do's ref names the course of the
     record that points at it from its own Program, else its own course."""
     lms = archive.payload("lms")
-    courses = {k.get("id"): k.get("course_id") for k in _rows(lms, "links")}
+    courses = {k.get("id"): k.get("course_id") for k in payload_rows(lms, "links")}
     other = _other_program_0094(lms, archive)
     course_of = {
         r.get("target_id"): courses.get(r.get("link_id"))
-        for r in _rows(lms, "refs")
+        for r in payload_rows(lms, "refs")
         if r.get("target_kind") == "task" and _record(r) not in other
     }
     assessment_course = _assessment_courses_0094(archive)
     items: list[Row] = []
-    for i in _rows(tasks, "items"):
+    for i in payload_rows(tasks, "items"):
         program = _program_of_0094(i, archive)
         if program != i.get("program_id"):
             course = assessment_course.get(i.get("assessment_id"))
@@ -566,10 +568,10 @@ def _tasks_0094(tasks: Row, archive: OlderArchive) -> Row:
 
 def _grading_0094(grading: Row, archive: OlderArchive) -> Row:
     """An assessment's ref names its course."""
-    assessments = _rows(grading, "assessments")
+    assessments = payload_rows(grading, "assessments")
     followed = {
         r.get("target_id")
-        for r in _rows(archive.payload("lms"), "refs")
+        for r in payload_rows(archive.payload("lms"), "refs")
         if r.get("target_kind") == "assessment"
     }
     own = {a.get("id"): a.get("course_id") for a in assessments}
@@ -581,10 +583,10 @@ def _0095(lms: Row, archive: OlderArchive) -> Row:
     its import record notes the zone the platform's due was read in, as a to-do's does: the
     Program's at the time (as 0095)."""
     academics = archive.payload("academics") or {}
-    zones = {p.get("id"): p.get("timezone") for p in _rows(academics, "programs")}
-    link_zone = {li.get("id"): zones.get(li.get("program_id")) for li in _rows(lms, "links")}
+    zones = {p.get("id"): p.get("timezone") for p in payload_rows(academics, "programs")}
+    link_zone = {li.get("id"): zones.get(li.get("program_id")) for li in payload_rows(lms, "links")}
     refs: list[Row] = []
-    for r in _rows(lms, "refs"):
+    for r in payload_rows(lms, "refs"):
         snap = r.get("snapshot")
         zone = link_zone.get(r.get("link_id"))
         if (

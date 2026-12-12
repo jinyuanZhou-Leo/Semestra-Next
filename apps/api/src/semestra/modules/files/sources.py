@@ -681,6 +681,12 @@ def rename_synced(ctx: SyncCtx, row: FilesItem, name: str) -> None:
     service.item_updated(ctx, row)
 
 
+def note_source_modified(row: FilesItem, modified_at: datetime | None) -> None:
+    """The source's own modified time for the file, kept when it has one and it differs."""
+    if modified_at is not None and row.source_modified_at != modified_at:
+        row.source_modified_at = modified_at
+
+
 def detach_from_source(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     """Files with a local copy become the user's own when the source no longer keeps them (an
     LMS course unlinked, the file deleted there): plain files from now on (`source_kind`

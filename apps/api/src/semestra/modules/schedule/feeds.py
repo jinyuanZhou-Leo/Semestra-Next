@@ -118,8 +118,8 @@ def create_feed(ctx: SyncCtx, inp: FeedCreateInput) -> Feed:
 
 
 def _own_feed(ctx: SyncCtx, feed_id: str) -> ScheduleFeed:
-    row = ctx.db.get(ScheduleFeed, feed_id)
-    if row is None or row.user_id != ctx.user_id or row.revoked_at is not None:
+    row = ctx.get_owned(ScheduleFeed, feed_id)
+    if row is None or row.revoked_at is not None:
         raise not_found("feed", feed_id)
     return row
 
@@ -145,8 +145,8 @@ def reset_feed(ctx: SyncCtx, feed_id: str) -> Feed:
 
 
 def revoke_feed(ctx: SyncCtx, feed_id: str) -> Feed:
-    row = ctx.db.get(ScheduleFeed, feed_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleFeed, feed_id)
+    if row is None:
         raise not_found("feed", feed_id)
     if row.revoked_at is None:
         row.revoked_at = ctx.now

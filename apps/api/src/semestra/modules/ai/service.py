@@ -91,8 +91,8 @@ def to_schema(row: AiProvider) -> Provider:
 
 
 def _get_row(ctx: SyncCtx, provider_id: str) -> AiProvider:
-    row = ctx.db.get(AiProvider, provider_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AiProvider, provider_id)
+    if row is None:
         raise not_found("provider", provider_id)
     return row
 

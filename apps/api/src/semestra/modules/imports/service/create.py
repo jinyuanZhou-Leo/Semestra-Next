@@ -37,7 +37,7 @@ from semestra.modules.imports.service.rows import (
     session_items,
 )
 from semestra.modules.imports.service.uploads import get_upload, store_upload
-from semestra.modules.imports.sources import SOURCES, source
+from semestra.modules.imports.sources import SOURCES, read_mode, source
 from semestra.modules.imports.states import CLOSED, announce, move
 
 
@@ -84,8 +84,8 @@ def _course_term(ctx: SyncCtx, program: AcademicsProgram, course: AcademicsCours
 def _claim_uploads(ctx: SyncCtx, session_id: str, upload_ids: Sequence[str]) -> list[ImportsUpload]:
     uploads: list[ImportsUpload] = []
     for upload_id in upload_ids:
-        upload = ctx.db.get(ImportsUpload, upload_id)
-        if upload is None or upload.user_id != ctx.user_id or upload.session_id is not None:
+        upload = ctx.get_owned(ImportsUpload, upload_id)
+        if upload is None or upload.session_id is not None:
             raise not_found()
         upload.session_id = session_id
         uploads.append(upload)
@@ -172,9 +172,11 @@ def _begin(
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["upload_ids"], "code": "missing"}]
         )
-    if inp.source_meta.only == "dates" and kind not in ("text", "syllabus"):
+    only = inp.source_meta.only
+    mode = read_mode(inp.source_meta.model_dump())
+    if mode and mode.kinds is not None and kind not in mode.kinds:
         raise AppError(
-            "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": "dates"}]
+            "common.validation", 422, errors=[{"loc": ["source_meta", "only"], "code": only}]
         )
     paste.check(ctx, inp)
     if kind == "text" and not (inp.text or "").strip():

@@ -1,5 +1,6 @@
 import {
   lmsCourseLinkGetQueryKey,
+  lmsCourseListQueryKey,
   lmsMaterialCountLeftQueryKey,
 } from '@semestra/api-client/react-query'
 import { QueryClient } from '@tanstack/react-query'
@@ -40,5 +41,29 @@ test("a course's material counts are fetched again for its materials' files, not
   fresh()
   emit('files.item.deleted', { item_ids: ['b'], course_ids: ['c1', 'c2'], sourced: true })
   expect(stale()).toEqual([true, true, true])
+  stop()
+})
+
+test("the platform's course list is read again when a course's code changes, not for other edits", () => {
+  vi.useFakeTimers()
+  const queryClient = new QueryClient()
+  const stop = connectRealtime(queryClient, { modules: [lms] }, '/stream')
+  const key = lmsCourseListQueryKey({ path: { program_id: 'p1' } })
+  const stale = () => queryClient.getQueryState(key)?.isInvalidated
+  const emit = (type: string, data: object) => {
+    FakeEventSource.last().emit({ type, data })
+    vi.advanceTimersByTime(COALESCE_MS)
+  }
+
+  queryClient.setQueryData(key, {})
+  emit('academics.course.updated', { course_id: 'c1', program_id: 'p1', fields: ['color'] })
+  expect(stale()).toBe(false)
+
+  emit('academics.course.updated', {
+    course_id: 'c1',
+    program_id: 'p1',
+    fields: ['code', 'subject_code'],
+  })
+  expect(stale()).toBe(true)
   stop()
 })

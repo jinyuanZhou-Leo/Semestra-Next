@@ -22,7 +22,6 @@ import { Field, FieldLabel } from '@/ui/field'
 import { Switch } from '@/ui/switch'
 import { groupByTerm } from '../external'
 import { useProviderName } from '../providers'
-import { codeMatches } from './suggest'
 
 export type PickerGroup = { id: string; label: string; items: ExternalCourse[] }
 
@@ -33,7 +32,6 @@ export type PickerGroup = { id: string; label: string; items: ExternalCourse[] }
  */
 export function pickerGroups(
   items: readonly ExternalCourse[],
-  courseCode: string | null | undefined,
   courseId: string,
   currentId?: string,
   everything: readonly ExternalCourse[] = items,
@@ -41,7 +39,7 @@ export function pickerGroups(
   const elsewhere = (c: ExternalCourse) =>
     Boolean(c.linked_course_id && c.linked_course_id !== courseId)
   const suggested = everything.filter(
-    (c) => codeMatches(courseCode, c) && c.external_id !== currentId && !elsewhere(c),
+    (c) => c.matching_course_ids.includes(courseId) && c.external_id !== currentId && !elsewhere(c),
   )
   const shown = new Set(suggested.map((c) => c.external_id))
   const rest = items.filter((c) => !shown.has(c.external_id))
@@ -63,7 +61,6 @@ export function pickerGroups(
 export function PlatformCoursePicker({
   programId,
   courseId,
-  courseCode,
   currentId,
   disabled,
   onPick,
@@ -72,7 +69,6 @@ export function PlatformCoursePicker({
 }: {
   programId: string
   courseId: string
-  courseCode: string | null | undefined
   /** The course it links to now: disabled in the list. */
   currentId?: string
   disabled?: boolean
@@ -94,7 +90,7 @@ export function PlatformCoursePicker({
   )
   const provider = useProviderName(courses.data?.provider) ?? m.lms_name()
   const items = courses.data?.items ?? []
-  const groups = pickerGroups(items, courseCode, courseId, currentId, all.data?.items ?? items)
+  const groups = pickerGroups(items, courseId, currentId, all.data?.items ?? items)
 
   return (
     <Combobox

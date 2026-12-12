@@ -33,8 +33,8 @@ from semestra.modules.schedule.schemas import (
 
 
 def _event_row(ctx: SyncCtx, event_id: str) -> ScheduleEvent:
-    row = ctx.db.get(ScheduleEvent, event_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleEvent, event_id)
+    if row is None:
         raise not_found("event", event_id)
     return row
 

@@ -1,5 +1,4 @@
 import {
-  academicsCourseGetOptions,
   academicsCourseListOptions,
   lmsConnectionListOptions,
   lmsCourseLinkGetOptions,
@@ -252,7 +251,6 @@ export const settingsPrefetch = {
     }
     return Promise.all([
       materials,
-      queryClient.ensureQueryData(academicsCourseGetOptions({ path: { course_id: courseId } })),
       queryClient.ensureQueryData(
         lmsCourseListOptions({
           path: { program_id: scope?.programId ?? '' },

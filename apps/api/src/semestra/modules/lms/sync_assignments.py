@@ -700,8 +700,8 @@ register_sync_stage(
 def _ref(ctx: SyncCtx, ref_id: str) -> tuple[LmsImportedRef, LmsCourseLink]:
     """The item an answer is about, read again once the write lock is held (`hold`), so a sync
     of the course committing meanwhile is seen rather than written over."""
-    ref = ctx.db.get(LmsImportedRef, ref_id)
-    if ref is None or ref.user_id != ctx.user_id:
+    ref = ctx.get_owned(LmsImportedRef, ref_id)
+    if ref is None:
         raise not_found("lms_item", ref_id)
     link = ctx.db.get(LmsCourseLink, ref.link_id)
     assert link is not None
@@ -816,8 +816,8 @@ def revert(ctx: SyncCtx, change_id: str, *, undone: bool = True) -> str:
     """Puts back what the sync changed (`undone`), or applies it again. Put back, the field
     counts as the user's own: the platform's next change to it asks instead of replacing it.
     Only the newest change of a field, while the field still holds what the last step left."""
-    change = ctx.db.get(LmsSyncChange, change_id)
-    if change is None or change.user_id != ctx.user_id:
+    change = ctx.get_owned(LmsSyncChange, change_id)
+    if change is None:
         raise not_found("lms_change", change_id)
     ref, link = _ref(ctx, change.ref_id)
     change = ctx.db.get(LmsSyncChange, change_id, populate_existing=True)
@@ -848,8 +848,8 @@ def dismiss(ctx: SyncCtx, program_id: str, assignment_ids: list[str], dismissed:
     offers them again (M09 table 3e, 4b)."""
     changed = False
     for row_id in assignment_ids:
-        row = ctx.db.get(LmsAssignment, row_id)
-        if row is None or row.user_id != ctx.user_id or row.link_id is None:
+        row = ctx.get_owned(LmsAssignment, row_id)
+        if row is None or row.link_id is None:
             raise not_found("lms_assignment", row_id)
         link = ctx.db.get(LmsCourseLink, row.link_id)
         assert link is not None

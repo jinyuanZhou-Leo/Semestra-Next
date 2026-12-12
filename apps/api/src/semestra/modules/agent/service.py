@@ -196,8 +196,8 @@ async def chip_blocks(
 
 
 def get_session_row(ctx: SyncCtx, session_id: str) -> AgentSession:
-    row = ctx.db.get(AgentSession, session_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AgentSession, session_id)
+    if row is None:
         raise not_found("session", session_id)
     return row
 
@@ -518,8 +518,8 @@ def attachments(ctx: SyncCtx, session_id: str) -> list[AgentAttachment]:
 
 
 def delete_attachment(ctx: SyncCtx, attachment_id: str) -> None:
-    row = ctx.db.get(AgentAttachment, attachment_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AgentAttachment, attachment_id)
+    if row is None:
         raise not_found("attachment", attachment_id)
     if row.sent_at is not None:
         raise AppError("agent.attachment_in_use", 409)

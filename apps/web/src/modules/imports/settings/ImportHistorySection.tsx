@@ -9,7 +9,8 @@ import { formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { SOURCE_KINDS, STATUS_LABELS } from '../labels'
+import { STATUS_LABELS } from '../labels'
+import { SOURCES } from '../sources'
 import { openImport } from '../launcher'
 import { useImportHistory } from '../queries'
 import { importItemCount } from '../state'
@@ -69,7 +70,7 @@ function OpenButton({ sessionId }: { sessionId: string }) {
 
 function SourceCell({ session }: { session: ImportSession }) {
   const names = session.source_refs.map((r) => r.filename).filter(Boolean)
-  const kind = SOURCE_KINDS[session.source_kind].label()
+  const kind = SOURCES[session.source_kind].title()
   return (
     // The column gives way to the others, so a long name is cut short; hovering shows all of it.
     <span className="block truncate" title={[kind, ...names].join(' · ')}>
