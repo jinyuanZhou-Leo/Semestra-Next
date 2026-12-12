@@ -1157,7 +1157,7 @@ async def test_editing_after_a_late_decision_tells_the_model_it_ran(agent: Agent
         f"/agent/sessions/{session_id}/messages/{second}:edit", {"text": "never mind"}
     )
     prompt = str(model.prompts(-1))
-    assert "Already done earlier" in prompt
+    assert "Done, or possibly done, earlier" in prompt
     assert "grading.assessment.update" in prompt
 
 

@@ -3,13 +3,14 @@ calls the conversation moved past. A decided card runs here, before the model go
 then hands its outcome to the model (`loop._prepare`)."""
 
 import asyncio
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
 import structlog
 from pydantic_ai.messages import ModelRequest, ToolCallPart, ToolReturnPart
+from sqlalchemy import update
 from starlette.datastructures import State
 
 from semestra.core.capability import Capability, registry
@@ -17,7 +18,7 @@ from semestra.core.context import SyncCtx, run_after_commit
 from semestra.core.errors import AppError
 from semestra.modules.agent import calls, history, outcome, service, tools
 from semestra.modules.agent.display import make_preview
-from semestra.modules.agent.models import AgentCall, AgentSession
+from semestra.modules.agent.models import AgentCall, AgentMessage, AgentSession
 from semestra.modules.agent.outcome import Outcome
 from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.agent.store import Event, call_event
@@ -79,6 +80,56 @@ def close_open_calls(ctx: SyncCtx, session: AgentSession) -> None:
         close_calls(ctx, session, open_calls, last)
 
 
+def open_cards(messages: Sequence[AgentMessage], session_calls: Iterable[AgentCall]) -> set[str]:
+    """The rows of the last answer whose call the history has not answered yet: the cards a
+    decision resumes. Any other card was moved past: the model got a placeholder for it, and its
+    outcome reaches the model as a note (`tell_late`). Takes the rows its caller read; only those
+    from the last answer on are parsed, as only they can answer its calls."""
+    last = calls.last_response(messages)
+    if last is None:
+        return set()
+    at = next(i for i in range(len(messages) - 1, -1, -1) if messages[i].id == last)
+    tail = [m for m in map(history.load, messages[at:]) if m is not None]
+    open_ids = {c.tool_call_id for c in history.open_calls(tail)}
+    return {c.id for c in calls.of_message(session_calls, last).values() if c.call_id in open_ids}
+
+
+def tell_late(ctx: SyncCtx, session: AgentSession, row: AgentCall, result: Outcome) -> AgentMessage:
+    """A card the conversation moved past has ended: the model hears its outcome as a note,
+    which the row points to (`note_id`). Always in the transaction that ends the card (`_record`
+    for an outcome, `close_late_cards` for a cut-off one), so a card never ends untold."""
+    note = history.late_note(
+        row.capability,
+        result.content,
+        ok=result.ok,
+        unknown=result.error_code == calls.INTERRUPTED,
+    )
+    added = service.add_message(ctx, session, "user", [{"type": "note", "text": note}])
+    ctx.db.flush()
+    ctx.db.execute(update(AgentCall).where(AgentCall.id == row.id).values(note_id=added.id))
+    return added
+
+
+def close_late_cards(
+    ctx: SyncCtx,
+    session: AgentSession,
+    messages: Sequence[AgentMessage],
+    session_calls: Sequence[AgentCall],
+) -> list[AgentMessage]:
+    """Before the model is asked (`loop._history_rows`, with the rows it read): a card decided
+    after the conversation moved past it and cut off while it ran is recorded as interrupted,
+    and the model told that it may have run. Returns the notes added, the newest rows. No
+    decision runs meanwhile: it is part of a turn, and a conversation runs one turn at a time."""
+    still_open = open_cards(messages, session_calls)
+    notes: list[AgentMessage] = []
+    for row in session_calls:
+        if row.card and row.status in calls.OPEN and row.id not in still_open:
+            result = calls.outcome(row, ctx.now)  # `agent.interrupted`
+            calls.interrupt(ctx, row)
+            notes.append(tell_late(ctx, session, row, result))
+    return notes
+
+
 # --- decisions ------------------------------------------------------------------------------
 
 
@@ -92,6 +143,9 @@ class Claimed:
     previews: dict[str, dict[str, Any]]
     scope: Any
     message_ids: set[str]
+    # The answer's cards the history has not answered (`open_cards`); any other is late. Holds
+    # until the turn ends: the route keeps the conversation's slot, so nothing else answers them.
+    open: set[str]
 
 
 async def decide(
@@ -107,7 +161,9 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
     arguments that do not validate) is its error response. The writes run in `run`, as part of
     the turn, which every client can follow."""
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        session, rows = await ctx.run(_claimed_rows, session_id, [d.proposal_id for d in decisions])
+        session, rows, still_open = await ctx.run(
+            _claimed_rows, session_id, [d.proposal_id for d in decisions]
+        )
         scope = service.scope_ref(session)
         for row in rows:
             calls.check_pending(row, ctx.now)
@@ -126,12 +182,14 @@ async def claim(state: State, user_id: str, session_id: str, decisions: Sequence
                 edited_preview[row.id] = await make_preview(ctx, cap, d.args)  # validates
         await ctx.run(_take, decisions, rows)
         await ctx.commit()
-    return Claimed(decisions, rows, cap_by_id, edited_preview, scope, {r.message_id for r in rows})
+    return Claimed(
+        decisions, rows, cap_by_id, edited_preview, scope, {r.message_id for r in rows}, still_open
+    )
 
 
 def _claimed_rows(
     ctx: SyncCtx, session_id: str, ids: list[str]
-) -> tuple[AgentSession, list[AgentCall]]:
+) -> tuple[AgentSession, list[AgentCall], set[str]]:
     session = service.get_session_row(ctx, session_id)
     if len(set(ids)) != len(ids):
         raise AppError(
@@ -140,7 +198,11 @@ def _claimed_rows(
     rows = [calls.get(ctx, session.id, i) for i in ids]
     if any(not r.card for r in rows):
         raise AppError("agent.proposal_not_pending", 409)
-    return session, rows
+    return (
+        session,
+        rows,
+        open_cards(service.messages(ctx, session.id), calls.of_session(ctx, session.id)),
+    )
 
 
 def _take(ctx: SyncCtx, decisions: Sequence[Any], rows: list[AgentCall]) -> None:
@@ -168,26 +230,30 @@ async def run(
     """Runs the claimed decisions: an approved card runs now, so it shows its result at once.
     Returns the events to send and whether the model should go on (no card of the answer still
     waits). The model then gets the outcomes through `DeferredToolResults`, or as a note when the
-    conversation had moved on before the decision."""
+    conversation had moved on before the decision (`_record`)."""
     decisions, rows, cap_by_id = claimed.decisions, claimed.rows, claimed.caps
-    edited_preview, scope, message_ids = claimed.previews, claimed.scope, claimed.message_ids
-    out: list[Event] = []
-    results: list[tuple[AgentCall, Outcome]] = []
+    edited_preview, scope = claimed.previews, claimed.scope
+
+    async def record(row: AgentCall, result: Outcome, args: dict[str, Any]) -> None:
+        # Stored at once: if anything stops the rest, this card still shows what it did.
+        # The write is committed: a client leaving now must not leave the card "interrupted".
+        late = row.id not in claimed.open
+        preview = edited_preview.get(row.id)
+        await asyncio.shield(_record(state, user_id, session_id, row, result, args, preview, late))
+
     for d, row in zip(decisions, rows, strict=True):
         cap = cap_by_id[row.id]
         if d.decision == "answer":
             # `ran=False`: an answer changed no data (a late note must not say it did).
-            result = Outcome(True, {"answer": d.answer}, ran=False)
-            results.append((row, result))
-            await asyncio.shield(_record(state, user_id, session_id, row, result, row.args, None))
+            await record(row, Outcome(True, {"answer": d.answer}, ran=False), row.args)
             continue
         if d.decision == "reject":
             text = outcome.SKIPPED if cap is None else outcome.REJECTED
             if d.reason:
                 text += f" Their reason: {d.reason}"
-            result = Outcome(True, {"rejected": True, "message": text}, ran=False)
-            results.append((row, result))
-            await asyncio.shield(_record(state, user_id, session_id, row, result, row.args, None))
+            await record(
+                row, Outcome(True, {"rejected": True, "message": text}, ran=False), row.args
+            )
             continue
         args = d.args if d.decision == "edit" and d.args is not None else row.args
         settle = (
@@ -197,12 +263,7 @@ async def run(
         )
         result = await outcome.invoke(state, user_id, scope, row.capability, args, before=settle)
         row.args = args
-        results.append((row, result))
-        # Stored at once: if anything stops the rest, this card still shows what it did.
-        # The write is committed: a client leaving now must not leave the card "interrupted".
-        await asyncio.shield(
-            _record(state, user_id, session_id, row, result, args, edited_preview.get(row.id))
-        )
+        await record(row, result, args)
         if d.remember and cap is not None and cap.effect == "write" and result.ok:
             async with agent_ctx(state, user_id, scope=None) as ctx:
                 await ctx.run(service.remember_auto_approve, cap.name)
@@ -210,45 +271,21 @@ async def run(
                 await run_after_commit(ctx)
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
-        out, still_pending = await ctx.run(_results, session_id, results, message_ids, out)
-        await ctx.commit()
-    return out, not still_pending
+        out, waiting = await ctx.run(_results, session_id, claimed)
+    return out, not waiting
 
 
-def _results(
-    ctx: SyncCtx,
-    session_id: str,
-    results: list[tuple[AgentCall, Outcome]],
-    message_ids: set[str],
-    out: list[Event],
-) -> tuple[list[Event], list[AgentCall]]:
-    """`run`'s end: the decided cards' rows, and the cards of the answer still pending; a
-    decision the conversation moved past becomes a note, which the card's row points to."""
-    session = service.get_session_row(ctx, session_id)
-    messages = service.messages(ctx, session.id)
-    stored = [m for m in map(history.load, messages) if m is not None]
-    open_ids = {c.tool_call_id for c in history.open_calls(stored)}
-    last = calls.of_message(calls.of_session(ctx, session.id), calls.last_response(messages))
-    still_open = {c.id for c in last.values() if c.call_id in open_ids}
-    for row, result in results:
-        fresh = calls.get(ctx, session.id, row.id)
-        if row.id not in still_open:
-            # The conversation moved on before this decision: the model hears it as a note.
-            note = history.late_note(row.capability, result.content, not result.ok)
-            added = service.add_message(ctx, session, "user", [{"type": "note", "text": note}])
-            ctx.db.flush()
-            fresh.note_id = added.id
-            ctx.db.flush()
-        out.append(call_event(fresh, ctx))
-    still_pending = [
-        c
-        for c in last.values()
-        if c.message_id in message_ids
+def _results(ctx: SyncCtx, session_id: str, claimed: Claimed) -> tuple[list[Event], bool]:
+    """`run`'s end: the decided cards' rows, and whether a card of their answer still waits."""
+    out = [call_event(calls.get(ctx, session_id, r.id), ctx) for r in claimed.rows]
+    waiting = any(
+        c.id in claimed.open
+        and c.message_id in claimed.message_ids
         and c.status == "pending"
         and not calls.expired(c, ctx.now)
-        and c.id in still_open
-    ]
-    return out, still_pending
+        for c in calls.of_session(ctx, session_id)
+    )
+    return out, waiting
 
 
 async def _record(
@@ -259,11 +296,16 @@ async def _record(
     result: Outcome,
     args: dict[str, Any],
     preview: dict[str, Any] | None,
+    late: bool,
 ) -> None:
-    """Stores a decided card's outcome in its own transaction."""
+    """Stores a decided card's outcome in its own transaction; for a card the conversation
+    moved past (`late`), with the note that tells the model (`tell_late`)."""
 
     def write(ctx: SyncCtx) -> None:
-        calls.decided(ctx, calls.get(ctx, session_id, row.id), result, args=args, preview=preview)
+        fresh = calls.get(ctx, session_id, row.id)
+        calls.decided(ctx, fresh, result, args=args, preview=preview)
+        if late:
+            tell_late(ctx, service.get_session_row(ctx, session_id), fresh, result)
 
     async with agent_ctx(state, user_id, scope=None) as ctx:
         await ctx.run(write)
