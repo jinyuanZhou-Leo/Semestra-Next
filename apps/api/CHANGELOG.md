@@ -1,5 +1,96 @@
 # @semestra/api
 
+## 2.17.0
+
+### Minor Changes
+
+- 1676e9f: <!-- area: canvas -->
+  <!-- improved -->
+  <!-- en -->
+  Add an assignment to the gradebook from its details.
+  <!-- zh -->
+  可以在作业详情里把作业加入成绩册。
+- 0d22368: <!-- area: tasks -->
+  <!-- improved -->
+  <!-- en -->
+  A to-do's term now follows its course and due date automatically; to-dos with no course and no due date show in every term.
+  <!-- zh -->
+  待办的学期改为按课程和截止日期自动确定；没有课程也没有截止日期的待办在每个学期都会显示。
+- 613eb83: <!-- area: calendar -->
+  <!-- improved -->
+  <!-- en -->
+  The first day of the week is now an account setting, and week numbers follow it on the web, in calendar subscriptions and in reminders. "Follow language" is gone: Chinese accounts keep Monday and others start on Sunday; if your interface language is "Follow browser", check it in Settings → Language and time.
+  <!-- zh -->
+  一周起始日改为账户设置，网页、订阅日历和提醒的周次都按它划分。去掉了“跟随语言”：中文账户仍从周一开始，其他从周日开始；界面语言是“跟随浏览器”的，请在设置 → 语言与时间里确认。
+
+### Patch Changes
+
+- 4091d6a: <!-- area: notifications -->
+  <!-- en -->
+  Fixed reminders still coming for a deleted course or term, and after restoring a backup.
+  <!-- zh -->
+  修复删除课程或学期后提醒仍会发出，以及恢复备份后提醒不更新。
+- 53bef12: <!-- area: tasks -->
+  <!-- en -->
+  Fixed reopened assessment to-dos being checked off again, and overdue marks going stale on a page left open.
+  <!-- zh -->
+  修复考核待办重新打开后又被勾掉，以及页面开着时逾期标记不更新。
+- 043cae2: <!-- area: imports -->
+  <!-- en -->
+  Fixed a syllabus that doesn't say how long the course runs proposing to shorten a full-year course.
+  <!-- zh -->
+  修复大纲没写课程时长时，导入审核误提议把全年课改短。
+- 043cae2: <!-- area: imports -->
+  <!-- en -->
+  Fixed deadlines read from a syllabus losing their place.
+  <!-- zh -->
+  修复从课程大纲读到的截止事项丢失地点。
+- f4b79bd: <!-- area: general -->
+  <!-- en -->
+  Fixed background work that could fail after pausing for a few seconds.
+  <!-- zh -->
+  修复后台任务偶尔停顿几秒后失败。
+- f0f5487: <!-- area: ai -->
+  <!-- en -->
+  Lower server memory use.
+  <!-- zh -->
+  优化服务器内存占用。
+- 1676e9f: <!-- area: canvas -->
+  <!-- en -->
+  Fixed to-dos worth no points not being addable to the gradebook.
+  <!-- zh -->
+  修复没有分值的待办无法加入成绩册。
+- 7101576: <!-- area: canvas -->
+  <!-- en -->
+  Fixed course link suggestions picking the wrong term's Canvas course, including when the course opens a few days before the term.
+  <!-- zh -->
+  修复课程关联建议选错学期的 Canvas 课程（包括课程比学期早几天开课的情况）。
+- dcf9347: <!-- area: canvas -->
+  <!-- en -->
+  Faster LMS syncing, and pages stay responsive while it runs.
+  <!-- zh -->
+  优化 LMS 同步时的速度与页面响应。
+- dba9e74: <!-- area: courses -->
+  <!-- en -->
+  Fixed new programs sometimes losing the grading scale chosen at setup or their class types.
+  <!-- zh -->
+  修复新建 Program 偶尔丢失选好的绩点换算表或课程类型。
+- 85929a7: <!-- area: notifications -->
+  <!-- en -->
+  Faster saving while reminders are being planned.
+  <!-- zh -->
+  优化提醒计划时保存修改的速度。
+- e97e8a3: <!-- area: tasks -->
+  <!-- en -->
+  Apple Reminders now syncs every task in Inbox and in lists for every term, including next term's, and leaves out only tasks for courses that are over.
+  <!-- zh -->
+  Apple 提醒事项现在会同步未归类和不分学期列表里的全部待办（包括下学期的），只不同步已结课课程的待办。
+- 820c30b: <!-- area: files -->
+  <!-- en -->
+  Faster uploads of many files at once: each file shows as soon as it is in.
+  <!-- zh -->
+  优化一次上传多个文件：每个文件传完就显示在列表里。
+
 ## 2.16.1
 
 ### Patch Changes
