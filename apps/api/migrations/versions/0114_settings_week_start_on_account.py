@@ -7,8 +7,8 @@ always 1 (Monday) or 7 (Sunday) on the account (M11 §2). A row that followed th
 what its language gave (`migration_rules.week_start_0114`): Monday for Chinese, else Sunday; when
 the language followed the browser, the account's (`auth_users.locale`, the language last chosen),
 which feeds and reminders used. An account that chose "follow the browser" has no language in the
-database and gets Sunday; it can change it in settings. Accounts without a preferences row are read by the same rule from
-that language (`settings.service.default_week_start`).
+database and gets Sunday; it can change it in settings. Accounts without a preferences row are
+read by the same rule from that language (`settings.service.default_week_start`).
 
 Revision ID: 0114
 Revises: 0112

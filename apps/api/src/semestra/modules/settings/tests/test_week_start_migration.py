@@ -22,8 +22,8 @@ def test_migration_stores_the_week_start_the_language_gave(tmp_path: Path):
     for user, account, locale, week_start in (
         ("u1", "en", "zh-CN", 0),
         ("u2", "zh-CN", "en", 0),
-        # The preference followed the browser: 2.16.1 read the account's language (the one it
-        # signed up in) for feeds and reminders, and a Chinese browser gave the page Monday too.
+        # The preference followed the browser: 2.16.1 read the account's language (the one last
+        # chosen) for feeds and reminders, and a Chinese browser gave the page Monday too.
         ("u3", "zh-CN", None, 0),
         # Chose "follow the browser" in settings: no language anywhere in the database, so Sunday
         # on purpose (the browser's language is unknown); they can change it in settings.
