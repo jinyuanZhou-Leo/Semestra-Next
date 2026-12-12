@@ -9,14 +9,14 @@ import {
   rowSortingFeature,
   tableFeatures,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, Folder } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import { memo, useRef } from 'react'
 import { SelectAllCheckbox } from '@/components/row-selection'
+import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { DROP_TARGET } from '../hooks'
 import { type Target, compareNames } from '../folders'
 import { NewDot, SelectBox, useFolderDnd, useHandlers } from './browser'
@@ -263,36 +263,15 @@ export function FileTable({
         <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="hover:bg-transparent">
-              {group.headers.map((h) => {
-                const sorted = h.column.getIsSorted()
-                return (
-                  <TableHead
-                    key={h.id}
-                    aria-sort={
-                      sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
-                    }
-                    className={cn('h-auto py-2 text-muted-foreground', WIDTHS[h.column.id])}
-                  >
-                    {h.column.getCanSort() ? (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={h.column.getToggleSortingHandler()}
-                        className="-ml-2 h-auto px-2 text-muted-foreground"
-                      >
-                        <FlexRender header={h} />
-                        {sorted === 'asc' ? (
-                          <ArrowUp aria-hidden className="size-3" />
-                        ) : sorted === 'desc' ? (
-                          <ArrowDown aria-hidden className="size-3" />
-                        ) : null}
-                      </Button>
-                    ) : (
-                      <FlexRender header={h} />
-                    )}
-                  </TableHead>
-                )
-              })}
+              {group.headers.map((h) => (
+                <SortableHead
+                  key={h.id}
+                  column={h.column}
+                  className={cn('h-auto py-2', WIDTHS[h.column.id])}
+                >
+                  <FlexRender header={h} />
+                </SortableHead>
+              ))}
             </TableRow>
           ))}
         </TableHeader>

@@ -36,7 +36,7 @@ ALL_SURFACES: tuple[Surface, ...] = ("http", "agent", "mcp")
 HTTP_ONLY_KEY = "x-http-only"
 HTTP_ONLY: dict[str, Any] = {HTTP_ONLY_KEY: True}
 
-# What a capability's parts may be while modules move to synchronous code (`core.bridge`): an
+# What a capability's parts may be while modules move to synchronous code: an
 # `async def` taking a `Ctx`, or a `def` taking a `SyncCtx`, entered with `Ctx.run`.
 type Part[*A, R] = Callable[[Ctx, *A], Awaitable[R]] | Callable[[SyncCtx, *A], R]
 type Handler = Part[Any, Any]

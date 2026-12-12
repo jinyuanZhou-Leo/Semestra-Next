@@ -1,7 +1,8 @@
 """Clean-up when courses, terms or Programs go (M04 §4 subscriptions).
 
-No `calendar.changed` here: the academics event that caused the clean-up already tells the
-app to refetch the calendar."""
+Deleting a course, term or Program publishes no `calendar.changed`: the academics event that
+caused it already tells the app to refetch the calendar. Only a course leaving some terms
+(`unlink_course_terms`) does, since no academics event covers the sections and events it changes."""
 
 from collections.abc import Sequence
 

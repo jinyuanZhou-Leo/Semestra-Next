@@ -84,9 +84,10 @@ export function progressOf(state: AssignmentState | null, dueState: DueState): P
     case 'unsubmitted':
     case 'missing':
       return 'todo'
-    // Nothing tells whether work handed in off the platform is done: until its due date it is.
+    // Nothing tells whether work handed in off the platform is done: until its due date (or
+    // always, without one) it is not.
     case 'offline':
-      return dueState === 'upcoming' ? 'todo' : 'awaiting'
+      return dueState === 'upcoming' || dueState === 'none' ? 'todo' : 'awaiting'
     default:
       return null
   }

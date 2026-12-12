@@ -1,8 +1,8 @@
 import type { Term } from '@semestra/api-client'
-import { useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
 import { todayDay } from '@/lib/day'
-import { useTerms } from './queries'
+import { useTodayIn } from '@/modules/schedule/time'
+import { useProgram, useTerms } from './queries'
 
 /** UI state `academics.current_term.<programId>`: a term id the user chose, null for "by date". */
 export const CURRENT_TERM_KEY = 'academics.current_term'
@@ -15,7 +15,7 @@ export function termByDate(terms: readonly Term[] | undefined, today: string): T
   const current = terms?.find((t) => t.is_current)
   if (current || !terms) return current
   const byStart = terms.toSorted((a, b) => a.start_date.localeCompare(b.start_date))
-  return byStart.find((t) => t.start_date > today) ?? byStart.at(-1)
+  return byStart.find((t) => t.start_date >= today) ?? byStart.at(-1)
 }
 
 /** The term in effect: the one the user chose, else the one the date points at. */
@@ -40,7 +40,10 @@ export function termInEffect(
 export function useCurrentTerm(programId: string) {
   const termsQuery = useTerms(programId)
   const terms = termsQuery.data?.items
-  const [today] = useState(todayDay)
+  // Today where the Program is, as the server's `is_current` is worked out (until it is known,
+  // the browser's day).
+  const timezone = useProgram(programId || undefined).data?.timezone
+  const today = useTodayIn(timezone) || todayDay()
   const [chosenId, setChosenId] = useUiPref<string | null>(CURRENT_TERM_KEY, null, {
     scope: programId,
   })
