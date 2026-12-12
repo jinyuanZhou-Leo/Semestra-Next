@@ -797,6 +797,10 @@ async def _until_next_beat() -> None:
     await asyncio.sleep(LEASE_SECONDS / 3)
 
 
+# A job's new column values, or a function that gives them when they are written.
+type _Values = dict[str, Any] | Callable[[], dict[str, Any]]
+
+
 class JobRunner:
     """Workers and the periodic scheduler for one process (`app.state.jobs`)."""
 
@@ -1029,13 +1033,15 @@ class JobRunner:
             CoreJob.id == job_id, CoreJob.lease_owner == self.owner, CoreJob.status == "running"
         )
 
-    def _write(self, job_id: str, values: dict[str, Any], db: Session) -> CoreJob | None:
+    def _write(self, job_id: str, values: _Values, db: Session) -> CoreJob | None:
         """Update a job this worker still holds, in `db`'s transaction; None if the lease was
-        lost."""
+        lost. Values given as a function are taken as they are written."""
+        if callable(values):
+            values = values()
         stmt = update(CoreJob).where(self._mine(job_id)).values(**values).returning(CoreJob)
         return db.scalar(stmt)
 
-    async def _update(self, job_id: str, values: dict[str, Any]) -> CoreJob | None:
+    async def _update(self, job_id: str, values: _Values) -> CoreJob | None:
         """`_write` of progress or the lease: in a short transaction of its own, or in the
         handler's transaction while that holds the write lock (`where_locked`), where it
         commits with the handler's work. A transaction of its own would wait for the
@@ -1044,12 +1050,15 @@ class JobRunner:
         write = partial(self._write, job_id, values)
         return await where_locked(self.state, self._sessions.get(job_id), write)
 
+    def _lease(self) -> dict[str, Any]:
+        # From when it is written: the beat may have waited for the handler's turn meanwhile.
+        return {"lease_expires_at": self.state.now() + timedelta(seconds=LEASE_SECONDS)}
+
     async def _heartbeat(self, job_id: str) -> None:
         while True:
             await _until_next_beat()
-            lease = self.state.now() + timedelta(seconds=LEASE_SECONDS)
             try:
-                await self._update(job_id, {"lease_expires_at": lease})
+                await self._update(job_id, self._lease)
             except Exception:  # e.g. database busy: try again next beat
                 log.exception("job_heartbeat_failed", job_id=job_id)
 

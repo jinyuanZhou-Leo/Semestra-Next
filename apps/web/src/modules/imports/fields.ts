@@ -10,7 +10,13 @@ import type { ItemData, ItemType } from './types'
 type FieldKind = 'text' | 'number' | 'date' | 'time' | 'weekday' | 'recurrence' | 'switch'
 
 /** One editable field of an item's draft (`ImportItem.data[key]`). */
-export type FieldSpec<K extends string = string> = { key: K; label: () => string; kind: FieldKind }
+export type FieldSpec<K extends string = string> = {
+  key: K
+  label: () => string
+  kind: FieldKind
+  /** A `switch` over a stored value that is not a boolean: how it reads as on, and what on/off store. */
+  stored?: { isOn: (value: unknown) => boolean; of: (on: boolean) => unknown }
+}
 
 /** The fields a `*_patch` item can change: the server's lists (`changes` keys of each schema). */
 type ChangeableField<S> = S extends {
@@ -47,7 +53,13 @@ export const ITEM_TYPES: {
       { key: 'code', label: m.imports_field_code, kind: 'text' },
       { key: 'title', label: m.imports_field_title, kind: 'text' },
       { key: 'credits', label: m.imports_field_credits, kind: 'number' },
-      { key: 'planned_terms', label: m.imports_field_year_long, kind: 'switch' },
+      {
+        key: 'planned_terms',
+        label: m.imports_field_year_long,
+        kind: 'switch',
+        // Year-long is shown as a switch: more than one planned term is on.
+        stored: { isOn: (value) => Number(value ?? 1) > 1, of: (on) => (on ? 2 : 1) },
+      },
     ],
   },
   meeting: {
@@ -151,4 +163,24 @@ export function patchLabel(field: string): string {
 export function typeFields(type: ItemType): readonly FieldSpec[] {
   const { fields } = ITEM_TYPES[type]
   return fields === 'changes' ? [] : fields
+}
+
+/** The switch field called `key` (the same field in a draft and in a change), if there is one. */
+function switchSpec(key: string): FieldSpec | undefined {
+  for (const { fields } of Object.values(ITEM_TYPES)) {
+    const spec = fields === 'changes' ? undefined : fields.find((f) => f.key === key)
+    if (spec?.kind === 'switch') return spec
+  }
+  return undefined
+}
+
+/** Whether the switch field `key` is on for a stored `value`; `undefined` if it is no switch. */
+export function switchIsOn(key: string, value: unknown): boolean | undefined {
+  const spec = switchSpec(key)
+  return spec && (spec.stored ? spec.stored.isOn(value) : Boolean(value))
+}
+
+/** What a switch stores when turned on or off. */
+export function switchStored(spec: FieldSpec, on: boolean): unknown {
+  return spec.stored ? spec.stored.of(on) : on
 }
