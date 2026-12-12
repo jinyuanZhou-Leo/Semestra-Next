@@ -10,8 +10,9 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, Folder, FolderOpen, Lock, Search } from 'lucide-react'
+import { Folder, FolderOpen, Lock, Search } from 'lucide-react'
 import { Fragment, useState } from 'react'
+import { SortableHead } from '@/components/SortableHead'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -29,7 +30,7 @@ import {
 } from '@/ui/breadcrumb'
 import { Button } from '@/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { CanvasBoundary } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
 import { FileActions } from './FilePreview'
@@ -270,38 +271,15 @@ function FileTable({
         <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="hover:bg-transparent">
-              {group.headers.map((h) => {
-                const sorted = h.column.getIsSorted()
-                return (
-                  <TableHead
-                    key={h.id}
-                    scope="col"
-                    aria-sort={
-                      sorted === 'asc' ? 'ascending' : sorted === 'desc' ? 'descending' : undefined
-                    }
-                    className={cn(EDGE, 'h-auto py-2 text-muted-foreground', WIDTHS[h.column.id])}
-                  >
-                    {h.column.getCanSort() ? (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={h.column.getToggleSortingHandler()}
-                        className="-ml-2 h-auto px-2 text-muted-foreground hover:text-foreground"
-                      >
-                        <table.FlexRender header={h} />
-                        {sorted === 'asc' ? (
-                          <ArrowUp aria-hidden className="size-3" />
-                        ) : sorted === 'desc' ? (
-                          <ArrowDown aria-hidden className="size-3" />
-                        ) : null}
-                      </Button>
-                    ) : (
-                      <table.FlexRender header={h} />
-                    )}
-                  </TableHead>
-                )
-              })}
+              {group.headers.map((h) => (
+                <SortableHead
+                  key={h.id}
+                  column={h.column}
+                  className={cn(EDGE, 'h-auto py-2', WIDTHS[h.column.id])}
+                >
+                  <table.FlexRender header={h} />
+                </SortableHead>
+              ))}
             </TableRow>
           ))}
         </TableHeader>

@@ -35,6 +35,11 @@ export function todayIn(tz: string, now: number = Date.now()): string {
   return format(new TZDate(now, tz), 'yyyy-MM-dd')
 }
 
+/** Now (at `now`, ms) as `tz`'s wall clock, in a browser-local `Date` (what chrono and date-fns read). */
+export function wallNow(tz: string, now: number = Date.now()): Date {
+  return new Date(format(new TZDate(now, tz), WALL))
+}
+
 /** How often the day is looked at: a new day is noticed within this long after midnight. */
 const DAY_CHECK_MS = 30_000
 const watchers = new Set<() => void>()

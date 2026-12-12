@@ -24,7 +24,15 @@ from semestra.modules.lms.providers import Call
 from semestra.modules.lms.rules import presence
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent as CalendarEvent
 from semestra.modules.lms.service import Bound
-from semestra.modules.lms.sync import StageResult, hold, one_item, register_sync_stage
+from semestra.modules.lms.sync import (
+    Notice,
+    StageResult,
+    cleaned,
+    cleaned_html,
+    hold,
+    mirror,
+    register_sync_stage,
+)
 from semestra.modules.lms.sync_round import SyncRound
 from semestra.modules.schedule.calendar import (
     Occurrence,
@@ -63,8 +71,9 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         ),
         truncated=lambda got: got[1],
     )
-    found = read[0] if read is not None else []
-    return await ctx.run(_apply, link, b, this_round, found)
+    found = [e for e in (read[0] if read is not None else []) if e.external_course_id == ext]
+    html = await cleaned(b, found, ext, lambda e: e.html)
+    return await ctx.run(_apply, link, this_round, found, html)
 
 
 def _unsupported(ctx: SyncCtx, link: LmsCourseLink, this_round: SyncRound) -> None:
@@ -75,38 +84,29 @@ def _unsupported(ctx: SyncCtx, link: LmsCourseLink, this_round: SyncRound) -> No
 def _apply(
     ctx: SyncCtx,
     link: LmsCourseLink,
-    b: Bound,
     this_round: SyncRound,
     found: list[CalendarEvent],
+    html: dict[str, str | Exception | None],
 ) -> StageResult:
     """What the stage read, written under the write lock."""
-    ext = link.external_course_id
     hold(ctx, link)
     rows = {
         r.external_id: r
         for r in ctx.db.scalars(select(LmsCalendarEvent).where(LmsCalendarEvent.link_id == link.id))
     }
     result = StageResult()
-    changed = False
-    seen: set[str] = set()
-    for e in found:
-        if not e.external_id or e.external_course_id != ext or e.external_id in seen:
-            continue
-        seen.add(e.external_id)
-        with one_item(ctx, link, result, KIND, e.external_id, e.title) as item:
-            wrote = _write(ctx, link, b, e, rows.get(e.external_id))
-        changed |= item.ok and wrote
+
+    def write(e: CalendarEvent, row: LmsCalendarEvent | None) -> tuple[bool, list[Notice]]:
+        return _write(ctx, link, e, cleaned_html(html, e.external_id), row), []
+
     # Gone from the platform: the one rule (表 3c). Events are only ever in this list and never
     # read on their own, so only a list read whole says so.
     areas = this_round.results([AREA])
-    for external_id, row in rows.items():
-        listed = external_id in seen
-        if presence(listed=listed, areas=areas, now=ctx.now) != "gone":
-            continue
-        with one_item(ctx, link, result, KIND, external_id, row.title) as item:
-            ctx.db.delete(row)
-            ctx.db.flush()
-        changed |= item.ok
+
+    def gone(listed: set[str]) -> list[str]:
+        return [e for e in rows if presence(listed=e in listed, areas=areas, now=ctx.now) == "gone"]
+
+    changed = mirror(ctx, link, result, KIND, found, rows, write, gone, ctx.db.delete)
     this_round.save(ctx, link)
     if changed:
         events.publish(ctx, "calendar.changed", {"program_id": link.program_id})
@@ -114,12 +114,16 @@ def _apply(
 
 
 def _write(
-    ctx: SyncCtx, link: LmsCourseLink, b: Bound, e: CalendarEvent, row: LmsCalendarEvent | None
+    ctx: SyncCtx,
+    link: LmsCourseLink,
+    e: CalendarEvent,
+    html: str | None,
+    row: LmsCalendarEvent | None,
 ) -> bool:
     """Keeps one listed event as the platform has it; whether anything changed."""
     values = {
         "title": e.title,
-        "html": b.clean(e.html, e.web_url, link.external_course_id),
+        "html": html,
         "location": e.location,
         "web_url": e.web_url,
         "start_at": e.start_at,

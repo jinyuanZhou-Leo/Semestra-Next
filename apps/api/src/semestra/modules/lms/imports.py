@@ -674,8 +674,8 @@ def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> Non
     }
     links: dict[str, LmsCourseLink] = {}
     for link_id in {info["link_id"] for info in meta.values()}:
-        link = ctx.db.get(LmsCourseLink, link_id)
-        if link is None or link.user_id != ctx.user_id:
+        link = ctx.get_owned(LmsCourseLink, link_id)
+        if link is None:
             # Unlinked or linked to another platform course since the session started (a
             # relink replaces the row): roll the whole commit back rather than write untracked
             # items.

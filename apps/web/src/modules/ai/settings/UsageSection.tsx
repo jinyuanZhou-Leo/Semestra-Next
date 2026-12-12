@@ -10,9 +10,10 @@ import {
   tableFeatures,
   useTable,
 } from '@tanstack/react-table'
-import { ArrowDown, ArrowUp, BarChart3, X } from 'lucide-react'
+import { BarChart3, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, createContext, use, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts'
+import { SortableHead } from '@/components/SortableHead'
 import { useModules } from '@/app/registry'
 import { SettingsBlock, SettingsNote } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
@@ -39,7 +40,7 @@ import {
   ChartTooltipContent,
 } from '@/ui/chart'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { KIND_INFO, PURPOSE_TITLES, type ProviderKind } from '../labels'
@@ -386,27 +387,16 @@ function UsageTable({ rows, grouping }: { rows: UsageRow[]; grouping: Grouping }
         <TableHeader>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id}>
-              {group.headers.map((h) => {
-                const sorted = h.column.getIsSorted()
-                return (
-                  <TableHead
-                    key={h.id}
-                    className={h.column.id === 'key' ? undefined : numeric}
-                    aria-sort={sorted ? (sorted === 'asc' ? 'ascending' : 'descending') : undefined}
-                  >
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="-ml-2 h-8 px-2 font-normal text-muted-foreground"
-                      onClick={h.column.getToggleSortingHandler()}
-                    >
-                      <table.FlexRender header={h} />
-                      {sorted === 'asc' ? <ArrowUp aria-hidden className="size-3.5" /> : null}
-                      {sorted === 'desc' ? <ArrowDown aria-hidden className="size-3.5" /> : null}
-                    </Button>
-                  </TableHead>
-                )
-              })}
+              {group.headers.map((h) => (
+                <SortableHead
+                  key={h.id}
+                  column={h.column}
+                  className={h.column.id === 'key' ? undefined : numeric}
+                  buttonClassName="h-8 font-normal"
+                >
+                  <table.FlexRender header={h} />
+                </SortableHead>
+              ))}
             </TableRow>
           ))}
         </TableHeader>

@@ -14,11 +14,11 @@ commit then); `_0115` adds the missing ones after its own, as the migration does
 
 from datetime import datetime, timedelta
 from typing import Any
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
 from semestra.modules.portability import Table, table_adapter
-from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.portability.registry import OlderArchive, older_zone, register_reshape
 from semestra.modules.schedule.event_types import BUILTIN_TYPES
 from semestra.modules.schedule.models import (
     ScheduleEvent,
@@ -143,13 +143,6 @@ def _0084(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
 register_reshape("0084", "schedule", _0084)
 
 
-def _zone(name: Any) -> ZoneInfo:
-    try:
-        return ZoneInfo(str(name))
-    except ZoneInfoNotFoundError, ValueError:
-        return ZoneInfo("UTC")
-
-
 def _days(start: Any, end: Any, zone: ZoneInfo) -> tuple[str | None, str | None]:
     """An all-day event's first and last day, from the moments it was kept as: the day it starts
     in the Program's zone, and as many days as it lasts (as migration 0095's `_days_long`: whole
@@ -169,7 +162,7 @@ def _0095(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     """All-day events keep their days, timed ones their moments (as migration 0095)."""
     academics = archive.payload("academics") or {}
     zones = {
-        p.get("id"): _zone(p.get("timezone"))
+        p.get("id"): older_zone(p.get("timezone"))
         for p in academics.get("programs") or []
         if isinstance(p, dict)
     }

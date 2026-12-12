@@ -126,6 +126,11 @@ class _BaseCtx:
         return self.user.id
 
 
+class _UserOwned(Protocol):
+    @property
+    def user_id(self) -> object: ...
+
+
 @dataclass
 class SyncCtx(_BaseCtx):
     """The ctx that synchronous code gets (`def f(ctx: SyncCtx, ...)`), in a database thread:
@@ -146,6 +151,13 @@ class SyncCtx(_BaseCtx):
         origin = self.__dict__.get("origin")
         if origin is not None and name in _SHARED:
             setattr(origin, name, value)
+
+    def get_owned[T: _UserOwned](self, model: type[T], id_: str) -> T | None:
+        """The row of `model` with this id when it is the user's own, else `None` (a row of
+        someone else is no different from a missing one). The caller raises its own
+        not-found error."""
+        row = self.db.get(model, id_)
+        return row if row is not None and row.user_id == self.user_id else None
 
 
 _SHARED = frozenset(f.name for f in fields(_BaseCtx)) - {"db"}

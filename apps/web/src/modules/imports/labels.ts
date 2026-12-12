@@ -277,26 +277,6 @@ export function needsCheck(item: ImportItem): boolean {
   return unsureFields(item).length > 0 || item.issues.some((issue) => !SETTLED.has(issue.code))
 }
 
-/**
- * What each kind of import is, one row per `source_kind` (the server's `sources.SOURCES`), so a
- * new kind cannot be missed: its name, and whether discarding it throws away work done by AI
- * (a reading, or what Sem built; an announcement's changes are not read again at all, M09 §4.3),
- * which `useWorthKeeping` asks to confirm.
- */
-export const SOURCE_KINDS: Record<
-  ImportSession['source_kind'],
-  { label: () => string; readByAi: boolean }
-> = {
-  ics: { label: m.imports_source_ics, readByAi: false },
-  syllabus: { label: m.imports_source_syllabus, readByAi: true },
-  timetable_image: { label: m.imports_source_timetable, readByAi: true },
-  text: { label: m.imports_source_text, readByAi: true },
-  paste: { label: m.imports_dates_title, readByAi: true },
-  lms: { label: m.imports_source_lms, readByAi: false },
-  agent: { label: m.imports_source_agent, readByAi: true },
-  lms_announcement: { label: m.imports_source_lms_announcement, readByAi: true },
-}
-
 export const STATUS_LABELS: Record<ImportSession['status'], () => string> = {
   extracting: m.imports_status_extracting,
   waiting_files: m.imports_status_waiting_files,

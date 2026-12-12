@@ -96,8 +96,8 @@ def last_response(rows: Sequence[AgentMessage]) -> str | None:
 def get(ctx: SyncCtx, session_id: str, call_id: str) -> AgentCall:
     from semestra.core.errors import not_found
 
-    row = ctx.db.get(AgentCall, call_id)
-    if row is None or row.user_id != ctx.user_id or row.session_id != session_id:
+    row = ctx.get_owned(AgentCall, call_id)
+    if row is None or row.session_id != session_id:
         raise not_found("proposal", call_id)
     return row
 
