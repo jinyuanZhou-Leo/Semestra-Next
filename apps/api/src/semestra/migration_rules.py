@@ -195,9 +195,10 @@ def claimed_refs_0094(rows: Iterable[tuple[str, Any, Any, bool, str]]) -> dict[s
 def week_start_0114(locale: str | None, account_locale: str | None) -> int:
     """The week start (1 Monday, 7 Sunday) of a preference that followed the language, as 2.16.1
     read it: by the preference's language, else (it followed the browser) by the account's
-    (`auth_users.locale`, the language it signed up in), which feeds and reminders used and which
-    gave a Chinese account's page Monday too. Monday for Chinese, else Sunday."""
-    language = locale if locale is not None else account_locale
+    (`auth_users.locale`, the language last chosen; empty once "follow the browser" was chosen),
+    which feeds and reminders used. Monday for Chinese, else Sunday. An account that chose "follow
+    the browser" has neither, so it gets Sunday (the browser's language is not in the database)."""
+    language = locale or account_locale
     return 1 if language is not None and language.startswith("zh") else 7
 
 
