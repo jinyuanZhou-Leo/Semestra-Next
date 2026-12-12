@@ -19,6 +19,16 @@ import TasksPage from './pages/TasksPage'
 import { prefetchTasksPage } from './queries'
 import { searchTasks } from './search'
 
+const toastMock = vi.hoisted(() =>
+  Object.assign(
+    vi.fn<
+      (message: string, options?: { action: { label: string; onClick: () => void } }) => void
+    >(),
+    { error: vi.fn<(message: string) => void>() },
+  ),
+)
+vi.mock('sonner', () => ({ toast: toastMock }))
+
 /** Where the page is narrow (always in jsdom) the title is the menu of lists. */
 async function pickList(current: string, name: RegExp) {
   await userEvent.click(await screen.findByRole('button', { name: current }))
@@ -218,6 +228,48 @@ test('the page lists the tasks and adds one from the header button with its chip
   await waitFor(() => expect(log.creates).toHaveLength(1))
   expect(log.creates[0]).toEqual({ title: 'Write essay', flagged: true })
   expect(await screen.findByText('Write essay')).toBeTruthy()
+})
+
+/** A term page (Fall 2025) where a task is added and the server files it under the given due date. */
+async function addOnFallPage(due: string) {
+  server.use(
+    http.post(`${API}/programs/p1/tasks`, async ({ request }) => {
+      const body = (await request.json()) as Record<string, unknown>
+      log.creates.push(body)
+      return HttpResponse.json(task({ id: 'n1', title: String(body.title), due_date: due }), {
+        status: 201,
+      })
+    }),
+  )
+  const { router } = renderWithRouter(
+    <SidebarProvider>
+      <TasksPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />
+    </SidebarProvider>,
+  )
+  expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Write essay{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  return router
+}
+
+test('a task added with a due date in another term says where it went, with a way there', async () => {
+  toastMock.mockClear()
+  const router = await addOnFallPage('2026-01-10')
+  await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
+  const [message, options] = toastMock.mock.calls[0]!
+  if (!options) throw new Error('no action')
+  expect(message).toBe('Added to Winter 2026')
+  expect(options.action.label).toBe('Open')
+  options.action.onClick()
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t2/tasks'))
+})
+
+test('a task added with a due date in the viewed term says nothing', async () => {
+  toastMock.mockClear()
+  await addOnFallPage('2025-10-01')
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  expect(toastMock).not.toHaveBeenCalled()
 })
 
 test("a to-do that is a platform assignment opens the assignment's details from its row", async () => {

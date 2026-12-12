@@ -43,6 +43,8 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { useTaskActions } from '../actions'
+import { useNavigate } from '@tanstack/react-router'
+import { termPath } from '@/modules/academics/paths'
 import { isCompleting } from '../completion'
 import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
@@ -109,7 +111,13 @@ export default function TasksPage({ scope }: PageProps) {
   const ready = selectionLoaded && viewLoaded
   // Only the finished section depends on the settings (whether it is shown folded or open).
   const doneReady = ready && settingsLoaded
-  const { actions, pending } = useTaskActions()
+  const navigate = useNavigate()
+  // A task saved into another term leaves this page; a toast says where it went.
+  const { actions, pending } = useTaskActions(
+    termId
+      ? { programId, termId, open: (id) => void navigate({ to: termPath(programId, id, 'tasks') }) }
+      : undefined,
+  )
   const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
   const counts = useTaskCounts(taskScope)
