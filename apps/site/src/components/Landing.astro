@@ -39,6 +39,15 @@ import {
   Scale,
   School,
   BookOpen,
+  BadgeCheck,
+  CalendarClock,
+  ClipboardPaste,
+  FileText,
+  FolderSync,
+  Layers,
+  ListTodo,
+  PartyPopper,
+  Wallet,
 } from 'lucide-react'
 import { Nav } from '@/components/Nav'
 import { ExploreButton, GitHubButton, StartButton, StartLink } from '@/components/Cta'
@@ -64,7 +73,7 @@ const integrations = [
   'Model Context Protocol',
 ]
 const todayIcons = [Clock, Flag]
-const tasksIcons = [Sparkles, CircleCheck, CalendarDays]
+const tasksIcons = [Sparkles, CircleCheck, ClipboardPaste]
 const notifyIcons = [Clock, Megaphone, MoonStar]
 const paletteIcons = [Search, ArrowUpDown]
 // The captions follow their clip: each shows for a stretch of the scroll (a fraction of the block,
@@ -77,7 +86,7 @@ const beat = (clip: string, ...marks: string[]) => {
 // Sem's notes: from the start to Sem at work, its work, then the changes until you decide.
 const semNotes = beat(`sem-dark-${l}`, 'sent', 'proposed', 'decide').slice(0, 3)
 const tasksBeats = beat(`quickadd-light-${l}`, 'added')
-const lmsIcons = [ClipboardList, Scale, BookOpen]
+const lmsIcons = [ClipboardList, Scale, BookOpen, FileText, FolderSync, Megaphone]
 const more = [
   [Cpu, t.more.local],
   [Code, t.more.open],
@@ -85,6 +94,9 @@ const more = [
   [Blocks, t.more.plugins],
   [KeyRound, t.more.passkey],
   [Download, t.more.data],
+  [ListTodo, t.more.reminders],
+  [Wallet, t.more.limit],
+  [PartyPopper, t.more.holiday],
 ] as const
 const login = `${APP_URL}/login`
 ---
@@ -134,8 +146,8 @@ const login = `${APP_URL}/login`
               <div class="win">
                 <Shot class="screen" src="shots/today" lang={lang} width={2000} height={1250} eager />
                 <div class="float a"><Shot cut src="parts/upcoming" lang={lang} width={1128} height={680} eager /></div>
-                <div class="float b"><Shot cut src="parts/proposal" lang={lang} width={1496} height={428} eager /></div>
-                <div class="float c"><Shot src="parts/lmsnew" lang={lang} width={768} height={340} eager /></div>
+                <div class="float b"><Shot cut src="parts/proposal" lang={lang} width={1496} height={538} eager /></div>
+                <div class="float c"><Shot src="parts/lmsnew" lang={lang} width={832} height={292} eager /></div>
               </div>
             </div>
           </div>
@@ -185,11 +197,11 @@ const login = `${APP_URL}/login`
           <div class="bento">
             <div class="card span2 row2" data-reveal>
               <div class="t"><h3>{t.calendar.week[0]}</h3><p>{t.calendar.week[1]}</p></div>
-              <div class="peek"><Shot src="parts/week" lang={lang} width={1600} height={1368} /></div>
+              <div class="peek"><Shot src="parts/week" lang={lang} width={1600} height={1391} /></div>
             </div>
             <div class="card" data-reveal style="--d: 1">
               <div class="t"><h3>{t.calendar.filters[0]}</h3><p>{t.calendar.filters[1]}</p></div>
-              <div class="peek"><Shot style="width: 72%" src="parts/filters" lang={lang} width={480} height={690} /></div>
+              <div class="peek"><Shot style="width: 72%" src="parts/filters" lang={lang} width={512} height={690} /></div>
             </div>
             <div class="card text" data-reveal style="--d: 2">
               <div class="t"><h3>{t.calendar.subscribe[0]}</h3><p>{t.calendar.subscribe[1]}</p></div>
@@ -226,23 +238,27 @@ const login = `${APP_URL}/login`
           <div class="track" id="track">
             <div class="card">
               <div class="t"><h3>{t.grades.live[0]}</h3><p>{t.grades.live[1]}</p></div>
-              <div class="peek fit"><Shot cut src="parts/gpa" lang={lang} width={648} height={684} /></div>
+              <div class="peek fit"><Shot cut src="parts/gpa" lang={lang} width={648} height={760} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.forecast[0]}</h3><p>{t.grades.forecast[1]}</p></div>
-              <div class="peek fit"><Shot cut src="parts/forecast" lang={lang} width={648} height={688} /></div>
+              <div class="peek fit"><Shot cut src="parts/forecast" lang={lang} width={648} height={760} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.book[0]}</h3><p>{t.grades.book[1]}</p></div>
-              <div class="peek"><Shot cut src="parts/gradebook" lang={lang} width={1592} height={990} /></div>
+              <div class="peek"><Shot cut src="parts/gradebook" lang={lang} width={1600} height={695} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.plan[0]}</h3><p>{t.grades.plan[1]}</p></div>
-              <div class="peek fit"><Shot src="parts/gpaplan" lang={lang} width={704} height={1530} /></div>
+              <div class="peek fit"><Shot src="parts/gpaplan" lang={lang} width={648} height={840} /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.scales[0]}</h3><p>{t.grades.scales[1]}</p></div>
               <div class="big-ic"><SlidersHorizontal aria-hidden="true" /></div>
+            </div>
+            <div class="card">
+              <div class="t"><h3>{t.grades.passfail[0]}</h3><p>{t.grades.passfail[1]}</p></div>
+              <div class="big-ic"><BadgeCheck aria-hidden="true" /></div>
             </div>
             <div class="card">
               <div class="t"><h3>{t.grades.hide[0]}</h3><p>{t.grades.hide[1]}</p></div>
@@ -292,6 +308,14 @@ const login = `${APP_URL}/login`
               <div class="t"><h3>{t.sem.recall[0]}</h3><p>{t.sem.recall[1]}</p></div>
               <div class="big-ic"><History aria-hidden="true" /></div>
             </div>
+            <div class="card text span2" data-reveal>
+              <div class="t"><h3>{t.sem.routines[0]}</h3><p>{t.sem.routines[1]}</p></div>
+              <div class="big-ic"><CalendarClock aria-hidden="true" /></div>
+            </div>
+            <div class="card text" data-reveal style="--d: 1">
+              <div class="t"><h3>{t.sem.models[0]}</h3><p>{t.sem.models[1]}</p></div>
+              <div class="big-ic"><Layers aria-hidden="true" /></div>
+            </div>
           </div>
         </div>
       </section>
@@ -317,7 +341,7 @@ const login = `${APP_URL}/login`
             <div class="words-cta"><StartLink label={t.tasks.cta} /></div>
           </div>
           <div data-reveal style="--d: 1">
-            <Clip src="clips/quickadd" lang={lang} width={2400} height={962} camera={clips[`quickadd-light-${l}`].focus} />
+            <Clip src="clips/quickadd" lang={lang} width={2400} height={946} camera={clips[`quickadd-light-${l}`].focus} />
           </div>
         </div>
       </section>
@@ -329,13 +353,13 @@ const login = `${APP_URL}/login`
           <p class="sub" data-reveal style="--d: 2">{t.lms.sub}</p>
           <div class="lms-stage" data-reveal style="--d: 2">
             <Shot src="parts/lms" lang={lang} width={1600} height={1138} />
-            <Shot cut class="lms-sync" src="parts/lmssync" lang={lang} width={776} height={492} />
+            <Shot cut class="lms-sync" src="parts/lmssync" lang={lang} width={840} height={550} />
           </div>
           <div class="mini">
             {t.lms.cards.map(([title, text], i) => {
               const Icon = lmsIcons[i]!
               return (
-                <div class="card" data-reveal style={`--d: ${i}`}>
+                <div class="card" data-reveal style={`--d: ${i % 3}`}>
                   <span class="ic"><Icon aria-hidden="true" /></span>
                   <h3>{title}</h3>
                   <p>{text}</p>
