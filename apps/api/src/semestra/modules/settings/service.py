@@ -54,10 +54,10 @@ _DEFAULTS: dict[str, Any] = {
 
 
 def default_week_start(locale: str | None) -> WeekStart:
-    """The week start of an account that has not chosen one: Monday if it signed up in Chinese,
-    else Sunday. Read from the language the account signed up in (`auth_users.locale`, which only
-    changes along with the preferences row), never from a request, so every reader gets the same
-    week numbers (M11 §2)."""
+    """The week start of an account that has not chosen one: Monday if its language is Chinese,
+    else Sunday. Read from the account's language (`auth_users.locale`: the one chosen at sign-up
+    or last in settings, empty after "follow the browser"), never from a request, so every reader
+    gets the same week numbers (M11 §2)."""
     return 1 if locale is not None and locale.startswith("zh") else 7
 
 
