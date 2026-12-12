@@ -2,20 +2,20 @@ import type { ImportSession } from '@semestra/api-client'
 import { useNavigate, useParams } from '@tanstack/react-router'
 import { CircleAlert, ListChecks, LoaderCircle } from 'lucide-react'
 import type { StatusItem } from '@/app/extensions'
-import { m } from '@/paraglide/messages'
-import { SOURCE_KINDS } from './labels'
 import { openImport } from './launcher'
 import { useImportState } from './state'
 import { isPastedText, pastedPage } from './pasted'
 import { isReading } from './status'
+import { m } from '@/paraglide/messages'
+import { readMode, SOURCES } from './sources'
 import { sessionRequest, useUnfinishedImports } from './unfinished'
 
 /** What an import is called on its line: the course settings' reading, an LMS, or its source. */
 function importName(session: ImportSession): string {
-  if (session.source_meta.only === 'course_info') return m.imports_course_info_title()
-  if (session.source_meta.only === 'dates') return m.imports_dates_title()
-  if (session.source_meta.lms) return SOURCE_KINDS.lms.label()
-  return SOURCE_KINDS[session.source_kind].label()
+  const mode = readMode(session.source_meta)
+  if (mode) return mode.statusTitle()
+  if (session.source_meta.lms) return SOURCES.lms.title()
+  return SOURCES[session.source_kind].title()
 }
 
 /**

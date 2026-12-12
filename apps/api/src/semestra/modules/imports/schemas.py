@@ -27,6 +27,9 @@ from semestra.modules.academics.schemas import Credits, Id, Instructor
 SourceKind = Literal[
     "ics", "syllabus", "timetable_image", "lms", "lms_announcement", "text", "paste", "agent"
 ]
+# How a session is read, beyond its source kind (`source_meta.only`, what `sources.READ_MODES`
+# says each value means); None reads everything the source has.
+ReadMode = Literal["course_info", "dates"]
 SessionStatus = Literal[
     "extracting",
     "waiting_files",
@@ -662,7 +665,7 @@ class SourceOptions(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    only: Literal["course_info", "dates"] | None = Field(
+    only: ReadMode | None = Field(
         default=None,
         description="course_info keeps just the field changes of the target course; dates "
         "(text and syllabus) reads just the deadlines (as to-dos) and dated events",
