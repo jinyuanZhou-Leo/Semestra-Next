@@ -17,13 +17,19 @@ def test_migration_stores_the_week_start_the_language_gave(tmp_path: Path):
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
     cfg.attributes["database_url"] = f"sqlite:///{path}"
     command.upgrade(cfg, "0112")
-    db = sqlite3.connect(path)  # foreign keys are off: no user rows needed
-    for user, locale, week_start in (
-        ("u1", "zh-CN", 0),
-        ("u2", "en", 0),
-        ("u3", None, 0),  # the language followed the browser: feeds and reminders used Sunday
-        ("u4", "zh-CN", 7),
+    db = sqlite3.connect(path)  # foreign keys are off: only the rows the migration reads
+    # (user, the account's language, the preference's language, its week start)
+    for user, account, locale, week_start in (
+        ("u1", "en", "zh-CN", 0),
+        ("u2", "zh-CN", "en", 0),
+        # The preference followed the browser: 2.16.1 read the account's language (the one it
+        # signed up in) for feeds and reminders, and a Chinese browser gave the page Monday too.
+        ("u3", "zh-CN", None, 0),
+        ("u4", None, None, 0),
+        ("u5", "zh-CN", "zh-CN", 7),
+        ("u6", "en", None, 1),
     ):
+        _insert(db, "auth_users", {"id": user, "email": f"{user}@x", "locale": account})
         _insert(
             db,
             "settings_preferences",
@@ -43,5 +49,5 @@ def test_migration_stores_the_week_start_the_language_gave(tmp_path: Path):
     command.upgrade(cfg, "0114")
     db = sqlite3.connect(path)
     rows = db.execute("SELECT user_id, week_start FROM settings_preferences ORDER BY user_id")
-    assert rows.fetchall() == [("u1", 1), ("u2", 7), ("u3", 7), ("u4", 7)]
+    assert rows.fetchall() == [("u1", 1), ("u2", 7), ("u3", 1), ("u4", 7), ("u5", 7), ("u6", 1)]
     db.close()

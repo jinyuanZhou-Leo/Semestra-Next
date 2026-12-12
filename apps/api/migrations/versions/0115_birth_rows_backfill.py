@@ -6,9 +6,10 @@ in a transaction of their own; when one failed, or the server stopped before it 
 missing. A Program then had no class types (adding a lecture was refused) and got the default
 scale the first time grades were read; a course got its grading row and categories then. They
 are now written in the creating transaction, and reading never writes, so the rows that are
-missing are written here, as they would have been: the default scale (the preset picked at the
-time is not known any more), the built-in types a Program lacks after its own, and a course's
-row and categories from its Program's scale.
+missing are written here, as they would have been (the rules `*_0115` in `migration_rules`,
+which backups made before it get too): the default scale (the preset picked at the time is not
+known any more), the built-in types a Program lacks after its own, and a course's row and
+categories from its Program's scale.
 
 Revision ID: 0115
 Revises: 0114
@@ -25,6 +26,7 @@ import sqlalchemy as sa
 from alembic import op
 
 import semestra.core.db
+from semestra.migration_rules import course_grading_0115, default_scale_0115, missing_types_0115
 
 # revision identifiers, used by Alembic.
 revision: str = "0115"
@@ -33,41 +35,6 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 DT = semestra.core.db.UTCDateTime(timezone=True)
-
-# The default preset (uoft_4_0) and the built-in categories and types, as they are today.
-_BANDS = [
-    {"min": lo, "max": hi, "points": pts, "letter": letter}
-    for lo, hi, pts, letter in (
-        (90, 100, 4.0, "A+"),
-        (85, 89, 4.0, "A"),
-        (80, 84, 3.7, "A-"),
-        (77, 79, 3.3, "B+"),
-        (73, 76, 3.0, "B"),
-        (70, 72, 2.7, "B-"),
-        (67, 69, 2.3, "C+"),
-        (63, 66, 2.0, "C"),
-        (60, 62, 1.7, "C-"),
-        (57, 59, 1.3, "D+"),
-        (53, 56, 1.0, "D"),
-        (50, 52, 0.7, "D-"),
-        (0, 49, 0.0, "F"),
-    )
-]
-_CATEGORIES = [
-    {"key": "quiz", "name": "Quiz", "color": "subject-8"},
-    {"key": "exam", "name": "Exam", "color": "subject-3"},
-    {"key": "assignment", "name": "Assignment", "color": "subject-5"},
-    {"key": "project", "name": "Project", "color": "subject-9"},
-    {"key": "lab", "name": "Lab", "color": "subject-7"},
-    {"key": "presentation", "name": "Presentation", "color": "subject-11"},
-    {"key": "participation", "name": "Participation", "color": "subject-12"},
-]
-_TYPES = (
-    ("LEC", "Lecture", "presentation"),
-    ("PRA", "Practical", "flask-conical"),
-    ("TUT", "Tutorial", "users"),
-    ("OH", "Office hours", "door-open"),
-)
 
 programs = sa.table(
     "academics_programs", sa.column("id", sa.String), sa.column("user_id", sa.String)
@@ -139,16 +106,10 @@ def upgrade() -> None:
     has_scale = set(conn.execute(sa.select(scales.c.program_id)).scalars().all())
     missing_scales = [
         {
+            **default_scale_0115(),
             "id": str(uuid.uuid7()),
             "user_id": user_id,
             "program_id": program_id,
-            "bands": _BANDS,
-            "max_points": 4.0,
-            "year_course_attribution": "end_term",
-            "default_forecast_model": "auto",
-            "default_categories": _CATEGORIES,
-            "hide_grades": False,
-            "round_before_lookup": True,
             "created_at": now,
             "updated_at": now,
         }
@@ -158,38 +119,16 @@ def upgrade() -> None:
     if missing_scales:
         conn.execute(scales.insert(), missing_scales)
 
-    codes: dict[str, set[str]] = {}
-    last: dict[str, int] = {}
-    for program_id, code, position in conn.execute(
-        sa.select(types.c.program_id, types.c.code, types.c.position)
-    ):
-        codes.setdefault(program_id, set()).add(code)
-        last[program_id] = max(last.get(program_id, -1), position)
-    missing_types: list[dict[str, Any]] = []
-    for program_id, user_id in owners.items():
-        for code, name, icon in _TYPES:
-            if code in codes.get(program_id, set()):
-                continue
-            last[program_id] = last.get(program_id, -1) + 1
-            missing_types.append(
-                {
-                    "id": str(uuid.uuid7()),
-                    "user_id": user_id,
-                    "program_id": program_id,
-                    "code": code,
-                    "name": name,
-                    "color": None,
-                    "icon": icon,
-                    "builtin": True,
-                    "position": last[program_id],
-                    "updated_at": now,
-                }
-            )
+    have = conn.execute(sa.select(types.c.program_id, types.c.code, types.c.position)).all()
+    missing_types = [
+        {**t, "id": str(uuid.uuid7()), "user_id": owners[t["program_id"]], "updated_at": now}
+        for t in missing_types_0115([(p, c, n) for p, c, n in have], owners)
+    ]
     if missing_types:
         conn.execute(types.insert(), missing_types)
 
     defaults = {
-        program_id: (model, templates)
+        program_id: {"default_forecast_model": model, "default_categories": templates}
         for program_id, model, templates in conn.execute(
             sa.select(scales.c.program_id, scales.c.default_forecast_model, scales.c.default_categories)
         )
@@ -202,17 +141,6 @@ def upgrade() -> None:
     ):
         if course_id in has_result or program_id not in defaults:
             continue
-        model, templates = defaults[program_id]
-        missing_results.append(
-            {
-                "course_id": course_id,
-                "user_id": user_id,
-                "basis": "percentage",
-                "forecast_model": model,
-                "created_at": now,
-                "updated_at": now,
-            }
-        )
         # A course without its row never had its categories written either; one the user made
         # since (with a key of a template) is kept, and that template left out.
         taken = set(
@@ -220,19 +148,19 @@ def upgrade() -> None:
                 sa.select(categories.c.key).where(categories.c.course_id == course_id)
             ).scalars()
         )
-        missing_categories += [
+        result, made = course_grading_0115(defaults[program_id], taken)
+        missing_results.append(
             {
-                "id": str(uuid.uuid7()),
-                "user_id": user_id,
+                **result,
                 "course_id": course_id,
-                "key": template["key"],
-                "name": template["name"],
-                "color": template["color"],
-                "position": position,
-                "archived": False,
+                "user_id": user_id,
+                "created_at": now,
+                "updated_at": now,
             }
-            for position, template in enumerate(templates or [])
-            if template["key"] not in taken
+        )
+        missing_categories += [
+            {**c, "id": str(uuid.uuid7()), "user_id": user_id, "course_id": course_id}
+            for c in made
         ]
     if missing_results:
         conn.execute(results.insert(), missing_results)

@@ -178,6 +178,7 @@ def test_older_backups_are_read_as_the_migration_changed_the_tables():
         payloads: dict[str, Any]
         now: datetime = datetime(2026, 12, 3, tzinfo=UTC)
         preferences: bool = False
+        account_locale: str | None = None
 
         def payload(self, module: str) -> Any:
             return self.payloads[module]

@@ -17,9 +17,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
+from semestra.migration_rules import missing_types_0115
 from semestra.modules.portability import Table, table_adapter
 from semestra.modules.portability.registry import OlderArchive, older_zone, register_reshape
-from semestra.modules.schedule.event_types import BUILTIN_TYPES
 from semestra.modules.schedule.models import (
     ScheduleEvent,
     ScheduleEventType,
@@ -184,36 +184,18 @@ register_reshape("0095", "schedule", _0095)
 
 def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     """Every Program gets the built-in types it lacks (by code), after its own, as migration
-    0115 does."""
+    0115 does (`missing_types_0115`)."""
     types = [t for t in payload.get("event_types") or [] if isinstance(t, dict)]
-    codes: dict[str, set[str]] = {}
-    last: dict[str, int] = {}
-    for t in types:
-        program_id = str(t.get("program_id") or "")
-        codes.setdefault(program_id, set()).add(str(t.get("code")))
-        last[program_id] = max(last.get(program_id, -1), int(t.get("position") or 0))
-    academics = archive.payload("academics") or {}
-    added: list[dict[str, Any]] = []
-    for p in academics.get("programs") or []:
-        program_id = str(p.get("id") or "") if isinstance(p, dict) else ""
-        if not program_id:
-            continue
-        for code, name, icon in BUILTIN_TYPES:
-            if code in codes.get(program_id, set()):
-                continue
-            last[program_id] = last.get(program_id, -1) + 1
-            added.append(
-                {
-                    "id": new_id(),
-                    "program_id": program_id,
-                    "code": code,
-                    "name": name,
-                    "color": None,
-                    "icon": icon,
-                    "builtin": True,
-                    "position": last[program_id],
-                }
-            )
+    have = [
+        (str(t.get("program_id") or ""), str(t.get("code")), int(t.get("position") or 0))
+        for t in types
+    ]
+    programs = [
+        str(p["id"])
+        for p in (archive.payload("academics") or {}).get("programs") or []
+        if isinstance(p, dict) and p.get("id")
+    ]
+    added = [{**t, "id": new_id()} for t in missing_types_0115(have, programs)]
     return {**payload, "event_types": [*types, *added]}
 
 
