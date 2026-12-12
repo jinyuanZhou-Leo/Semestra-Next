@@ -175,6 +175,8 @@ const TIME_FIELDS = new Set(['start_time', 'end_time', 'due_time'])
 /** A changed field's value as the review shows it. */
 export function changeValue(field: string, value: unknown): string {
   if (value == null) return ''
+  // Shown as the "year-long" switch it is edited with: more than one term is yes.
+  if (field === 'planned_terms') return Number(value) > 1 ? m.academics_yes() : m.academics_no()
   if (typeof value === 'string' && DATE_FIELDS.has(field)) return formatDate(value)
   if (typeof value === 'string' && TIME_FIELDS.has(field)) return hm(value)
   if (Array.isArray(value)) {
