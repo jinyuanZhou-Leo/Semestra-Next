@@ -72,8 +72,8 @@ export function latenessLabel(seconds: number): string {
 
 /**
  * Which of the shared filters (M03 §5.1, M16 §4) an assignment falls in by where the user is
- * with it: still to do (not handed in, missing, or handed in off the platform before its due
- * date), handed in and waiting for a grade, or graded; an excused one in none of them.
+ * with it: still to do (not handed in, missing, or handed in off the platform with no due date
+ * or before it), handed in and waiting for a grade, or graded; an excused one in none of them.
  */
 export function progressOf(state: AssignmentState | null, dueState: DueState): Progress | null {
   switch (state) {

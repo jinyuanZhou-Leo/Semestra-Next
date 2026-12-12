@@ -1,9 +1,11 @@
 ---
-"@semestra/web": patch
+"@semestra/web": minor
+"@semestra/api": minor
 ---
 
 <!-- area: canvas -->
+<!-- improved -->
 <!-- en -->
-Assignment details can add a to-do to the gradebook.
+Add an assignment to the gradebook from its details.
 <!-- zh -->
-作业详情可以把待办加入成绩册。
+可以在作业详情里把作业加入成绩册。

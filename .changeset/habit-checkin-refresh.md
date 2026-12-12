@@ -4,6 +4,6 @@
 
 <!-- area: plugins -->
 <!-- en -->
-Habit cards now update as soon as Sem checks in a day for you.
+Fixed habit cards not updating when Sem checks in a day.
 <!-- zh -->
-修复习惯打卡卡片：Sem 帮你打卡后卡片立即更新。
+修复 Sem 帮你打卡后习惯卡片不更新。
