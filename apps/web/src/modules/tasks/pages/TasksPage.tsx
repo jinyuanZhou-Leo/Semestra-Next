@@ -112,7 +112,7 @@ export default function TasksPage({ scope }: PageProps) {
   // Only the finished section depends on the settings (whether it is shown folded or open).
   const doneReady = ready && settingsLoaded
   const navigate = useNavigate()
-  // A task saved into another term leaves this term's page; a toast says where it went (M05 §5.1).
+  // A task saved into another term leaves this term's page; a toast says where it went (M05 §10).
   const { actions, pending } = useTaskActions(
     termId
       ? {

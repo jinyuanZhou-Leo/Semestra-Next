@@ -1047,7 +1047,7 @@ def page_shows(
 
 def saved(ctx: SyncCtx, task: Task, viewing: TaskViewing | None) -> SavedTask:
     """A task just created on, or edited while shown on, the term page `viewing`, with
-    `left_for` (M05 §5.1): the term it now belongs to when that page no longer shows it because
+    `left_for` (M05 §10): the term it now belongs to when that page no longer shows it because
     its term changed (`TermPlan.of`; the term's own list open on the page still shows it)."""
     out = SavedTask.model_validate({**task.model_dump(), "left_for": None})
     if viewing is None:

@@ -69,7 +69,7 @@ function settle<T>(saving: Promise<T>): Promise<T | undefined> {
 }
 
 /**
- * The term page a task is saved on (M05 §5.1): its term and the list open there. The server
+ * The term page a task is saved on (M05 §10): its term and the list open there. The server
  * answers whether the task left that page (`left_for`); the page then says where it went.
  */
 export type ViewedTerm = { termId: string; listId?: string; open: (termId: string) => void }

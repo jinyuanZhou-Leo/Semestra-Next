@@ -1228,6 +1228,18 @@ async def test_saving_on_a_term_page_says_where_a_task_went(api: Api):
         assert (saved["left_for"] or {}).get("name") == went
 
 
+async def test_a_viewed_term_of_another_program_or_none_is_ignored(api: Api):
+    """`viewing` names a term the Program does not have (another Program's, or none): the task
+    is saved and comes back without `left_for`, as if the page had not been named."""
+    s = await api.setup()
+    other = await api.setup()
+    for term in (other["terms"]["fall"], "0194c0de-0000-7000-8000-000000000000"):
+        saved = await api.task(
+            s["program"], "Rent", due_date="2026-01-10", viewing={"term_id": term}
+        )
+        assert saved["left_for"] is None
+
+
 async def test_a_task_the_term_page_still_shows_did_not_leave_it(api: Api):
     """In the fall page's own list a full-year course's task due in winter still shows (M05
     §10), so saving it there says nothing; the same task saved on the fall page's All view, or

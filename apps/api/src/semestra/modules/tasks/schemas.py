@@ -148,7 +148,7 @@ class SavedTask(Task):
 
 
 class TaskViewing(BaseModel):
-    """The term page a task is saved on (M05 §5.1): its term and the list open there."""
+    """The term page a task is saved on (M05 §10): its term and the list open there."""
 
     term_id: Id = Field(description="Term of the page")
     list_id: Id | None = Field(default=None, description="The list open on the page, if one is")
