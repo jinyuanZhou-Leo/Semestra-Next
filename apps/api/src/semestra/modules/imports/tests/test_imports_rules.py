@@ -526,3 +526,18 @@ COURSE = [("quiz", "Quiz"), ("exam", "Exam"), ("assignment", "Assignment"), ("la
 )
 def test_match_category(name: str, kwargs: dict[str, Any], expected: str | None):
     assert build.match_category(name, COURSE, **kwargs) == expected
+
+
+def test_a_module_writes_only_its_own_part_of_source_meta():
+    from semestra.modules.imports.models import ImportsSession
+    from semestra.modules.imports.service import module_meta, set_module_meta
+
+    row = ImportsSession(source_meta={"only": "dates", "announcement": {"id": "a"}})
+    set_module_meta(row, "lms", {"kind": "assignments"})
+    assert row.source_meta == {
+        "only": "dates",
+        "announcement": {"id": "a"},
+        "lms": {"kind": "assignments"},
+    }
+    assert module_meta(row, "lms") == {"kind": "assignments"}
+    assert module_meta(row, "other") == {}

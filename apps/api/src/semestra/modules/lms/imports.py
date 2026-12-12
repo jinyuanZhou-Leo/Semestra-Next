@@ -85,15 +85,13 @@ def _fill(
         raise AppError("import.no_content", 422)
     items = imports.add_items(ctx, row, new)
     ids = {n.key: item.id for item, n in zip(items, new, strict=True) if n.key}
-    meta = dict(row.source_meta)
-    lms = dict(meta.get("lms", {}))
+    lms = imports.module_meta(row, "lms")
     # Added to what a resumed session already holds.
     lms["items"] = {**lms.get("items", {}), **{ids[k]: v for k, v in by_key.items() if k in ids}}
     if "groups" in lms:  # Canvas group id -> its category item, for the next resume
         lms["groups"] = {g: ids.get(ref, ref) for g, ref in lms["groups"].items()}
-    meta["lms"] = lms
-    row.source_meta = meta
-    row.source_refs = [*row.source_refs, *refs][:50]
+    imports.set_module_meta(row, "lms", lms)
+    imports.add_source_refs(row, refs)
     ctx.db.flush()
     return ImportStarted(session_id=row.id, program_id=row.program_id, count=len(items))
 
@@ -111,7 +109,7 @@ def _unfinished(ctx: SyncCtx, link_id: str, course_id: str) -> ImportsSession | 
         .order_by(ImportsSession.created_at.desc())
     )
     for row in rows:
-        lms = row.source_meta.get("lms") or {}
+        lms = imports.module_meta(row, "lms")
         if (
             lms.get("kind") == "assignments"
             and lms.get("link_id") == link_id
@@ -283,7 +281,7 @@ async def _import(
     if not picked:
         raise AppError("import.no_content", 422)
     if row is not None:
-        lms = row.source_meta.get("lms") or {}
+        lms = imports.module_meta(row, "lms")
         have = {str(v["external_id"]) for v in (lms.get("items") or {}).values()}
         picked = [(a, kind) for a, kind in picked if str(a["external_id"]) not in have]
         if not picked:  # nothing new: back to its review
@@ -309,7 +307,7 @@ async def _import(
     refs: list[dict[str, Any]] = []
     by_key: dict[str, dict[str, Any]] = {}
     # Canvas group id -> its category: an item key here, or the id of one a resumed session has.
-    groups: dict[str, str] = dict((row.source_meta.get("lms") or {}).get("groups") or {})
+    groups: dict[str, str] = dict(imports.module_meta(row, "lms").get("groups") or {})
     for a, kind in picked:
         external_id = str(a["external_id"])
         due_date, due_time = _local(a.get("due_at"), tz)
@@ -388,8 +386,7 @@ async def _import(
         refs.append(
             {"lms_course_id": link.external_course_id, "filename": a["name"], "status": "done"}
         )
-    lms = dict(row.source_meta.get("lms") or {})
-    row.source_meta = {**row.source_meta, "lms": {**lms, "groups": groups}}
+    imports.set_module_meta(row, "lms", {**imports.module_meta(row, "lms"), "groups": groups})
     return await ctx.run(_fill, row, new, refs[:50], by_key)
 
 
@@ -638,7 +635,7 @@ async def import_syllabus(ctx: Ctx, course_id: str) -> ImportStarted:
 def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> None:
     """Runs in the M08 commit's transaction: links imported courses and records imported
     assignments (M09 §5)."""
-    lms = row.source_meta.get("lms") or {}
+    lms = imports.module_meta(row, "lms")
     kind = lms.get("kind")
     meta: dict[str, dict[str, Any]] = lms.get("items") or {}
     if kind == "courses":
@@ -677,8 +674,8 @@ def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> Non
     }
     links: dict[str, LmsCourseLink] = {}
     for link_id in {info["link_id"] for info in meta.values()}:
-        link = ctx.db.get(LmsCourseLink, link_id)
-        if link is None or link.user_id != ctx.user_id:
+        link = ctx.get_owned(LmsCourseLink, link_id)
+        if link is None:
             # Unlinked or linked to another platform course since the session started (a
             # relink replaces the row): roll the whole commit back rather than write untracked
             # items.

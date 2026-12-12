@@ -29,12 +29,12 @@ Create Date: 2026-12-03 02:00:00.000000
 
 """
 
-import re
-from collections.abc import Iterable, Sequence
-from typing import Any
+from collections.abc import Sequence
 
 import sqlalchemy as sa
 from alembic import op
+
+from semestra.migration_rules import claimed_refs_0094
 
 revision: str = "0094"
 down_revision: str | Sequence[str] | None = "0093"
@@ -84,7 +84,7 @@ def upgrade() -> None:
             "WHERE t.source_kind = 'lms' AND t.source_ref LIKE 'lms:%:assignment:%'"
         )
     )
-    _write("tasks_items", _claimed(tasks))
+    _write("tasks_items", claimed_refs_0094(tasks))
     assessments = bind.execute(
         sa.text(
             "SELECT a.id, a.course_id, a.course_id, EXISTS (SELECT 1 FROM lms_imported_refs r "
@@ -93,7 +93,7 @@ def upgrade() -> None:
             "WHERE a.source_kind = 'lms' AND a.source_ref LIKE 'lms:%:assignment:%'"
         )
     )
-    _write("grading_assessments", _claimed(assessments))
+    _write("grading_assessments", claimed_refs_0094(assessments))
     op.execute(
         "UPDATE imports_items SET data = json_set(data, '$.source_ref', 'lms:' || "
         "substr(json_extract(data, '$.course_ref'), 8) || ':assignment:' || substr("
@@ -115,21 +115,6 @@ def upgrade() -> None:
         batch.create_index(
             _INDEX, ["program_id", "source_kind", "source_ref"], unique=True, sqlite_where=_WHERE
         )
-
-
-_ASSIGNMENT = re.compile(r"^lms:[^:]+:assignment:(?P<id>.+)$")
-
-
-def _claimed(rows: Iterable[Sequence[Any]]) -> dict[str, str]:
-    """The new ref of each row (id, scope, course, followed, old ref) that gets one: in a scope
-    (the to-do's Program, the assessment's course), a ref goes to the row a record follows, else
-    to the newest (UUIDv7 ids sort by creation)."""
-    wanted: dict[tuple[str, str], list[tuple[bool, str]]] = {}
-    for id_, scope, course, followed, ref in rows:
-        if course and (m := _ASSIGNMENT.match(ref)):
-            new = f"lms:{course}:assignment:{m['id']}"
-            wanted.setdefault((scope, new), []).append((bool(followed), id_))
-    return {max(found)[1]: ref for (_, ref), found in wanted.items()}
 
 
 def _write(table: str, refs: dict[str, str]) -> None:

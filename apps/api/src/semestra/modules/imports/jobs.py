@@ -15,6 +15,7 @@ from semestra.modules import ai
 from semestra.modules.academics import service as academics
 from semestra.modules.imports import build, deps, extraction, paste, service
 from semestra.modules.imports.models import ImportsSession, ImportsUpload
+from semestra.modules.imports.sources import read_mode
 from semestra.modules.imports.states import move
 
 
@@ -81,7 +82,8 @@ async def _read_source(
         return await extraction.extract_timetable(
             ctx, images, source_ref=row.id, on_segment=on_segment
         )
-    if row.source_kind == paste.KIND or row.source_meta.get("only") == "dates":
+    mode = read_mode(row.source_meta)
+    if row.source_kind == paste.KIND or (mode and mode.dates_only):
         program = await ctx.run(academics.get_program_row, row.program_id)
         return await extraction.extract_dates(
             ctx,
@@ -98,7 +100,7 @@ async def _read_source(
         images=images,
         label=ref.get("filename") or "document",
         source_ref=row.id,
-        course_only=row.source_meta.get("only") == "course_info",
+        course_only=bool(mode and mode.course_fields_only),
         on_segment=on_segment,
     )
 
@@ -112,19 +114,20 @@ def _add_source_items(
 ) -> None:
     """The items of one file, from its saved reading."""
     source = _source_of(ref)
+    mode = read_mode(row.source_meta)
     if row.source_kind == "timetable_image":
         timetable = extraction.TimetableExtraction.model_validate(reading)
         added = extraction.from_timetable(timetable, context, builder, source)
     elif row.source_kind == paste.KIND:
         found = extraction.SyllabusExtraction.model_validate(reading)
         added = paste.build_items(found, context, builder, source)
-    elif row.source_meta.get("only") == "dates":
+    elif mode and mode.dates_only:
         found = extraction.SyllabusExtraction.model_validate(reading)
         added = extraction.from_dates(found, context, builder, source)
     else:
         syllabus = extraction.SyllabusExtraction.model_validate(reading)
         added = extraction.from_syllabus(syllabus, context, builder, source)
-        if row.source_meta.get("only") == "course_info" and extraction.states_course(syllabus):
+        if mode and mode.course_fields_only and extraction.states_course(syllabus):
             return  # read fine: a course that is up to date adds no change
     if added == 0:
         raise AppError("import.no_content", 422)
@@ -206,9 +209,9 @@ def _finish(
     if row.status != "extracting":
         return ExtractResult(session_id=row.id, items=0, failed_sources=failed)  # discarded
     row.source_refs = refs
-    course_info = row.source_meta.get("only") == "course_info"
+    mode = read_mode(row.source_meta)
     read = False
-    if course_info:
+    if mode and mode.course_fields_only:
         # "Update course info from syllabus": only the field changes of the target course.
         builder.items = [i for i in builder.items if i.type == "course_patch"]
     else:
@@ -227,7 +230,7 @@ def _finish(
     if builder.items:
         service.add_items(ctx, row, builder.items)
         move(ctx, row, "ready")
-    elif failed == 0 and (course_info or read):
+    elif failed == 0 and ((mode and mode.course_fields_only) or read):
         # Read fine: the course is up to date, or all it found was imported before unchanged.
         move(ctx, row, "up_to_date")
     else:

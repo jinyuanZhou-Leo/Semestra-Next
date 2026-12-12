@@ -25,21 +25,12 @@ from datetime import UTC, datetime
 import sqlalchemy as sa
 from alembic import op
 
+from semestra.migration_rules import PROVIDER_NAMES_0066, saved_in_2_0_0066
+
 revision: str = "0066"
 down_revision: str | Sequence[str] | None = "0065"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
-
-# The providers' names at this revision (`LmsProvider.display_name`).
-PROVIDER_NAMES = {"canvas": "Canvas"}
-
-
-def saved_in_2_0(ref: object) -> tuple[str, str, str] | None:
-    """(provider, connection, file id) of a `source_ref` 2.0's Canvas tab wrote."""
-    parts = ref.split(":") if isinstance(ref, str) else []
-    if len(parts) == 5 and parts[0] == "lms" and parts[3] == "file" and all(parts):
-        return parts[1], parts[2], parts[4]
-    return None
 
 
 def upgrade() -> None:
@@ -53,7 +44,7 @@ def upgrade() -> None:
         )
     ).fetchall()
     for item_id, user_id, course_id, name, ref in rows:
-        parsed = saved_in_2_0(ref)
+        parsed = saved_in_2_0_0066(ref)
         if parsed is None:
             continue
         provider, connection_id, file_id = parsed
@@ -90,7 +81,7 @@ def upgrade() -> None:
                 "UPDATE files_items SET source_ref = :ref, source_name = :source,"
                 " keep_copy = 1 WHERE id = :id"
             ).bindparams(
-                ref=f"lms:file:{file_id}", source=PROVIDER_NAMES.get(provider), id=item_id
+                ref=f"lms:file:{file_id}", source=PROVIDER_NAMES_0066.get(provider), id=item_id
             )
         )
         state = {

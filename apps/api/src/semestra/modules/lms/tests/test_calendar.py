@@ -1,15 +1,17 @@
 """Calendar events kept by the course sync (M09 §4.8): stored, following the platform, read by
 the calendar without asking it; which courses' calendars were never read, or never could be."""
 
+import asyncio
+import sqlite3
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import make_url, select
 
 from semestra.core.context import system_ctx
-from semestra.modules.lms import sync
+from semestra.modules.lms import html, sync
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
@@ -302,3 +304,43 @@ async def test_the_subscription_feed_follows_the_kept_events(api: Api, fake: Fak
     assert second != first
     await api.call("PATCH", f"/courses/{course_b}/lms-link", json={"sync_enabled": False})
     assert await etag() != second
+
+
+async def test_announcements_and_events_are_cleaned_before_the_write_lock(
+    api: Api, app: FastAPI, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
+):
+    """Cleaning their HTML is the slowest part of writing one: done while the stage holds the
+    write lock, every other write waits on it; done on the event loop, every request does."""
+    program_id, _, _ = await _two_courses(api)
+    fake.events = [event("e1", "101", "Review session", html="<p>Room <b>5</b></p>")]
+    path = make_url(app.state.settings.database_url).database
+    assert path is not None
+    locked: list[bool] = []
+    on_loop: list[bool] = []
+    clean = html.clean
+
+    def watched(raw: str | None, **kw: Any) -> str | None:
+        if not raw or not ("Room" in raw or "Hi <script>" in raw):
+            return clean(raw, **kw)  # other reads of the round (the course's front page)
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        probe = sqlite3.connect(path, timeout=0)
+        try:
+            probe.execute("BEGIN IMMEDIATE")
+            probe.rollback()
+            locked.append(False)
+        except sqlite3.OperationalError:
+            locked.append(True)
+        finally:
+            probe.close()
+        return clean(raw, **kw)
+
+    monkeypatch.setattr(html, "clean", watched)
+    await api.sync(program_id)
+    # Each course's "Welcome" and the event, all cleaned, none under the lock.
+    assert len(locked) >= 3
+    assert not any(locked)
+    assert not any(on_loop)

@@ -203,6 +203,13 @@ class BindingSetInput(BaseModel):
 class ExternalCourse(LmsCourse):
     linked_course_id: str | None = Field(description="Course of this Program linked to it")
     linked_course_name: str | None
+    matching_course_ids: list[str] = Field(
+        description="Courses of this Program whose code matches this one's (it starts with theirs)"
+    )
+    suggested_course_id: str | None = Field(
+        description="The unlinked course to suggest linking it to, if any: one suggestion per "
+        "course and per platform course among the courses of this list"
+    )
 
 
 class ExternalCourseListInput(BaseModel):

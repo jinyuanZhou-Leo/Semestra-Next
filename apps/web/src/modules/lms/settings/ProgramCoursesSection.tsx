@@ -52,7 +52,6 @@ import { useProviderName } from '../providers'
 import { courseLinkTargets, invalidateTargets } from '../queries'
 import { syncedAgo } from '../sync/status'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
-import { suggestLinks } from './suggest'
 import { UnlinkMaterials } from './UnlinkMaterials'
 
 type Linked = { course: Course; link: CourseLink }
@@ -134,7 +133,9 @@ function CourseLinks({
     const link = byCourse.get(course.id)
     return link ? [{ course, link }] : []
   })
-  const suggested = suggestLinks(unlinked, externals)
+  const suggested = new Map(
+    externals.flatMap((e) => (e.suggested_course_id ? [[e.suggested_course_id, e] as const] : [])),
+  )
 
   return (
     <div className="space-y-6">
@@ -249,7 +250,6 @@ function Unlinked({
               <PlatformCoursePicker
                 programId={programId}
                 courseId={course.id}
-                courseCode={course.code}
                 labelId={`lms-link-${course.id}`}
                 disabled={linkingAll}
                 onPick={(external) => void link(course.id, external).catch(() => undefined)}
@@ -503,7 +503,6 @@ function ChangeCourseDialog({
           <PlatformCoursePicker
             programId={programId}
             courseId={row.course.id}
-            courseCode={row.course.code}
             currentId={row.link.external_course_id}
             disabled={pending}
             onPick={(external) =>

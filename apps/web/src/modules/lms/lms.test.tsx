@@ -21,7 +21,6 @@ import { SyllabusPicker } from './import/SyllabusPicker'
 import { ConnectionsSection } from './settings/ConnectionsSection'
 import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
-import { suggestLinks } from './settings/suggest'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { MaterialsSection } from './settings/MaterialsSection'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
@@ -93,6 +92,8 @@ function external(
     is_current: true,
     linked_course_id: null,
     linked_course_name: null,
+    matching_course_ids: [],
+    suggested_course_id: null,
     ...overrides,
   } as ExternalCourse
 }
@@ -499,6 +500,8 @@ test('program course links: matches by code are linked at once, the rest each pi
             name: 'Computer Fundamentals',
             is_current: false,
             term: '2027 Winter',
+            matching_course_ids: ['c1'],
+            suggested_course_id: 'c1',
           }),
           external({
             external_id: '103',
@@ -869,10 +872,10 @@ test('the course picker suggests the course with the same code', () => {
         code: 'APS105H1 F LEC0101',
         name: 'Computer Fundamentals',
         term: '2026 Fall',
+        matching_course_ids: ['c1'],
       }),
       external({ external_id: '2', code: 'MAT188H1 F', name: 'Linear Algebra', term: '2026 Fall' }),
     ],
-    'APS105H1',
     'c1',
   )
   expect(groups.map((g) => [g.label, g.items.map((c) => c.external_id)])).toEqual([
@@ -888,6 +891,7 @@ test('the picker suggests a match from any term and lists courses linked elsewhe
     name: 'Computer Fundamentals',
     term: '2027 Winter',
     is_current: false,
+    matching_course_ids: ['c1'],
   })
   const taken = external({
     external_id: '4',
@@ -897,34 +901,11 @@ test('the picker suggests a match from any term and lists courses linked elsewhe
     linked_course_name: 'ECE110H1',
   })
   const shown = [external({ external_id: '2', code: 'MAT188H1', name: 'Linear Algebra' }), taken]
-  const groups = pickerGroups(shown, 'APS105H1', 'c1', undefined, [...shown, next])
+  const groups = pickerGroups(shown, 'c1', undefined, [...shown, next])
   expect(groups.map((g) => [g.label, g.items.map((c) => c.external_id)])).toEqual([
     ['Suggested', ['3']],
     ['2026 Fall', ['2']],
     ['Linked to other courses', ['4']],
-  ])
-})
-
-test('each platform course is suggested to one course, current terms first', () => {
-  const old = external({
-    external_id: '1',
-    code: 'APS105H1',
-    name: 'A',
-    is_current: false,
-    start_at: '2025-09-01',
-  })
-  const now = external({ external_id: '2', code: 'APS105H1', name: 'A', start_at: '2026-09-01' })
-  const suggested = suggestLinks(
-    [
-      { id: 'c1', code: 'APS105H1' },
-      { id: 'c2', code: 'APS105' },
-      { id: 'c3', code: 'XY' },
-    ],
-    [old, now],
-  )
-  expect([...suggested].map(([id, c]) => [id, c.external_id])).toEqual([
-    ['c2', '2'],
-    ['c1', '1'],
   ])
 })
 

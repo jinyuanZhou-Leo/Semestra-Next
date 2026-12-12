@@ -9,6 +9,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
+from semestra.modules.schedule.calendar import unchanged
 from semestra.modules.schedule.common import announce, columns
 from semestra.modules.schedule.models import (
     ScheduleEvent,
@@ -46,6 +47,7 @@ def create_builtin_types(ctx: SyncCtx, program_id: str) -> None:
         for i, (code, name, icon) in enumerate(BUILTIN_TYPES)
     )
     ctx.db.flush()
+    unchanged(ctx, ScheduleEventType)  # a new Program has nothing on its calendar yet
 
 
 def type_rows(ctx: SyncCtx, program_id: str) -> list[ScheduleEventType]:
@@ -71,8 +73,8 @@ def list_event_types(ctx: SyncCtx, program_id: str) -> list[EventType]:
 
 
 def type_row(ctx: SyncCtx, type_id: str) -> ScheduleEventType:
-    row = ctx.db.get(ScheduleEventType, type_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleEventType, type_id)
+    if row is None:
         raise not_found("type", type_id)
     return row
 

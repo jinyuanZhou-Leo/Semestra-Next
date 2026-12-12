@@ -349,7 +349,11 @@ async def test_deleting_a_program_announces_every_term_and_course(api: Api, app:
         "academics.term.deleting",
         "academics.program.deleting",
     ]
-    deleted = sorted((m["type"], next(iter(m["data"].values()))) for m in pushed)
+    deleted = sorted(
+        (m["type"], next(iter(m["data"].values())))
+        for m in pushed
+        if m["type"].startswith("academics.")
+    )
     assert deleted == sorted(
         [
             ("academics.course.deleted", [course["id"]]),

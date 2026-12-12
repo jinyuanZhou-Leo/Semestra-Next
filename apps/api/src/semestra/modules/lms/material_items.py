@@ -245,8 +245,8 @@ def _restorable(ctx: SyncCtx, link: LmsCourseLink) -> bool:
 def restore(ctx: SyncCtx, material_id: str) -> str:
     """A material the user deleted comes in again, quietly, with a sync queued now. Returns its
     Program."""
-    mat = ctx.db.get(LmsMaterial, material_id)
-    if mat is None or mat.user_id != ctx.user_id:
+    mat = ctx.get_owned(LmsMaterial, material_id)
+    if mat is None:
         raise not_found("lms_material", material_id)
     link = ctx.db.get(LmsCourseLink, mat.link_id)
     assert link is not None
@@ -306,8 +306,8 @@ def _remove(ctx: SyncCtx, mat: LmsMaterial, row: FilesItem) -> None:
 def remove_unreadable(ctx: SyncCtx, material_id: str) -> str:
     """Removes one material listed under "Not syncing for now" that has no local copy. Returns
     its Program."""
-    mat = ctx.db.get(LmsMaterial, material_id)
-    if mat is None or mat.user_id != ctx.user_id:
+    mat = ctx.get_owned(LmsMaterial, material_id)
+    if mat is None:
         raise not_found("lms_material", material_id)
     link = ctx.db.get(LmsCourseLink, mat.link_id)
     assert link is not None

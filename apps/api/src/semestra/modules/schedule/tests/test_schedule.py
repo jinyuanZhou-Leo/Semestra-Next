@@ -659,6 +659,34 @@ async def test_deleting_a_term_says_what_a_kept_course_loses_there(api: Api, app
     assert [s["term_id"] for s in sections] == [term_id]
 
 
+async def test_deleting_a_term_takes_its_events_off_the_calendar(api: Api, app: FastAPI):
+    program_id, _, _ = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    summer = await api.call(
+        "POST",
+        f"/programs/{program_id}/terms",
+        json={"name": "Summer", "start_date": "2026-05-11", "end_date": "2026-08-14"},
+    )
+    summer_id = summer["term"]["id"]
+    await api.call(
+        "POST",
+        f"/programs/{program_id}/events",
+        json={
+            "title": "Orientation",
+            "start_at": "2026-05-12T09:00",
+            "end_at": "2026-05-12T10:00",
+            "term_id": summer_id,
+        },
+    )
+    # The event goes with the term: reminders are planned again and open calendars refetch.
+    with collect_events(app, user_id) as pushed:
+        await api.call("DELETE", f"/terms/{summer_id}")
+    assert (await api.call("GET", f"/programs/{program_id}/events"))["items"] == []
+    assert {"type": "calendar.changed", "data": {"program_id": program_id}} in [
+        {"type": m["type"], "data": m["data"]} for m in pushed
+    ]
+
+
 async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
     program_id, term_id, course_id = await api.setup()
     user_id = (await api.call("GET", "/account/me"))["id"]
@@ -745,7 +773,13 @@ async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
             "course_id": course_id,
         },
     )
-    await api.call("DELETE", f"/courses/{course_id}")
+    # Deleting the course takes its classes and events off the calendar: reminders are planned
+    # again and open calendars refetch.
+    with collect_events(app, user_id) as pushed:
+        await api.call("DELETE", f"/courses/{course_id}")
+    assert {"type": "calendar.changed", "data": {"program_id": program_id}} in [
+        {"type": m["type"], "data": m["data"]} for m in pushed
+    ]
     assert (await api.call("GET", f"/programs/{program_id}/events"))["items"] == []
     assert classes(await api.calendar(program_id, "2026-01-05", "2026-02-01")) == []
     # The last Program cannot go.

@@ -137,8 +137,7 @@ def _follow(ctx: SyncCtx, m: Material, mat: LmsMaterial, row: FilesItem, reread:
         sources.retry_synced(ctx, row)
     if title is not None:
         mat.name = row.display_name  # as named now (made unique in its folder)
-    if m.modified_at is not None and row.source_modified_at != m.modified_at:
-        row.source_modified_at = m.modified_at  # read the first time, or a rename moved it
+    sources.note_source_modified(row, m.modified_at)  # read the first time, or a rename moved it
     return changed
 
 
@@ -428,9 +427,7 @@ def _keep(w: _Batch, m: Material, mat: LmsMaterial) -> None:
     """What `_found` does for a material `_unchanged` lets through."""
     enter(mat, "list" if m.is_list else "appeared", w.now)  # kept
     if mat.state == "synced":
-        row = w.rows[mat.item_id or ""]
-        if m.modified_at is not None and row.source_modified_at != m.modified_at:
-            row.source_modified_at = m.modified_at
+        sources.note_source_modified(w.rows[mat.item_id or ""], m.modified_at)
     _seen(mat, m)
 
 

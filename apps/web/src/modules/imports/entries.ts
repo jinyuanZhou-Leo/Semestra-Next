@@ -13,7 +13,7 @@ import type { MeetingImportSource } from '@/modules/schedule/types'
 import { m } from '@/paraglide/messages'
 import { importDetail } from './entry-detail'
 import { openImport } from './launcher'
-import { SOURCES } from './sources'
+import { pickerOf, SOURCES } from './sources'
 import type { ImportItem, ImportRequest, ImportSourceKind } from './types'
 import { type ImportKey, matchesKey, unfinishedImportsOptions, wizardTarget } from './unfinished'
 
@@ -28,13 +28,13 @@ export function wizardSource(source: ImportSourceKind): TermWizardImportSource {
   return wizardImportSource({
     id: `imports.${source}`,
     title: SOURCES[source].title,
-    description: SOURCES[source].hint,
+    description: pickerOf(source).hint,
     Detail: importDetail(
       (context) => ({ source, target: wizardTarget(context) }),
-      SOURCES[source].hint,
+      pickerOf(source).hint,
     ),
-    icon: SOURCES[source].icon,
-    requires: SOURCES[source].purpose ? `ai.${SOURCES[source].purpose}` : undefined,
+    icon: pickerOf(source).icon,
+    requires: pickerOf(source).purpose ? `ai.${pickerOf(source).purpose}` : undefined,
     request: ({ programId, startDate, endDate, termId }) => ({
       programId,
       source,
@@ -119,7 +119,7 @@ export const syllabusGradingSource: AssessmentImportSource = {
     m.imports_source_syllabus_grading_description,
   ),
   emptyAction: m.imports_source_syllabus_grading_empty,
-  icon: SOURCES.syllabus.icon,
+  icon: pickerOf('syllabus').icon,
   launch: async ({ programId, courseId }) => {
     await openImport({
       programId,
@@ -135,15 +135,15 @@ export function meetingSource(source: 'ics' | 'timetable_image'): MeetingImportS
   return {
     id: `imports.${source}`,
     title: SOURCES[source].title,
-    description: SOURCES[source].hint,
+    description: pickerOf(source).hint,
     Detail: importDetail(
       ({ courseId, termId }: { programId: string; courseId: string; termId: string }) => ({
         source,
         target: { kind: 'course', course_id: courseId, term_id: termId },
       }),
-      SOURCES[source].hint,
+      pickerOf(source).hint,
     ),
-    icon: SOURCES[source].icon,
+    icon: pickerOf(source).icon,
     launch: async ({ programId, courseId, termId }) => {
       await openImport({
         programId,
@@ -179,7 +179,7 @@ export function courseFileDrop(
   return {
     id: `imports.${source}`,
     pages,
-    accept: SOURCES[source].accept ?? {},
+    accept: pickerOf(source).accept ?? {},
     label: (scope, queryClient) =>
       waiting(scope, queryClient) ? m.imports_drop_resume() : label(),
     onDrop: (scope, files) => {
