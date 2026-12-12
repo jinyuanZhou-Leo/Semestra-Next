@@ -419,8 +419,8 @@ def _replace_message(
         blocks.append(
             {
                 "type": "note",
-                "text": "Already done earlier in this conversation, before the user edited this "
-                "message (not undone): " + "; ".join(done),
+                "text": "Done, or possibly done, earlier in this conversation, before the user "
+                "edited this message (not undone): " + "; ".join(done),
             }
         )
     if dropped:

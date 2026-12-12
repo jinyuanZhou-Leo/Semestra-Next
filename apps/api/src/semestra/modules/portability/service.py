@@ -369,9 +369,17 @@ def _save_upload(
     return replaced, row
 
 
+def _account_locale(ctx: SyncCtx) -> str | None:
+    """The language of the account a backup is restored into (`OlderArchive.account_locale`)."""
+    user = ctx.db.get(AuthUser, ctx.user_id)
+    return user.locale if user is not None else None
+
+
 async def _preview(ctx: Ctx, reader: ArchiveReader) -> ImportPreview:
     manifest = reader.manifest
-    payloads = Payloads(reader.payload, manifest, ctx.now)
+    payloads = Payloads(
+        reader.payload, manifest, ctx.now, account_locale=await ctx.run(_account_locale)
+    )
     counts: dict[str, dict[str, int]] = {}
     unknown: list[str] = []
     for module in sorted(manifest.modules):
@@ -552,6 +560,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
                 reader.payload,
                 reader.manifest,
                 ctx.now,
+                account_locale=await ctx.run(_account_locale),
                 preferences=options.include_preferences,
             )
             for adapter in ordered:

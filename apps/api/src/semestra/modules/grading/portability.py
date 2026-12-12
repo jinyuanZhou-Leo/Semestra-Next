@@ -15,7 +15,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
-from semestra.modules.grading import presets
+from semestra.migration_rules import course_grading_0115, default_scale_0115
 from semestra.modules.grading.models import (
     GradingAssessment,
     GradingCategory,
@@ -130,25 +130,13 @@ register_reshape("0097", "grading", _0097)
 
 def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
     """Every Program gets a scale (the default preset) and every course its result row and
-    categories (from its Program's scale), as migration 0115 does."""
+    categories (from its Program's scale), as migration 0115 does (`*_0115`)."""
     academics = archive.payload("academics") or {}
     scales = [s for s in payload.get("scales") or [] if isinstance(s, dict)]
     have = {s.get("program_id") for s in scales}
     for p in academics.get("programs") or []:
         if isinstance(p, dict) and p.get("id") and p["id"] not in have:
-            scales.append(
-                {
-                    "id": new_id(),
-                    "program_id": p["id"],
-                    "bands": presets.preset_bands(presets.DEFAULT_PRESET),
-                    "max_points": presets.preset_max_points(presets.DEFAULT_PRESET),
-                    "year_course_attribution": "end_term",
-                    "default_forecast_model": "auto",
-                    "default_categories": presets.BUILTIN_CATEGORIES,
-                    "hide_grades": False,
-                    "round_before_lookup": True,
-                }
-            )
+            scales.append({**default_scale_0115(), "id": new_id(), "program_id": p["id"]})
     by_program = {s.get("program_id"): s for s in scales}
     results = [r for r in payload.get("course_results") or [] if isinstance(r, dict)]
     categories = [c for c in payload.get("categories") or [] if isinstance(c, dict)]
@@ -159,27 +147,10 @@ def _0115(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
         scale = by_program.get(c.get("program_id"))
         if scale is None:
             continue
-        results.append(
-            {
-                "course_id": c["id"],
-                "basis": "percentage",
-                "forecast_model": scale.get("default_forecast_model") or "auto",
-            }
-        )
         taken = {k.get("key") for k in categories if k.get("course_id") == c["id"]}
-        categories += [
-            {
-                "id": new_id(),
-                "course_id": c["id"],
-                "key": t["key"],
-                "name": t["name"],
-                "color": t["color"],
-                "position": position,
-                "archived": False,
-            }
-            for position, t in enumerate(scale.get("default_categories") or [])
-            if isinstance(t, dict) and t.get("key") not in taken
-        ]
+        result, made = course_grading_0115(scale, taken)
+        results.append({**result, "course_id": c["id"]})
+        categories += [{**k, "id": new_id(), "course_id": c["id"]} for k in made]
     return {**payload, "scales": scales, "course_results": results, "categories": categories}
 
 

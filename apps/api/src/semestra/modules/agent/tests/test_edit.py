@@ -115,7 +115,7 @@ async def test_writes_already_done_in_dropped_turns_are_told_to_the_model(
 
     [user] = model.prompts(-1)
     texts = [p for p in user if isinstance(p, str)]
-    note = next(t for t in texts if "Already done" in t)
+    note = next(t for t in texts if "Done, or possibly done" in t)
     assert "grading.assessment.update" in note
     assert lab["id"] in note
     # The data stays as it was changed; the visible text is only what the user typed.

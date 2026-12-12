@@ -1,69 +1,15 @@
-"""The rules a migration and the matching reshape step of older backups (`older_backups.py`)
-both apply are one function (`semestra/migration_rules.py`), so a database and a backup of the
-same version come out the same (a copy in each that disagreed once let a restore break a unique
-index)."""
+"""A migration of M09's tables and the matching reshape step of older backups (`older_backups.py`)
+leave the same rows (the rules they share are checked in `tests/test_migration_rules.py`)."""
 
-import ast
 import hashlib
-import importlib.util
-import inspect
-import re
 import sqlite3
-import sys
 from pathlib import Path
-from types import ModuleType
 
 from alembic import command
 from alembic.config import Config
 
-from semestra import migration_rules
 from semestra.modules.lms import older_backups
 from semestra.testing import API_DIR
-
-_VERSIONS = API_DIR / "migrations" / "versions"
-
-
-def _migration(revision: str) -> ModuleType:
-    (path,) = _VERSIONS.glob(f"{revision}_*.py")
-    spec = importlib.util.spec_from_file_location(f"_migration_{revision}", path)
-    assert spec is not None
-    assert spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def test_each_shared_rule_is_the_one_its_migration_and_backup_step_use():
-    """A rule named for its revision (`synced_name_0061`) is what that migration and
-    `older_backups` call: neither keeps a copy of its own."""
-    shared = {
-        name: value
-        for name, value in vars(migration_rules).items()
-        if re.fullmatch(r"[a-z_0-9]+_\d{4}", name) and inspect.isfunction(value)
-    }
-    assert shared
-    for name, rule in shared.items():
-        revision = name.rsplit("_", 1)[1]
-        assert getattr(_migration(revision), name, None) is rule, f"migration {revision}: {name}"
-        assert getattr(older_backups, name, None) is rule, f"older_backups: {name}"
-
-
-def test_the_shared_rules_depend_on_nothing_that_changes_later():
-    """A migration must do tomorrow what it does today: the rules import the standard library
-    only, never the application's code."""
-    tree = ast.parse(Path(inspect.getfile(migration_rules)).read_text())
-    imported = {
-        alias.name.split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Import)
-        for alias in node.names
-    } | {
-        (node.module or "").split(".")[0]
-        for node in ast.walk(tree)
-        if isinstance(node, ast.ImportFrom)
-    }
-    assert imported <= set(sys.stdlib_module_names) | {"__future__"}, imported
-
 
 # --- 0070: each followed item is exactly one `synced` material's -------------------------------
 
