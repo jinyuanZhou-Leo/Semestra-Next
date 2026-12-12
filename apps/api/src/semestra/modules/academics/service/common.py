@@ -55,22 +55,22 @@ def program_rows(ctx: SyncCtx) -> list[AcademicsProgram]:
 
 
 def get_program_row(ctx: SyncCtx, program_id: str) -> AcademicsProgram:
-    row = ctx.db.get(AcademicsProgram, program_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AcademicsProgram, program_id)
+    if row is None:
         raise not_found("program", program_id)
     return row
 
 
 def get_term_row(ctx: SyncCtx, term_id: str) -> AcademicsTerm:
-    row = ctx.db.get(AcademicsTerm, term_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AcademicsTerm, term_id)
+    if row is None:
         raise not_found("term", term_id)
     return row
 
 
 def get_course_row(ctx: SyncCtx, course_id: str) -> AcademicsCourse:
-    row = ctx.db.get(AcademicsCourse, course_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AcademicsCourse, course_id)
+    if row is None:
         raise not_found("course", course_id)
     return row
 

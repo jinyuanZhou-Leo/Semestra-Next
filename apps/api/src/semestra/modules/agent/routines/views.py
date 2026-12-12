@@ -14,8 +14,8 @@ from semestra.modules.agent.schemas import MessageReference
 
 
 def get_row(ctx: SyncCtx, routine_id: str) -> AgentRoutine:
-    row = ctx.db.get(AgentRoutine, routine_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AgentRoutine, routine_id)
+    if row is None:
         raise not_found()
     return row
 

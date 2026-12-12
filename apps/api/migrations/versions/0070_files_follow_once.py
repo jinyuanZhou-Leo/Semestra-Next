@@ -19,7 +19,6 @@ Create Date: 2026-11-23 03:30:00
 
 """
 
-import hashlib
 import re
 from collections.abc import Sequence
 from pathlib import Path
@@ -28,6 +27,7 @@ import sqlalchemy as sa
 from alembic import op
 
 from semestra.core.config import get_settings
+from semestra.migration_rules import following_0070, link_version_0070
 
 # revision identifiers, used by Alembic.
 revision: str = "0070"
@@ -74,19 +74,21 @@ def upgrade() -> None:
     }
     synced = conn.execute(
         sa.text(
-            "SELECT id, item_id, kind, version FROM lms_materials WHERE state = 'synced'"
-            " ORDER BY state_at IS NULL, state_at DESC"
+            "SELECT id, item_id, kind, version, state_at FROM lms_materials WHERE state = 'synced'"
         )
     ).all()
+    outcomes = following_0070(
+        [(mat_id, item_id, state_at) for mat_id, item_id, _, _, state_at in synced],
+        {item_id: source == "lms" for item_id, (source, _, _) in items.items()},
+    )
     owned: set[str] = set()
-    for mat_id, item_id, kind, version in synced:
-        found = items.get(item_id or "")
-        if item_id in owned:
+    for (mat_id, item_id, kind, version, _), outcome in zip(synced, outcomes, strict=True):
+        if outcome == "shared":
             conn.execute(
                 sa.text(f"UPDATE lms_materials SET {_FORGET}, item_id = NULL WHERE id = :id"),
                 {"id": mat_id},
             )
-        elif found is None:
+        elif outcome == "gone":
             conn.execute(
                 sa.text(
                     "UPDATE lms_materials SET state = 'dismissed', item_id = NULL, version = NULL"
@@ -94,14 +96,14 @@ def upgrade() -> None:
                 ),
                 {"id": mat_id},
             )
-        elif found[0] != "lms":
+        elif outcome == "handed_over":
             conn.execute(sa.text(f"UPDATE lms_materials SET {_FORGET} WHERE id = :id"), {"id": mat_id})
         else:
             owned.add(item_id)
             if kind == "link" and version:
                 conn.execute(
                     sa.text("UPDATE files_items SET source_version = :v WHERE id = :id"),
-                    {"v": hashlib.sha256(str(version).encode()).hexdigest(), "id": item_id},
+                    {"v": link_version_0070(version), "id": item_id},
                 )
     images: list[str] = []
     for item_id, (source, stored, kind) in items.items():

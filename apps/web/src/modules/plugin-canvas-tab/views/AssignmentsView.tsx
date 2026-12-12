@@ -12,8 +12,6 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import {
-  ArrowDown,
-  ArrowUp,
   ChevronDown,
   ChevronRight,
   ClipboardList,
@@ -24,6 +22,7 @@ import {
   SearchX,
 } from 'lucide-react'
 import { createContext, Fragment, memo, use, useState } from 'react'
+import { SortableHead } from '@/components/SortableHead'
 import { RowMenu } from '@/app/settings'
 import { HistoryLink } from '@/components/HistoryLink'
 import {
@@ -57,7 +56,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { Spinner } from '@/ui/spinner'
 import { cn } from '@/lib/utils'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { CanvasBoundary } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
 import { ViewHeader } from '@/modules/lms/content/LmsContent'
@@ -584,42 +583,15 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
               <TableHeader className="bg-muted/50">
                 {table.getHeaderGroups().map((group) => (
                   <TableRow key={group.id} className="hover:bg-transparent">
-                    {group.headers.map((h) => {
-                      const sorted = h.column.getIsSorted()
-                      return (
-                        <TableHead
-                          key={h.id}
-                          scope="col"
-                          aria-sort={
-                            sorted === 'asc'
-                              ? 'ascending'
-                              : sorted === 'desc'
-                                ? 'descending'
-                                : undefined
-                          }
-                          className={cn('h-auto py-2 text-muted-foreground', WIDTHS[h.column.id])}
-                        >
-                          {h.column.getCanSort() ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={h.column.getToggleSortingHandler()}
-                              className="-ml-2 h-auto px-2 text-muted-foreground hover:text-foreground"
-                            >
-                              <table.FlexRender header={h} />
-                              {sorted === 'asc' ? (
-                                <ArrowUp aria-hidden className="size-3" />
-                              ) : sorted === 'desc' ? (
-                                <ArrowDown aria-hidden className="size-3" />
-                              ) : null}
-                            </Button>
-                          ) : (
-                            <table.FlexRender header={h} />
-                          )}
-                        </TableHead>
-                      )
-                    })}
+                    {group.headers.map((h) => (
+                      <SortableHead
+                        key={h.id}
+                        column={h.column}
+                        className={cn('h-auto py-2', WIDTHS[h.column.id])}
+                      >
+                        <table.FlexRender header={h} />
+                      </SortableHead>
+                    ))}
                   </TableRow>
                 ))}
               </TableHeader>

@@ -235,10 +235,11 @@ def _first_message(
 
 async def _turn(state: Any, claim: Claim) -> AsyncIterator[dict[str, str]]:
     from semestra.modules.agent import loop, store
+    from semestra.modules.agent import stream_events as se
 
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await ctx.run(service.last_message_id, claim.session_id)
-    yield store.sse(store.event("start", after=after))
+    yield store.sse(se.TurnStart(data=se.TurnStartData(after=after)))
     async for item in loop.generate(state, claim.user_id, claim.session_id, claim.cancel):
         yield store.sse(item)
 

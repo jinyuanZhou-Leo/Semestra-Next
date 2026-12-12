@@ -1,9 +1,8 @@
 import type { Course, TaskUpdateInputBody } from '@semestra/api-client'
-import { TZDate } from '@date-fns/tz'
-import { format } from 'date-fns'
 import { useEffect, useState } from 'react'
 import { isoDay } from '@/lib/day'
 import { getLocale } from '@/paraglide/runtime'
+import { wallNow } from '@/modules/schedule/time'
 import { firstDue } from './repeat'
 import type { ChipValues } from './components/TaskChips'
 import { readTitle, stripTokens, type Token, type TokenKind } from './parse'
@@ -33,11 +32,6 @@ function useDates(enabled: boolean): Dates | null {
     }
   }, [loaded, enabled])
   return loaded
-}
-
-/** Now as the Program's wall clock, in a browser-local `Date` (what chrono reads). */
-function wallNow(timezone: string): Date {
-  return new Date(format(new TZDate(Date.now(), timezone), "yyyy-MM-dd'T'HH:mm:ss"))
 }
 
 /**

@@ -17,7 +17,6 @@ Create Date: 2026-11-23 06:00:00.000000
 """
 
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
@@ -25,6 +24,11 @@ from alembic import op
 
 import semestra.core.db
 from semestra.core.db import new_id
+from semestra.migration_rules import (
+    SUBMISSION_FIELDS_0072,
+    assignments_closed_0072,
+    kept_to_mirror_0072,
+)
 
 # revision identifiers, used by Alembic.
 revision: str = "0072"
@@ -81,54 +85,6 @@ mirror = sa.table(
     sa.column("quiz", sa.JSON()),
     sa.column("seen_at", UTC),
 )
-
-# What a kept row's columns were of the submission (the rest was in `work`).
-SUBMISSION_COLUMNS = ("score", "grade", "attempt", "graded_at", "comments", "rubric_scores")
-
-
-def assignments_closed(entry: dict[str, Any]) -> bool:
-    """Whether the assignments area is closed to the user (`rules.area_closed`, as of 0071)."""
-    read_at, hidden_at = entry.get("read_at"), entry.get("hidden_at")
-    return entry.get("result") == "hidden" or (
-        bool(hidden_at)
-        and (not read_at or datetime.fromisoformat(hidden_at) > datetime.fromisoformat(read_at))
-    )
-
-
-def _iso(value: Any) -> Any:
-    return value.isoformat() if hasattr(value, "isoformat") else value
-
-
-def _moved(row: Any, snapshot: Any) -> dict[str, Any]:
-    """The mirror columns of a kept row: its `details`, else what its ref's snapshot has."""
-    details = dict(row.details or {})
-    quiz = details.pop("quiz", None)
-    snap = dict(snapshot or {})
-    assignment = {
-        **details,
-        "external_id": row.assignment_id,
-        "name": details.get("name") or snap.get("title") or "",
-        "due_at": details.get("due_at", snap.get("due_at")),
-        "web_url": row.web_url,
-        "points": row.points if row.points is not None else snap.get("points"),
-        "rubric": row.rubric or [],
-    }
-    feedback = {name: _iso(getattr(row, name)) for name in SUBMISSION_COLUMNS}
-    submission = None
-    if row.work is not None or any(feedback[n] not in (None, []) for n in SUBMISSION_COLUMNS):
-        submission = {
-            **(row.work or {}),
-            **feedback,
-            "comments": feedback["comments"] or [],
-            "rubric_scores": feedback["rubric_scores"] or [],
-            "external_id": row.assignment_id,
-            "assignment_id": row.assignment_id,
-        }
-    return {
-        "assignment": assignment,
-        "submission": submission,
-        "quiz": quiz,
-    }
 
 
 def upgrade() -> None:
@@ -198,7 +154,7 @@ def upgrade() -> None:
                 "course_id": row.course_id,
                 "provider": row.provider,
                 "external_id": row.assignment_id,
-                **_moved(row, ref.snapshot if ref is not None else None),
+                **kept_to_mirror_0072(dict(row._mapping), ref.snapshot if ref is not None else None),
                 # When it was last read: a held row's age, and a mirror row's until a sync reads
                 # the whole list again (the area's `read_at` is dropped below).
                 "seen_at": row.read_at,
@@ -216,7 +172,7 @@ def upgrade() -> None:
     )
     for link_id, area_reads in bind.execute(sa.select(links.c.id, links.c.area_reads)).all():
         entry = (area_reads or {}).get("assignments")
-        if entry is not None and not assignments_closed(entry):
+        if entry is not None and not assignments_closed_0072(entry):
             op.execute(
                 links.update()
                 .where(links.c.id == link_id)
@@ -341,7 +297,7 @@ def downgrade() -> None:
                 "work": {
                     k: v
                     for k, v in s.items()
-                    if k not in (*SUBMISSION_COLUMNS, "external_id", "web_url", "raw_kind")
+                    if k not in (*SUBMISSION_FIELDS_0072, "external_id", "web_url", "raw_kind")
                 }
                 or None,
                 "read_at": row.seen_at,

@@ -6,7 +6,6 @@ import type {
   MaterialCounts,
 } from '@semestra/api-client'
 import {
-  academicsCourseGetOptions,
   lmsConnectionListOptions,
   lmsCourseLinkDeleteMutation,
   lmsCourseLinkGetOptions,
@@ -57,7 +56,6 @@ import { HeldMaterials } from './HeldMaterials'
 import { MATERIAL_FIELDS } from './MaterialsSection'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
 import { useOpenConnections, useProgramBinding } from './ProgramLmsSection'
-import { suggestLinks } from './suggest'
 import { UnlinkMaterials } from './UnlinkMaterials'
 
 export { pickerGroups } from './PlatformCoursePicker'
@@ -386,7 +384,6 @@ function CoursePicker({
 }) {
   const queryClient = useQueryClient()
   const replacing = useDialogTarget<ExternalCourse>()
-  const course = useQuery(academicsCourseGetOptions({ path: { course_id: courseId } })).data
   const all = useQuery({
     ...lmsCourseListOptions({ path: { program_id: programId }, query: { include_past: true } }),
     enabled: current === null,
@@ -412,7 +409,7 @@ function CoursePicker({
       body: { external_course_id: chosen.external_id, replace: current !== null },
     })
   const suggestion =
-    current === null && course ? suggestLinks([course], all.data?.items ?? []).get(courseId) : null
+    current === null ? all.data?.items.find((c) => c.suggested_course_id === courseId) : undefined
 
   // The suggestion goes under the picker: wait for it, so what follows doesn't move down after.
   if (current === null && all.isPending) return <Skeleton className="h-16 rounded-2xl" />
@@ -440,7 +437,6 @@ function CoursePicker({
               <PlatformCoursePicker
                 programId={programId}
                 courseId={courseId}
-                courseCode={course?.code}
                 currentId={current?.external_course_id}
                 labelId={labelId}
                 disabled={link.isPending}

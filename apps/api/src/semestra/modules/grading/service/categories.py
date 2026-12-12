@@ -57,8 +57,8 @@ def course_categories(
 
 
 def get_category(ctx: SyncCtx, category_id: str) -> models.GradingCategory:
-    row = ctx.db.get(models.GradingCategory, category_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(models.GradingCategory, category_id)
+    if row is None:
         raise not_found("category", category_id)
     return row
 

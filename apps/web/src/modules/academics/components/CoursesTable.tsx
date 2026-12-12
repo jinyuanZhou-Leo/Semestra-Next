@@ -17,8 +17,6 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import {
-  ArrowDown,
-  ArrowUp,
   BookOpen,
   ChevronDown,
   ExternalLink,
@@ -29,6 +27,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { createContext, memo, use, useState } from 'react'
+import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { RowMenu, useSettingsDialog } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
@@ -73,7 +72,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor } from '../color'
 import { AddCoursesMenu } from './AddCoursesMenu'
@@ -579,47 +578,19 @@ export function CoursesTable({
               <TableHeader className="bg-muted/50">
                 {table.getHeaderGroups().map((group) => (
                   <TableRow key={group.id} className="hover:bg-transparent">
-                    {group.headers.map((h) => {
-                      const sorted = h.column.getIsSorted()
-                      const canSort = h.column.getCanSort()
-                      return (
-                        <TableHead
-                          key={h.id}
-                          scope="col"
-                          aria-sort={
-                            sorted === 'asc'
-                              ? 'ascending'
-                              : sorted === 'desc'
-                                ? 'descending'
-                                : undefined
-                          }
-                          className={cn(
-                            'h-auto py-2 text-muted-foreground',
-                            h.column.id === 'select' && 'w-10',
-                            h.column.id === 'actions' && STICKY_END_HEAD,
-                          )}
-                        >
-                          {canSort ? (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={h.column.getToggleSortingHandler()}
-                              className="-ml-2 h-auto px-2 text-muted-foreground hover:text-foreground"
-                            >
-                              <table.FlexRender header={h} />
-                              {sorted === 'asc' ? (
-                                <ArrowUp aria-hidden className="size-3" />
-                              ) : sorted === 'desc' ? (
-                                <ArrowDown aria-hidden className="size-3" />
-                              ) : null}
-                            </Button>
-                          ) : (
-                            <table.FlexRender header={h} />
-                          )}
-                        </TableHead>
-                      )
-                    })}
+                    {group.headers.map((h) => (
+                      <SortableHead
+                        key={h.id}
+                        column={h.column}
+                        className={cn(
+                          'h-auto py-2',
+                          h.column.id === 'select' && 'w-10',
+                          h.column.id === 'actions' && STICKY_END_HEAD,
+                        )}
+                      >
+                        <table.FlexRender header={h} />
+                      </SortableHead>
+                    ))}
                   </TableRow>
                 ))}
               </TableHeader>

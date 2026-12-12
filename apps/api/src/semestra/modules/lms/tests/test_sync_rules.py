@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from semestra.modules.lms.older_backups import materials_from_programs
+from semestra.migration_rules import materials_from_programs_0060
 from semestra.modules.lms.rules import (
     Action,
     diverged,
@@ -122,7 +122,7 @@ def test_materials_settings_per_program_become_the_accounts_or_the_courses():
     Programs that differ from the default, where a course does not set it itself."""
     courses = {"p1": ["c1", "c2"], "p2": ["c3"]}
     alike = {"p1": {"store": "local", "sync": False}, "p2": {"store": "local"}}
-    account, per_course = materials_from_programs(alike, courses, {"c2": {"sync": True}})
+    account, per_course = materials_from_programs_0060(alike, courses, {"c2": {"sync": True}})
     assert account == {"store": "local"}
     assert per_course == {"c1": {"sync": False}}
 

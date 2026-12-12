@@ -7,17 +7,14 @@ import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { SOURCE_KINDS } from '../labels'
 import { storeSession, useImportSession } from '../queries'
-import { SOURCES } from '../sources'
+import { hasPicker, pickerOf, READ_MODES, readMode, readModeOf, SOURCES } from '../sources'
 import { isReading } from '../status'
-import type { FileImportRequest, ImportOutcome, ImportRequest, ImportSourceKind } from '../types'
+import type { FileImportRequest, ImportOutcome, ImportRequest } from '../types'
 import { isUnfinished, matchesKey, requestKey, useUnfinishedImports } from '../unfinished'
 import { CourseInfoReview } from './CourseInfoReview'
 import { ExtractionDone, SessionView } from './SessionView'
 import { SourcePicker } from './SourcePicker'
-
-const FILE_SOURCES = new Set<string>(Object.keys(SOURCES))
 
 /** The picker request a waiting file or text import was started from, to show it where it stands. */
 function fileRequest(
@@ -25,16 +22,16 @@ function fileRequest(
   session: ImportSessionDetail | undefined,
 ): FileImportRequest | null {
   if (request.source !== 'session' && request.source !== 'picker') return request
-  if (!session || !FILE_SOURCES.has(session.source_kind) || session.source_meta.lms) return null
-  if (session.source_meta.only === 'course_info') return null
+  if (!session || !hasPicker(session.source_kind) || session.source_meta.lms) return null
+  const only = readModeOf(session.source_meta)
+  if (only && !READ_MODES[only].picker) return null
   return {
     programId: session.program_id,
     mode: request.mode,
-    source: session.source_kind as ImportSourceKind,
+    source: session.source_kind,
     target: session.target,
     // Trying a failed reading again reads the same way (a text read for its dates: only those).
-    sourceMeta:
-      session.source_meta.only === 'dates' ? { only: session.source_meta.only } : undefined,
+    sourceMeta: only ? { only } : undefined,
   }
 }
 
@@ -87,9 +84,9 @@ export function ImportDialog({
   if (session && isReading(session) && !watched) setWatched(true)
   const picking = files !== null && !reviewing && (!session || isReading(session) || watched)
   const finishing = !files && watched && !reviewing && session && !isReading(session)
-  const courseInfo = session?.source_meta.only === 'course_info'
-  // A text read for its dates (by Sem): only its deadlines and events are read.
-  const dates = (files?.sourceMeta ?? session?.source_meta)?.only === 'dates'
+  const courseInfo = readMode(session?.source_meta)?.courseFieldsOnly === true
+  // A text read in a mode of its own (for its dates, by Sem): the picker says what is read.
+  const modePicker = readMode(files?.sourceMeta ?? session?.source_meta)?.picker
 
   const title =
     request.source === 'picker' ? (
@@ -100,8 +97,8 @@ export function ImportDialog({
       )
     ) : request.source === 'session' ? (
       (request.title?.() ?? (session ? sessionTitle(session) : ''))
-    ) : dates ? (
-      m.imports_dates_title()
+    ) : modePicker ? (
+      modePicker.title()
     ) : (
       SOURCES[request.source].title()
     )
@@ -109,15 +106,15 @@ export function ImportDialog({
     request.source === 'picker'
       ? request.picker.hint()
       : files && picking
-        ? dates
-          ? m.imports_dates_hint()
-          : SOURCES[files.source].hint()
+        ? modePicker
+          ? modePicker.hint()
+          : pickerOf(files.source).hint()
         : courseInfo
           ? m.imports_review_hint()
           : session
             ? announcementOf(session)
             : null
-  const purpose = files ? SOURCES[files.source].purpose : undefined
+  const purpose = files ? pickerOf(files.source).purpose : undefined
 
   // A failure stays waiting until the user has seen it; closing the dialog that shows it is that.
   const close = (outcome: ImportOutcome) => {
@@ -209,10 +206,10 @@ export function ImportDialog({
 }
 
 function sessionTitle(session: ImportSessionDetail) {
-  if (session.source_meta.only === 'course_info') return m.imports_course_info_review_title()
-  if (session.source_meta.only === 'dates') return m.imports_dates_title()
+  const mode = readMode(session.source_meta)
+  if (mode) return mode.reviewTitle()
   if (session.source_kind === 'lms_announcement') return m.imports_announcement_review_title()
-  return SOURCE_KINDS[session.source_kind].label()
+  return SOURCES[session.source_kind].title()
 }
 
 /** The announcement whose changes are reviewed (M09 §4.3): its title and when it was posted. */

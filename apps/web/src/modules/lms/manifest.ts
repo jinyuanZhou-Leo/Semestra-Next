@@ -91,6 +91,11 @@ const CONNECTION_EVENTS = [
   'lms.connection.status_changed',
 ] as const
 // Linking or unlinking also changes which courses the term announcements card reads.
+const courseListTarget = (programId: unknown) => ({
+  _id: 'lmsCourseList' as const,
+  path: { program_id: String(programId) },
+})
+
 const LINK_EVENTS = ['lms.course.linked', 'lms.course.unlinked'] as const
 
 /** The assignment details (M09 §7.3): a dialog, on a phone a page that slides up. */
@@ -447,6 +452,22 @@ export default defineModule({
         [(data) => courseLinkTargets(String(data.course_id), data.program_id)],
       ]),
     ),
+    // The platform's course list marks which of the Program's courses each one matches and is
+    // suggested to (`matching_course_ids`, `suggested_course_id`): a course added or deleted, or
+    // recoded, changes them. Other edits (colour, title…) do not, so they do not re-read the
+    // platform. Linking ones are above.
+    ...Object.fromEntries(
+      ['academics.course.created', 'academics.course.deleted'].map((event) => [
+        event,
+        [(data: { program_id?: unknown }) => [courseListTarget(data.program_id)]],
+      ]),
+    ),
+    'academics.course.updated': [
+      (data: { program_id?: unknown; fields?: unknown }) =>
+        Array.isArray(data.fields) && data.fields.includes('code')
+          ? [courseListTarget(data.program_id)]
+          : [],
+    ],
     // A course's sync was switched, or the sync read its name, code and term afresh: its link,
     // the overview that shows them, the Program's list of links and what the sync covers.
     'lms.course.link_updated': [

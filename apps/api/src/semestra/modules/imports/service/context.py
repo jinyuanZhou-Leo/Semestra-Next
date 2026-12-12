@@ -13,6 +13,7 @@ from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
     SessionTarget,
 )
+from semestra.modules.imports.sources import read_mode
 from semestra.modules.imports.validate import (
     ExistingAssessment,
     ValidationContext,
@@ -124,7 +125,7 @@ def build_context(ctx: SyncCtx, row: ImportsSession) -> build.BuildContext:
         source_kind=row.source_kind,
         today=(
             academics.program_today(ctx, academics.get_program_row(ctx, row.program_id))
-            if row.source_meta.get("only") == "dates"
+            if (mode := read_mode(row.source_meta)) and mode.dates_only
             else None
         ),
         term_id=target.term_id

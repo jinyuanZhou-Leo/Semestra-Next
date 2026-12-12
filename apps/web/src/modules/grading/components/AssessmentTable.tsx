@@ -5,16 +5,9 @@ import {
 } from '@semestra/api-client/react-query'
 import { type Cell, FlexRender, type SortingState, useTable } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import {
-  ArrowDown,
-  ArrowUp,
-  ArrowUpDown,
-  ChevronDown,
-  ChevronRight,
-  ClipboardList,
-  SearchX,
-} from 'lucide-react'
+import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
 import { Fragment, type ReactNode, memo } from 'react'
+import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -26,7 +19,7 @@ import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
+import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { categoryName, percentText } from '../display'
 import { Concealed, PercentValue } from './GradeValue'
 import { invalidateGrading } from '../queries'
@@ -254,54 +247,23 @@ export function AssessmentTable({
             <TableHeader>
               {table.getHeaderGroups().map((group) => (
                 <TableRow key={group.id} className="hover:bg-transparent">
-                  {group.headers.map((h) => {
-                    const sorted = h.column.getIsSorted()
-                    return (
-                      <TableHead
-                        key={h.id}
-                        scope="col"
-                        className={cn(
-                          'h-10 text-xs text-muted-foreground',
-                          h.column.id === 'title' && TITLE_COLUMN,
-                        )}
-                        aria-sort={
-                          sorted === 'asc'
-                            ? 'ascending'
-                            : sorted === 'desc'
-                              ? 'descending'
-                              : undefined
-                        }
-                      >
-                        {h.column.getCanSort() ? (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            className={cn(
-                              'h-8 px-2 font-normal text-muted-foreground',
-                              // A number column's heading ends where its figures end.
-                              NUMERIC.has(h.column.id)
-                                ? 'float-right -mr-0.5 flex-row-reverse'
-                                : '-ml-2',
-                              // The score's heading ends where the score ends, before its percent.
-                              h.column.id === 'score' && 'mr-13',
-                            )}
-                            onClick={h.column.getToggleSortingHandler()}
-                          >
-                            <table.FlexRender header={h} />
-                            {sorted === 'asc' ? (
-                              <ArrowUp aria-hidden className="size-3" />
-                            ) : sorted === 'desc' ? (
-                              <ArrowDown aria-hidden className="size-3" />
-                            ) : (
-                              <ArrowUpDown aria-hidden className="size-3 opacity-50" />
-                            )}
-                          </Button>
-                        ) : (
-                          <table.FlexRender header={h} />
-                        )}
-                      </TableHead>
-                    )
-                  })}
+                  {group.headers.map((h) => (
+                    <SortableHead
+                      key={h.id}
+                      column={h.column}
+                      showUnsorted
+                      className={cn('h-10 text-xs', h.column.id === 'title' && TITLE_COLUMN)}
+                      buttonClassName={cn(
+                        'h-8 font-normal',
+                        // A number column's heading ends where its figures end.
+                        NUMERIC.has(h.column.id) && 'float-right -mr-0.5 ml-0 flex-row-reverse',
+                        // The score's heading ends where the score ends, before its percent.
+                        h.column.id === 'score' && 'mr-13',
+                      )}
+                    >
+                      <table.FlexRender header={h} />
+                    </SortableHead>
+                  ))}
                 </TableRow>
               ))}
             </TableHeader>

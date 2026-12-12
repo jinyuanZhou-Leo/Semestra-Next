@@ -1,7 +1,6 @@
 """Storing a run as it goes (M12 §3.1): each model response, each batch of tool results and
 what was streamed before a stop, as transcript rows; and the events the chat gets for them."""
 
-import json
 import time
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass, field, replace
@@ -23,24 +22,15 @@ from pydantic_ai.messages import (
 from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.db import new_id
 from semestra.modules.agent import calls, history, service
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.models import AgentCall, AgentMessage, AgentSession
 from semestra.modules.agent.runtime import agent_ctx
 
 if TYPE_CHECKING:
     from semestra.modules.agent.turn import Turn
 
-Event = dict[str, Any]
-
-
-def event(name: str, /, **data: Any) -> Event:
-    return {"event": name, "data": data}
-
-
-def sse(item: Event) -> dict[str, str]:
-    return {
-        "event": item["event"],
-        "data": json.dumps(item["data"], ensure_ascii=False, default=str),
-    }
+Event = se.StreamEvent
+sse = se.sse
 
 
 def elapsed_ms(started: float) -> int:
@@ -287,20 +277,19 @@ def reveals(
 
 def call_event(row: AgentCall, ctx: AnyCtx) -> Event:
     """A call's row as it now is: the chat replaces its copy with it."""
-    return event("call", **calls.out(row, ctx).model_dump(mode="json"))
+    return se.TurnCall(data=calls.out(row, ctx))
 
 
 def interrupted_block(item: Event) -> dict[str, Any] | None:
     """The mark a turn's event leaves on its answer: stopped by the user, or ended by an error."""
-    if item["event"] == "message_end" and item["data"].get("stopped"):
+    if isinstance(item, se.TurnMessageEnd) and item.data.stopped:
         return {"type": "interrupted", "by": "stop"}
-    if item["event"] == "error":
-        data = item["data"]
+    if isinstance(item, se.TurnError):
         return {
             "type": "interrupted",
             "by": "error",
-            "code": data["code"],
-            "params": data["params"],
+            "code": item.data.code,
+            "params": item.data.params,
         }
     return None
 
@@ -325,6 +314,10 @@ async def mark_interrupted(
     async with agent_ctx(state, user_id, scope=None) as ctx:
         message_id = await ctx.run(write)
         await ctx.commit()
-    return event(
-        "interrupted", message_id=message_id, **{k: v for k, v in block.items() if k != "type"}
+    if block["by"] == "stop":
+        return se.TurnInterrupted(data=se.TurnStoppedData(message_id=message_id, by="stop"))
+    return se.TurnInterrupted(
+        data=se.TurnFailedData(
+            message_id=message_id, by="error", code=block["code"], params=block["params"]
+        )
     )
