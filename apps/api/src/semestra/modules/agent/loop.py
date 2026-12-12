@@ -77,7 +77,7 @@ from semestra.modules.agent import (
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
 from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
-from semestra.modules.agent.decisions import close_calls, edited
+from semestra.modules.agent.decisions import close_calls, close_late_cards, edited
 from semestra.modules.agent.display import make_preview
 from semestra.modules.agent.models import (
     AgentAttachment,
@@ -589,6 +589,7 @@ def _turn_settings(
 async def _prepare(
     ctx: Ctx, session: AgentSession, model: ChatLike, cancel: asyncio.Event
 ) -> Prepared:
+    await ctx.run(close_late_cards, session)
     rows, last, work, atts = await ctx.run(_history_rows, session, with_calls=True)
     marks = Rows()
     messages = await _messages(ctx, atts, rows, model, work, marks)

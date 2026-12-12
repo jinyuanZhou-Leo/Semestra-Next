@@ -14,7 +14,8 @@ What time and a lost turn make of a row is shown (`shown_status`), never written
 a card pending longer than `TTL` has expired, and a call still `called` or `executing` while no
 turn of its conversation runs was interrupted (the turn was stopped before it ran, or the server
 stopped) and shows as failed with `agent.interrupted`. A decision on an expired card is refused;
-the next message or Continue records the interruption (`decisions.close_calls`).
+the next message or Continue records the interruption (`decisions.close_calls`; for a card the
+conversation had moved past, `decisions.close_late_cards`, which also tells the model).
 """
 
 from collections.abc import Iterable, Sequence
@@ -58,16 +59,15 @@ PENDING = "Waiting for the user's decision on the confirmation card; not execute
 EXPIRED = "The confirmation card expired without a decision; the action was not executed."
 MAY_HAVE_RUN = "may have run: it was cut off before its outcome was stored"
 LOST = (
-    "This call ran and succeeded, but its result was lost before it reached you (the server "
-    "stopped). Any change it made is saved, so do not repeat it; read the data again if you need "
-    "the details."
+    "This call ran and succeeded, but its result was lost before it reached you. Any change it "
+    "made is saved, so do not repeat it; read the data again if you need the details."
 )
 
 agent_hints(
     {
-        INTERRUPTED: "This call was cut off (the server stopped) before its outcome was stored, "
-        "so it may have run. If it changes data, read that data first to see whether the change "
-        "took effect before making it again.",
+        INTERRUPTED: "This call was cut off before its outcome was stored, so it may have run. If "
+        "it changes data, read that data first to see whether the change took effect before "
+        "making it again.",
     }
 )
 
@@ -141,7 +141,7 @@ def shown_status(row: AgentCall, now: datetime, generating: bool) -> tuple[Shown
 
 def unknown(row: AgentCall) -> bool:
     """Whether the call may have run without its outcome being stored: it is still open (running,
-    or cut off when the server stopped) or was recorded as interrupted (`interrupt`)."""
+    or cut off) or was recorded as interrupted (`interrupt`)."""
     return row.status in OPEN or (row.status == "failed" and row.error_code == INTERRUPTED)
 
 
@@ -171,7 +171,7 @@ def outcome(row: AgentCall, now: datetime) -> Outcome:
     """What the call gave, as the tool's result the model gets when the history has none: a
     card's stored outcome (`decided`). A call that ran at once hands its result to the model in
     the next request, which keeps it (`store.Store.sync`); the row only says how it ended, so when
-    the server stopped in between, the model hears that it ran (`LOST`). A call without an
+    the turn was cut off in between, the model hears that it ran (`LOST`). A call without an
     outcome (`unknown`) is `agent.interrupted`, whose hint says it may have run."""
     shown_ = row.display or {}
     if unknown(row):

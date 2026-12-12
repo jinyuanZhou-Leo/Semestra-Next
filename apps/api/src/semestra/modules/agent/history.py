@@ -245,13 +245,12 @@ def note_request(text: str) -> ModelRequest:
     return ModelRequest(parts=[UserPromptPart(f"[Note] {text}")])
 
 
-def late_note(name: str, content: str, is_error: bool) -> str:
-    """A result for a call the conversation already moved past (decided after a new message)."""
-    return (
-        f"[Update on the earlier `{name}` call] "
-        + ("It failed: " if is_error else "Result: ")
-        + content
-    )
+def late_note(name: str, content: str, *, ok: bool, unknown: bool = False) -> str:
+    """A result for a call the conversation already moved past (decided after a new message):
+    what it gave, or how it failed; one cut off before its outcome was stored (`unknown`) did
+    not fail, its error says what to make of it."""
+    told = "Result: " if ok else "Its outcome is unknown: " if unknown else "It failed: "
+    return f"[Update on the earlier `{name}` call] {told}{content}"
 
 
 # --- what the model called and got -----------------------------------------------------------

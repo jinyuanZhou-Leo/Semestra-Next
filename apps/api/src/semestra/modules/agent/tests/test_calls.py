@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from sqlalchemy import delete, event, select, update
 from sqlalchemy.engine import Engine
 
-from semestra.modules.agent import calls, tools
+from semestra.modules.agent import calls, decisions, tools
 from semestra.modules.agent.models import AgentCall, AgentMessage
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, say
 from semestra.testing import Clock, direct_session
@@ -282,6 +282,62 @@ async def test_editing_after_a_write_cut_off_while_it_ran_notes_it_may_have_run(
     model.then(say("OK."))
     await agent.stream(f"/agent/sessions/{session}/messages/{first['id']}:edit", {"text": "80"})
     [user] = model.prompts(-1)
-    note = next(t for t in user if isinstance(t, str) and "Already done" in t)
+    note = next(t for t in user if isinstance(t, str) and "Done, or possibly done" in t)
     assert "grading.assessment.update" in note
     assert "may have run" in note
+
+
+async def _moved_past(agent: Agent, model: FakeModel) -> tuple[str, dict[str, Any]]:
+    """A card the user moved past: the model got the placeholder for it."""
+    session, card = await _card(agent, model)
+    model.then(say("Still waiting for you."))
+    await agent.send(session, "something else")
+    assert "Waiting for the user's decision" in str(model.results(-1)[0].content)
+    return session, card
+
+
+def _late_notes(model: FakeModel) -> list[str]:
+    return [t for t in map(str, model.prompts(-1)) if "Update on the earlier" in t]
+
+
+async def test_a_late_card_cut_off_while_it_ran_still_reaches_the_model(
+    app: FastAPI, agent: Agent, model: FakeModel
+):
+    # 2.17.0 round 3 review 711-1: approved after the conversation moved on, then the server
+    # stopped while it ran; the history had answered its call with the placeholder, so the next
+    # message closed nothing and the model kept "waiting for the user's decision" for good.
+    session, card = await _moved_past(agent, model)
+    with direct_session(app) as db:
+        db.execute(update(AgentCall).where(AgentCall.id == card["id"]).values(status="executing"))
+        db.commit()
+
+    model.then(say("Let me check."))
+    await agent.send(session, "did it save?")
+    [note] = _late_notes(model)
+    assert calls.INTERRUPTED in note
+    assert "may have run" in note
+    assert _status(app, card["id"]) == ("failed", calls.INTERRUPTED)
+    model.then(say("ok"))
+    await agent.send(session, "and now?")
+    assert len(_late_notes(model)) == 1  # told once
+
+
+async def test_a_late_decision_reaches_the_model_even_if_the_turn_stops_after_it_ran(
+    app: FastAPI, agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch
+):
+    # 2.17.0 round 3 review 711-1: the outcome was stored, but the note telling the model was
+    # written only by the step after it, which the server stopping skipped.
+    session, card = await _moved_past(agent, model)
+
+    def stopped(*_: Any) -> Any:
+        raise RuntimeError("the server stopped")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(decisions, "_results", stopped)
+        await agent.decide(session, card["id"])  # the turn ends there
+    assert _status(app, card["id"]) == ("executed", None)
+
+    model.then(say("Saved."))
+    await agent.send(session, "did it save?")
+    [note] = _late_notes(model)
+    assert "Result:" in note
