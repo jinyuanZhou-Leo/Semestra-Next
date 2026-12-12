@@ -9,7 +9,7 @@ from httpx import AsyncClient
 from pydantic import BaseModel
 from sqlalchemy import event, select, text, update
 
-from semestra.core import jobs
+from semestra.core import context, jobs
 from semestra.core.context import (
     SyncCtx,
     own_session,
@@ -197,6 +197,24 @@ async def writes_then_beats(ctx: JobCtx, payload: Payload) -> Result:
     await ctx.run(_side_effect)
     beat["clock"].advance(seconds=30)
     beat["wrote"].set()
+    await beat["beaten"].wait()
+
+    def lease(sync: SyncCtx) -> Any:
+        return sync.db.scalar(select(CoreJob.lease_expires_at).where(CoreJob.id == ctx.job_id))
+
+    beat["lease"] = await ctx.run(lease)
+    return Result()
+
+
+@job_handler("test.beats_behind_a_long_call")
+async def beats_behind_a_long_call(ctx: JobCtx, payload: Payload) -> Result:
+    await ctx.run(_side_effect)  # holds the write lock: the beat writes in this transaction
+    beat["session"] = (ctx.db, asyncio.current_task())
+    # As while a long `ctx.run` is under way: the beat waits for the session's turn.
+    async with session_turn(ctx.db):
+        beat["wrote"].set()
+        await beat["waiting"].wait()
+        beat["clock"].advance(seconds=30)
     await beat["beaten"].wait()
 
     def lease(sync: SyncCtx) -> Any:
@@ -923,6 +941,42 @@ async def test_the_heartbeat_renews_a_lease_while_its_job_reads_for_long(
     monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
     user = await make_user()
     job_id = await start(app, user.id, "test.reads_while_beating")
+    await app.state.jobs.run_until_idle()
+    assert (await get(app, job_id)).status == "succeeded"
+    assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)
+
+
+async def test_the_lease_a_beat_writes_runs_from_when_it_is_written(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    """A beat that waits for the session's turn (the job wrote, and a call of it is under way)
+    takes the lease from when it writes it. Taken before the wait, a long call left a lease
+    that ran out sooner than it said, or one already past."""
+    beat.update(clock=clock, wrote=asyncio.Event(), waiting=asyncio.Event(),
+                beaten=asyncio.Event(), session=(None, None))  # fmt: skip
+    beats = 0
+
+    async def until_next_beat() -> None:
+        nonlocal beats
+        beats += 1
+        if beats == 1:
+            await beat["wrote"].wait()
+        else:  # the first beat was written
+            beat["beaten"].set()
+            await asyncio.Event().wait()
+
+    turn = context.session_turn
+
+    def session_turn_(db: Any) -> asyncio.Lock:
+        session, handler = beat["session"]
+        if db is session and asyncio.current_task() is not handler:
+            beat["waiting"].set()  # the beat, about to wait for the handler's turn
+        return turn(db)
+
+    monkeypatch.setattr(jobs, "_until_next_beat", until_next_beat)
+    monkeypatch.setattr(context, "session_turn", session_turn_)
+    user = await make_user()
+    job_id = await start(app, user.id, "test.beats_behind_a_long_call")
     await app.state.jobs.run_until_idle()
     assert (await get(app, job_id)).status == "succeeded"
     assert beat["lease"] == clock.now + timedelta(seconds=jobs.LEASE_SECONDS)

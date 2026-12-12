@@ -4,7 +4,8 @@ import time
 import pytest
 from sqlalchemy import insert, select, text, update
 
-from semestra.core.context import own_session, system_ctx, where_locked
+from semestra.core import context
+from semestra.core.context import own_session, session_turn, system_ctx, where_locked
 from semestra.core.db import WriteLockHeld
 from semestra.modules.auth.models import AuthUser
 from semestra.modules.settings.models import SettingsUiState
@@ -123,4 +124,54 @@ async def test_bookkeeping_written_as_its_session_begins_to_write_lands_in_that_
             select(SettingsUiState.value).where(SettingsUiState.user_id == user.id)
         )
 
+    assert await own_session(app.state, saved) == ("zh-CN", 1)
+
+
+async def test_bookkeeping_that_found_its_session_writing_until_it_committed_writes_on_its_own(
+    app, make_user, monkeypatch
+):
+    """The bookkeeping gave up waiting for the lock of a session under way, which then
+    committed before the bookkeeping got its turn: it is written in a session of its own
+    after all, not in the session's next transaction nor dropped."""
+    user = await make_user()
+    threads = app.state.db_threads
+    tries = 0
+    async with system_ctx(app.state, user.id) as ctx:
+        waiting = asyncio.Event()
+        turn = context.session_turn
+
+        def session_turn_(db):
+            if db is ctx.db and asyncio.current_task() is bookkeeper:
+                waiting.set()  # about to wait for the session's turn
+            return turn(db)
+
+        monkeypatch.setattr(context, "session_turn", session_turn_)
+
+        def bookkeeping(db):
+            nonlocal tries
+            tries += 1
+            assert db is not ctx.db
+            if tries == 1:
+                # The session's call under way writes, and is noted as writing as it ends.
+                _hold(ctx.sync_view(), user.id)
+                threads.writing[ctx.db] = None
+                # Give up at once rather than after `busy_timeout` (this test's own database).
+                db.connection().exec_driver_sql("PRAGMA busy_timeout = 0")
+            db.execute(insert(SettingsUiState).values(user_id=user.id, key="lock.test", value=1))
+
+        async with session_turn(ctx.db):  # the call under way
+            bookkeeper = asyncio.create_task(where_locked(app.state, ctx.db, bookkeeping))
+            await waiting.wait()
+            # It ends by committing.
+            await asyncio.to_thread(ctx.db.commit)
+            threads.note(ctx.db, False)
+        await bookkeeper
+
+    def saved(db):
+        locale = db.scalar(select(AuthUser.locale).where(AuthUser.id == user.id))
+        return locale, db.scalar(
+            select(SettingsUiState.value).where(SettingsUiState.user_id == user.id)
+        )
+
+    assert tries == 2
     assert await own_session(app.state, saved) == ("zh-CN", 1)
