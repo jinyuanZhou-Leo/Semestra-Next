@@ -4,7 +4,7 @@ import { errorMessage } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { weekdayName } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { type FieldSpec, ITEM_TYPES, patchLabel, typeFields } from './fields'
+import { type FieldSpec, ITEM_TYPES, patchLabel, switchIsOn, typeFields } from './fields'
 import type { ItemData, ItemType } from './types'
 
 /** An item type's name ("Assessment"), or the text itself when it is not one. */
@@ -107,7 +107,8 @@ export function itemChips(item: ImportItem): ValueChip[] {
       add('credits', c.credits != null && m.imports_chip_credits({ credits: c.credits }), [
         'credits',
       ])
-      if ((c.planned_terms ?? 1) > 1) add('date', m.imports_year_long(), ['planned_terms'])
+      if (switchIsOn('planned_terms', c.planned_terms))
+        add('date', m.imports_year_long(), ['planned_terms'])
       break
     }
     case 'meeting': {
@@ -175,6 +176,9 @@ const TIME_FIELDS = new Set(['start_time', 'end_time', 'due_time'])
 /** A changed field's value as the review shows it. */
 export function changeValue(field: string, value: unknown): string {
   if (value == null) return ''
+  // A switch is shown as the yes/no it is edited with.
+  const on = switchIsOn(field, value)
+  if (on !== undefined) return on ? m.academics_yes() : m.academics_no()
   if (typeof value === 'string' && DATE_FIELDS.has(field)) return formatDate(value)
   if (typeof value === 'string' && TIME_FIELDS.has(field)) return hm(value)
   if (Array.isArray(value)) {

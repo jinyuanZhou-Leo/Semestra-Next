@@ -12,6 +12,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urljoin
+from zoneinfo import ZoneInfo
 
 import structlog
 from cryptography.fernet import InvalidToken
@@ -898,7 +899,7 @@ async def external_courses(
     listed = [LmsCourse.model_validate(course) for course in data]
     linked_ids = {li.course_id for li in links.values()}
     unlinked = [c for c in program_courses if c.id not in linked_ids]
-    suggested = suggest_links(unlinked, listed, set(links))
+    suggested = suggest_links(unlinked, listed, set(links), ZoneInfo(program.timezone))
     items = []
     for course in listed:
         link = links.get(course.external_id)
@@ -936,7 +937,11 @@ def _linked_titles(
         titles = {
             c.id: c.alias or c.code or c.title for c in academics.courses_out(ctx, program, rows)
         }
-    codes = [CourseCode(c.id, c.code) for c in academics.program_courses(ctx, program.id)]
+    spans = {t.id: (t.start_date, t.end_date) for t in academics.program_terms(ctx, program.id)}
+    codes = [
+        CourseCode(c.id, c.code, tuple(spans[t] for t in c.term_ids if t in spans))
+        for c in academics.program_courses(ctx, program.id)
+    ]
     return links, titles, codes
 
 

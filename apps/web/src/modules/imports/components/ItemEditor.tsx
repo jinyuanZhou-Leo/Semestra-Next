@@ -16,7 +16,7 @@ import { TIME_INPUT } from '@/lib/time-input'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
-import { type FieldSpec, patchLabel, typeFields } from '../fields'
+import { type FieldSpec, patchLabel, switchIsOn, switchStored, typeFields } from '../fields'
 import { maxLengthOf } from '../limits'
 import { changeValue, draftValues, unsureFields } from '../labels'
 import { trackEdit, useItemUpdate } from '../queries'
@@ -163,14 +163,12 @@ function FieldInput({
   let control
   switch (spec.kind) {
     case 'switch': {
-      // `planned_terms` is shown as "year-long"; other switches are booleans.
-      const on = spec.key === 'planned_terms' ? Number(value ?? 1) > 1 : Boolean(value)
       control = (
         <Switch
           id={id}
-          checked={on}
+          checked={switchIsOn(spec.key, value)}
           disabled={disabled}
-          onCheckedChange={(next) => choose(spec.key === 'planned_terms' ? (next ? 2 : 1) : next)}
+          onCheckedChange={(next) => choose(switchStored(spec, next))}
         />
       )
       break

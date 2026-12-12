@@ -270,7 +270,6 @@ export function SessionList({
   onRoutines?: () => void
   className?: string
 }) {
-  const id = useId()
   const [query, setQuery] = useState('')
   const editing = useSessionEditing(onDeleted)
   const list = useQuery({
@@ -287,9 +286,6 @@ export function SessionList({
           {m.routines_title()}
         </Button>
       ) : null}
-      <Label htmlFor={`${id}-search`} className="sr-only">
-        {m.assistant_history_search()}
-      </Label>
       <SearchInput label={m.assistant_history_search()} value={query} onValueChange={setQuery} />
       <nav aria-label={m.assistant_history()} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
         {list.isPending ? (
