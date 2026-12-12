@@ -36,6 +36,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
@@ -127,6 +128,19 @@ class OlderArchive(Protocol):
         """Another module's payload: for an upgrade step, at that module's current schema
         version; for a reshape step, as it was before that step's migration."""
         ...
+
+
+def older_zone(name: Any) -> ZoneInfo:
+    """A Program's time zone as an older archive kept it: UTC when it is missing or unknown."""
+    try:
+        return ZoneInfo(str(name))
+    except ZoneInfoNotFoundError, ValueError:
+        return ZoneInfo("UTC")
+
+
+def payload_rows(payload: Mapping[str, Any] | None, key: str) -> list[dict[str, Any]]:
+    """The rows of table `key` in an archive payload, leaving out what is not a row."""
+    return [r for r in (payload or {}).get(key) or [] if isinstance(r, dict)]  # pyright: ignore[reportUnknownVariableType]
 
 
 UpgradeFn = Callable[[dict[str, Any], OlderArchive], dict[str, Any]]

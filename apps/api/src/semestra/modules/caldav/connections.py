@@ -119,8 +119,8 @@ def _set_password(ctx: SyncCtx, row: CaldavConnection, token: str) -> None:
 
 
 def _own(ctx: SyncCtx, connection_id: str) -> CaldavConnection:
-    row = ctx.db.get(CaldavConnection, connection_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(CaldavConnection, connection_id)
+    if row is None:
         raise not_found("connection", connection_id)
     return row
 

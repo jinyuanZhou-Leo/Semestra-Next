@@ -65,15 +65,15 @@ from semestra.modules.tasks.settings import TasksSettings
 
 
 def get_item_row(ctx: SyncCtx, task_id: str) -> TasksItem:
-    row = ctx.db.get(TasksItem, task_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(TasksItem, task_id)
+    if row is None:
         raise not_found("task", task_id)
     return row
 
 
 def get_list_row(ctx: SyncCtx, list_id: str) -> TasksList:
-    row = ctx.db.get(TasksList, list_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(TasksList, list_id)
+    if row is None:
         raise not_found("list", list_id)
     return row
 

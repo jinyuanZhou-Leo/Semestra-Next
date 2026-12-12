@@ -277,8 +277,8 @@ def _snapshot(ctx: SyncCtx, session_id: str, item_id: str) -> tuple[AgentAttachm
 
 
 def get_owned(ctx: SyncCtx, attachment_id: str) -> AgentAttachment:
-    row = ctx.db.get(AgentAttachment, attachment_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AgentAttachment, attachment_id)
+    if row is None:
         raise not_found("attachment", attachment_id)
     return row
 

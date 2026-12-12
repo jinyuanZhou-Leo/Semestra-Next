@@ -510,8 +510,8 @@ def _instance_row(ctx: SyncCtx, instance_id: str) -> LayoutsCardSetting:
     if generated is not None:
         check_scope(ctx, *generated)
         _ensure_board(ctx, *generated)
-    row = ctx.db.get(LayoutsCardSetting, instance_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(LayoutsCardSetting, instance_id)
+    if row is None:
         raise AppError("common.not_found", 404)
     return row
 

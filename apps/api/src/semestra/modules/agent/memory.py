@@ -217,8 +217,8 @@ def by_name(ctx: SyncCtx, name: str) -> AgentMemory | None:
 
 
 def _row(ctx: SyncCtx, memory_id: str) -> AgentMemory:
-    row = ctx.db.get(AgentMemory, memory_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(AgentMemory, memory_id)
+    if row is None:
         raise AppError("common.not_found", 404)
     return row
 

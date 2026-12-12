@@ -14,6 +14,7 @@ import TermsActions from './cards/TermsActions'
 import { m } from '@/paraglide/messages'
 import { addCourseCommand, academicsNavigation, newTermCommand } from './commands'
 import { AddCourseHost } from './components/AddCourseHost'
+import { TermDayWatcher } from './TermDayWatcher'
 import { prefetchCourseInfo, prefetchTermCourses, prefetchTerms, settingsPrefetch } from './queries'
 
 /** Every query this module shows; any academics change refetches them (they are small). */
@@ -88,7 +89,7 @@ export default defineModule({
   ],
   navigationSources: [academicsNavigation],
   commands: [newTermCommand, addCourseCommand],
-  overlays: [AddCourseHost],
+  overlays: [AddCourseHost, TermDayWatcher],
   cards: [
     {
       id: 'academics.terms',

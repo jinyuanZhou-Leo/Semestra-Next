@@ -198,8 +198,8 @@ def gate(ctx: AnyCtx, b: Bound | None) -> Gate | None:
 
 
 def get_connection_row(ctx: SyncCtx, connection_id: str) -> LmsConnection:
-    row = ctx.db.get(LmsConnection, connection_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(LmsConnection, connection_id)
+    if row is None:
         raise not_found("connection", connection_id)
     return row
 
