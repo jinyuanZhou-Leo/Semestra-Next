@@ -144,9 +144,8 @@ class FakeProvider:
         # The platform does not answer reads of the materials (files, modules, pages).
         self.materials_down = False
         # Reads the platform throttles ("navigation", "file", "course_files", "pages", "page",
-        # "modules"), and how many times it did; the course navigation refused.
+        # "modules"); the course navigation refused.
         self.throttled: set[str] = set()
-        self.throttle_hits = 0
         self.nav_refused = False
         # What a file holds, by id; any other file reads "hello".
         self.file_bytes: dict[str, bytes] = {}
@@ -228,7 +227,6 @@ class FakeProvider:
 
     def _throttle(self, read: str) -> None:
         if read in self.throttled:
-            self.throttle_hits += 1
             raise lms_error("lms.rate_limited", retry_after=60)
 
     async def navigation(
