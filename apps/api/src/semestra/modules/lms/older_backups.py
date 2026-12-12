@@ -1,23 +1,30 @@
 """Backups made before a migration that changed what M09 exports, read as that migration changed
 the tables (M13's reshape steps, `portability.register_reshape`): the backup versions stayed
 (lms 2, settings 2; owner 2026-11-18), so each step is named by its migration and runs only for
-backups made before it. A step depends on nothing that may change later: what it needs of the
-code of its time (`_synced_name`, the materials settings' defaults) is copied here, as in the
-migration.
+backups made before it. A step depends on nothing that may change later: a rule its migration
+applies too is that migration's own (`semestra/migration_rules.py`, named for the revision), the
+rest of what it needs of the code of its time is copied here.
 
 Since 2.1.0 the materials have a table of their own: a backup up to 2.0 has none (its refs are
 assignments), so the materials steps only read backups of unreleased builds in between, and
 those of 2.1.0 (0057 on) and 2.2.0 (0061 on).
 """
 
-import hashlib
-import json
-import re
 from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
-from semestra.modules.lms import rules
+from semestra.migration_rules import (
+    PROVIDER_NAMES_0066,
+    assignments_closed_0072,
+    claimed_refs_0094,
+    following_0070,
+    kept_to_mirror_0072,
+    link_version_0070,
+    materials_from_programs_0060,
+    saved_in_2_0_0066,
+    synced_name_0061,
+)
 from semestra.modules.portability.registry import OlderArchive, payload_rows, register_reshape
 from semestra.modules.settings.portability import move_rows
 
@@ -100,18 +107,6 @@ def _0060(lms: Row, archive: OlderArchive) -> Row:
     return {**lms, "materials": materials}
 
 
-_UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f]")
-
-
-def _synced_name(kind: object, title: str) -> str:
-    """How the sync named an item until 2.2 (M07's `safe_name` of then for a file or page, its
-    `clean_name` for a link)."""
-    if kind == "link":
-        return _UNSAFE_NAME.sub("", title).strip()
-    name = _UNSAFE_NAME.sub("", title.replace("\\", "/").rsplit("/", 1)[-1]).strip()
-    return name[:255] or "file"
-
-
 def _0061(lms: Row, archive: OlderArchive) -> Row:
     """Four states: what is no longer in the files (restored, gone, handed over) is `absent`,
     which backups leave out (it comes in again if the platform shows it), as are pages that
@@ -119,7 +114,7 @@ def _0061(lms: Row, archive: OlderArchive) -> Row:
     item's current name, whoever gave it), so a name the user gave reads as theirs."""
     del archive
     materials = [
-        {**r, "name": _synced_name(r.get("kind"), r["title"])}
+        {**r, "name": synced_name_0061(r.get("kind"), r["title"])}
         if r.get("state") == "synced" and isinstance(r.get("title"), str)
         else r
         for r in payload_rows(lms, "materials")
@@ -146,10 +141,6 @@ def _0063(lms: Row, archive: OlderArchive) -> Row:
     return {**lms, "materials": materials}
 
 
-# The providers' names at 0066 (`LmsProvider.display_name`).
-_PROVIDER_NAMES = {"canvas": "Canvas"}
-
-
 def _saved_in_2_0(files: Row | None, lms: Row | None) -> dict[str, tuple[str, Row | None]]:
     """The files 2.0's Canvas tab saved (`lms:<provider>:<connection>:file:<id>`, no material),
     as migration 0066 reads them: each file's id → its provider and the link whose material it
@@ -165,17 +156,17 @@ def _saved_in_2_0(files: Row | None, lms: Row | None) -> dict[str, tuple[str, Ro
         payload_rows(files, "items"), key=lambda r: (str(r.get("created_at")), str(r.get("id")))
     )
     for item in items:
-        ref = item.get("source_ref")
-        parts = ref.split(":") if isinstance(ref, str) and item.get("kind") == "file" else []
-        if not (len(parts) == 5 and parts[0] == "lms" and parts[3] == "file" and all(parts)):
+        parsed = saved_in_2_0_0066(item.get("source_ref")) if item.get("kind") == "file" else None
+        if parsed is None:
             continue
-        link = links.get((item.get("course_id"), parts[2]))
-        key = (link.get("id") if link else None, parts[4])
+        provider, connection_id, file_id = parsed
+        link = links.get((item.get("course_id"), connection_id))
+        key = (link.get("id") if link else None, file_id)
         if link is None or key in taken:
-            found[str(item.get("id"))] = (parts[1], None)
+            found[str(item.get("id"))] = (provider, None)
             continue
         taken.add(key)
-        found[str(item.get("id"))] = (parts[1], link)
+        found[str(item.get("id"))] = (provider, link)
     return found
 
 
@@ -215,43 +206,6 @@ def _0066(lms: Row, archive: OlderArchive) -> Row:
     return {**lms, "materials": materials}
 
 
-# What a kept row's fields were of the submission (the rest was in `work`), as in 0072.
-_SUBMISSION_FIELDS = ("score", "grade", "attempt", "graded_at", "comments", "rubric_scores")
-
-
-def _kept_to_mirror(row: Row, snapshot: object) -> Row:
-    """The mirror columns of a kept assignment (`feedback` up to 2.4), as migration 0072 moves
-    them: its `details`, else what its ref's snapshot has."""
-    details = dict(row.get("details") or {})
-    snap: Row = dict(snapshot) if isinstance(snapshot, dict) else {}
-    quiz = details.pop("quiz", None)
-    assignment_id = row.get("assignment_id")
-    feedback = {name: row.get(name) for name in _SUBMISSION_FIELDS}
-    submission = None
-    if row.get("work") is not None or any(feedback[n] not in (None, []) for n in feedback):
-        submission = {
-            **(row.get("work") or {}),
-            **feedback,
-            "comments": feedback["comments"] or [],
-            "rubric_scores": feedback["rubric_scores"] or [],
-            "external_id": assignment_id,
-            "assignment_id": assignment_id,
-        }
-    return {
-        "assignment": {
-            **details,
-            "external_id": assignment_id,
-            "name": details.get("name") or snap.get("title") or "",
-            "due_at": details.get("due_at", snap.get("due_at")),
-            "web_url": row.get("web_url"),
-            "points": row.get("points") if row.get("points") is not None else snap.get("points"),
-            "rubric": row.get("rubric") or [],
-        },
-        "submission": submission,
-        "quiz": quiz,
-    }
-
-
 def _0072(lms: Row, archive: OlderArchive) -> Row:
     """The kept assignments become the mirror: one whose object is still imported from the same
     assignment is its mirror row, the others are held for their object. The refs kept for new
@@ -278,7 +232,7 @@ def _0072(lms: Row, archive: OlderArchive) -> Row:
                 "course_id": row.get("course_id"),
                 "provider": row.get("provider"),
                 "external_id": row.get("assignment_id"),
-                **_kept_to_mirror(row, ref.get("snapshot") if ref is not None else None),
+                **kept_to_mirror_0072(row, ref.get("snapshot") if ref is not None else None),
                 "seen_at": row.get("read_at"),
             }
         )
@@ -292,7 +246,7 @@ def _0072(lms: Row, archive: OlderArchive) -> Row:
                 "area_reads": {
                     k: v
                     for k, v in (li.get("area_reads") or {}).items()
-                    if k != "assignments" or rules.area_closed(li.get("area_reads"), k)
+                    if k != "assignments" or assignments_closed_0072(v or {})
                 },
             }
             for li in payload_rows(lms, "links")
@@ -316,7 +270,7 @@ def _files_0066(files: Row, archive: OlderArchive) -> Row:
                 item = {
                     **item,
                     "source_ref": f"lms:file:{external_id}",
-                    "source_name": _PROVIDER_NAMES.get(provider),
+                    "source_name": PROVIDER_NAMES_0066.get(provider),
                     "keep_copy": True,
                 }
             else:
@@ -344,27 +298,31 @@ def follow_once_0070(items: Sequence[Row], materials: Sequence[Row]) -> tuple[li
     def followed(item: Row | None) -> bool:
         return item is not None and str(item.get("source_ref") or "").startswith("lms:")
 
-    synced = sorted(
-        (m for m in materials if m.get("state") == "synced"),
-        key=lambda m: str(m.get("state_at") or ""),
-        reverse=True,
+    synced = [m for m in materials if m.get("state") == "synced"]
+    outcomes = following_0070(
+        [
+            (str(m.get("id")), str(m.get("item_id") or ""), str(m.get("state_at") or ""))
+            for m in synced
+        ],
+        {item_id: followed(item) for item_id, item in by_id.items()},
     )
-    owner: dict[str, int] = {}  # item id -> the material following it (rows have no id)
-    fixed: dict[int, Row] = {}
-    for m in synced:
+    owner: set[str] = set()
+    fixed: dict[int, Row] = {}  # by the material's object (rows have no id)
+    for m, outcome in zip(synced, outcomes, strict=True):
         item_id = str(m.get("item_id") or "")
-        item = by_id.get(item_id)
-        if item_id in owner:
+        if outcome == "shared":
             fixed[id(m)] = _forgotten(m, item_id=None)
-        elif item is None:
+        elif outcome == "gone":
             fixed[id(m)] = {**m, "state": "dismissed", "item_id": None, "version": None}
-        elif not followed(item):
+        elif outcome == "handed_over":
             fixed[id(m)] = _forgotten(m, item_id=item_id)
         else:
-            owner[item_id] = id(m)
+            owner.add(item_id)
             if m.get("kind") == "link" and m.get("version"):
-                version = hashlib.sha256(str(m.get("version")).encode()).hexdigest()
-                by_id[item_id] = {**item, "source_version": version}
+                by_id[item_id] = {
+                    **by_id[item_id],
+                    "source_version": link_version_0070(m["version"]),
+                }
             fixed[id(m)] = {**m, "version": None}
     out_materials = [fixed.get(id(m), m) for m in materials]
     out_items: list[Row] = []
@@ -430,38 +388,6 @@ _SOURCE_SIDE = (
 )  # fmt: skip
 
 
-# The materials settings and their defaults when they left the Program (2.2.0).
-_MATERIAL_DEFAULTS: dict[str, Any] = {"sync": True, "store": "online"}
-
-
-def materials_from_programs(
-    programs: Mapping[str, Mapping[str, Any]],
-    courses: Mapping[str, Sequence[str]],
-    own: Mapping[str, Mapping[str, Any]],
-) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
-    """The materials settings set per Program (`programs`: each Program → its values, `{}` when
-    it set none) as account and course values: what every Program had alike goes to the account;
-    what they had apart goes to their courses (`courses`: Program → its courses) that do not set
-    it themselves (`own`). Returns the account's values and each course's values to add."""
-    keys = {k for values in programs.values() for k in values if k in _MATERIAL_DEFAULTS}
-    account: dict[str, Any] = {}
-    per_course: dict[str, dict[str, Any]] = {}
-    for key in sorted(keys):
-        seen = {p: values.get(key, _MATERIAL_DEFAULTS[key]) for p, values in programs.items()}
-        if len({json.dumps(v) for v in seen.values()}) == 1:
-            value = next(iter(seen.values()))
-            if value != _MATERIAL_DEFAULTS[key]:
-                account[key] = value
-            continue
-        for program_id, value in seen.items():
-            if value == _MATERIAL_DEFAULTS[key]:
-                continue
-            for course_id in courses.get(program_id, ()):
-                if key not in own.get(course_id, {}):
-                    per_course.setdefault(course_id, {})[key] = value
-    return account, per_course
-
-
 def _settings_0060(settings: Row, archive: OlderArchive) -> Row:
     """The materials settings leave the Program for the account and the course: what every
     Program had alike as the account's (its courses' when the account's settings are not
@@ -486,7 +412,7 @@ def _settings_0060(settings: Row, archive: OlderArchive) -> Row:
             for r in kept
             if r.get("scope_type") == "course"
         }
-        found, per_course = materials_from_programs(programs, courses, own)
+        found, per_course = materials_from_programs_0060(programs, courses, own)
         if found and not archive.preferences:
             for program_courses in courses.values():
                 for course_id in program_courses:
@@ -537,8 +463,6 @@ def _settings_0064(settings: Row, archive: OlderArchive) -> Row:
 
 # --- 0094: Programs never share a to-do made from a source ---------------------------------
 
-_ASSIGNMENT_REF = re.compile(r"^lms:[^:]+:assignment:(?P<id>.+)$")
-
 
 def _assessment_courses_0094(archive: OlderArchive) -> dict[Any, Any]:
     return {
@@ -587,17 +511,11 @@ def _course_refs(
     """Assignment refs name the course (`course_of` by id): where two rows of a `scope` (a to-do's
     Program, an assessment's course) would get the same one, the row a record follows gets it,
     else the newest (UUIDv7 ids sort by creation); the others keep their old one (as 0094)."""
-    wanted: dict[tuple[Any, str], list[tuple[bool, str]]] = {}
-    for row in rows:
-        ref, course = row.get("source_ref"), course_of.get(row.get("id"))
-        if row.get("source_kind") != "lms" or not isinstance(ref, str) or not course:
-            continue
-        if (m := _ASSIGNMENT_REF.match(ref)) is not None:
-            new = f"lms:{course}:assignment:{m.group('id')}"
-            wanted.setdefault((row.get(scope), new), []).append(
-                (row.get("id") in followed, str(row.get("id")))
-            )
-    claimed = {max(found)[1]: ref for (_, ref), found in wanted.items()}
+    claimed = claimed_refs_0094(
+        (str(r.get("id")), r.get(scope), course_of.get(r.get("id")), r.get("id") in followed, ref)
+        for r in rows
+        if r.get("source_kind") == "lms" and isinstance(ref := r.get("source_ref"), str)
+    )
     return [
         {**row, "source_ref": claimed[str(row.get("id"))]} if str(row.get("id")) in claimed else row
         for row in rows
