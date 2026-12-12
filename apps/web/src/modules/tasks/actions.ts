@@ -1,4 +1,5 @@
 import {
+  type SavedTask,
   type Task,
   type TaskCreateInputBody,
   type TaskPage,
@@ -19,7 +20,9 @@ import {
   tasksListUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
+import { m } from '@/paraglide/messages'
 import { cancelCompletion, scheduleCompletion } from './completion'
 import { invalidateTasks, taskQueryKeys } from './queries'
 
@@ -66,12 +69,30 @@ function settle<T>(saving: Promise<T>): Promise<T | undefined> {
 }
 
 /**
+ * The term page a task is saved on (M05 §10): its term and the list open there. The server
+ * answers whether the task left that page (`left_for`); the page then says where it went.
+ */
+export type ViewedTerm = { termId: string; listId?: string; open: (termId: string) => void }
+
+/** A saved task the page no longer shows because its term is another one: say which, with a way there. */
+function announceLeft(saved: SavedTask, verb: 'added' | 'moved', viewing: ViewedTerm) {
+  const term = saved.left_for
+  if (!term) return
+  const params = { term: term.name }
+  toast(verb === 'added' ? m.tasks_added_to_term(params) : m.tasks_moved_to_term(params), {
+    action: { label: m.tasks_open_term(), onClick: () => viewing.open(term.id) },
+  })
+}
+
+/**
  * Every change a task view can make, each refreshing the task queries and toasting failures.
  * `actions` stays the same object while the mutations run, so the rows handed it are not
  * re-rendered; `pending` (adding, deleting or clearing in progress) is kept out of it for that.
  */
-export function useTaskActions() {
+export function useTaskActions(viewing?: ViewedTerm) {
   const queryClient = useQueryClient()
+  // Sent with each create and edit, so the answer can say whether the task left the page.
+  const onPage = viewing ? { term_id: viewing.termId, list_id: viewing.listId ?? null } : undefined
   const shared = { onError: toastError, onSettled: () => invalidateTasks(queryClient) }
   const create = useMutation({ ...tasksItemCreateMutation(), ...shared })
   // Edits, checking a task off and dragging it are applied to the cached lists right away, so
@@ -79,12 +100,12 @@ export function useTaskActions() {
   const update = useMutation({
     ...tasksItemUpdateMutation(),
     ...shared,
-    onMutate: async ({ path, body }) => {
+    onMutate: async ({ path, body: { viewing: _viewing, ...fields } }) => {
       await queryClient.cancelQueries({
         predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
       })
       const snapshot = patchPages(queryClient, (page) =>
-        page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...body } as Task) : t)),
+        page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
       )
       // The task read on its own (an announcement's to-do) changes with the lists.
       const key = tasksItemGetQueryKey({ path })
@@ -92,7 +113,7 @@ export function useTaskActions() {
       const one = queryClient.getQueryData<Task>(key)
       if (one) {
         snapshot.push([key, one])
-        queryClient.setQueryData<Task>(key, { ...one, ...body } as Task)
+        queryClient.setQueryData<Task>(key, { ...one, ...fields } as Task)
       }
       return snapshot
     },
@@ -163,10 +184,20 @@ export function useTaskActions() {
     reorderLists: reorderLists.mutateAsync,
   }
   const actions = {
-    create: (programId: string, body: TaskCreateInputBody) =>
-      settle(run.create({ path: { program_id: programId }, body })),
-    update: (taskId: string, body: TaskUpdateInputBody) =>
-      settle(run.update({ path: { task_id: taskId }, body })),
+    create: async (programId: string, body: TaskCreateInputBody) => {
+      const saved = await settle(
+        run.create({ path: { program_id: programId }, body: { ...body, viewing: onPage } }),
+      )
+      if (saved && viewing) announceLeft(saved, 'added', viewing)
+      return saved
+    },
+    update: async (taskId: string, body: TaskUpdateInputBody) => {
+      const saved = await settle(
+        run.update({ path: { task_id: taskId }, body: { ...body, viewing: onPage } }),
+      )
+      if (saved && viewing) announceLeft(saved, 'moved', viewing)
+      return saved
+    },
     /**
      * Checking a task off waits in place for a few seconds before it is saved (`completion.ts`);
      * unchecking it in that time just stops the wait.

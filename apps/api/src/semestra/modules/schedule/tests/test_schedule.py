@@ -687,6 +687,22 @@ async def test_deleting_a_term_takes_its_events_off_the_calendar(api: Api, app: 
     ]
 
 
+async def test_a_new_term_refreshes_the_calendar(api: Api, app: FastAPI):
+    """A to-do without a course belongs to the term its due date falls in (M05 §3): a new term
+    takes the ones due in its dates, so open term calendars refetch."""
+    program_id, _, _ = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    with collect_events(app, user_id) as pushed:
+        await api.call(
+            "POST",
+            f"/programs/{program_id}/terms",
+            json={"name": "Summer", "start_date": "2026-05-11", "end_date": "2026-08-14"},
+        )
+    assert {"type": "calendar.changed", "data": {"program_id": program_id}} in [
+        {"type": m["type"], "data": m["data"]} for m in pushed
+    ]
+
+
 async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):
     program_id, term_id, course_id = await api.setup()
     user_id = (await api.call("GET", "/account/me"))["id"]

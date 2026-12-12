@@ -52,9 +52,13 @@ const SCHEDULE_EVENTS = [
   'schedule.event_type.deleted',
 ] as const
 
-/** Academics changes that move or remove calendar items (course colors, terms, deletions). */
+/**
+ * Academics changes that move or remove calendar items (course colors, terms, deletions); a new
+ * term takes the to-dos without a course due in its dates (M05 §3).
+ */
 const ACADEMICS_EVENTS = [
   'academics.program.updated',
+  'academics.term.created',
   'academics.term.updated',
   'academics.term.deleted',
   'academics.course.updated',

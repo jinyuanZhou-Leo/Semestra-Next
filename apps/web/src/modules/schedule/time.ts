@@ -40,17 +40,21 @@ export function wallNow(tz: string, now: number = Date.now()): Date {
   return new Date(format(new TZDate(now, tz), WALL))
 }
 
-/** How often the day is looked at: a new day is noticed within this long after midnight. */
-const DAY_CHECK_MS = 30_000
+/** How often the clock is looked at: a new day is noticed within this long after midnight. */
+export const CLOCK_TICK_MS = 30_000
 const watchers = new Set<() => void>()
 let timer: number | undefined
 
-/** One interval for every reader of the day, running while any is mounted. */
-function watchDay(onChange: () => void): () => void {
+/**
+ * One interval for every reader of the clock (the day, the tasks' `TaskDueWatcher`), running
+ * while any is mounted. Each tick reads the wall clock afresh, so after the computer slept the
+ * first tick sees the time it woke to.
+ */
+export function onClockTick(onChange: () => void): () => void {
   watchers.add(onChange)
   timer ??= window.setInterval(() => {
     for (const notify of watchers) notify()
-  }, DAY_CHECK_MS)
+  }, CLOCK_TICK_MS)
   return () => {
     watchers.delete(onChange)
     if (watchers.size === 0) {
@@ -66,5 +70,5 @@ function watchDay(onChange: () => void): () => void {
  * own module (the tasks module's `TaskDueWatcher`).
  */
 export function useTodayIn(tz: string | undefined): string {
-  return useSyncExternalStore(watchDay, () => (tz ? todayIn(tz) : ''))
+  return useSyncExternalStore(onClockTick, () => (tz ? todayIn(tz) : ''))
 }

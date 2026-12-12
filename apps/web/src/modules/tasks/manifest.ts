@@ -29,6 +29,23 @@ const TASK_EVENTS = [
   'tasks.list.updated',
   'tasks.list.deleted',
 ]
+/**
+ * What a task's term is derived from (M05 §3): its course's terms and the terms' dates. A change
+ * moves tasks between the terms' views and counts of that Program. Not `academics.course.updated`:
+ * a course's own fields (name, code, color, how many terms it spans) change no task's term and no
+ * task read; its terms change with `terms_changed`, and rows show the course from the course list.
+ */
+const TERM_EVENTS = [
+  'academics.term.created',
+  'academics.term.updated',
+  'academics.course.terms_changed',
+]
+/** The Program's term views and counts (and their overdue answers). */
+const programViews = (data: Readonly<Record<string, unknown>>) =>
+  (['tasksItemQuery', 'tasksItemCount'] as const).map((_id) => ({
+    _id,
+    path: { program_id: data.program_id },
+  }))
 
 /**
  * M05 待办: task lists and tasks per Program, smart lists, a tasks page for every term and course,
@@ -194,7 +211,15 @@ export default defineModule({
   realtimeInvalidations: Object.fromEntries([
     ...TASK_EVENTS.map((event) => [event, TASK_QUERIES]),
     ['calendar.changed', CALENDAR_QUERIES],
-    ['academics.course.updated', ['tasksItemQuery']],
+    ...TERM_EVENTS.map((event) => [event, [programViews]]),
+    // The Program's day moved: what is due today and overdue (M05 §3).
+    [
+      'academics.program.updated',
+      [
+        (data: Readonly<Record<string, unknown>>) =>
+          Array.isArray(data.fields) && data.fields.includes('timezone') ? programViews(data) : [],
+      ],
+    ],
     ['academics.course.deleted', ['tasksItemQuery', 'tasksItemCount']],
     ['academics.term.deleted', [...TASK_QUERIES]],
     ['settings.values.updated', ['tasksItemQuery', 'tasksItemCount']],
