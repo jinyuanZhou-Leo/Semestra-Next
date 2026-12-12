@@ -13,7 +13,7 @@ import ImportNotice from './mobile/ImportNotice'
 import { SessionView } from './components/SessionView'
 import { wizardSource } from './entries'
 import { errorMessage } from '@/lib/errors'
-import { itemChips } from './labels'
+import { itemChanges, itemChips } from './labels'
 import { finishImport, openImport } from './launcher'
 import { ImportAssessmentFieldsSchema } from '@semestra/api-client/schemas'
 import { m } from '@/paraglide/messages'
@@ -1056,6 +1056,15 @@ test('reading course info from settings applies only the ticked fields', async (
   await userEvent.click(screen.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onApplied).toHaveBeenCalled())
   expect(commit).toHaveBeenCalledWith({})
+})
+
+test('a proposed change to planned terms reads as the year-long switch, not a number', async () => {
+  const patch = item({
+    id: 'p1',
+    type: 'course_patch',
+    data: { course_id: 'c1', changes: { planned_terms: { old: 1, new: 2, apply: true } } },
+  })
+  expect(itemChanges(patch)).toEqual([{ field: 'Year-long', from: 'No', to: 'Yes' }])
 })
 
 test('opening the same import again resumes the one left unfinished', async () => {
