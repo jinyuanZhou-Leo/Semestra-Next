@@ -19,8 +19,9 @@ from starlette.datastructures import State
 from semestra.core.capability import registry
 from semestra.core.errors import AppError
 from semestra.modules.agent import history, tools
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.runtime import ChatLike, agent_ctx
-from semestra.modules.agent.store import event, sse
+from semestra.modules.agent.store import sse
 from semestra.modules.agent.turn import Rows
 from semestra.modules.ai import Message
 
@@ -192,15 +193,23 @@ async def _smaller(
         text = f"Earlier summary:\n{prior}\n\n{text}"
     rt = turn.state.agent
     # `until`: the chat dims what is being compacted, up to that message.
-    await rt.announce(turn.session_id, sse(event("compaction", status="running", until=last)))
+    await rt.announce(
+        turn.session_id,
+        sse(se.TurnCompaction(data=se.TurnCompactionData(status="running", until=last))),
+    )
     summary = await _unless_stopped(turn.cancel, _summarize(turn, prompt, text))
     if not summary:
-        await rt.announce(turn.session_id, sse(event("compaction", status="skipped")))
+        await rt.announce(
+            turn.session_id, sse(se.TurnCompaction(data=se.TurnCompactionData(status="skipped")))
+        )
         return "stopped"
     revealed = list(dict.fromkeys([*memo.get("revealed", []), *history.revealed_tools(older)]))
     memo.update(summary=summary, summarized_until=last, revealed=revealed)
     memo.pop("cleared_until", None)  # the summary covers what was cleared
-    await rt.announce(turn.session_id, sse(event("compaction", status="done", until=last)))
+    await rt.announce(
+        turn.session_id,
+        sse(se.TurnCompaction(data=se.TurnCompactionData(status="done", until=last))),
+    )
     request = history.summary_request(summary, revealed)
     smaller = tokens - history.estimate_tokens(older) + history.estimate_tokens([request])
     return [request, *messages[cut:]], max(smaller, 0)

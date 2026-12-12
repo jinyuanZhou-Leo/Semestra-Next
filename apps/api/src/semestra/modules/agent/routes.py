@@ -23,6 +23,7 @@ from semestra.core.errors import AppError, not_found
 from semestra.core.storage import CHUNK_SIZE, charge, discard_on_error, stage, user_key
 from semestra.core.uploads import limit_upload
 from semestra.modules.agent import attachments, calls, decisions, loop, service, store
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentCall,
@@ -80,7 +81,7 @@ async def _events(
     Decided cards run first, as part of the turn: a client that reloads meanwhile follows it."""
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await ctx.run(service.last_message_id, claim.session_id)
-    yield store.sse(store.event("start", after=after))
+    yield store.sse(se.TurnStart(data=se.TurnStartData(after=after)))
     if decided is not None:
         before, resume = await decisions.run(state, claim.user_id, claim.session_id, decided)
         for item in before:
@@ -228,7 +229,7 @@ async def _compaction_events(
 ) -> AsyncIterator[dict[str, str]]:
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await ctx.run(service.last_message_id, claim.session_id)
-    yield store.sse(store.event("start", after=after))
+    yield store.sse(se.TurnStart(data=se.TurnStartData(after=after)))
     async for item in loop.compact_session(
         state, claim.user_id, claim.session_id, claim.cancel, focus
     ):

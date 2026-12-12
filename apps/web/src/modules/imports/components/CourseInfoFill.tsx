@@ -16,14 +16,14 @@ import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { openImport } from '../launcher'
 import { storeSession, useImportSession } from '../queries'
-import { SOURCES, readableCourseFile } from '../sources'
+import { pickerOf, readableCourseFile } from '../sources'
 import { isReading } from '../status'
 import type { FileImportRequest } from '../types'
 import { type ImportKey, sessionRequest, useUnfinishedImport } from '../unfinished'
 import { uploadAndCreate } from './SourcePicker'
 
 /** What the upload picker offers: the syllabus source's types and extensions. */
-const ACCEPT = Object.entries(SOURCES.syllabus.accept ?? {})
+const ACCEPT = Object.entries(pickerOf('syllabus').accept ?? {})
   .flatMap(([type, extensions]) => [type, ...extensions])
   .join(',')
 

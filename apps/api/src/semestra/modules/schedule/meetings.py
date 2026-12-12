@@ -39,16 +39,16 @@ from semestra.modules.schedule.schemas import (
 
 
 def section_row(ctx: SyncCtx, section_id: str) -> ScheduleSection:
-    row = ctx.db.get(ScheduleSection, section_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleSection, section_id)
+    if row is None:
         raise not_found("section", section_id)
     return row
 
 
 def meeting_row(ctx: SyncCtx, meeting_id: str) -> tuple[ScheduleMeeting, ScheduleSection]:
     """A meeting with its section."""
-    row = ctx.db.get(ScheduleMeeting, meeting_id)
-    if row is None or row.user_id != ctx.user_id:
+    row = ctx.get_owned(ScheduleMeeting, meeting_id)
+    if row is None:
         raise not_found("meeting", meeting_id)
     return row, section_row(ctx, row.section_id)
 

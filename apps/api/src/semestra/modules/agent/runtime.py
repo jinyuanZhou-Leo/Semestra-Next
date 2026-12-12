@@ -10,7 +10,6 @@ Tests replace `chat_model`, `chat_available`, `small_complete`, `summarize`, `me
 """
 
 import asyncio
-import json
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Generator
@@ -27,6 +26,7 @@ from starlette.datastructures import State
 from semestra.core.context import Ctx, ScopeRef, close_session, pick_locale
 from semestra.core.errors import AppError
 from semestra.modules import ai
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.memory import MemoryUpdates
 from semestra.modules.agent.schemas import SuggestionWording
 from semestra.modules.ai import Message
@@ -239,7 +239,7 @@ class AgentRuntime:
             # awaits this task, so without the event the chat would wait for nothing.
             log.exception("agent_turn_failed", session_id=gen.session_id)
             await gen.push(
-                {"event": "error", "data": json.dumps({"code": "common.internal", "params": {}})}
+                se.sse(se.TurnError(data=se.TurnErrorData(code="common.internal", params={})))
             )
         finally:
             claim.release()

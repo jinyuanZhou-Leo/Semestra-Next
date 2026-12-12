@@ -74,6 +74,7 @@ from semestra.modules.agent import (
     tools,
     view,
 )
+from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.compaction import compact, compact_in_turn, compact_now
 from semestra.modules.agent.context import STATIC_PROMPT, WorkContext, work_context
 from semestra.modules.agent.decisions import close_calls, edited
@@ -96,7 +97,6 @@ from semestra.modules.agent.store import (
     Store,
     call_event,
     elapsed_ms,
-    event,
     interrupted_block,
     mark_interrupted,
     save_state,
@@ -718,10 +718,12 @@ def _delta(item: Any, answer: Answer) -> Event | None:
         answer.text += text
         if answer.thinking_ms is None:
             answer.thinking_ms = elapsed_ms(answer.started)
-        return event("text_delta", message_id=answer.message_id, text=text)
+        return se.TurnTextDelta(data=se.TurnDeltaData(message_id=answer.message_id, text=text))
     if thought:
         answer.thought += thought
-        return event("reasoning_delta", message_id=answer.message_id, text=thought)
+        return se.TurnReasoningDelta(
+            data=se.TurnDeltaData(message_id=answer.message_id, text=thought)
+        )
     return None
 
 
@@ -737,13 +739,13 @@ async def generate(
             mark = interrupted_block(item) or mark
             yield item
     except AppError as exc:
-        item = event("error", code=exc.code, params=exc.params)
+        item = se.TurnError(data=se.TurnErrorData(code=exc.code, params=exc.params))
         mark = interrupted_block(item)
         yield item
     except Exception:
         # Anything unexpected around the run (preparing it, say) ends the answer the same way.
         log.exception("agent_turn_failed", session_id=session_id)
-        item = event("error", code="common.internal", params={})
+        item = se.TurnError(data=se.TurnErrorData(code="common.internal", params={}))
         mark = interrupted_block(item)
         yield item
     if mark is None and cancel.is_set():
@@ -789,7 +791,7 @@ async def compact_session(
                 state, user_id, session_id, cancel, messages, marks, model, memo, focus
             )
     if done == "nothing":
-        yield event("compaction", status="skipped")
+        yield se.TurnCompaction(data=se.TurnCompactionData(status="skipped"))
     if done != "done":
         return  # when stopped, compaction announced it
 
@@ -830,24 +832,31 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
                     if turn.counters.pause is not None:
                         break
                     answer = Answer(new_id())
-                    yield event("message_start", message_id=answer.message_id)
+                    yield se.TurnMessageStart(
+                        data=se.TurnMessageStartData(message_id=answer.message_id)
+                    )
                     async with node.stream(run.ctx) as stream:
                         async for item in _race(aiter(stream), cancel):
                             if (delta := _delta(item, answer)) is not None:
                                 yield delta
                         if cancel.is_set():
                             await store.partial(answer)
-                            yield event("message_end", message_id=answer.message_id, stopped=True)
+                            yield se.TurnMessageEnd(
+                                data=se.TurnMessageEndData(
+                                    message_id=answer.message_id, stopped=True
+                                )
+                            )
                             return
                 elif Agent.is_call_tools_node(node):
                     response = node.model_response
                     if answer is not None:
                         made = await store.answer(response, answer)
-                        yield event(
-                            "message_end",
-                            message_id=answer.message_id,
-                            input_tokens=response.usage.input_tokens,
-                            output_tokens=response.usage.output_tokens,
+                        yield se.TurnMessageEnd(
+                            data=se.TurnMessageEndData(
+                                message_id=answer.message_id,
+                                input_tokens=response.usage.input_tokens,
+                                output_tokens=response.usage.output_tokens,
+                            )
                         )
                         for item in made:
                             yield item
@@ -875,21 +884,23 @@ async def _run(prepared: Prepared) -> AsyncIterator[Event]:
     except _Stopped:
         await _keep(store, answer, current)
         if answer is not None:
-            yield event("message_end", message_id=answer.message_id, stopped=True)
+            yield se.TurnMessageEnd(
+                data=se.TurnMessageEndData(message_id=answer.message_id, stopped=True)
+            )
     except AppError as exc:
         await _keep(store, answer, current)
-        yield event("error", code=exc.code, params=exc.params)
+        yield se.TurnError(data=se.TurnErrorData(code=exc.code, params=exc.params))
     except UnexpectedModelBehavior as exc:
         log.warning("agent_model_misbehaved", error=type(exc).__name__)
         await _keep(store, answer, current)
-        yield event("error", code="ai.output_invalid", params={})
+        yield se.TurnError(data=se.TurnErrorData(code="ai.output_invalid", params={}))
     except asyncio.CancelledError:  # the server is shutting down: keep what was said and done
         await _keep(store, answer, current)
         raise
     except Exception:
         log.exception("agent_run_failed")
         await _keep(store, answer, current)
-        yield event("error", code="common.internal", params={})
+        yield se.TurnError(data=se.TurnErrorData(code="common.internal", params={}))
 
 
 async def _tool_events(
@@ -938,7 +949,7 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
         note = history.note_request(PAUSE_NOTES[reason])
         turn.rows.mark(note, row.id)
     answer = Answer(new_id())
-    yield event("message_start", message_id=answer.message_id)
+    yield se.TurnMessageStart(data=se.TurnMessageStartData(message_id=answer.message_id))
     store = Store(turn, [*messages, note])
     response: ModelResponse | None = None
     try:
@@ -958,7 +969,9 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
                                 yield delta
                     if cancel.is_set():
                         await store.partial(answer)
-                        yield event("message_end", message_id=answer.message_id, stopped=True)
+                        yield se.TurnMessageEnd(
+                            data=se.TurnMessageEndData(message_id=answer.message_id, stopped=True)
+                        )
                         return
                 elif Agent.is_call_tools_node(node):
                     response = node.model_response
@@ -971,13 +984,14 @@ async def _close(prepared: Prepared, messages: list[ModelMessage]) -> AsyncItera
     # A model that calls tools anyway: only its words are kept.
     response.parts = [p for p in response.parts if not isinstance(p, ToolCallPart)]
     await store.answer(response, answer, paused=reason)  # no calls: they were dropped
-    yield event(
-        "message_end",
-        message_id=answer.message_id,
-        input_tokens=response.usage.input_tokens,
-        output_tokens=response.usage.output_tokens,
+    yield se.TurnMessageEnd(
+        data=se.TurnMessageEndData(
+            message_id=answer.message_id,
+            input_tokens=response.usage.input_tokens,
+            output_tokens=response.usage.output_tokens,
+        )
     )
-    yield event("paused", message_id=answer.message_id, reason=reason)
+    yield se.TurnPaused(data=se.TurnPausedData(message_id=answer.message_id, reason=reason))
 
 
 async def _propose(turn: Turn, requests: DeferredToolRequests) -> list[Event]:
@@ -1050,7 +1064,9 @@ async def _title(state: State, user_id: str, session_id: str) -> None:
         session.title = title
         # A turn still running carries the title to the clients following it; the event tells
         # the rest (and, after the turn, the chat itself) to read the conversation again.
-        live = await state.agent.announce(session_id, sse(event("title", title=title)))
+        live = await state.agent.announce(
+            session_id, sse(se.TurnTitle(data=se.TurnTitleData(title=title)))
+        )
         data = {"session_id": session_id, "during_turn": live}
         events.publish(ctx, "agent.session.updated", data)
         await ctx.commit()

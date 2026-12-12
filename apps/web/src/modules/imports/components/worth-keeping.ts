@@ -1,6 +1,6 @@
 import type { ImportSessionDetail } from '@semestra/api-client'
 import { useState } from 'react'
-import { SOURCE_KINDS } from '../labels'
+import { SOURCES } from '../sources'
 import { isReading } from '../status'
 
 /** What the user can change in the review: an item's type, fields and decision. */
@@ -17,7 +17,7 @@ export function useWorthKeeping(session: ImportSessionDetail | undefined): boole
   // The items as they first came up for review; a change from them is the user's.
   const [baseline, setBaseline] = useState<string | null>(null)
   if (!session || (session.status !== 'ready' && !isReading(session))) return false
-  if (SOURCE_KINDS[session.source_kind].readByAi) return true
+  if (SOURCES[session.source_kind].readByAi) return true
   if (session.status !== 'ready') return false
   const now = fingerprint(session)
   if (baseline === null) {

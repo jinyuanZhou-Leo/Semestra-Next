@@ -135,7 +135,10 @@ function proposal(overrides: Partial<AgentCallOut> = {}): AgentCallOut {
   }
 }
 
-function sse(events: [string, unknown][]): Response {
+/** One event as `[name, data]`, typed like the server's. */
+type Wire = { [E in AgentEvent as E['event']]: [E['event'], E['data']] }[AgentEvent['event']]
+
+function sse(events: Wire[]): Response {
   const body = events.map(
     ([name, data]) => `event: ${name}\r\ndata: ${JSON.stringify(data)}\r\n\r\n`,
   )
@@ -366,7 +369,10 @@ test('a reloaded page follows the turn still running on the server', async () =>
         ['start', { after: 'u1' }],
         ['message_start', { message_id: 'a1' }],
         ['text_delta', { message_id: 'a1', text: 'Partial answer, now done.' }],
-        ['message_end', { message_id: 'a1' }],
+        [
+          'message_end',
+          { message_id: 'a1', stopped: false, input_tokens: null, output_tokens: null },
+        ],
       ])
     }),
   )
@@ -395,7 +401,10 @@ test('a turn that starts as the followed one ends is followed too', async () => 
         ['start', { after: 'u1' }],
         ['message_start', { message_id: 'a1' }],
         ['text_delta', { message_id: 'a1', text: done ? 'Second turn.' : 'First turn.' }],
-        ['message_end', { message_id: 'a1' }],
+        [
+          'message_end',
+          { message_id: 'a1', stopped: false, input_tokens: null, output_tokens: null },
+        ],
       ])
     }),
   )
@@ -467,7 +476,10 @@ test('streamed events build the answer, its steps and the confirmation card', ()
     { event: 'message_start', data: { message_id: 'a1' } },
     { event: 'text_delta', data: { message_id: 'a1', text: 'Found ' } },
     { event: 'text_delta', data: { message_id: 'a1', text: 'it.' } },
-    { event: 'message_end', data: { message_id: 'a1' } },
+    {
+      event: 'message_end',
+      data: { message_id: 'a1', stopped: false, input_tokens: null, output_tokens: null },
+    },
     {
       event: 'call',
       data: toolCall({ call_id: 'c0', capability: 'grading.assessment.list', status: 'called' }),
@@ -581,7 +593,10 @@ test('an answer keeps streaming when the transcript is re-read mid-answer', () =
   const [, answer] = buildItems(detail)
   expect(answer?.kind === 'assistant' && answer.answer).toBe('Hello')
   expect(
-    applyEvent(stored, { event: 'message_end', data: { message_id: 'a1' } }).messages,
+    applyEvent(stored, {
+      event: 'message_end',
+      data: { message_id: 'a1', stopped: false, input_tokens: null, output_tokens: null },
+    }).messages,
   ).toHaveLength(1)
 })
 
@@ -607,7 +622,7 @@ test('a question streams in as Markdown', async () => {
       ['message_start', { message_id: 'a1' }],
       ['text_delta', { message_id: 'a1', text: 'Hi **the' }],
       ['text_delta', { message_id: 'a1', text: 're**' }],
-      ['message_end', { message_id: 'a1', input_tokens: 1, output_tokens: 1 }],
+      ['message_end', { message_id: 'a1', stopped: false, input_tokens: 1, output_tokens: 1 }],
     ])
   }
   const view = renderConversation()
@@ -677,7 +692,10 @@ test('a write waits on a card: approving sends the decision and shows the result
       srv.detail.calls = [proposal()]
       return sse([
         ['message_start', { message_id: 'a1' }],
-        ['message_end', { message_id: 'a1' }],
+        [
+          'message_end',
+          { message_id: 'a1', stopped: false, input_tokens: null, output_tokens: null },
+        ],
         ['call', proposal({ status: 'called' })],
         ['call', proposal()],
       ])
@@ -693,7 +711,10 @@ test('a write waits on a card: approving sends the decision and shows the result
       ['call', done],
       ['message_start', { message_id: 'a2' }],
       ['text_delta', { message_id: 'a2', text: 'Recorded 90%.' }],
-      ['message_end', { message_id: 'a2' }],
+      [
+        'message_end',
+        { message_id: 'a2', stopped: false, input_tokens: null, output_tokens: null },
+      ],
     ])
   }
   renderConversation()
@@ -1274,7 +1295,10 @@ test('editing a message sends the new text and drops what came after it', async 
     return sse([
       ['message_start', { message_id: 'a3' }],
       ['text_delta', { message_id: 'a3', text: 'Only Lab 3.' }],
-      ['message_end', { message_id: 'a3' }],
+      [
+        'message_end',
+        { message_id: 'a3', stopped: false, input_tokens: null, output_tokens: null },
+      ],
     ])
   }
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
@@ -1354,7 +1378,10 @@ test('an answer that paused after a loop can be continued', async () => {
       return sse([
         ['message_start', { message_id: 'a2' }],
         ['text_delta', { message_id: 'a2', text: 'All 20 imported.' }],
-        ['message_end', { message_id: 'a2' }],
+        [
+          'message_end',
+          { message_id: 'a2', stopped: false, input_tokens: null, output_tokens: null },
+        ],
       ])
     }),
   )
@@ -1385,7 +1412,10 @@ test('an answer cut short by an error says why under it, and Retry answers in it
     return sse([
       ['message_start', { message_id: 'a2' }],
       ['text_delta', { message_id: 'a2', text: 'Lab 3 and two quizzes.' }],
-      ['message_end', { message_id: 'a2' }],
+      [
+        'message_end',
+        { message_id: 'a2', stopped: false, input_tokens: null, output_tokens: null },
+      ],
     ])
   }
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
@@ -1543,7 +1573,9 @@ test('while compacting, a divider runs below the turns being compacted', async (
           ]
           encode('event: compaction\ndata: {"status":"done","until":"a1"}\n\n')
           encode('event: text_delta\ndata: {"message_id":"a3","text":"Here it is."}\n\n')
-          encode('event: message_end\ndata: {"message_id":"a3"}\n\n')
+          encode(
+            'event: message_end\ndata: {"message_id":"a3","stopped":false,"input_tokens":null,"output_tokens":null}\n\n',
+          )
           controller.close()
         }
       },
@@ -1575,7 +1607,9 @@ test('the editor closes as soon as the edit is sent, while the answer streams', 
         encode('event: message_start\ndata: {"message_id":"a2"}\n\n')
         encode('event: text_delta\ndata: {"message_id":"a2","text":"Streaming"}\n\n')
         finish = () => {
-          encode('event: message_end\ndata: {"message_id":"a2"}\n\n')
+          encode(
+            'event: message_end\ndata: {"message_id":"a2","stopped":false,"input_tokens":null,"output_tokens":null}\n\n',
+          )
           controller.close()
         }
       },
@@ -1667,7 +1701,9 @@ test('stop asks the server to end the answer', async () => {
         encode('event: message_start\ndata: {"message_id":"a1"}\n\n')
         encode('event: text_delta\ndata: {"message_id":"a1","text":"A long"}\n\n')
         finish = () => {
-          encode('event: message_end\ndata: {"message_id":"a1","stopped":true}\n\n')
+          encode(
+            'event: message_end\ndata: {"message_id":"a1","stopped":true,"input_tokens":null,"output_tokens":null}\n\n',
+          )
           controller.close()
         }
       },
@@ -1817,7 +1853,12 @@ function reasoningStream() {
         encode('reasoning_delta', { message_id: 'a1', text: 'Checking the syllabus.' })
         next = (text) => encode('text_delta', { message_id: 'a1', text })
         finish = () => {
-          encode('message_end', { message_id: 'a1' })
+          encode('message_end', {
+            message_id: 'a1',
+            stopped: false,
+            input_tokens: null,
+            output_tokens: null,
+          })
           controller.close()
         }
       },
