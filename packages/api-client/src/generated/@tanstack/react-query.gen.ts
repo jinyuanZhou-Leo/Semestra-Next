@@ -5269,7 +5269,8 @@ export const lmsCourseListQueryKey = (options: Options<LmsCourseListData>) => cr
  * The user's courses on the Program's LMS (Canvas), marked when already linked.
  *
  * Current-term courses by default; `include_past` for all of them. To link one
- * to a course here: lms.course.link.set; to create courses from them: lms.course.import.
+ * to a course here: lms.course.link.set (`suggested_course_id`: the unlinked course whose code
+ * matches this one); to create courses from them: lms.course.import.
  */
 export const lmsCourseListOptions = (options: Options<LmsCourseListData>) => queryOptions<LmsCourseListResponse, LmsCourseListError, LmsCourseListResponse, ReturnType<typeof lmsCourseListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

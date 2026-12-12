@@ -269,7 +269,8 @@ def binding_clear(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
     name="lms.course.list",
     summary="The user's courses on the Program's {lms}, marked when already linked.",
     description="""Current-term courses by default; `include_past` for all of them. To link one
-to a course here: lms.course.link.set; to create courses from them: lms.course.import.""",
+to a course here: lms.course.link.set (`suggested_course_id`: the unlinked course whose code
+matches this one); to create courses from them: lms.course.import.""",
     effect="read",
     http=Http("GET", "/programs/{program_id}/lms/courses"),
     tags=TAGS,
@@ -289,6 +290,7 @@ to a course here: lms.course.link.set; to create courses from them: lms.course.i
                 "is_current",
                 "linked_course_id",
                 "linked_course_name",
+                "suggested_course_id",
             )
         ),
     ),
