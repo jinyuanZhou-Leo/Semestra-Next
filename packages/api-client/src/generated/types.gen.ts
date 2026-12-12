@@ -15810,7 +15810,7 @@ export type TaskUpdateInputBody = {
 /**
  * TaskViewing
  *
- * The term page a task is saved on (M05 §5.1): its term and the list open there.
+ * The term page a task is saved on (M05 §10): its term and the list open there.
  */
 export type TaskViewing = {
     /**

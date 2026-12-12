@@ -27922,7 +27922,7 @@ export const TaskViewingSchema = {
         'term_id'
     ],
     title: 'TaskViewing',
-    description: 'The term page a task is saved on (M05 §5.1): its term and the list open there.'
+    description: 'The term page a task is saved on (M05 §10): its term and the list open there.'
 } as const;
 
 export const TemplateSchema = {
