@@ -1204,6 +1204,63 @@ async def test_a_term_lists_count_matches_its_rows(api: Api):
     assert (rows, counts["lists"]) == (["Spring essay"], {fall_list["id"]: 1})
 
 
+async def test_saving_on_a_term_page_says_where_a_task_went(api: Api):
+    """Created or edited on the fall page, a task the page no longer shows because its term is
+    another one (by course and due date) comes back with that term; one the page still shows,
+    a change that keeps it in fall, and a call without `viewing` come back without."""
+    s = await api.setup()
+    pid, fall, winter = s["program"], s["terms"]["fall"], s["terms"]["winter"]
+    on_fall = {"viewing": {"term_id": fall}}
+
+    rent = await api.task(pid, "Rent", due_date="2026-01-10", **on_fall)
+    assert rent["left_for"] == {"id": winter, "name": "Winter 2026"}
+    essay = await api.task(pid, "Essay", due_date="2025-10-01", **on_fall)
+    assert essay["left_for"] is None
+    assert (await api.task(pid, "Undated", **on_fall))["left_for"] is None  # in every term
+    assert (await api.task(pid, "Quiet", due_date="2026-01-10"))["left_for"] is None
+
+    edits = (
+        ({"due_date": "2025-11-01"}, None),  # still fall
+        ({"course_id": s["courses"]["aps"]}, "Winter 2026"),  # a winter course
+    )
+    for body, went in edits:
+        saved = await api.call("PATCH", f"/tasks/{essay['id']}", json={**body, **on_fall})
+        assert (saved["left_for"] or {}).get("name") == went
+
+
+async def test_a_task_the_term_page_still_shows_did_not_leave_it(api: Api):
+    """In the fall page's own list a full-year course's task due in winter still shows (M05
+    §10), so saving it there says nothing; the same task saved on the fall page's All view, or
+    moved out of the list, has left. A task the page did not show (opened from a link) did not
+    leave it either."""
+    s = await api.setup()
+    pid, fall = s["program"], s["terms"]["fall"]
+    fall_list = await api.call(
+        "POST", f"/programs/{pid}/task-lists", json={"name": "Fall list", "term_id": fall}
+    )
+    year = {"course_id": s["courses"]["year"], "list_id": fall_list["id"]}
+    in_list = {"viewing": {"term_id": fall, "list_id": fall_list["id"]}}
+    on_fall = {"viewing": {"term_id": fall}}
+
+    filed = await api.task(pid, "Spring essay", due_date="2026-02-10", **year, **in_list)
+    assert filed["left_for"] is None
+    moved = await api.task(pid, "Spring quiz", due_date="2025-12-01", **year, **in_list)
+    patched = await api.call(
+        "PATCH", f"/tasks/{moved['id']}", json={"due_date": "2026-02-01", **in_list}
+    )
+    assert patched["left_for"] is None
+    from_all = await api.task(pid, "Spring lab", due_date="2026-02-10", **year, **on_fall)
+    assert from_all["left_for"]["name"] == "Winter 2026"
+    out = await api.call("PATCH", f"/tasks/{filed['id']}", json={"list_id": None, **in_list})
+    assert out["left_for"]["name"] == "Winter 2026"
+
+    elsewhere = await api.task(pid, "Winter errand", due_date="2026-02-01")
+    linked = await api.call(
+        "PATCH", f"/tasks/{elsewhere['id']}", json={"due_date": "2026-03-01", **on_fall}
+    )
+    assert linked["left_for"] is None
+
+
 async def test_pages_report_the_total(api: Api):
     s = await api.setup()
     pid = s["program"]

@@ -9,6 +9,7 @@ from semestra.modules.tasks import service
 from semestra.modules.tasks.models import TasksItem, TasksList
 from semestra.modules.tasks.schemas import (
     ProgramRef,
+    SavedTask,
     Task,
     TaskCandidates,
     TaskClearInput,
@@ -195,8 +196,8 @@ task per week. Use tasks.item.create_many for several tasks.""",
     agent_output_fields=("id", "title", "due_date", "list_id", "course_id"),
     check=service.check_create,
 )
-def item_create(ctx: SyncCtx, inp: TaskCreateInput) -> Task:
-    return service.create_task(ctx, inp.program_id, inp)
+def item_create(ctx: SyncCtx, inp: TaskCreateInput) -> SavedTask:
+    return service.saved(ctx, service.create_task(ctx, inp.program_id, inp), inp.viewing)
 
 
 @capability(
@@ -233,8 +234,12 @@ assessment instead.""",
     agent_output_fields=("id", "title", CHANGED),
     check=service.check_update,
 )
-def item_update(ctx: SyncCtx, inp: TaskUpdateInput) -> Task:
-    return service.update_task(ctx, inp)
+def item_update(ctx: SyncCtx, inp: TaskUpdateInput) -> SavedTask:
+    # Only a task the page showed can leave it (one opened from a link may be another term's).
+    viewing = inp.viewing
+    if viewing is not None and not service.page_shows(ctx, inp.task_id, viewing):
+        viewing = None
+    return service.saved(ctx, service.update_task(ctx, inp), viewing)
 
 
 @capability(

@@ -45,9 +45,6 @@ test("what a task's term is derived from changed: the Program's lists and counts
       removed: [],
     }),
   ).toEqual(p1)
-  expect(
-    emit('academics.course.updated', { course_id: 'c1', program_id: 'p1', fields: ['code'] }),
-  ).toEqual(p1)
   stop()
 })
 

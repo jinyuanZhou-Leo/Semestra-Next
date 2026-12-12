@@ -81,6 +81,8 @@ let changes: string[]
 let serverLag: number
 /** Its count of overdue tasks. */
 let overdueCount: number
+/** What it answers a save with: the term the task went to when the viewed term page lost it. */
+let leftFor: { id: string; name: string } | null
 /** What it says now: in how many seconds the first of those instants still to come by its clock is. */
 const nextChangeIn = () => {
   const serverNow = Date.now() - serverLag
@@ -93,6 +95,8 @@ beforeEach(() => {
   changes = []
   serverLag = 0
   overdueCount = 0
+  leftFor = null
+  toastMock.mockClear()
   log = { creates: [], completes: [], updates: [], deletes: [], queries: [] }
   items = [task({ id: 't1', title: 'Read chapter 3' }), task({ id: 't2', title: 'Lab report' })]
   lists = []
@@ -137,17 +141,22 @@ beforeEach(() => {
     http.post(`${API}/programs/p1/tasks`, async ({ request }) => {
       const body = (await request.json()) as Record<string, unknown>
       log.creates.push(body)
-      const created = task({ id: `n${log.creates.length}`, title: String(body.title) })
+      const created = task({
+        id: `n${log.creates.length}`,
+        title: String(body.title),
+        list_id: (body.list_id as string | undefined) ?? null,
+      })
       items = [...items, created]
-      return HttpResponse.json(created, { status: 201 })
+      return HttpResponse.json({ ...created, left_for: leftFor }, { status: 201 })
     }),
     http.patch(`${API}/tasks/:id`, async ({ params, request }) => {
       const body = (await request.json()) as Record<string, unknown>
       log.updates.push({ id: String(params.id), body })
       const current = items.find((t) => t.id === params.id)!
-      const next = { ...current, ...body } as Task
+      const { viewing: _viewing, ...fields } = body
+      const next = { ...current, ...fields } as Task
       items = items.map((t) => (t.id === next.id ? next : t))
-      return HttpResponse.json(next)
+      return HttpResponse.json({ ...next, left_for: leftFor })
     }),
     http.delete(`${API}/tasks/:id`, ({ params }) => {
       log.deletes.push(String(params.id))
@@ -230,46 +239,137 @@ test('the page lists the tasks and adds one from the header button with its chip
   expect(await screen.findByText('Write essay')).toBeTruthy()
 })
 
-/** A term page (Fall 2025) where a task is added and the server files it under the given due date. */
-async function addOnFallPage(due: string) {
-  server.use(
-    http.post(`${API}/programs/p1/tasks`, async ({ request }) => {
-      const body = (await request.json()) as Record<string, unknown>
-      log.creates.push(body)
-      return HttpResponse.json(task({ id: 'n1', title: String(body.title), due_date: due }), {
-        status: 201,
-      })
-    }),
-  )
-  const { router } = renderWithRouter(
+/** The fall term page, where the server answers each save with `leftFor`. */
+function renderFallPage() {
+  return renderWithRouter(
     <SidebarProvider>
       <TasksPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />
+    </SidebarProvider>,
+  )
+}
+
+const WINTER = { id: 't2', name: 'Winter 2026' }
+
+/** The one toast so far: its text, and the button's label and click. */
+async function theToast() {
+  await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
+  const [message, options] = toastMock.mock.calls[0]!
+  if (!options) throw new Error('no button')
+  return { message, label: options.action.label, open: options.action.onClick }
+}
+
+test('a task added on a term page that the server files under another term says which, with a way there', async () => {
+  leftFor = WINTER
+  const { router } = renderFallPage()
+  expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Pay rent{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  // The page says where it is; the server says whether the task is still there.
+  expect(log.creates[0]).toEqual({ title: 'Pay rent', viewing: { term_id: 't1', list_id: null } })
+  const toast = await theToast()
+  expect([toast.message, toast.label]).toEqual(['Added to Winter 2026', 'View term'])
+  toast.open()
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t2/tasks'))
+})
+
+test('a due date moved to another term in the details says where the task went', async () => {
+  items = [task({ id: 't2', title: 'Lab report', due_date: '2025-12-15' })]
+  const { router } = renderFallPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: /Dec 15/ }))
+  await pickDay(/January 10/, { nextMonth: true })
+  leftFor = WINTER
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]!.body).toEqual({
+    due_date: '2026-01-10',
+    viewing: { term_id: 't1', list_id: null },
+  })
+  const toast = await theToast()
+  expect(toast.message).toBe('Moved to Winter 2026')
+  toast.open()
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t2/tasks'))
+})
+
+test("a course changed in a task's row that moves it to another term says where it went", async () => {
+  // A fall course's task due in early January; the full-year course puts it in winter.
+  const world = defaultWorld()
+  world.courses.push({
+    ...world.courses[2]!,
+    id: 'c4',
+    code: 'CSC108H1',
+    title: 'Programming',
+    term_ids: ['t1'],
+  })
+  server.use(...academicsHandlers(world))
+  items = [task({ id: 't2', title: 'Lab report', course_id: 'c4', due_date: '2026-01-08' })]
+  renderFallPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'Course' }))
+  leftFor = WINTER
+  await userEvent.click(await screen.findByRole('menuitem', { name: /ESC180Y1/ }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]!.body).toEqual({
+    course_id: 'c3',
+    viewing: { term_id: 't1', list_id: null },
+  })
+  expect((await theToast()).message).toBe('Moved to Winter 2026')
+})
+
+test("in a term's own list the page sends the list, and only the server's answer brings a toast", async () => {
+  lists = [
+    {
+      id: 'l1',
+      program_id: 'p1',
+      term_id: 't1',
+      name: 'Fall list',
+      color: null,
+      position: 1,
+    } as TaskList,
+  ]
+  // A full-year course's task due in winter, shown in the fall list it was filed in.
+  items = [
+    task({
+      id: 't2',
+      title: 'Spring essay',
+      list_id: 'l1',
+      course_id: 'c3',
+      due_date: '2026-02-10',
+    }),
+  ]
+  renderFallPage()
+  await pickList('All', /^Fall list/)
+  expect(await screen.findByText('Spring essay')).toBeTruthy()
+  // Added to the list: still in it, the server says (left_for null), so nothing is said.
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Spring quiz{Enter}')
+  expect(await screen.findByText('Spring quiz')).toBeTruthy()
+  expect(log.creates[0]).toMatchObject({ viewing: { term_id: 't1', list_id: 'l1' } })
+  // Taken out of the list: now only winter shows it.
+  await userEvent.click(screen.getByRole('button', { name: 'More actions for Spring essay' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  await userEvent.click(within(sheet).getByRole('combobox', { name: 'List' }))
+  await userEvent.click(await screen.findByRole('option', { name: 'Unsorted' }))
+  leftFor = WINTER
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  // The one toast is the move's: the add said nothing.
+  expect((await theToast()).message).toBe('Moved to Winter 2026')
+})
+
+test('a course page does not ask whether a saved task left it: it shows every term of the course', async () => {
+  renderWithRouter(
+    <SidebarProvider>
+      <TasksPage scope={{ kind: 'course', programId: 'p1', courseId: 'c3' }} />
     </SidebarProvider>,
   )
   expect(await screen.findByText('Read chapter 3')).toBeTruthy()
   await userEvent.click(screen.getAllByRole('button', { name: 'New task' })[0]!)
   await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Write essay{Enter}')
   await waitFor(() => expect(log.creates).toHaveLength(1))
-  return router
-}
-
-test('a task added with a due date in another term says where it went, with a way there', async () => {
-  toastMock.mockClear()
-  const router = await addOnFallPage('2026-01-10')
-  await waitFor(() => expect(toastMock).toHaveBeenCalledTimes(1))
-  const [message, options] = toastMock.mock.calls[0]!
-  if (!options) throw new Error('no action')
-  expect(message).toBe('Added to Winter 2026')
-  expect(options.action.label).toBe('Open')
-  options.action.onClick()
-  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t2/tasks'))
-})
-
-test('a task added with a due date in the viewed term says nothing', async () => {
-  toastMock.mockClear()
-  await addOnFallPage('2025-10-01')
-  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
-  expect(toastMock).not.toHaveBeenCalled()
+  expect(log.creates[0]).not.toHaveProperty('viewing')
 })
 
 test("a to-do that is a platform assignment opens the assignment's details from its row", async () => {
@@ -321,6 +421,11 @@ test("a to-do's details say how its assignment stands, from what the sync kept",
     ),
     http.get(`${API}/courses/c1/lms-link`, () =>
       HttpResponse.json({ course_id: 'c1', link: null, program_connection_id: null }),
+    ),
+    // The platform's name by the block (asked for once its code has loaded, so only when an
+    // earlier test loaded it first).
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({ program_id: 'p1', connection_id: null, connection: null, link_count: 0 }),
     ),
   )
   renderTasksPage()

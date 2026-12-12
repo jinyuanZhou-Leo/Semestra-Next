@@ -12379,6 +12379,108 @@ export type SavedFile = {
 };
 
 /**
+ * SavedTask
+ *
+ * A created or edited task, as the page it was saved on sees it.
+ */
+export type SavedTask = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Program Id
+     */
+    program_id: string;
+    /**
+     * Course Id
+     */
+    course_id: string | null;
+    /**
+     * List Id
+     *
+     * Null for the Program's inbox
+     */
+    list_id: string | null;
+    /**
+     * Title
+     */
+    title: string;
+    /**
+     * Notes
+     */
+    notes: string;
+    /**
+     * Location
+     *
+     * Where it happens, such as an exam's room
+     */
+    location: string | null;
+    /**
+     * Due Date
+     */
+    due_date: string | null;
+    /**
+     * Due Time
+     *
+     * Wall-clock time in the Program's time zone
+     */
+    due_time: string | null;
+    /**
+     * Priority
+     */
+    priority: 'none' | 'low' | 'medium' | 'high';
+    /**
+     * Flagged
+     */
+    flagged: boolean;
+    /**
+     * Completed At
+     */
+    completed_at: string | null;
+    /**
+     * Overdue
+     *
+     * Unfinished and past its due moment (Program time zone)
+     */
+    overdue: boolean;
+    /**
+     * Set on a task that repeats
+     */
+    repeat: Repeat | null;
+    /**
+     * Position
+     */
+    position: number;
+    /**
+     * Source Kind
+     */
+    source_kind: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual' | null;
+    /**
+     * Source Ref
+     */
+    source_ref: string | null;
+    /**
+     * Assessment Id
+     *
+     * The gradebook assessment this task stands for: its title, due date and course follow the assessment, and it is deleted with it
+     */
+    assessment_id: string | null;
+    /**
+     * Created At
+     */
+    created_at: string;
+    /**
+     * Updated At
+     */
+    updated_at: string;
+    /**
+     * Only when `viewing` was sent: the term the task now belongs to, when the viewed page (its open list, if any) no longer shows it; a task's term follows its course and due date (M05 §3)
+     */
+    left_for?: TaskTerm | null;
+};
+
+/**
  * ScaleBand
  */
 export type ScaleBand = {
@@ -15118,6 +15220,10 @@ export type TaskCreateInputBody = {
      * Id of the source item; makes batch imports idempotent
      */
     source_ref?: string | null;
+    /**
+     * The term page the task is saved on; the answer says if it left that page
+     */
+    viewing?: TaskViewing | null;
 };
 
 /**
@@ -15620,6 +15726,20 @@ export type TaskSkipped = {
 };
 
 /**
+ * TaskTerm
+ */
+export type TaskTerm = {
+    /**
+     * Id
+     */
+    id: string;
+    /**
+     * Name
+     */
+    name: string;
+};
+
+/**
  * TaskUpdateInputBody
  */
 export type TaskUpdateInputBody = {
@@ -15679,6 +15799,30 @@ export type TaskUpdateInputBody = {
      * List Id
      *
      * List; null moves to the inbox
+     */
+    list_id?: string | null;
+    /**
+     * The term page the task is saved on; the answer says if it left that page
+     */
+    viewing?: TaskViewing | null;
+};
+
+/**
+ * TaskViewing
+ *
+ * The term page a task is saved on (M05 §5.1): its term and the list open there.
+ */
+export type TaskViewing = {
+    /**
+     * Term Id
+     *
+     * Term of the page
+     */
+    term_id: string;
+    /**
+     * List Id
+     *
+     * The list open on the page, if one is
      */
     list_id?: string | null;
 };
@@ -30313,7 +30457,7 @@ export type TasksItemCreateResponses = {
     /**
      * Successful Response
      */
-    200: Task;
+    200: SavedTask;
 };
 
 export type TasksItemCreateResponse = TasksItemCreateResponses[keyof TasksItemCreateResponses];
@@ -30441,7 +30585,7 @@ export type TasksItemUpdateResponses = {
     /**
      * Successful Response
      */
-    200: Task;
+    200: SavedTask;
 };
 
 export type TasksItemUpdateResponse = TasksItemUpdateResponses[keyof TasksItemUpdateResponses];

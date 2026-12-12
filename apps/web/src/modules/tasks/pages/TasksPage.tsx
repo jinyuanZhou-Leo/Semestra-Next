@@ -17,6 +17,7 @@ import {
 import type { Task } from '@semestra/api-client'
 import { tasksItemGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, ChevronRight, CircleCheck, ListChecks, Plus } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { useLinkedTask } from '../linked'
@@ -28,6 +29,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { PAGE_HEADING, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
+import { termPath } from '@/modules/academics/paths'
 import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -43,8 +45,6 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { useTaskActions } from '../actions'
-import { useNavigate } from '@tanstack/react-router'
-import { termPath } from '@/modules/academics/paths'
 import { isCompleting } from '../completion'
 import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
@@ -112,10 +112,14 @@ export default function TasksPage({ scope }: PageProps) {
   // Only the finished section depends on the settings (whether it is shown folded or open).
   const doneReady = ready && settingsLoaded
   const navigate = useNavigate()
-  // A task saved into another term leaves this page; a toast says where it went.
+  // A task saved into another term leaves this term's page; a toast says where it went (M05 §5.1).
   const { actions, pending } = useTaskActions(
     termId
-      ? { programId, termId, open: (id) => void navigate({ to: termPath(programId, id, 'tasks') }) }
+      ? {
+          termId,
+          listId: selection.kind === 'list' ? selection.listId : undefined,
+          open: (id) => void navigate({ to: termPath(programId, id, 'tasks') }),
+        }
       : undefined,
   )
   const lists = useTaskLists(programId)

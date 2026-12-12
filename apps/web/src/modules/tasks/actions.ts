@@ -1,4 +1,5 @@
 import {
+  type SavedTask,
   type Task,
   type TaskCreateInputBody,
   type TaskPage,
@@ -17,16 +18,13 @@ import {
   tasksListDeleteMutation,
   tasksListReorderMutation,
   tasksListUpdateMutation,
-  academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
-import { courseListOptions } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { cancelCompletion, scheduleCompletion } from './completion'
 import { invalidateTasks, taskQueryKeys } from './queries'
-import { movedToTerm } from './term-of'
 
 type Snapshot = [readonly unknown[], TaskPage | Task | undefined][]
 
@@ -70,35 +68,20 @@ function settle<T>(saving: Promise<T>): Promise<T | undefined> {
   return saving.catch(() => undefined)
 }
 
-/** The term page being viewed, where a task saved into another term is announced (M05 §3). */
-export type ViewedTerm = { programId: string; termId: string; open: (termId: string) => void }
-
 /**
- * A saved task that no longer belongs to the viewed term is gone from the page: say where it
- * went, with a button to it. The one place that rule is applied (create and edit both come here).
+ * The term page a task is saved on (M05 §5.1): its term and the list open there. The server
+ * answers whether the task left that page (`left_for`); the page then says where it went.
  */
-async function announceMove(
-  queryClient: QueryClient,
-  viewing: ViewedTerm,
-  task: Task,
-  verb: 'added' | 'moved',
-) {
-  try {
-    const [terms, courses] = await Promise.all([
-      queryClient.ensureQueryData(
-        academicsTermListOptions({ path: { program_id: viewing.programId } }),
-      ),
-      queryClient.ensureQueryData(courseListOptions(viewing.programId)),
-    ])
-    const term = movedToTerm(task, viewing.termId, terms.items, courses.items)
-    if (!term) return
-    const params = { term: term.name }
-    toast(verb === 'added' ? m.tasks_added_to_term(params) : m.tasks_moved_to_term(params), {
-      action: { label: m.tasks_open_term(), onClick: () => viewing.open(term.id) },
-    })
-  } catch {
-    // Only a hint: without the terms there is nothing to say.
-  }
+export type ViewedTerm = { termId: string; listId?: string; open: (termId: string) => void }
+
+/** A saved task the page no longer shows because its term is another one: say which, with a way there. */
+function announceLeft(saved: SavedTask, verb: 'added' | 'moved', viewing: ViewedTerm) {
+  const term = saved.left_for
+  if (!term) return
+  const params = { term: term.name }
+  toast(verb === 'added' ? m.tasks_added_to_term(params) : m.tasks_moved_to_term(params), {
+    action: { label: m.tasks_open_term(), onClick: () => viewing.open(term.id) },
+  })
 }
 
 /**
@@ -108,6 +91,8 @@ async function announceMove(
  */
 export function useTaskActions(viewing?: ViewedTerm) {
   const queryClient = useQueryClient()
+  // Sent with each create and edit, so the answer can say whether the task left the page.
+  const onPage = viewing ? { term_id: viewing.termId, list_id: viewing.listId ?? null } : undefined
   const shared = { onError: toastError, onSettled: () => invalidateTasks(queryClient) }
   const create = useMutation({ ...tasksItemCreateMutation(), ...shared })
   // Edits, checking a task off and dragging it are applied to the cached lists right away, so
@@ -115,12 +100,12 @@ export function useTaskActions(viewing?: ViewedTerm) {
   const update = useMutation({
     ...tasksItemUpdateMutation(),
     ...shared,
-    onMutate: async ({ path, body }) => {
+    onMutate: async ({ path, body: { viewing: _viewing, ...fields } }) => {
       await queryClient.cancelQueries({
         predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
       })
       const snapshot = patchPages(queryClient, (page) =>
-        page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...body } as Task) : t)),
+        page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
       )
       // The task read on its own (an announcement's to-do) changes with the lists.
       const key = tasksItemGetQueryKey({ path })
@@ -128,7 +113,7 @@ export function useTaskActions(viewing?: ViewedTerm) {
       const one = queryClient.getQueryData<Task>(key)
       if (one) {
         snapshot.push([key, one])
-        queryClient.setQueryData<Task>(key, { ...one, ...body } as Task)
+        queryClient.setQueryData<Task>(key, { ...one, ...fields } as Task)
       }
       return snapshot
     },
@@ -200,15 +185,17 @@ export function useTaskActions(viewing?: ViewedTerm) {
   }
   const actions = {
     create: async (programId: string, body: TaskCreateInputBody) => {
-      const saved = await settle(run.create({ path: { program_id: programId }, body }))
-      if (saved && viewing) void announceMove(queryClient, viewing, saved, 'added')
+      const saved = await settle(
+        run.create({ path: { program_id: programId }, body: { ...body, viewing: onPage } }),
+      )
+      if (saved && viewing) announceLeft(saved, 'added', viewing)
       return saved
     },
     update: async (taskId: string, body: TaskUpdateInputBody) => {
-      const saved = await settle(run.update({ path: { task_id: taskId }, body }))
-      // Only the course and the due date decide the term.
-      if (saved && viewing && ('course_id' in body || 'due_date' in body))
-        void announceMove(queryClient, viewing, saved, 'moved')
+      const saved = await settle(
+        run.update({ path: { task_id: taskId }, body: { ...body, viewing: onPage } }),
+      )
+      if (saved && viewing) announceLeft(saved, 'moved', viewing)
       return saved
     },
     /**

@@ -22018,6 +22018,220 @@ export const SavedFileSchema = {
     title: 'SavedFile'
 } as const;
 
+export const SavedTaskSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        program_id: {
+            type: 'string',
+            title: 'Program Id'
+        },
+        course_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Course Id'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'Null for the Program\'s inbox'
+        },
+        title: {
+            type: 'string',
+            title: 'Title'
+        },
+        notes: {
+            type: 'string',
+            title: 'Notes'
+        },
+        location: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Location',
+            description: 'Where it happens, such as an exam\'s room'
+        },
+        due_date: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Date'
+        },
+        due_time: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Due Time',
+            description: 'Wall-clock time in the Program\'s time zone'
+        },
+        priority: {
+            type: 'string',
+            enum: [
+                'none',
+                'low',
+                'medium',
+                'high'
+            ],
+            title: 'Priority'
+        },
+        flagged: {
+            type: 'boolean',
+            title: 'Flagged'
+        },
+        completed_at: {
+            anyOf: [
+                {
+                    type: 'string',
+                    format: 'date-time'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Completed At'
+        },
+        overdue: {
+            type: 'boolean',
+            title: 'Overdue',
+            description: 'Unfinished and past its due moment (Program time zone)'
+        },
+        repeat: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/Repeat'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Set on a task that repeats'
+        },
+        position: {
+            type: 'number',
+            title: 'Position'
+        },
+        source_kind: {
+            anyOf: [
+                {
+                    type: 'string',
+                    enum: [
+                        'lms',
+                        'lms_announcement',
+                        'syllabus',
+                        'agent',
+                        'manual'
+                    ]
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Kind'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref'
+        },
+        assessment_id: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Assessment Id',
+            description: 'The gradebook assessment this task stands for: its title, due date and course follow the assessment, and it is deleted with it'
+        },
+        created_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Created At'
+        },
+        updated_at: {
+            type: 'string',
+            format: 'date-time',
+            title: 'Updated At'
+        },
+        left_for: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskTerm'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'Only when `viewing` was sent: the term the task now belongs to, when the viewed page (its open list, if any) no longer shows it; a task\'s term follows its course and due date (M05 §3)'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'program_id',
+        'course_id',
+        'list_id',
+        'title',
+        'notes',
+        'location',
+        'due_date',
+        'due_time',
+        'priority',
+        'flagged',
+        'completed_at',
+        'overdue',
+        'repeat',
+        'position',
+        'source_kind',
+        'source_ref',
+        'assessment_id',
+        'created_at',
+        'updated_at'
+    ],
+    title: 'SavedTask',
+    description: 'A created or edited task, as the page it was saved on sees it.'
+} as const;
+
 export const ScaleBandSchema = {
     properties: {
         min: {
@@ -26582,6 +26796,18 @@ export const TaskCreateInputBodySchema = {
             ],
             title: 'Source Ref',
             description: 'Id of the source item; makes batch imports idempotent'
+        },
+        viewing: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskViewing'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The term page the task is saved on; the answer says if it left that page',
+            'x-http-only': true
         }
     },
     type: 'object',
@@ -27494,6 +27720,25 @@ export const TaskSkippedSchema = {
     title: 'TaskSkipped'
 } as const;
 
+export const TaskTermSchema = {
+    properties: {
+        id: {
+            type: 'string',
+            title: 'Id'
+        },
+        name: {
+            type: 'string',
+            title: 'Name'
+        }
+    },
+    type: 'object',
+    required: [
+        'id',
+        'name'
+    ],
+    title: 'TaskTerm'
+} as const;
+
 export const TaskUpdateInputBodySchema = {
     properties: {
         title: {
@@ -27630,10 +27875,54 @@ export const TaskUpdateInputBodySchema = {
             ],
             title: 'List Id',
             description: 'List; null moves to the inbox'
+        },
+        viewing: {
+            anyOf: [
+                {
+                    $ref: '#/components/schemas/TaskViewing'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            description: 'The term page the task is saved on; the answer says if it left that page',
+            'x-http-only': true
         }
     },
     type: 'object',
     title: 'TaskUpdateInputBody'
+} as const;
+
+export const TaskViewingSchema = {
+    properties: {
+        term_id: {
+            type: 'string',
+            maxLength: 64,
+            minLength: 1,
+            title: 'Term Id',
+            description: 'Term of the page'
+        },
+        list_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'List Id',
+            description: 'The list open on the page, if one is'
+        }
+    },
+    type: 'object',
+    required: [
+        'term_id'
+    ],
+    title: 'TaskViewing',
+    description: 'The term page a task is saved on (M05 §5.1): its term and the list open there.'
 } as const;
 
 export const TemplateSchema = {

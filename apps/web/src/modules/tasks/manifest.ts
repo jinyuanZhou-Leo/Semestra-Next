@@ -31,13 +31,14 @@ const TASK_EVENTS = [
 ]
 /**
  * What a task's term is derived from (M05 §3): its course's terms and the terms' dates. A change
- * moves tasks between the terms' views and counts of that Program.
+ * moves tasks between the terms' views and counts of that Program. Not `academics.course.updated`:
+ * a course's own fields (name, code, color, how many terms it spans) change no task's term and no
+ * task read; its terms change with `terms_changed`, and rows show the course from the course list.
  */
 const TERM_EVENTS = [
   'academics.term.created',
   'academics.term.updated',
   'academics.course.terms_changed',
-  'academics.course.updated',
 ]
 /** The Program's term views and counts (and their overdue answers). */
 const programViews = (data: Readonly<Record<string, unknown>>) =>
