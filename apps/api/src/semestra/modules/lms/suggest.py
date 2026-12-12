@@ -6,7 +6,7 @@ assistant read the same suggestions.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, tzinfo
 
 from semestra.modules.lms.schemas.dto import LmsCourse
 
@@ -40,17 +40,33 @@ def matching_courses(courses: Sequence[CourseCode], external: LmsCourse) -> list
     return [c.id for c in courses if code_matches(c.code, external.code)]
 
 
-def _suggestion_key(course: CourseCode, external: LmsCourse) -> tuple[object, ...]:
-    """Smaller is better: the more specific match, then one starting in the course's term, then
-    a current one, then the newest; ties by the courses' codes and ids so the result never
-    depends on the order of the inputs."""
+def _term_distance(
+    external: LmsCourse, terms: Sequence[tuple[date, date]], tz: tzinfo
+) -> int | None:
+    """How far the platform course is from the nearest of the terms, in days: 0 when its
+    `[start_at, end_at]` (as dates in the Program's time zone) overlaps a term, else the gap
+    between them. A missing end counts as the start (and a missing start as the end); with
+    neither, or without terms, nothing is known and the result is None."""
+    ends = [d for d in (external.start_at, external.end_at) if d is not None]
+    if not ends or not terms:
+        return None
+    first = min(d.astimezone(tz).date() for d in ends)
+    last = max(d.astimezone(tz).date() for d in ends)
+    return min(max((a - last).days, (first - b).days, 0) for a, b in terms)
+
+
+def _suggestion_key(course: CourseCode, external: LmsCourse, tz: tzinfo) -> tuple[object, ...]:
+    """Smaller is better: a platform code equal to the course's, then the closest term (unknown
+    last), then the longer course code, a current course, the newest; ties by the courses' codes
+    and ids so the result never depends on the order of the inputs."""
     code = _normalize(course.code)
+    distance = _term_distance(external, course.terms, tz)
     start = external.start_at
-    in_term = start is not None and any(a <= start.date() <= b for a, b in course.terms)
     return (
         _normalize(external.code) != code,
+        distance is None,
+        distance or 0,
         -len(code),
-        not in_term,
         not external.is_current,
         -(start.timestamp() if start else 0.0),
         code,
@@ -60,20 +76,24 @@ def _suggestion_key(course: CourseCode, external: LmsCourse) -> tuple[object, ..
 
 
 def suggest_links(
-    courses: Sequence[CourseCode], externals: Sequence[LmsCourse], linked: set[str]
+    courses: Sequence[CourseCode],
+    externals: Sequence[LmsCourse],
+    linked: set[str],
+    tz: tzinfo = UTC,
 ) -> dict[str, str]:
     """The platform course suggested for each course not linked yet: `{external_id: course_id}`.
 
     A suggestion is a platform course whose code matches and that no course links to (`linked`:
-    the ids of the ones that are linked). The pairs are taken best first: a code equal to the
-    course's before one that only starts with it (the longer course code first), then a platform
-    course starting within one of the course's terms, then a current one, then the newest. Each
-    platform course is suggested once and each course gets one, so linking them all never asks
-    two courses for the same one.
+    the ids of the ones that are linked). The pairs are taken best first, globally and greedily
+    (the first pair takes both its course and its platform course): a platform code equal to
+    the course's before one that only starts with it, then the platform course nearest to one
+    of the course's terms (`_term_distance`, in the Program's time zone `tz`), then the longer
+    course code, a current course, the newest. Each platform course is suggested once and each
+    course gets one, so linking them all never asks two courses for the same one.
     """
     pairs = sorted(
         (
-            (_suggestion_key(c, e), c.id, e.external_id)
+            (_suggestion_key(c, e, tz), c.id, e.external_id)
             for c in courses
             for e in externals
             if e.external_id not in linked and code_matches(c.code, e.code)
