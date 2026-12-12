@@ -6,6 +6,7 @@ assistant read the same suggestions.
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date
 
 from semestra.modules.lms.schemas.dto import LmsCourse
 
@@ -19,6 +20,8 @@ class CourseCode:
 
     id: str
     code: str | None
+    terms: tuple[tuple[date, date], ...] = ()
+    """The start and end dates of the terms the course is in."""
 
 
 def _normalize(code: str | None) -> str:
@@ -37,9 +40,23 @@ def matching_courses(courses: Sequence[CourseCode], external: LmsCourse) -> list
     return [c.id for c in courses if code_matches(c.code, external.code)]
 
 
-def _newest_first_key(course: LmsCourse) -> tuple[bool, float]:
-    start = course.start_at.timestamp() if course.start_at else 0.0
-    return (not course.is_current, -start)
+def _suggestion_key(course: CourseCode, external: LmsCourse) -> tuple[object, ...]:
+    """Smaller is better: the more specific match, then one starting in the course's term, then
+    a current one, then the newest; ties by the courses' codes and ids so the result never
+    depends on the order of the inputs."""
+    code = _normalize(course.code)
+    start = external.start_at
+    in_term = start is not None and any(a <= start.date() <= b for a, b in course.terms)
+    return (
+        _normalize(external.code) != code,
+        -len(code),
+        not in_term,
+        not external.is_current,
+        -(start.timestamp() if start else 0.0),
+        code,
+        course.id,
+        external.external_id,
+    )
 
 
 def suggest_links(
@@ -48,20 +65,26 @@ def suggest_links(
     """The platform course suggested for each course not linked yet: `{external_id: course_id}`.
 
     A suggestion is a platform course whose code matches and that no course links to (`linked`:
-    the ids of the ones that are linked), current terms and then the newest first. Each platform
-    course is suggested once, to the first course (by code) it matches, and each course gets one,
-    so linking them all never asks two courses for the same one.
+    the ids of the ones that are linked). The pairs are taken best first: a code equal to the
+    course's before one that only starts with it (the longer course code first), then a platform
+    course starting within one of the course's terms, then a current one, then the newest. Each
+    platform course is suggested once and each course gets one, so linking them all never asks
+    two courses for the same one.
     """
-    free = sorted((e for e in externals if e.external_id not in linked), key=_newest_first_key)
-    used: set[str] = set()
+    pairs = sorted(
+        (
+            (_suggestion_key(c, e), c.id, e.external_id)
+            for c in courses
+            for e in externals
+            if e.external_id not in linked and code_matches(c.code, e.code)
+        ),
+        key=lambda pair: pair[0],
+    )
+    used_courses: set[str] = set()
     suggested: dict[str, str] = {}
-    for course in sorted(courses, key=lambda c: _normalize(c.code)):
-        match = next(
-            (e for e in free if e.external_id not in used and code_matches(course.code, e.code)),
-            None,
-        )
-        if match is None:
+    for _, course_id, external_id in pairs:
+        if course_id in used_courses or external_id in suggested:
             continue
-        used.add(match.external_id)
-        suggested[match.external_id] = course.id
+        used_courses.add(course_id)
+        suggested[external_id] = course_id
     return suggested

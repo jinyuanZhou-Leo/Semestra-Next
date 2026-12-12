@@ -1,6 +1,6 @@
 """Which platform course is suggested for a course (M09 §7.1): the rule, then `lms.course.list`."""
 
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -24,12 +24,30 @@ def test_a_code_matches_when_the_platforms_starts_with_it():
     assert not code_matches("ECE110H1", None)
 
 
-def test_each_platform_course_is_suggested_to_one_course_current_terms_first():
+def test_the_closer_code_takes_the_platform_course_first():
     old = _external("1", "APS105H1", is_current=False, start_at=datetime(2025, 9, 1, tzinfo=UTC))
     now = _external("2", "APS105H1", start_at=datetime(2026, 9, 1, tzinfo=UTC))
     courses = [CourseCode("c1", "APS105H1"), CourseCode("c2", "APS105"), CourseCode("c3", "XY")]
-    # c2's code sorts first: it takes the current one, c1 the old one.
-    assert suggest_links(courses, [old, now], set()) == {"2": "c2", "1": "c1"}
+    # The code equal to the platform's takes the current course, the shorter one gets what is left.
+    assert suggest_links(courses, [old, now], set()) == {"2": "c1", "1": "c2"}
+
+
+def test_a_longer_prefix_comes_before_a_shorter_one():
+    external = _external("1", "APS105H1 F")
+    courses = [CourseCode("c1", "APS"), CourseCode("c2", "APS105")]
+    assert suggest_links(courses, [external], set()) == {"1": "c2"}
+
+
+def test_courses_with_one_code_take_the_platform_course_starting_in_their_term():
+    y2024 = _external("1", "APS105H1", is_current=False, start_at=datetime(2024, 9, 5, tzinfo=UTC))
+    y2025 = _external("2", "APS105H1", start_at=datetime(2025, 9, 5, tzinfo=UTC))
+    t2024 = ((date(2024, 9, 1), date(2024, 12, 20)),)
+    t2025 = ((date(2025, 9, 1), date(2025, 12, 20)),)
+    for courses in (
+        [CourseCode("a", "APS105H1", t2024), CourseCode("b", "APS105H1", t2025)],
+        [CourseCode("b", "APS105H1", t2025), CourseCode("a", "APS105H1", t2024)],
+    ):
+        assert suggest_links(courses, [y2024, y2025], set()) == {"1": "a", "2": "b"}
 
 
 def test_the_newest_of_equally_current_courses_comes_first():

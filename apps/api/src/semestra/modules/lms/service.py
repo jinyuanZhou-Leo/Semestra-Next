@@ -936,7 +936,11 @@ def _linked_titles(
         titles = {
             c.id: c.alias or c.code or c.title for c in academics.courses_out(ctx, program, rows)
         }
-    codes = [CourseCode(c.id, c.code) for c in academics.program_courses(ctx, program.id)]
+    spans = {t.id: (t.start_date, t.end_date) for t in academics.program_terms(ctx, program.id)}
+    codes = [
+        CourseCode(c.id, c.code, tuple(spans[t] for t in c.term_ids if t in spans))
+        for c in academics.program_courses(ctx, program.id)
+    ]
     return links, titles, codes
 
 
