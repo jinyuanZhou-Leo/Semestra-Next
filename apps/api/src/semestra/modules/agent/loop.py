@@ -517,11 +517,17 @@ def _history_rows(
     ctx: SyncCtx, session: AgentSession, *, with_calls: bool
 ) -> tuple[list[AgentMessage], dict[str, AgentCall], WorkContext, list[AgentAttachment]]:
     """What the model's history is made from: the rows, the last response's calls by call id
-    (when asked), the work context and the conversation's attachments."""
+    (when asked: for a turn, which first closes the cards cut off after the conversation moved
+    past them, `close_late_cards`), the work context and the conversation's attachments. The
+    rows and calls are read once, here."""
     rows = service.messages(ctx, session.id)
-    last = calls.of_message(calls.of_session(ctx, session.id), calls.last_response(rows))
+    last: dict[str, AgentCall] = {}
+    if with_calls:
+        session_calls = calls.of_session(ctx, session.id)
+        rows += close_late_cards(ctx, session, rows, session_calls)
+        last = calls.of_message(session_calls, calls.last_response(rows))
     work = work_context(ctx, ctx.scope)
-    return rows, last if with_calls else {}, work, service.attachments(ctx, session.id)
+    return rows, last, work, service.attachments(ctx, session.id)
 
 
 async def _messages(
@@ -589,7 +595,6 @@ def _turn_settings(
 async def _prepare(
     ctx: Ctx, session: AgentSession, model: ChatLike, cancel: asyncio.Event
 ) -> Prepared:
-    await ctx.run(close_late_cards, session)
     rows, last, work, atts = await ctx.run(_history_rows, session, with_calls=True)
     marks = Rows()
     messages = await _messages(ctx, atts, rows, model, work, marks)
