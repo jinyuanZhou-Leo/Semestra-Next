@@ -23,13 +23,13 @@ export default function FollowButton({ targetId, field, onApply, refuse }: Field
         render={
           <Button
             type="button"
-            size="icon-xs"
+            size="xs"
             variant="outline"
-            aria-label={m.lms_sync_follow({ provider })}
             // Focusable while disabled, so the reason stays reachable from the keyboard.
             disabled={refused !== null}
             focusableWhenDisabled
-            className="aria-disabled:opacity-50"
+            // Its height kept within the label's line (or the field's), so it never moves the row.
+            className="-my-1 text-primary aria-disabled:opacity-50"
             onClick={() => {
               onApply(differs.platform as OriginValue)
               setUsed(true)
@@ -37,7 +37,8 @@ export default function FollowButton({ targetId, field, onApply, refuse }: Field
           />
         }
       >
-        <CloudDownload aria-hidden />
+        <CloudDownload data-icon="inline-start" aria-hidden />
+        {m.lms_sync_follow_short({ provider })}
       </TooltipTrigger>
       <TooltipContent>
         {m.lms_sync_follow_value({ provider, value: formatValue(field, differs.platform) })}
