@@ -15,7 +15,6 @@ import {
   CalendarClock,
   CalendarRange,
   Check,
-  ChevronRight,
   CircleAlert,
   CircleSlash,
   Clock,
@@ -102,11 +101,6 @@ export function RoutinesPage({
   navigate: Navigate
 }) {
   const editing = useSessionEditing()
-  const routine = useQuery({
-    ...agentRoutineGetOptions({ path: { id: routineId ?? '' } }),
-    enabled: routineId !== null,
-  }).data
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ShellToolbar>
@@ -120,8 +114,6 @@ export function RoutinesPage({
               >
                 {m.routines_title()}
               </button>
-              <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate px-1.5">{routine?.title}</span>
             </>
           ) : (
             <span className="truncate px-1.5">{m.routines_title()}</span>
@@ -356,9 +348,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
     started: navigate.session,
   })
   const names = useCourseNames(programId)
+  const presets = useQuery(presetsOptions())
   const items = list.data?.items ?? []
 
-  if (list.isPending) {
+  // The presets are part of the first view: it does not grow when they arrive.
+  if (list.isPending || presets.isPending) {
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 pt-2">
         <Skeleton className="h-16 rounded-2xl" />
@@ -369,7 +363,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 pt-2">
       {items.length === 0 ? (
-        <Empty>
+        <Empty className="flex-none border-0 p-0 py-4">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CalendarClock aria-hidden />
@@ -433,7 +427,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
           </ItemGroup>
         </>
       )}
-      <Presets added={new Set(items.map((r) => r.preset))} onAdd={actions.create} />
+      <Presets
+        presets={presets.data?.items ?? []}
+        added={new Set(items.map((r) => r.preset))}
+        onAdd={actions.create}
+      />
       {actions.dialogs}
     </div>
   )
@@ -448,14 +446,17 @@ const PRESET_ICONS: Record<PresetOut['id'], LucideIcon> = {
   due_check: AlarmClock,
 }
 
+/** The presets not added yet; none left, no section. */
 function Presets({
+  presets: all,
   added,
   onAdd,
 }: {
+  presets: readonly PresetOut[]
   added: ReadonlySet<string | null | undefined>
   onAdd: (preset: PresetOut) => void
 }) {
-  const presets = useQuery(presetsOptions()).data?.items ?? []
+  const presets = all.filter((preset) => !added.has(preset.id))
   if (presets.length === 0) return null
   return (
     <section className="mt-4 space-y-3">
@@ -463,16 +464,11 @@ function Presets({
       <div className="grid gap-3 @page-lg/main:grid-cols-2">
         {presets.map((preset) => {
           const Icon = PRESET_ICONS[preset.id]
-          const done = added.has(preset.id)
           return (
             <button
               key={preset.id}
               type="button"
-              disabled={done}
-              className={cn(
-                'flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
-                done ? 'cursor-default' : 'hover:bg-muted/50',
-              )}
+              className="flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30"
               onClick={() => onAdd(preset)}
             >
               <span className="flex items-center gap-2.5">
@@ -480,12 +476,6 @@ function Presets({
                   <Icon aria-hidden className="size-4" />
                 </span>
                 <span className="min-w-0 truncate text-sm font-medium">{preset.title}</span>
-                {done ? (
-                  <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    <Check aria-hidden className="size-3.5" />
-                    {m.routines_preset_added()}
-                  </span>
-                ) : null}
               </span>
               <span className="text-sm text-muted-foreground">{preset.description}</span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
@@ -564,9 +554,26 @@ function RoutineDetail({
             aria-label={m.routines_enabled({ title: routine.title })}
             onCheckedChange={(on) => actions.toggle(routine, on)}
           />
+          <Button variant="outline" size="sm" onClick={() => actions.edit(routine)}>
+            <Pencil aria-hidden />
+            {m.routines_edit()}
+          </Button>
           {routine.event ? (
-            // No "Run now"; what keeps "Run again" in its runs off is said here all the same.
-            <AiRequired purpose="chat">{() => null}</AiRequired>
+            // It runs when the event happens; the notice of what keeps "Run again" in its runs
+            // off is said here all the same.
+            <AiRequired purpose="chat">
+              <Tooltip>
+                <TooltipTrigger render={<span className="inline-flex" />}>
+                  <Button variant="outline" size="sm" disabled>
+                    <Play aria-hidden />
+                    {m.routines_run_now()}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {m.routines_run_on_event({ when: triggerText(routine, names) })}
+                </TooltipContent>
+              </Tooltip>
+            </AiRequired>
           ) : (
             <AiRequired purpose="chat">
               <Button
@@ -581,11 +588,6 @@ function RoutineDetail({
             </AiRequired>
           )}
           <RowMenu label={m.routines_actions({ title: routine.title })}>
-            <DropdownMenuItem onClick={() => actions.edit(routine)}>
-              <Pencil aria-hidden />
-              {m.routines_edit()}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => actions.remove(routine)}>
               <Trash2 aria-hidden />
               {m.routines_delete()}

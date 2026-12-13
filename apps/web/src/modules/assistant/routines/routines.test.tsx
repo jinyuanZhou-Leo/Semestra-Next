@@ -350,13 +350,11 @@ test('a routine on an event is created for the courses chosen', async () => {
   )
 })
 
-test('a preset opens the new routine filled in, and one already added says so', async () => {
+test('a preset opens the new routine filled in, and one already added is not offered again', async () => {
   const calls = serve([routine({ preset: 'daily_plan' })])
   show()
-  const added = await screen.findByRole('button', { name: /Daily plan/ })
-  expect(added).toBeDisabled()
-  expect(added).toHaveTextContent('Added')
-  const card = screen.getByRole('button', { name: /Date changes in announcements/ })
+  const card = await screen.findByRole('button', { name: /Date changes in announcements/ })
+  expect(screen.queryByRole('button', { name: /Daily plan/ })).not.toBeInTheDocument()
   expect(card).toHaveTextContent('Lines up changed dates for you to review.')
   expect(card).toHaveTextContent('New announcement')
   await userEvent.click(card)
@@ -379,6 +377,32 @@ test('a preset opens the new routine filled in, and one already added says so', 
   )
 })
 
+test('with every preset added there is no presets section', async () => {
+  serve([
+    routine({ preset: 'daily_plan' }),
+    routine({ id: 'r3', title: 'Dates', preset: 'announcement_changes' }),
+  ])
+  show()
+  await screen.findByText('Dates')
+  expect(screen.queryByText('Presets')).not.toBeInTheDocument()
+})
+
+test('a routine on an event has Run now off and says why', async () => {
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  serve([routine({ schedule: null, event, next_run_at: null })])
+  show('r1')
+  const button = await screen.findByRole('button', { name: 'Run now' })
+  expect(button).toBeDisabled()
+  await userEvent.hover(button.parentElement!)
+  expect(
+    await screen.findByText(
+      'Runs when it happens: New announcement in any course',
+      {},
+      { timeout: 3000 },
+    ),
+  ).toBeInTheDocument()
+})
+
 test('a run on events says what it ran on, and one with nothing new can run again', async () => {
   const item = (title: string) => ({
     event: 'announcement',
@@ -396,7 +420,6 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   )
   const navigate = show('r1')
   expect(await screen.findByText('New announcement in any course')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
   expect(
     screen.getByRole('button', { name: 'Nov 30 8:00 AM · New announcement · 2' }),
   ).toBeInTheDocument()
@@ -446,8 +469,9 @@ test('a skill no longer available fails the run, and the routine is not saved wi
       'Did not finish: a skill in its prompt is no longer available; edit the routine to remove it',
     ),
   ).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Actions for Morning plan' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  // The conversations' list has an Edit of its own: this one is in the routine's header.
+  const header = screen.getByRole('heading', { level: 2, name: 'Morning plan' }).parentElement!
+  await userEvent.click(within(header.parentElement!).getByRole('button', { name: 'Edit' }))
   const dialog = await screen.findByRole('dialog', { name: 'Edit routine' })
   expect(
     await within(dialog).findByText('/Gone is no longer available. Remove it from the prompt.'),
