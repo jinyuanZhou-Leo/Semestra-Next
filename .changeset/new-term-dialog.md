@@ -1,10 +1,11 @@
 ---
-"@semestra/web": minor
-"@semestra/api": minor
+"@semestra/web": patch
+"@semestra/api": patch
 ---
 
 <!-- area: courses -->
+<!-- improved -->
 <!-- en -->
-New term opens as a dialog over the page you're on: courses picked from Canvas go straight into its table, the draft is kept across devices, and a term that overlaps or shares a name with another is pointed out before it's saved.
+New term opens in a dialog and points out terms that overlap or share a name.
 <!-- zh -->
-新建学期改为在当前页面打开的对话框：从 Canvas 勾选的课程直接加入课程表，草稿在各设备间保留，与已有学期日期重叠或重名时会在保存前提示。
+优化新建学期，改为对话框，并提示日期重叠或重名的学期。
