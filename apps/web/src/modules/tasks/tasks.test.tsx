@@ -1,6 +1,7 @@
 import type { Task, TaskList } from '@semestra/api-client'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
@@ -16,6 +17,8 @@ import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
 import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
+import { TaskDetail } from './components/TaskDetail'
+import type { TaskActions } from './actions'
 import { prefetchTasksPage } from './queries'
 import { searchTasks } from './search'
 
@@ -1100,6 +1103,97 @@ test('without unsaved changes the details dialog closes right away', async () =>
   await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
   expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+test("a change made elsewhere while the details are open shows there and isn't the user's", async () => {
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  // A sync (or another device) moves the due date and changes the notes meanwhile.
+  items = items.map((t) =>
+    t.id === 't2' ? { ...t, due_date: '2026-02-20', notes: 'From the sync' } : t,
+  )
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(within(sheet).getByDisplayValue('From the sync')).toBeTruthy())
+  expect(within(sheet).getByRole('button', { name: 'Due date' }).textContent).toMatch(/Feb/)
+  // Nothing of the user's: closing does not ask.
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+test('saving the details sends only what the user changed, not what changed elsewhere', async () => {
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
+  items = items.map((t) => (t.id === 't2' ? { ...t, due_date: '2026-02-20', notes: 'Synced' } : t))
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(within(sheet).getByDisplayValue('Synced')).toBeTruthy())
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({ id: 't2', body: { priority: 'high' } })
+})
+
+test('a field the user changed keeps their value when it also changes elsewhere', async () => {
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.type(within(sheet).getByRole('textbox', { name: 'Notes' }), 'Mine')
+  items = items.map((t) => (t.id === 't2' ? { ...t, due_date: '2026-02-20', notes: 'Synced' } : t))
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() =>
+    expect(within(sheet).getByRole('button', { name: 'Due date' }).textContent).toMatch(/Feb/),
+  )
+  expect(within(sheet).getByDisplayValue('Mine')).toBeTruthy()
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({ id: 't2', body: { notes: 'Mine' } })
+})
+
+test('a time set for a date cleared elsewhere is no change to save', async () => {
+  items = [task({ id: 't2', title: 'Lab report', due_date: '2026-02-20' })]
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  fireEvent.change(within(sheet).getByLabelText('Time'), { target: { value: '09:30' } })
+  items = items.map((t) => (t.id === 't2' ? { ...t, due_date: null } : t))
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(within(sheet).getByLabelText('Time')).toHaveProperty('disabled', true))
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  expect(log.updates).toHaveLength(0)
+})
+
+test('details opened again while still fading out start from the task, not the earlier changes', async () => {
+  const props = {
+    task: task({ id: 't2', title: 'Lab report' }),
+    lists: [],
+    courses: [],
+    actions: {} as TaskActions,
+    onOpenChange: () => {},
+  }
+  let setOpen: (open: boolean) => void = () => {}
+  function Harness() {
+    const [open, set] = useState(true)
+    setOpen = set
+    return <TaskDetail {...props} open={open} />
+  }
+  renderWithRouter(<Harness />)
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
+  // Closed (changes discarded) and opened again before it unmounted: the same component.
+  act(() => setOpen(false))
+  act(() => setOpen(true))
+  const again = await screen.findByRole('dialog', { name: 'To-do details' })
+  expect(within(again).getByRole('button', { name: 'High' }).getAttribute('aria-pressed')).toBe(
+    'false',
+  )
 })
 
 test("an assessment's task keeps its title, date and course, and shows its gradebook row", async () => {

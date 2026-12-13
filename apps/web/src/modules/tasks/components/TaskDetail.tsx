@@ -60,6 +60,11 @@ type Draft = {
   course_id: string | null
 }
 
+/** Equal field values; a repeat is an object, compared by what it says. */
+function same(a: unknown, b: unknown): boolean {
+  return a === b || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b))
+}
+
 function draftOf(task: Task): Draft {
   return {
     title: task.title,
@@ -99,27 +104,55 @@ export function TaskDetail({
   onOpenChangeComplete?: (open: boolean) => void
 }) {
   const id = useId()
-  const [draft, setDraft] = useState(() => draftOf(task))
+  // Only what the user changed is kept (`patch`); every other field shows the task as it is now,
+  // so a change made elsewhere meanwhile (a sync, another device) shows up and is not the user's:
+  // it does not ask before closing and does not go back with the save. Setting a field back to
+  // what it shows drops it from the patch.
+  const [patch, setPatch] = useState<Partial<Draft>>({})
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [discarding, setDiscarding] = useState(false)
-  const base = draftOf(task)
-  const changed = (key: keyof Draft) =>
-    key === 'repeat'
-      ? JSON.stringify(base.repeat) !== JSON.stringify(draft.repeat)
-      : base[key] !== draft[key]
-  const dirty = (Object.keys(base) as (keyof Draft)[]).some(changed)
+  // Opened again while it was still fading out (the same task): it starts from the task again.
+  const [shown, setShown] = useState(open)
+  if (open !== shown) {
+    setShown(open)
+    if (open) setPatch({})
+  }
+  const live = draftOf(task)
+  const draft: Draft = { ...live, ...patch }
   const titleMissing = draft.title.trim().length === 0
-  const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
-    setDraft((current) => ({ ...current, [key]: value }))
+  const change = (next: Partial<Draft>) =>
+    setPatch((current) => {
+      const merged = { ...current }
+      for (const key of Object.keys(next) as (keyof Draft)[]) {
+        if (same(next[key], live[key])) delete merged[key]
+        else Object.assign(merged, { [key]: next[key] })
+      }
+      return merged
+    })
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => change({ [key]: value })
   const setDue = (due_date: string, due_time?: string | null) =>
-    setDraft((c) => ({
-      ...c,
-      due_date,
-      due_time: due_time === undefined ? c.due_time : due_time,
-    }))
+    change(due_time === undefined ? { due_date } : { due_date, due_time })
   // Clearing the date clears the time and the repeat with it.
-  const clearDue = () => setDraft((c) => ({ ...c, due_date: null, due_time: null, repeat: null }))
+  const clearDue = () => change({ due_date: null, due_time: null, repeat: null })
+
+  // The one place that says what saving sends; there are unsaved changes exactly when it is not
+  // empty (a time set for a date cleared elsewhere sends nothing).
+  const body: Record<string, unknown> = {}
+  for (const key of Object.keys(patch) as (keyof Draft)[]) {
+    const value =
+      key === 'title'
+        ? draft.title.trim()
+        : key === 'location'
+          ? draft.location.trim() || null
+          : draft[key]
+    if (!same(value, key === 'location' ? task.location : live[key])) body[key] = value
+  }
+  if (draft.due_date === null) {
+    delete body.due_time
+    delete body.repeat
+  }
+  const dirty = Object.keys(body).length > 0
 
   const close = () => onOpenChange(false)
   // Closing (Esc, the ✕, Cancel, outside) with unsaved changes asks before they are dropped.
@@ -133,20 +166,6 @@ export function TaskDetail({
     event?.preventDefault()
     if (!dirty || titleMissing || saving) return
     setSaving(true)
-    const body: Record<string, unknown> = {}
-    for (const key of Object.keys(base) as (keyof Draft)[]) {
-      if (!changed(key)) continue
-      body[key] =
-        key === 'title'
-          ? draft.title.trim()
-          : key === 'location'
-            ? draft.location.trim() || null
-            : draft[key]
-    }
-    if (draft.due_date === null) {
-      delete body.due_time
-      delete body.repeat
-    }
     const saved = (await actions.update(task.id, body)) !== undefined
     setSaving(false)
     // Saving finishes the edit; on failure the dialog stays open with the changes (the error toasts).
