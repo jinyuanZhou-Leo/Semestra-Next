@@ -17,8 +17,10 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  CircleDashed,
   CircleSlash,
   Clock,
+  ClockFading,
   type LucideIcon,
   Megaphone,
   NotebookPen,
@@ -27,7 +29,6 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
   Sun,
   Trash2,
   Zap,
@@ -647,7 +648,11 @@ const STATUS: Record<
 > = {
   queued: { icon: Clock, label: m.routines_status_queued, className: 'text-muted-foreground' },
   running: { icon: null, label: m.routines_status_running, className: '' },
-  quiet: { icon: Sparkles, label: m.routines_status_quiet, className: 'text-muted-foreground/60' },
+  quiet: {
+    icon: CircleDashed,
+    label: m.routines_status_quiet,
+    className: 'text-muted-foreground/60',
+  },
   done: { icon: Check, label: m.routines_status_done, className: 'text-muted-foreground' },
   failed: { icon: CircleAlert, label: m.routines_status_failed, className: 'text-destructive' },
   skipped: {
@@ -656,7 +661,7 @@ const STATUS: Record<
     className: 'text-muted-foreground',
   },
   missed: {
-    icon: CircleSlash,
+    icon: ClockFading,
     label: m.routines_status_missed,
     className: 'text-muted-foreground',
   },
@@ -681,11 +686,15 @@ function reasonText(code: string | null): string {
       return m.routines_reason_time_limit()
     case 'agent.skill_unavailable':
       return m.routines_reason_skill_unavailable()
+    case 'ai.model_not_found':
+      // Its message names the model, which the run does not keep.
+      return m.routines_reason_model_missing()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()
     default:
-      return errorText(code)
+      // An error's own sentence, ended inside "Did not finish: …" by nothing.
+      return errorText(code).replace(/[。.]$/, '')
   }
 }
 
@@ -721,11 +730,12 @@ function RunRow({
     .filter(Boolean)
     .join(' · ')
   const again = run.trigger?.length && AGAIN.has(run.status)
-  // Why it did not run or finish; what Sem answered otherwise.
+  // Why it did not run or finish; what Sem answered otherwise. A failed run says why even when
+  // Sem had answered part of it: what it said is in its conversation.
   const detail =
     run.status === 'skipped'
       ? m.routines_not_run({ reason: reasonText(run.reason) })
-      : run.status === 'failed' && !run.summary
+      : run.status === 'failed'
         ? m.routines_not_finished({ reason: reasonText(run.reason) })
         : run.status === 'missed'
           ? status.label()

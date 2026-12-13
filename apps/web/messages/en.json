@@ -4028,6 +4028,7 @@
   "routines_reason_interrupted": "it was interrupted",
   "routines_reason_time_limit": "it ran for the one-hour maximum",
   "routines_reason_skill_unavailable": "a skill in its prompt is no longer available; edit the routine to remove it",
+  "routines_reason_model_missing": "the selected model is no longer available",
   "routines_run_header": "Routine · {title} · {when}",
   "routines_previous": "Previous result · {when}",
   "error_agent_routine_limit": "You can have at most {limit} routines on across all your Programs ({elsewhere} in other Programs).",

@@ -33,10 +33,13 @@ export function scheduleText(schedule: Schedule): string {
   }
 }
 
-/** An instant as the Program's wall-clock day and time ("Dec 1 08:00"). */
+/**
+ * An instant as the Program's wall-clock day and time, with the day of the week a weekly routine
+ * is told by ("Tue, Dec 1 08:00", "12月1日周二 08:00").
+ */
 export function wallTime(iso: string, timezone: string | undefined): string {
   const local = timezone ? toWall(iso, timezone) : iso
-  return `${formatDate(local, { short: true })} ${formatTime(local)}`
+  return `${formatDate(local, { short: true, weekday: true })} ${formatTime(local)}`
 }
 
 /** An instant as the Program's day ("Dec 1"). */

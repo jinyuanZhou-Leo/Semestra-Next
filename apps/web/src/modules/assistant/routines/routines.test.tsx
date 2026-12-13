@@ -185,7 +185,9 @@ test('the list shows when each routine runs and turns one off', async () => {
   expect(await screen.findByText('Morning plan')).toBeInTheDocument()
   // Only a routine that may delete is marked in the list.
   expect(screen.getAllByLabelText('Full access')).toHaveLength(1)
-  expect(screen.getByText(/^Every weekday at 8:00 AM · Next Dec 1 8:00 AM$/)).toBeInTheDocument()
+  expect(
+    screen.getByText(/^Every weekday at 8:00 AM · Next Tue, Dec 1 8:00 AM$/),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('switch', { name: 'Enable Morning plan' }))
   await waitFor(() =>
     expect(calls).toContainEqual({
@@ -298,6 +300,15 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
         summary: '',
       }),
       run({ unread: true, skipped: ['tasks.item.delete'] }),
+      // Stopped at the time limit after Sem had answered part of it.
+      run({
+        id: 'u4',
+        scheduled_for: '2026-11-27T13:00:00Z',
+        status: 'failed',
+        reason: 'agent.routine_time_limit',
+        session_id: 's4',
+        summary: 'Half of a plan',
+      }),
     ],
   )
   const navigate = show('r1')
@@ -309,8 +320,13 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
   expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()
   // What the routine's permission did not allow is listed with the run.
   expect(screen.getByText('Not allowed: Delete a task')).toBeInTheDocument()
+  // A failed run says why, whatever Sem had answered; the answer is in its conversation.
+  expect(screen.getByText('Did not finish: it ran for the one-hour maximum')).toBeInTheDocument()
+  expect(screen.queryByText('Half of a plan')).not.toBeInTheDocument()
+  // Each run is told by its day of the week too.
+  expect(screen.getByRole('button', { name: 'Fri, Nov 27 8:00 AM' })).toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('button', { name: 'Nov 30 8:00 AM' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Mon, Nov 30 8:00 AM' }))
   expect(navigate.session).toHaveBeenCalledWith('s1')
 
   // Run now opens the run's conversation once it has one.
@@ -398,7 +414,7 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   expect(await screen.findByText('New announcement in any course')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
   expect(
-    screen.getByRole('button', { name: 'Nov 30 8:00 AM · New announcement · 2' }),
+    screen.getByRole('button', { name: 'Mon, Nov 30 8:00 AM · New announcement · 2' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Nothing new · APS105H1: Lab moved · APS105H1: Quiz')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
