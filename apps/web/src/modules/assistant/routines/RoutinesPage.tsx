@@ -1,4 +1,5 @@
 import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import { LIST_FRAME, LIST_ROW, LIST_ROW_BASE, LIST_ROW_LINK, LIST_SEPARATOR } from '@/lib/list-row'
 import {
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
@@ -393,11 +394,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
               {m.routines_new()}
             </Button>
           </div>
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {items.map((routine, i) => (
               <div key={routine.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
-                <Item className="relative hover:bg-muted/50">
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
+                <Item className={LIST_ROW}>
                   <ItemMedia variant="icon">
                     <RoutineIcon routine={routine} />
                   </ItemMedia>
@@ -405,7 +406,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                     <ItemTitle className="w-full">
                       <button
                         type="button"
-                        className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
+                        className={LIST_ROW_LINK}
                         onClick={() => navigate.routine(routine.id)}
                       >
                         {routine.title}
@@ -621,10 +622,10 @@ function RoutineDetail({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {(runs.data?.items ?? []).map((run, i) => (
               <div key={run.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <RunRow
                   run={run}
                   timezone={timezone}
@@ -735,7 +736,7 @@ function RunRow({
               ? (run.trigger ?? []).map(triggerItemText).join(m.routines_list_separator())
               : run.summary
   return (
-    <Item className={cn('relative', run.session_id && 'hover:bg-muted/50')}>
+    <Item className={run.session_id ? LIST_ROW : LIST_ROW_BASE}>
       <ItemMedia>
         {Icon ? (
           <IconTip label={status.label()}>
@@ -748,11 +749,7 @@ function RunRow({
       <ItemContent className="min-w-0">
         <ItemTitle className={cn('w-full', run.status === 'quiet' && 'text-muted-foreground')}>
           {run.session_id ? (
-            <button
-              type="button"
-              className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
-              onClick={() => onOpen(run.session_id!)}
-            >
+            <button type="button" className={LIST_ROW_LINK} onClick={() => onOpen(run.session_id!)}>
               {title}
             </button>
           ) : (
