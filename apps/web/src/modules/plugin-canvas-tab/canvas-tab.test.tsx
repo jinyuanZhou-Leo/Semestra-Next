@@ -628,7 +628,8 @@ test('each assignment shows the state and due state the server gives it', async 
   expect((await cell('Zeroed lab')).getByText('Graded')).toBeInTheDocument()
   expect((await cell('Zeroed lab')).getByText('Missing')).toBeInTheDocument()
   expect((await cell('Late lab')).getByText('Late')).toBeInTheDocument()
-  expect((await cell('Paper lab')).getByText('No online submission')).toBeInTheDocument()
+  // How it is handed in is in its details: beside the due badge it would crowd the next column.
+  expect((await cell('Paper lab')).queryByText('No online submission')).toBeNull()
   expect((await cell('Paper lab')).getByText(/Due in/)).toBeInTheDocument()
   expect((await cell('Paper quiz')).getByText('Past due')).toBeInTheDocument()
   expect((await cell('Missed lab')).getByText('Missing')).toBeInTheDocument()
