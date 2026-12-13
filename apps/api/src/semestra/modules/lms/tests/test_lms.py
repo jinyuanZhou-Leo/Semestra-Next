@@ -265,6 +265,8 @@ async def test_import_courses_creates_links_in_the_commit(api: Api):
         "APS105H1",
         "APS105H1 S LEC0101",
     )
+    # The same in every import of the course, so the term wizard lists it once.
+    assert first["source_ref"] == f"lms:{conn}:101"
     done = await api.commit(started["session_id"])
     assert done["failed"] == 0
     courses = await api.call("GET", f"/programs/{program_id}/lms/courses")

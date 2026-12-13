@@ -1,6 +1,8 @@
 import {
+  type ImportSession,
   importsSessionCommit,
   importsSessionDiscard,
+  importsSessionGet,
   importsSessionList,
 } from '@semestra/api-client'
 import { toast } from 'sonner'
@@ -19,7 +21,14 @@ import { importDetail } from './entry-detail'
 import { openImport } from './launcher'
 import { pickerOf, SOURCES } from './sources'
 import type { ImportItem, ImportRequest, ImportSourceKind } from './types'
-import { type ImportKey, matchesKey, unfinishedImportsOptions, wizardTarget } from './unfinished'
+import {
+  forNewTerm,
+  type ImportKey,
+  isUnfinished,
+  matchesKey,
+  unfinishedImportsOptions,
+  wizardTarget,
+} from './unfinished'
 
 /**
  * The import sources M08 contributes to other modules' extension points (M08 §6.1). Each one
@@ -27,6 +36,28 @@ import { type ImportKey, matchesKey, unfinishedImportsOptions, wizardTarget } fr
  */
 
 type Extras = { importSessionId: string; importItemId: string }
+
+type CourseItem = Extract<ImportItem, { type: 'course' }>
+
+/** A course the user kept in the review, as the wizard's draft. */
+function courseDraft(session: ImportSession, item: CourseItem): CourseDraft {
+  const { data } = item
+  const extras: Extras = { importSessionId: session.id, importItemId: item.id }
+  return {
+    code: data.code ?? undefined,
+    title: data.title,
+    credits: data.credits ?? undefined,
+    instructors: data.instructors,
+    description: data.description ?? undefined,
+    plannedTerms: data.planned_terms ?? undefined,
+    // The course on the source when it says (an LMS course), so importing it again replaces it.
+    source: { kind: session.source_kind, ref: data.source_ref ?? item.id },
+    extras,
+  }
+}
+
+const kept = (item: ImportItem): item is CourseItem =>
+  item.type === 'course' && item.decision === 'accept'
 
 export function wizardSource(source: ImportSourceKind): TermWizardImportSource {
   return wizardImportSource({
@@ -58,7 +89,7 @@ export function wizardImportSource({
   request,
   key,
   ...entry
-}: Omit<TermWizardImportSource, 'launch' | 'onCoursesCreated' | 'onDraftDiscarded'> & {
+}: Omit<TermWizardImportSource, 'launch' | 'onCoursesCreated' | 'onDraftDiscarded' | 'restore'> & {
   request: (ctx: TermWizardContext) => ImportRequest | null
   /** The imports this source starts for a term, to find the ones a discarded draft leaves. */
   key: (ctx: TermWizardContext) => ImportKey
@@ -70,25 +101,30 @@ export function wizardImportSource({
       const outcome = wanted ? await openImport(wanted) : null
       if (!outcome) return []
       const { session } = outcome
-      return session.items
-        .filter(
-          (item): item is Extract<ImportItem, { type: 'course' }> =>
-            item.type === 'course' && item.decision === 'accept',
-        )
-        .map((item): CourseDraft => {
-          const { data } = item
-          const extras: Extras = { importSessionId: session.id, importItemId: item.id }
-          return {
-            code: data.code ?? undefined,
-            title: data.title,
-            credits: data.credits ?? undefined,
-            instructors: data.instructors,
-            description: data.description ?? undefined,
-            plannedTerms: data.planned_terms ?? undefined,
-            source: { kind: session.source_kind, ref: item.id },
-            extras,
-          }
-        })
+      return session.items.filter(kept).map((item) => courseDraft(session, item))
+    },
+    // A kept draft stores only which item each row is; the rest is read back from its import,
+    // which may be gone (cleared after a while, or not in a backup).
+    restore: async (drafts) => {
+      const ids = new Set(
+        drafts.flatMap((d) => (d.extras ? [(d.extras as Extras).importSessionId] : [])),
+      )
+      const sessions = new Map(
+        await Promise.all(
+          [...ids].map(async (id) => {
+            const { data, response } = await importsSessionGet({ path: { session_id: id } })
+            if (!data && response?.status !== 404)
+              throw new Error(`import ${id}: ${response?.status}`)
+            return [id, data && isUnfinished(data) ? data : null] as const
+          }),
+        ),
+      )
+      return drafts.map((draft) => {
+        const extras = draft.extras as Extras | undefined
+        const session = extras && sessions.get(extras.importSessionId)
+        const item = session?.items.find((i) => i.id === extras?.importItemId)
+        return session && item && kept(item) ? courseDraft(session, item) : null
+      })
     },
     // The wizard created the courses (and the term); now write what belongs to them.
     onCoursesCreated: async (mapping: CreatedCourseMapping) => {
@@ -111,24 +147,19 @@ export function wizardImportSource({
       }
       if (failed > 0) toast.error(m.imports_commit_partial({ failed }))
     },
-    // The draft and its imports go together (M02 §5.6): the sessions its rows came from, and
-    // any import started for the new term that never reached it (closed half-way).
-    onDraftDiscarded: async (ctx, drafts) => {
-      const ids = new Set(
-        drafts.flatMap((d) => {
-          const extras = d.extras as Extras | undefined
-          return extras ? [extras.importSessionId] : []
-        }),
-      )
+    // The draft and its imports go together (M02 §5.6): every import started for a new term in
+    // the Program (whatever dates it was for), as a Program has one draft. Imports its rows came
+    // from that were cleared already are simply not there.
+    onDraftDiscarded: async (ctx) => {
       const { data } = await importsSessionList({
         path: { program_id: ctx.programId },
         query: { unfinished: true, limit: 100 },
         throwOnError: true,
       })
-      for (const session of data.items) {
-        if (matchesKey(session, key(ctx))) ids.add(session.id)
-      }
-      await Promise.all([...ids].map((id) => importsSessionDiscard({ path: { session_id: id } })))
+      const leftover = data.items.filter((session) => forNewTerm(session, key(ctx)))
+      await Promise.all(
+        leftover.map((session) => importsSessionDiscard({ path: { session_id: session.id } })),
+      )
     },
   }
 }

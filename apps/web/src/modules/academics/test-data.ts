@@ -278,7 +278,12 @@ export function academicsHandlers(world: World) {
       return HttpResponse.json({ clashes })
     }),
     http.post(`${API}/programs/:id/terms`, async ({ request, params }) => {
-      const body = (await request.json()) as { name: string; start_date: string; end_date: string }
+      const body = (await request.json()) as {
+        name: string
+        start_date: string
+        end_date: string
+        courses?: unknown[]
+      }
       world.termCreates.push(body)
       const created = term({
         id: `t${world.terms.length + 1}`,
@@ -286,7 +291,11 @@ export function academicsHandlers(world: World) {
         ...body,
       })
       world.terms.push(created)
-      return HttpResponse.json({ term: created, course_ids: [], continued_course_ids: [] })
+      return HttpResponse.json({
+        term: created,
+        course_ids: (body.courses ?? []).map((_, i) => `${created.id}-c${i + 1}`),
+        continued_course_ids: [],
+      })
     }),
   ]
 }

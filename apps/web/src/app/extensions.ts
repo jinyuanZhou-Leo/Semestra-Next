@@ -40,9 +40,10 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  * first page switch or settings group. Pages, cards and settings sections use this; the router
  * and the settings dialog call `preload` before they show them (see `preloadPage`).
  *
- * Built on TanStack Router's `lazyRouteComponent`, which is not tied to routes: a failed load is
- * forgotten so the next preload or render tries again, and a chunk missing after a deploy
- * reloads the page once. Its own component suspends with `use()` only while loading, so the
+ * Built on TanStack Router's `lazyRouteComponent`, which is not tied to routes: a chunk missing
+ * after a deploy reloads the page once. A failed load is shown as an error until something tries
+ * again: the next preload (a hover, the next navigation) or an error boundary's retry
+ * (`retryFailedLoads`). Its own component suspends with `use()` only while loading, so the
  * render that resumes after the code arrived calls no `use()`, which React reports as a misuse
  * ("called use() to suspend in a previous render but did not call use() when it finished"). So
  * the wait is here: every render calls `use()` on the one load promise (marked fulfilled when
@@ -58,6 +59,7 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
   const Inner = lazyRouteComponent(() =>
     load().catch((error: unknown) => {
       failed = true
+      failedLoads.add(component.preload as () => Promise<void>)
       throw error
     }),
   ) as unknown as Preloadable<P>
@@ -86,6 +88,20 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
     return begin()
   }
   return component
+}
+
+/** The `preload` of every `preloadable` whose last load failed. */
+const failedLoads = new Set<() => Promise<void>>()
+
+/**
+ * Starts loading again the code that failed to load. An error boundary calls it as it retries
+ * (a render alone shows the same error again: retrying on render would loop, since React renders
+ * a failed tree once more before it shows the boundary).
+ */
+export function retryFailedLoads() {
+  const retries = [...failedLoads]
+  failedLoads.clear()
+  for (const retry of retries) void retry()
 }
 
 /** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */

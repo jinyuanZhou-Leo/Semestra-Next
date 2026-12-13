@@ -677,6 +677,7 @@
   "academics_wizard_back": "Back",
   "academics_wizard_courses_title": "Courses",
   "academics_wizard_create": "Create term",
+  "academics_wizard_import_lost": "The import of {courses} is no longer available. They'll be created without what the import brought, such as the LMS link. Import them again if you need it.",
   "academics_wizard_leave_title": "Close the new term?",
   "academics_wizard_leave_description": "The term hasn't been created yet. Keep the draft for later, or discard it.",
   "academics_wizard_leave_discard": "Discard",

@@ -7424,6 +7424,19 @@ export const CourseDataSchema = {
             title: 'Term Ids',
             description: 'Existing terms to link it to; empty means the import\'s term'
         },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'The course on the source it came from (an LMS course), the same in every import of it'
+        },
         existing_course_id: {
             anyOf: [
                 {
@@ -31446,6 +31459,20 @@ export const ImportCourseFieldsSchema = {
             maxItems: 6,
             title: 'Term Ids',
             type: 'array'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The course on the source it came from (an LMS course), the same in every import of it',
+            title: 'Source Ref'
         },
         existing_course_id: {
             anyOf: [

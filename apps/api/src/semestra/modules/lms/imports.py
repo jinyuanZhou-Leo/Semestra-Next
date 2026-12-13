@@ -163,7 +163,11 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
     by_key: dict[str, dict[str, Any]] = {}
     for course in new_courses(wanted, inp.external_course_ids):
         key = f"c{len(new)}"
-        data: dict[str, Any] = {"title": course.name[:200]}
+        data: dict[str, Any] = {
+            "title": course.name[:200],
+            # The term wizard puts a course imported again in place of the first one.
+            "source_ref": f"lms:{connection_id}:{course.external_id}"[:200],
+        }
         if code := course_code(course.code):
             data["code"] = code
         if course.code:

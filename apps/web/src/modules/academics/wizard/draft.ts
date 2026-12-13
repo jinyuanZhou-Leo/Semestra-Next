@@ -52,6 +52,45 @@ export function draftOf(stored: Partial<WizardDraft> | null): WizardDraft {
   return { ...EMPTY_DRAFT, ...stored }
 }
 
+/**
+ * What is stored of the draft: imported rows of a source that can `restore` keep only which
+ * import item they are (a course description alone can be 5,000 characters, UI state 16 KB).
+ */
+export function storableDraft(draft: WizardDraft, restorable: ReadonlySet<string>): WizardDraft {
+  return {
+    ...draft,
+    rows: draft.rows.map((row) =>
+      row.draft && row.sourceId && restorable.has(row.sourceId)
+        ? {
+            ...row,
+            draft: { title: row.draft.title, source: row.draft.source, extras: row.draft.extras },
+          }
+        : row,
+    ),
+  }
+}
+
+/** Rows that came back from storage with only their import item, and so need `restore`. */
+export const rowsToRestore = (rows: readonly DraftRow[], restorable: ReadonlySet<string>) =>
+  rows.filter((row): row is DraftRow & { sourceId: string; draft: CourseDraft } =>
+    Boolean(row.draft?.extras && row.sourceId && restorable.has(row.sourceId)),
+  )
+
+/**
+ * The rows with what `restore` read back, by row key: the full draft, or, for an import that is
+ * gone, none of what it brought (the row stays its source's, so importing it again replaces it).
+ */
+export function withRestored(
+  rows: readonly DraftRow[],
+  restored: Readonly<Record<string, CourseDraft | null>>,
+): DraftRow[] {
+  return rows.map((row) => {
+    if (!row.draft || !(row.key in restored)) return row
+    const full = restored[row.key]
+    return { ...row, draft: full ?? { title: row.draft.title, source: row.draft.source } }
+  })
+}
+
 /** Whether leaving would lose anything worth asking about. */
 export function isDirty(draft: WizardDraft): boolean {
   return Boolean(draft.name || draft.start || draft.end || draft.breaks.length || draft.rows.length)

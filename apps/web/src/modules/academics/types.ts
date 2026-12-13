@@ -102,11 +102,16 @@ export type TermWizardImportSource = {
   /** Called after the term was created for the drafts of this source that carry `extras`. */
   onCoursesCreated?: (mapping: CreatedCourseMapping) => Promise<void>
   /**
-   * The wizard's draft was discarded: let go of what the source keeps for it (its drafts, and
-   * anything started for the new term that never reached the draft), so the next wizard starts
-   * clean.
+   * A kept draft stores each imported row's `source` and `extras` only (UI state is small);
+   * reopening it asks the source for the rest: the full drafts in order, `null` for one whose
+   * import is gone (the wizard says so and creates it without what the import brought).
    */
-  onDraftDiscarded?: (ctx: TermWizardContext, drafts: CourseDraft[]) => Promise<void>
+  restore?: (drafts: CourseDraft[]) => Promise<(CourseDraft | null)[]>
+  /**
+   * The wizard's draft was discarded or created: let go of what the source keeps for a term not
+   * made yet in the Program (one draft per Program), so the next wizard starts clean.
+   */
+  onDraftDiscarded?: (ctx: TermWizardContext) => Promise<void>
 }
 
 /**

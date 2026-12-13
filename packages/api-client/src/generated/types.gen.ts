@@ -4214,6 +4214,12 @@ export type CourseData = {
      */
     term_ids?: Array<string>;
     /**
+     * Source Ref
+     *
+     * The course on the source it came from (an LMS course), the same in every import of it
+     */
+    source_ref?: string | null;
+    /**
      * Existing Course Id
      *
      * An existing course with the same code, if any
@@ -17913,6 +17919,12 @@ export type ImportCourseFields = {
      * Existing terms to link it to; empty means the import's term
      */
     term_ids?: Array<string>;
+    /**
+     * Source Ref
+     *
+     * The course on the source it came from (an LMS course), the same in every import of it
+     */
+    source_ref?: string | null;
     /**
      * Existing Course Id
      *

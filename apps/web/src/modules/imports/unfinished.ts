@@ -59,6 +59,16 @@ export function matchesKey(session: ImportSession, key: ImportKey): boolean {
   )
 }
 
+/** An import of `key`'s kind started for a term not made yet, whatever its dates. */
+export function forNewTerm(session: ImportSession, key: ImportKey): boolean {
+  const { target } = session
+  return (
+    target.kind === 'term_wizard' &&
+    !target.term_id &&
+    matchesKey(session, { ...key, target: { ...target, term_id: null } })
+  )
+}
+
 /** The term a wizard import is for, as its key's target. */
 export function wizardTarget(context: {
   termId?: string

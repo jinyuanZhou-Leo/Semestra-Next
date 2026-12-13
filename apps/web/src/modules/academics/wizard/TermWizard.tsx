@@ -1,12 +1,13 @@
 import type { CourseFields, TermCreateResult } from '@semestra/api-client'
 import { academicsTermCreateMutation } from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useBlocker, useRouter } from '@tanstack/react-router'
-import { Check } from 'lucide-react'
+import { Check, TriangleAlert } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
+import { intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -37,7 +38,7 @@ import {
 import { termPath } from '../paths'
 import { invalidateAcademics, useCourses, useProgram, useTerms } from '../queries'
 import { runImportCallbacks, useCourseSources } from '../add-courses'
-import type { TermWizardImportSource } from '../types'
+import type { CourseDraft, TermWizardImportSource } from '../types'
 import { CourseRowsEditor } from './CourseRowsEditor'
 import {
   DRAFT_PREF,
@@ -51,7 +52,10 @@ import {
   nextTermMonth,
   previousTerm,
   rowsInvalid,
+  rowsToRestore,
+  storableDraft,
   suggestTermName,
+  withRestored,
 } from './draft'
 
 const STEPS = [m.academics_wizard_step_basics, m.academics_wizard_step_courses]
@@ -85,28 +89,28 @@ function breaksProblem(draft: WizardDraft): string | null {
 }
 
 /**
- * Lets go of a draft: the imports its rows came from, and those started for it, go too.
+ * Lets go of a draft: the imports started for it go too (on discard, and after the term was
+ * created, for those whose rows were removed or imported again).
  */
-async function discardImports(
+async function discardImports(sources: readonly TermWizardImportSource[], programId: string) {
+  await Promise.all(sources.map((source) => source.onDraftDiscarded?.({ programId }))).catch(
+    toastError,
+  )
+}
+
+/** Reads back what a kept draft stores only a reference to, by row key (see `restore`). */
+async function restoreRows(
   sources: readonly TermWizardImportSource[],
-  draft: WizardDraft,
-  programId: string,
-) {
-  const context = {
-    programId,
-    startDate: draft.start || undefined,
-    endDate: draft.end || undefined,
+  rows: readonly (DraftRow & { sourceId: string; draft: CourseDraft })[],
+): Promise<Record<string, CourseDraft | null>> {
+  const out: Record<string, CourseDraft | null> = {}
+  for (const source of sources) {
+    const mine = rows.filter((row) => row.sourceId === source.id)
+    if (!source.restore || mine.length === 0) continue
+    const full = await source.restore(mine.map((row) => row.draft))
+    mine.forEach((row, index) => (out[row.key] = full[index] ?? null))
   }
-  await Promise.all(
-    sources.map((source) =>
-      source.onDraftDiscarded?.(
-        context,
-        draft.rows.flatMap((row: DraftRow) =>
-          row.sourceId === source.id && row.draft ? [row.draft] : [],
-        ),
-      ),
-    ),
-  ).catch(toastError)
+  return out
 }
 
 type Props = {
@@ -147,8 +151,10 @@ function Wizard({
   onSkip,
   onBack,
   provides,
-  initial,
+  initial: stored,
 }: Props & { initial: WizardDraft }) {
+  // The draft as the wizard opened (`stored` follows the saves made since).
+  const [initial] = useState(stored)
   const id = useId()
   const router = useRouter()
   const queryClient = useQueryClient()
@@ -161,6 +167,9 @@ function Wizard({
   const [, storeDraft] = useUiPref<Partial<WizardDraft> | null>(DRAFT_PREF, null, {
     scope: programId,
   })
+  // Sources that read a kept draft's rows back (`restore`), by id; a string, so it is stable.
+  const restorableIds = sources.flatMap((source) => (source.restore ? [source.id] : [])).join(' ')
+  const restorable = new Set(restorableIds.split(' '))
   const [draft, setDraft] = useState<WizardDraft>(initial)
   const [touched, setTouched] = useState(false)
   const [open, setOpen] = useState(true)
@@ -172,8 +181,21 @@ function Wizard({
   // Saved as it changes; an untouched wizard stores nothing.
   const dirty = isDirty(draft)
   useEffect(() => {
-    if (!done.current && (dirty || isDirty(initial))) storeDraft(dirty ? draft : null)
-  }, [draft, dirty, initial, storeDraft])
+    if (!done.current && (dirty || isDirty(initial)))
+      storeDraft(dirty ? storableDraft(draft, new Set(restorableIds.split(' '))) : null)
+  }, [draft, dirty, initial, storeDraft, restorableIds])
+
+  // A kept draft's imported rows are read back from their imports; those gone are said so.
+  const toRestore = rowsToRestore(initial.rows, restorable)
+  const restore = useQuery({
+    queryKey: ['academics', 'term-wizard-restore', programId, toRestore.map((row) => row.key)],
+    queryFn: () => restoreRows(sources, toRestore),
+    enabled: toRestore.length > 0,
+    staleTime: Infinity,
+  })
+  const restoring = toRestore.length > 0 && restore.isPending
+  const rows = withRestored(draft.rows, restore.data ?? {})
+  const lost = filledRows(draft.rows).filter((row) => restore.data?.[row.key] === null)
 
   const blocker = useBlocker({
     shouldBlockFn: () => frame === 'embedded' && !done.current && isDirty(draft),
@@ -201,7 +223,7 @@ function Wizard({
   const step = Math.min(draft.step, STEPS.length - 1)
   const candidates = continuationCandidates(terms, courses, draft.start)
   const continueIds = candidates.filter((c) => draft.continueIds.includes(c.id)).map((c) => c.id)
-  const filled = filledRows(draft.rows)
+  const filled = filledRows(rows)
   const problems = basicsProblems(draft)
   const defaultCredits = program?.default_course_credits ?? 0.5
   const datesError = touched ? problems.dates : null
@@ -223,7 +245,8 @@ function Wizard({
     onError: toastError,
     onSuccess: async (result) => {
       forget()
-      await runImportCallbacks(sources, draft.rows, result.course_ids)
+      await runImportCallbacks(sources, rows, result.course_ids)
+      await discardImports(sources, programId)
       await invalidateAcademics(queryClient)
       if (onCreated) onCreated(result)
       else {
@@ -250,7 +273,7 @@ function Wizard({
   }
 
   const submit = async () => {
-    if (rowsInvalid(draft.rows)) {
+    if (rowsInvalid(rows)) {
       setTouched(true)
       return
     }
@@ -282,7 +305,7 @@ function Wizard({
 
   const discard = () => {
     forget()
-    void discardImports(sources, draft, programId)
+    void discardImports(sources, programId)
   }
 
   const summary = [
@@ -398,35 +421,49 @@ function Wizard({
         ) : null}
       </section>
     ) : (
-      <CourseRowsEditor
-        programId={programId}
-        heading={
-          frame === 'dialog' ? undefined : (
-            <h2 className="font-heading text-lg font-medium">
-              {m.academics_wizard_courses_title()}
-            </h2>
-          )
-        }
-        sources={sources}
-        quiet
-        rows={draft.rows}
-        continuing={candidates.filter((c) => draft.continueIds.includes(c.id))}
-        continuable={candidates.filter((c) => !draft.continueIds.includes(c.id))}
-        touched={touched}
-        defaultCredits={defaultCredits}
-        startDate={draft.start || undefined}
-        endDate={draft.end || undefined}
-        onRowsChange={(update) =>
-          setDraft((current) => ({ ...current, rows: update(current.rows) }))
-        }
-        onContinue={(courseId) => patch({ continueIds: [...draft.continueIds, courseId] })}
-        onUncontinue={(courseId) =>
-          patch({ continueIds: draft.continueIds.filter((cid) => cid !== courseId) })
-        }
-      />
+      <div className="flex flex-col gap-3">
+        {lost.length > 0 ? (
+          <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+            <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+            <span>
+              {m.academics_wizard_import_lost({
+                courses: intl(Intl.ListFormat, { type: 'conjunction' }).format(
+                  lost.map((row) => row.code.trim() || row.title.trim()),
+                ),
+              })}
+            </span>
+          </p>
+        ) : null}
+        <CourseRowsEditor
+          programId={programId}
+          heading={
+            frame === 'dialog' ? undefined : (
+              <h2 className="font-heading text-lg font-medium">
+                {m.academics_wizard_courses_title()}
+              </h2>
+            )
+          }
+          sources={sources}
+          quiet
+          rows={draft.rows}
+          continuing={candidates.filter((c) => draft.continueIds.includes(c.id))}
+          continuable={candidates.filter((c) => !draft.continueIds.includes(c.id))}
+          touched={touched}
+          defaultCredits={defaultCredits}
+          startDate={draft.start || undefined}
+          endDate={draft.end || undefined}
+          onRowsChange={(update) =>
+            setDraft((current) => ({ ...current, rows: update(current.rows) }))
+          }
+          onContinue={(courseId) => patch({ continueIds: [...draft.continueIds, courseId] })}
+          onUncontinue={(courseId) =>
+            patch({ continueIds: draft.continueIds.filter((cid) => cid !== courseId) })
+          }
+        />
+      </div>
     )
 
-  const busy = create.isPending || checking
+  const busy = create.isPending || checking || restoring
   const leftButton =
     step === 0 ? (
       onBack ? (

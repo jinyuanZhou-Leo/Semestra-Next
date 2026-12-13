@@ -75,3 +75,30 @@ test('rendering before the code is there suspends once and resumes without a Rea
   expect(errors).not.toHaveBeenCalled()
   vi.restoreAllMocks()
 })
+
+test('"Try again" after a failed load loads the code again, without a React warning', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  let resolve: (mod: { default: typeof Hello }) => void = () => {}
+  const load = vi
+    .fn<() => Promise<{ default: typeof Hello }>>()
+    .mockRejectedValueOnce(new Error('network'))
+    .mockImplementationOnce(() => new Promise((r) => (resolve = r)))
+  const Lazy = preloadable(load)
+  await preload(Lazy)
+  await act(async () => {
+    render(
+      <PluginBoundary>
+        <Lazy name="Ada" />
+      </PluginBoundary>,
+    )
+  })
+  errors.mockClear()
+  await act(async () =>
+    startTransition(() => screen.getByRole('button', { name: 'Retry' }).click()),
+  )
+  expect(load).toHaveBeenCalledTimes(2)
+  await act(async () => resolve({ default: Hello }))
+  expect(await screen.findByText('Hello Ada')).toBeInTheDocument()
+  expect(errors).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+})

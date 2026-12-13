@@ -690,7 +690,7 @@ _KINDS: Mapping[str, _Kind] = every_type(
 # a type's draft reaches its target (`test_every_draft_field_is_written_or_named_here`).
 _REVIEW: Mapping[str, frozenset[str]] = every_type(
     {
-        "course": frozenset({"existing_course_id"}),
+        "course": frozenset({"existing_course_id", "source_ref"}),
         "course_patch": frozenset(),
         "category": frozenset({"weight_total"}),
         "assessment": frozenset({"due_text", "held"}),
