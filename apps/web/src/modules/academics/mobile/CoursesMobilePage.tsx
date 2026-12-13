@@ -74,7 +74,7 @@ function TermCourses({
   const courses = useCourses(programId, termId, { enabled: !!termId }).data?.items
   // What other modules show on the right (the grade so far).
   const columns = useExtensions<CourseColumn>(COURSE_COLUMNS).filter((c) => c.showOnPhone)
-  const data = useColumnData(columns, programId)
+  const data = useColumnData(columns, programId).data
   if (loading || (termId && !courses)) {
     return (
       <MobileSection title={term?.name ?? m.mobile_courses()}>
