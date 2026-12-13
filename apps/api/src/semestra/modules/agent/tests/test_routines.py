@@ -108,8 +108,11 @@ async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_th
     assert "Plan my day" in prompt
     assert "previous run" not in prompt
 
+    # Its conversation is the routine's, not among the user's own chats.
+    chat = await agent.session()
     listed = (await agent.call("GET", "/agent/sessions"))["items"]
-    [session] = [s for s in listed if s["id"] == run["session_id"]]
+    assert [s["id"] for s in listed] == [chat["id"]]
+    session = (await agent.detail(run["session_id"]))["session"]
     assert session["title"] == "Morning plan"
     assert session["routine"]["unread"] is True
     after = await agent.call("GET", f"/agent/routines/{routine['id']}")

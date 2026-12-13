@@ -2130,7 +2130,8 @@ export const agentRoutineRunNow = <ThrowOnError extends boolean = false>(options
 /**
  * List the user's assistant conversations.
  *
- * Newest first; pinned ones are sorted by the client.
+ * Newest first; pinned ones are sorted by the client. Not the conversations of
+ * routine runs: those are listed with the routine's runs.
  */
 export const agentSessionList = <ThrowOnError extends boolean = false>(options?: Options<AgentSessionListData, ThrowOnError>): RequestResult<AgentSessionListResponses, AgentSessionListErrors, ThrowOnError> => (options?.client ?? client).get<AgentSessionListResponses, AgentSessionListErrors, ThrowOnError>({
     security: [{

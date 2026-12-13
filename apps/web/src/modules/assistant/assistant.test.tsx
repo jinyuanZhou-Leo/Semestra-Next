@@ -1992,6 +1992,41 @@ test('on the page, attaching a file to a new conversation keeps the text being t
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent(/^Look at this$/)
 })
 
+test('on the page, a routine run’s conversation belongs to the routines, not the conversations', async () => {
+  srv.detail.session = session({
+    title: 'Morning plan',
+    routine: { routine_id: 'r1', scheduled_for: NOW, day: '2026-01-15', unread: false },
+  })
+  // The list holds the user's own conversations only.
+  server.use(
+    http.get(`${API}/agent/sessions`, () =>
+      HttpResponse.json({ items: [session({ id: 's2', title: 'Lab questions' })] }),
+    ),
+  )
+  const root = createRootRoute({ component: Outlet })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/p/$programId/assistant/{-$sessionId}',
+    component: () => (
+      <AssistantPage programId="p1" sessionId="s1" onNavigate={() => {}} onRoutines={() => {}} />
+    ),
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({ initialEntries: ['/p/p1/assistant/s1'] }),
+  })
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <SidebarProvider>
+        <RouterProvider router={router} />
+      </SidebarProvider>
+    </QueryClientProvider>,
+  )
+  expect(await screen.findByRole('button', { name: 'Lab questions' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Morning plan · Jan 15' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Routines' })).toHaveAttribute('aria-current', 'page')
+})
+
 test('files dropped in quick succession into a new conversation create it once', async () => {
   const creates: unknown[] = []
   let uploads = 0

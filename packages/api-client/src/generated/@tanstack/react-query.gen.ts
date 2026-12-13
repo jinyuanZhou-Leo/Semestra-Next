@@ -2092,7 +2092,8 @@ export const agentSessionListQueryKey = (options?: Options<AgentSessionListData>
 /**
  * List the user's assistant conversations.
  *
- * Newest first; pinned ones are sorted by the client.
+ * Newest first; pinned ones are sorted by the client. Not the conversations of
+ * routine runs: those are listed with the routine's runs.
  */
 export const agentSessionListOptions = (options?: Options<AgentSessionListData>) => queryOptions<AgentSessionListResponse, AgentSessionListError, AgentSessionListResponse, ReturnType<typeof agentSessionListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
