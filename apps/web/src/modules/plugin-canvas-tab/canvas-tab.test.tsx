@@ -567,7 +567,7 @@ test('each assignment shows the state and due state the server gives it', async 
     name: string,
     [state, dueState]: [string, string],
     submission: Record<string, unknown>,
-    dueAt = soon,
+    dueAt: string | null = soon,
   ) => ({
     external_id: id,
     name,
@@ -599,6 +599,7 @@ test('each assignment shows the state and due state the server gives it', async 
           row('l1', 'Late lab', ['submitted', 'none'], { status: 'submitted', late: true }),
           row('p1', 'Paper lab', ['offline', 'upcoming'], { status: 'unsubmitted' }),
           row('q1', 'Paper quiz', ['offline', 'past'], { status: 'unsubmitted' }, gone),
+          row('n1', 'Paper essay', ['offline', 'none'], { status: 'unsubmitted' }, null),
           row(
             'm1',
             'Missed lab',
@@ -628,7 +629,10 @@ test('each assignment shows the state and due state the server gives it', async 
   expect((await cell('Zeroed lab')).getByText('Graded')).toBeInTheDocument()
   expect((await cell('Zeroed lab')).getByText('Missing')).toBeInTheDocument()
   expect((await cell('Late lab')).getByText('Late')).toBeInTheDocument()
-  expect((await cell('Paper lab')).getByText('No online submission')).toBeInTheDocument()
+  // How it is handed in is in its details: beside the due badge it would crowd the next column.
+  // Without a due date there is no badge, so it says so here.
+  expect((await cell('Paper lab')).queryByText('No online submission')).toBeNull()
+  expect((await cell('Paper essay')).getByText('No online submission')).toBeInTheDocument()
   expect((await cell('Paper lab')).getByText(/Due in/)).toBeInTheDocument()
   expect((await cell('Paper quiz')).getByText('Past due')).toBeInTheDocument()
   expect((await cell('Missed lab')).getByText('Missing')).toBeInTheDocument()
