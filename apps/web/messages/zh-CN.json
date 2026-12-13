@@ -678,6 +678,7 @@
   "academics_wizard_courses_title": "课程",
   "academics_wizard_create": "创建学期",
   "academics_wizard_import_lost": "{courses} 的导入已失效，创建时只建立课程，不带导入的其他内容（如 LMS 关联）。需要的话可以重新导入。",
+  "academics_wizard_restore_failed": "没能读回导入的课程。",
   "academics_wizard_leave_title": "关闭新建学期？",
   "academics_wizard_leave_description": "学期还没有创建。可以保留草稿稍后继续，也可以丢弃。",
   "academics_wizard_leave_discard": "放弃",

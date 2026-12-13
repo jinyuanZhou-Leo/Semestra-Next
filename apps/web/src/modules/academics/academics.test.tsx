@@ -606,6 +606,7 @@ function fakeImports() {
   const calls = {
     next: [] as CourseDraft[][],
     restored: [] as (CourseDraft | null)[],
+    restoreFails: 0,
     created: [] as { draft: CourseDraft; courseId: string }[],
     discarded: 0,
   }
@@ -614,7 +615,13 @@ function fakeImports() {
     title: () => 'Fake LMS',
     icon: FileText,
     launch: async () => calls.next.shift() ?? [],
-    restore: async (drafts) => drafts.map((_, i) => calls.restored[i] ?? null),
+    restore: async (drafts) => {
+      if (calls.restoreFails > 0) {
+        calls.restoreFails--
+        throw new Error('500')
+      }
+      return drafts.map((_, i) => calls.restored[i] ?? null)
+    },
     onCoursesCreated: async (mapping) => void calls.created.push(...mapping),
     onDraftDiscarded: async () => void calls.discarded++,
   }
@@ -700,6 +707,44 @@ test('a kept draft stores imported courses by reference and reads them back to c
   expect(courses.map((c) => c.description)).toEqual([long, long, long, null])
   // Only the three that still have their import get what it brought.
   await waitFor(() => expect(calls.created).toHaveLength(3))
+})
+
+test('a kept draft whose imports cannot be read back is not created until they are', async () => {
+  world.terms = []
+  world.uiState['academics.term_wizard.p1'] = {
+    step: 1,
+    name: 'Fall 2026',
+    nameEdited: true,
+    start: '2026-09-08',
+    end: '2026-12-20',
+    rows: [
+      {
+        key: 'r1',
+        code: 'MAT137',
+        title: 'Calculus',
+        credits: '',
+        yearLong: false,
+        sourceId: 'fake',
+        draft: { title: 'Calculus', source: calculus('s1').source, extras: { session: 's1' } },
+      },
+    ],
+  }
+  const { calls, module } = fakeImports()
+  calls.restoreFails = 1
+  calls.restored = [calculus('s1', 'Limits.')]
+  mount('/p/p1/summary', [module])
+  const dialog = await openNewTerm()
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    "Couldn't read the imported courses back.",
+  )
+  expect(dialog.getByRole('button', { name: 'Create term' })).toBeDisabled()
+  await userEvent.click(dialog.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(dialog.getByRole('button', { name: 'Create term' })).toBeEnabled())
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument()
+  await userEvent.click(dialog.getByRole('button', { name: 'Create term' }))
+  await waitFor(() => expect(world.termCreates).toHaveLength(1))
+  const courses = (world.termCreates[0] as { courses: { description: string | null }[] }).courses
+  expect(courses.map((c) => c.description)).toEqual(['Limits.'])
 })
 
 test('a year-long course waiting for a term is continued only when chosen', async () => {

@@ -193,7 +193,8 @@ function Wizard({
     enabled: toRestore.length > 0,
     staleTime: Infinity,
   })
-  const restoring = toRestore.length > 0 && restore.isPending
+  // Until they are read back the rows lack what the import brought: no creating before.
+  const restoring = toRestore.length > 0 && !restore.isSuccess
   const rows = withRestored(draft.rows, restore.data ?? {})
   const lost = filledRows(draft.rows).filter((row) => restore.data?.[row.key] === null)
 
@@ -422,6 +423,20 @@ function Wizard({
       </section>
     ) : (
       <div className="flex flex-col gap-3">
+        {restore.isError ? (
+          <p role="alert" className="flex items-center gap-1.5 text-sm text-destructive">
+            <TriangleAlert aria-hidden className="size-4 shrink-0" />
+            <span>{m.academics_wizard_restore_failed()}</span>
+            <Button
+              variant="link"
+              size="sm"
+              className="h-auto p-0"
+              onClick={() => void restore.refetch()}
+            >
+              {m.common_retry()}
+            </Button>
+          </p>
+        ) : null}
         {lost.length > 0 ? (
           <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
             <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
