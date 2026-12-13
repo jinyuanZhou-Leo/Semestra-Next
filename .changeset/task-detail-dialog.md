@@ -1,5 +1,5 @@
 ---
-"@semestra/web": minor
+"@semestra/web": patch
 ---
 
 <!-- area: tasks -->
