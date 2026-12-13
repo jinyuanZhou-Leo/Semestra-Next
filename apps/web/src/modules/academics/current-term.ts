@@ -18,6 +18,28 @@ export function termByDate(terms: readonly Term[] | undefined, today: string): T
   return byStart.find((t) => t.start_date >= today) ?? byStart.at(-1)
 }
 
+export type TermPhase = 'upcoming' | 'ongoing' | 'ended'
+
+/**
+ * Where a term stands on `today` (the Program's day, as for `termByDate`): running is what the
+ * server marks `is_current`, so the two never disagree; otherwise by its dates.
+ */
+export function termPhase(term: Term, today: string): TermPhase {
+  if (term.is_current) return 'ongoing'
+  if (term.start_date > today) return 'upcoming'
+  return term.end_date < today ? 'ended' : 'ongoing'
+}
+
+/** The terms by phase, upcoming first, keeping their order inside a phase; empty phases left out. */
+export function termsByPhase(
+  terms: readonly Term[],
+  today: string,
+): { phase: TermPhase; terms: Term[] }[] {
+  return (['upcoming', 'ongoing', 'ended'] as const)
+    .map((phase) => ({ phase, terms: terms.filter((t) => termPhase(t, today) === phase) }))
+    .filter((group) => group.terms.length > 0)
+}
+
 /** The term in effect: the one the user chose, else the one the date points at. */
 export function termInEffect(
   terms: readonly Term[] | undefined,
@@ -35,6 +57,7 @@ export function termInEffect(
  * - `term`: the term in effect, undefined while terms load or when the Program has none.
  * - `autoTerm`: the term the date alone would give.
  * - `isManual`: whether a chosen term is in effect (false after it was deleted).
+ * - `today`: the Program's date the above is worked out for (`YYYY-MM-DD`).
  * - `setCurrentTerm(id)`: choose a term; `setCurrentTerm(null)` goes back to "by date".
  */
 export function useCurrentTerm(programId: string) {
@@ -54,6 +77,7 @@ export function useCurrentTerm(programId: string) {
     autoTerm,
     isManual: chosen !== undefined,
     isLoading: termsQuery.isPending,
+    today,
     setCurrentTerm: setChosenId,
   }
 }
