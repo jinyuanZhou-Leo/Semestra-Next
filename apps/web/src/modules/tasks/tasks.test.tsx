@@ -1102,6 +1102,37 @@ test('without unsaved changes the details dialog closes right away', async () =>
   expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
+test("a change made elsewhere while the details are open is not taken as the user's", async () => {
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  // A sync (or another device) moves the due date and changes the notes meanwhile.
+  items = items.map((t) =>
+    t.id === 't2' ? { ...t, due_date: '2026-02-20', notes: 'From the sync' } : t,
+  )
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(within(sheet).getByDisplayValue('From the sync')).toBeTruthy())
+  // Nothing of the user's yet: closing does not ask.
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+})
+
+test('saving the details sends only what the user changed, not what changed elsewhere', async () => {
+  const { queryClient } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
+  items = items.map((t) => (t.id === 't2' ? { ...t, due_date: '2026-02-20', notes: 'Synced' } : t))
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(within(sheet).getByDisplayValue('Synced')).toBeTruthy())
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toEqual({ id: 't2', body: { priority: 'high' } })
+})
+
 test("an assessment's task keeps its title, date and course, and shows its gradebook row", async () => {
   items = [
     task({

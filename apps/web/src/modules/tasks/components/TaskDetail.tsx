@@ -99,27 +99,36 @@ export function TaskDetail({
   onOpenChangeComplete?: (open: boolean) => void
 }) {
   const id = useId()
-  const [draft, setDraft] = useState(() => draftOf(task))
+  // The user's changes are measured against the task as it was opened (`base`), not as it is
+  // now: a field changed elsewhere meanwhile (a sync, another device) is not the user's, so it
+  // shows its new value, does not ask before closing and does not go back with the save. A field
+  // the user changed keeps their value.
+  const [base] = useState(() => draftOf(task))
+  const [edits, setEdits] = useState(base)
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [discarding, setDiscarding] = useState(false)
-  const base = draftOf(task)
+  const keys = Object.keys(base) as (keyof Draft)[]
   const changed = (key: keyof Draft) =>
     key === 'repeat'
-      ? JSON.stringify(base.repeat) !== JSON.stringify(draft.repeat)
-      : base[key] !== draft[key]
-  const dirty = (Object.keys(base) as (keyof Draft)[]).some(changed)
+      ? JSON.stringify(base.repeat) !== JSON.stringify(edits.repeat)
+      : base[key] !== edits[key]
+  const live = draftOf(task)
+  const draft = Object.fromEntries(
+    keys.map((key) => [key, changed(key) ? edits[key] : live[key]]),
+  ) as Draft
+  const dirty = keys.some(changed)
   const titleMissing = draft.title.trim().length === 0
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
-    setDraft((current) => ({ ...current, [key]: value }))
+    setEdits((current) => ({ ...current, [key]: value }))
   const setDue = (due_date: string, due_time?: string | null) =>
-    setDraft((c) => ({
+    setEdits((c) => ({
       ...c,
       due_date,
       due_time: due_time === undefined ? c.due_time : due_time,
     }))
   // Clearing the date clears the time and the repeat with it.
-  const clearDue = () => setDraft((c) => ({ ...c, due_date: null, due_time: null, repeat: null }))
+  const clearDue = () => setEdits((c) => ({ ...c, due_date: null, due_time: null, repeat: null }))
 
   const close = () => onOpenChange(false)
   // Closing (Esc, the ✕, Cancel, outside) with unsaved changes asks before they are dropped.
@@ -134,7 +143,7 @@ export function TaskDetail({
     if (!dirty || titleMissing || saving) return
     setSaving(true)
     const body: Record<string, unknown> = {}
-    for (const key of Object.keys(base) as (keyof Draft)[]) {
+    for (const key of keys) {
       if (!changed(key)) continue
       body[key] =
         key === 'title'
