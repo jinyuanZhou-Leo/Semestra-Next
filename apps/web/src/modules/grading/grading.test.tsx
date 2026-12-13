@@ -314,6 +314,22 @@ test('hide_grades hides a Pass/Fail result like a grade, on a computer and on a 
   expect(await screen.findByText('Pass')).toBeInTheDocument()
 })
 
+test('plan mode counts only real scores as earned and the assumptions as expected', async () => {
+  // The simulation treats the assumptions as marks, so its own figure for earned is the plan.
+  server.use(
+    http.post(`${API}/courses/c1/gradebook\\:simulate`, () =>
+      HttpResponse.json(
+        summary({ status: 'completed', final_percentage: 86, locked_contribution: 86 }),
+      ),
+    ),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Plan' }))
+  const result = await screen.findByRole('region', { name: 'Planned grade' })
+  await waitFor(() => expect(result).toHaveTextContent('Earned 32%'))
+  expect(result).toHaveTextContent('Expected 54% more')
+})
+
 test('plan mode shows no planned grade while some items have no assumption', async () => {
   server.use(
     http.post(`${API}/courses/c1/gradebook\\:simulate`, () =>
