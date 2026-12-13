@@ -187,25 +187,23 @@ export function TaskDetail({
     <p className="truncate px-1 text-base font-medium">{task.title}</p>
   ) : (
     <div className="flex flex-col gap-1.5">
-      {/* The LMS's "take its value" sits inside the field: the title has no label to go beside. */}
-      <InputGroup className="h-10">
-        <InputGroupInput
+      <div className="flex items-center gap-2">
+        <Input
           aria-label={m.tasks_title_label()}
-          className="text-base font-medium"
+          className="h-10 text-base font-medium"
           value={draft.title}
           maxLength={TITLE_MAX}
           aria-invalid={titleMissing || undefined}
           aria-describedby={titleMissing ? `${id}-title-error` : undefined}
           onChange={(event) => set('title', event.target.value)}
         />
-        <InputGroupAddon align="inline-end">
-          <FieldOrigins
-            targetId={task.id}
-            field="title"
-            onApply={(value) => set('title', String(value))}
-          />
-        </InputGroupAddon>
-      </InputGroup>
+        <FieldOrigins
+          targetId={task.id}
+          field="title"
+          size="lg"
+          onApply={(value) => set('title', String(value))}
+        />
+      </div>
       {titleMissing ? (
         <FieldError id={`${id}-title-error`}>{m.common_required()}</FieldError>
       ) : null}
@@ -218,11 +216,8 @@ export function TaskDetail({
         </SettingRow>,
       ]
     : [
-        <SettingRow
-          key="due"
-          label={m.tasks_due_label()}
-          htmlFor={`${id}-due`}
-          labelAction={
+        <SettingRow key="due" label={m.tasks_due_label()} htmlFor={`${id}-due`}>
+          <div className="flex items-center gap-2">
             <FieldOrigins
               targetId={task.id}
               field="due_at"
@@ -241,9 +236,6 @@ export function TaskDetail({
                   : null
               }
             />
-          }
-        >
-          <div className="flex items-center gap-2">
             <DateField
               id={`${id}-due`}
               className="w-38"

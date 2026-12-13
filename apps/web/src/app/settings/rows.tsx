@@ -104,11 +104,6 @@ export function SettingsNote({ children }: { children: ReactNode }) {
 
 type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> & {
   label: string
-  /**
-   * A small icon button beside the label that acts on the value (the LMS's "take its value"),
-   * there rather than beside the control so it never changes the control's width or row height.
-   */
-  labelAction?: ReactNode
   description?: ReactNode
   /** Extra line under the description, e.g. where an inherited value comes from. */
   note?: ReactNode
@@ -132,7 +127,6 @@ export function useRowDescription(): string | undefined {
 /** One setting: its name and a line of help on the left, the control on the right. */
 export function SettingRow({
   label,
-  labelAction,
   description,
   note,
   labelId,
@@ -146,23 +140,11 @@ export function SettingRow({
   return (
     <Item data-settings-row {...props}>
       <ItemContent className="min-w-0 basis-40">
-        {labelAction === undefined ? (
-          <ItemTitle>
-            <Label id={id} htmlFor={htmlFor}>
-              {label}
-            </Label>
-          </ItemTitle>
-        ) : (
-          // Outside the title, whose line clamp would clip the button's focus ring.
-          <div className="flex items-center gap-1.5">
-            <ItemTitle>
-              <Label id={id} htmlFor={htmlFor}>
-                {label}
-              </Label>
-            </ItemTitle>
-            {labelAction}
-          </div>
-        )}
+        <ItemTitle>
+          <Label id={id} htmlFor={htmlFor}>
+            {label}
+          </Label>
+        </ItemTitle>
         {description ? <ItemDescription id={descriptionId}>{description}</ItemDescription> : null}
         {note}
       </ItemContent>

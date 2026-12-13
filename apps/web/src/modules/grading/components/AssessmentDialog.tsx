@@ -196,7 +196,6 @@ function AssessmentForm({
         <SettingsGroup>
           <SettingRow
             label={m.grading_assessment_title()}
-            labelAction={origin('title')}
             htmlFor={`${id}-title`}
             note={
               touched && titleMissing ? (
@@ -204,14 +203,17 @@ function AssessmentForm({
               ) : null
             }
           >
-            <Input
-              id={`${id}-title`}
-              className="w-72"
-              aria-invalid={touched && titleMissing ? true : undefined}
-              aria-describedby={touched && titleMissing ? `${id}-title-error` : undefined}
-              value={title}
-              onChange={(event) => setTitle(event.target.value)}
-            />
+            <div className="flex items-center gap-2">
+              {origin('title')}
+              <Input
+                id={`${id}-title`}
+                className="w-72"
+                aria-invalid={touched && titleMissing ? true : undefined}
+                aria-describedby={touched && titleMissing ? `${id}-title-error` : undefined}
+                value={title}
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </div>
           </SettingRow>
           <SettingRow label={m.grading_assessment_category()} htmlFor={`${id}-category`}>
             <Select
@@ -233,12 +235,9 @@ function AssessmentForm({
               </SelectContent>
             </Select>
           </SettingRow>
-          <SettingRow
-            label={m.grading_assessment_due()}
-            labelAction={origin('due_at')}
-            htmlFor={`${id}-due`}
-          >
+          <SettingRow label={m.grading_assessment_due()} htmlFor={`${id}-due`}>
             <div className="flex items-center gap-2">
+              {origin('due_at')}
               <DateField
                 id={`${id}-due`}
                 className="w-40"
@@ -265,7 +264,6 @@ function AssessmentForm({
         <SettingsGroup>
           <SettingRow
             label={m.grading_assessment_weight()}
-            labelAction={origin('weight')}
             htmlFor={`${id}-weight`}
             note={
               touched && weightInvalid ? (
@@ -273,24 +271,26 @@ function AssessmentForm({
               ) : null
             }
           >
-            <Input
-              id={`${id}-weight`}
-              className="w-28"
-              type="number"
-              inputMode="decimal"
-              step="any"
-              min={0}
-              max={100}
-              placeholder="0"
-              value={weight}
-              aria-invalid={touched && weightInvalid ? true : undefined}
-              aria-describedby={touched && weightInvalid ? `${id}-weight-error` : undefined}
-              onChange={(event) => setWeight(event.target.value)}
-            />
+            <div className="flex items-center gap-2">
+              {origin('weight')}
+              <Input
+                id={`${id}-weight`}
+                className="w-28"
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min={0}
+                max={100}
+                placeholder="0"
+                value={weight}
+                aria-invalid={touched && weightInvalid ? true : undefined}
+                aria-describedby={touched && weightInvalid ? `${id}-weight-error` : undefined}
+                onChange={(event) => setWeight(event.target.value)}
+              />
+            </div>
           </SettingRow>
           <SettingRow
             label={m.grading_assessment_score()}
-            labelAction={origin('score')}
             htmlFor={`${id}-score`}
             description={<span id={`${id}-score-hint`}>{m.grading_score_hint()}</span>}
             note={
@@ -299,15 +299,20 @@ function AssessmentForm({
               ) : null
             }
           >
-            <Input
-              id={`${id}-score`}
-              className="w-28"
-              placeholder="82"
-              value={score}
-              aria-invalid={touched && scoreInvalid ? true : undefined}
-              aria-describedby={touched && scoreInvalid ? `${id}-score-error` : `${id}-score-hint`}
-              onChange={(event) => setScore(event.target.value)}
-            />
+            <div className="flex items-center gap-2">
+              {origin('score')}
+              <Input
+                id={`${id}-score`}
+                className="w-28"
+                placeholder="82"
+                value={score}
+                aria-invalid={touched && scoreInvalid ? true : undefined}
+                aria-describedby={
+                  touched && scoreInvalid ? `${id}-score-error` : `${id}-score-hint`
+                }
+                onChange={(event) => setScore(event.target.value)}
+              />
+            </div>
           </SettingRow>
           <SettingRow
             label={m.grading_assessment_dropped()}
