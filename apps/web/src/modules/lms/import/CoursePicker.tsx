@@ -1,7 +1,7 @@
 import { importsSessionGet, lmsCourseImport, type ImportSessionDetail } from '@semestra/api-client'
 import { lmsCourseListOptions, lmsProgramBindingGetOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { ArrowRight, Link2 } from 'lucide-react'
+import { Link2, Plus } from 'lucide-react'
 import { useId, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -22,7 +22,7 @@ import {
 } from '@/ui/empty'
 import { Field, FieldLabel } from '@/ui/field'
 import { Switch } from '@/ui/switch'
-import { externalLabel, groupByTerm } from '../external'
+import { externalLabel, groupByTerm, runsDuring } from '../external'
 import { useProviderName } from '../providers'
 
 /** The dates of the term the courses go to (one that exists or the wizard is about to create). */
@@ -55,8 +55,9 @@ export function ProgramUnbound() {
 }
 
 /**
- * "Import courses from {provider}" (M09 §7.2): tick the platform's courses (this term's by
- * default), then the M08 review; committing creates the courses and their links together.
+ * "Import courses from {provider}" (M09 §7.2): tick the platform's courses (the ones running
+ * during the term are ticked to begin with) and add them to the term's course table, which is
+ * where they are checked; creating the term creates the courses and their links together.
  */
 export function CoursePicker({
   programId,
@@ -93,6 +94,7 @@ function CourseList({
   const id = useId()
   const [past, setPast] = useState(false)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
+  const [preselected, setPreselected] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const courses = useQuery({
@@ -100,6 +102,17 @@ function CourseList({
     placeholderData: keepPreviousData,
   })
   const provider = useProviderName(courses.data?.provider) ?? m.lms_name()
+  // Once the list is there: the courses that run during the term and are not linked yet.
+  if (!preselected && courses.data) {
+    setPreselected(true)
+    setPicked(
+      new Set(
+        courses.data.items
+          .filter((c) => !c.linked_course_id && runsDuring(c, target.startDate, target.endDate))
+          .map((c) => c.external_id),
+      ),
+    )
+  }
 
   const start = () => {
     setStarting(true)
@@ -142,50 +155,52 @@ function CourseList({
           }
         >
           {(data) =>
-            groupByTerm(data.items).map((group) => (
-              <section key={group.term} aria-label={group.term} className="space-y-1">
-                <h3 className="text-xs font-medium text-muted-foreground">{group.term}</h3>
-                <ul>
-                  {group.courses.map((course) => {
-                    const box = `${id}-${course.external_id}`
-                    const linked = Boolean(course.linked_course_id)
-                    return (
-                      <li key={course.external_id}>
-                        <Field
-                          orientation="horizontal"
-                          data-disabled={linked || undefined}
-                          className="rounded-xl px-2 py-1.5 hover:bg-muted/50"
-                        >
-                          <Checkbox
-                            id={box}
-                            disabled={linked}
-                            checked={picked.has(course.external_id)}
-                            onCheckedChange={(on) =>
-                              setPicked((current) => {
-                                const next = new Set(current)
-                                if (on) next.add(course.external_id)
-                                else next.delete(course.external_id)
-                                return next
-                              })
-                            }
-                          />
-                          <FieldLabel htmlFor={box} className="min-w-0 flex-1 font-normal">
-                            <span className="truncate">{externalLabel(course)}</span>
-                            {linked ? (
-                              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                                {m.lms_course_linked_to({
-                                  course: course.linked_course_name ?? '',
-                                })}
-                              </span>
-                            ) : null}
-                          </FieldLabel>
-                        </Field>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </section>
-            ))
+            groupByTerm(data.items, { start: target.startDate, end: target.endDate }).map(
+              (group) => (
+                <section key={group.term} aria-label={group.term} className="space-y-1">
+                  <h3 className="text-xs font-medium text-muted-foreground">{group.term}</h3>
+                  <ul>
+                    {group.courses.map((course) => {
+                      const box = `${id}-${course.external_id}`
+                      const linked = Boolean(course.linked_course_id)
+                      return (
+                        <li key={course.external_id}>
+                          <Field
+                            orientation="horizontal"
+                            data-disabled={linked || undefined}
+                            className="rounded-xl px-2 py-1.5 hover:bg-muted/50"
+                          >
+                            <Checkbox
+                              id={box}
+                              disabled={linked}
+                              checked={picked.has(course.external_id)}
+                              onCheckedChange={(on) =>
+                                setPicked((current) => {
+                                  const next = new Set(current)
+                                  if (on) next.add(course.external_id)
+                                  else next.delete(course.external_id)
+                                  return next
+                                })
+                              }
+                            />
+                            <FieldLabel htmlFor={box} className="min-w-0 flex-1 font-normal">
+                              <span className="truncate">{externalLabel(course)}</span>
+                              {linked ? (
+                                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                                  {m.lms_course_linked_to({
+                                    course: course.linked_course_name ?? '',
+                                  })}
+                                </span>
+                              ) : null}
+                            </FieldLabel>
+                          </Field>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </section>
+              ),
+            )
           }
         </AsyncBoundary>
       </div>
@@ -193,10 +208,9 @@ function CourseList({
         {startError ? <FooterError text={startError} /> : null}
         <AiAction
           state={starting ? 'running' : startError ? 'error' : 'idle'}
-          label={m.lms_import_review({ count: picked.size })}
-          icon={ArrowRight}
+          label={m.lms_import_add({ count: picked.size })}
+          icon={Plus}
           disabled={picked.size === 0}
-          className="w-60"
           onClick={start}
         />
       </DialogFooter>

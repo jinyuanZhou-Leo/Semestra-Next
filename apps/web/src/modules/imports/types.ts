@@ -40,6 +40,12 @@ type ImportPicker = {
   component: ComponentType<{ onStarted: (session: ImportSessionDetail) => void }>
   /** The imports this picker starts: an unfinished one opens where it stands instead. */
   resumes?: ImportKey
+  /**
+   * What is picked is all there is to check (M09's courses: nothing was read by a model): in
+   * `wizard` mode the dialog closes with the new session at once, and the wizard's own course
+   * table is the one review (M00 §4.8).
+   */
+  final?: boolean
 }
 
 /**

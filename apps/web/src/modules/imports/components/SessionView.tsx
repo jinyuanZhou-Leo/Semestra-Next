@@ -293,7 +293,9 @@ export function SessionView({
             <NextToCheck items={session.items} onOpen={setExpanded} />
             {mode === 'wizard' ? (
               <Button disabled={courses === 0} onClick={() => void addToWizard()}>
-                {m.imports_add_to_wizard({ count: courses })}
+                {session.target.kind === 'term_wizard' && !session.target.term_id
+                  ? m.imports_add_to_new_term({ count: courses })
+                  : m.imports_add_to_wizard({ count: courses })}
               </Button>
             ) : wizardPending ? null : (
               <Button

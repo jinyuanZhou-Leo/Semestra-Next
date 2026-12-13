@@ -41,6 +41,7 @@ export function DateRangeField({
   invalid,
   describedBy,
   align = 'start',
+  defaultMonth,
   className,
 }: {
   id?: string
@@ -62,6 +63,8 @@ export function DateRangeField({
   invalid?: boolean
   describedBy?: string
   align?: 'start' | 'end'
+  /** The month the calendar opens on while nothing is picked (a new term: after the last one). */
+  defaultMonth?: string
   className?: string
 }) {
   const generated = useId()
@@ -105,7 +108,11 @@ export function DateRangeField({
         }
       >
         <CalendarIcon data-icon="inline-start" />
-        {from ? (
+        {pending?.from ? (
+          <span className="truncate">
+            {show(isoDay(pending.from))} – {m.academics_date_pick_end()}
+          </span>
+        ) : from ? (
           <span className="truncate">
             {to && end !== start ? `${show(start)} – ${show(end)}` : show(start)}
           </span>
@@ -123,7 +130,7 @@ export function DateRangeField({
           {...calendarLocale()}
           mode="range"
           numberOfMonths={2}
-          defaultMonth={from ?? minDate}
+          defaultMonth={from ?? (defaultMonth ? parseDay(defaultMonth) : undefined) ?? minDate}
           resetOnSelect
           required
           selected={pending ?? { from, to }}

@@ -24,6 +24,8 @@ type CellProps = CellContext<typeof settingsTableFeatures, Row>
 type BreaksState = {
   min?: string
   max?: string
+  /** Marks half-filled rows (a name without dates, dates without a name). */
+  showErrors: boolean
   update: (index: number, patch: Partial<BreakIn>) => void
   remove: (index: number) => void
 }
@@ -37,10 +39,13 @@ function useBreaks(): BreaksState {
 }
 
 function NameCell({ row }: CellProps) {
-  const { update } = useBreaks()
+  const { update, showErrors } = useBreaks()
+  const missing =
+    showErrors && breakIncomplete(row.original.value) && !row.original.value.name.trim()
   return (
     <Input
       aria-label={m.academics_break_name()}
+      aria-invalid={missing || undefined}
       placeholder={m.academics_break_name_placeholder()}
       className="w-full"
       value={row.original.value.name}
@@ -50,8 +55,9 @@ function NameCell({ row }: CellProps) {
 }
 
 function DatesCell({ row }: CellProps) {
-  const { min, max, update } = useBreaks()
+  const { min, max, update, showErrors } = useBreaks()
   const b = row.original.value
+  const missing = showErrors && breakIncomplete(b) && !(b.start_date && b.end_date)
   return (
     <DateRangeField
       label={m.academics_break_dates({ name: b.name || m.academics_break_name() })}
@@ -62,6 +68,7 @@ function DatesCell({ row }: CellProps) {
       max={max}
       short
       align="end"
+      invalid={missing}
       onChange={(start_date, end_date) => update(row.original.index, { start_date, end_date })}
     />
   )
@@ -111,6 +118,8 @@ export function BreaksTable({
   onChange,
   min,
   max,
+  quiet,
+  showErrors = false,
   children,
 }: {
   value: readonly BreakIn[]
@@ -118,6 +127,12 @@ export function BreaksTable({
   /** The term's dates; days outside them cannot be picked. */
   min?: string
   max?: string
+  /**
+   * In the term wizard: the add button is outline (the wizard's primary is "Next"), and without
+   * breaks the block is only its title row.
+   */
+  quiet?: boolean
+  showErrors?: boolean
   /** Under the table, e.g. a validation message. */
   children?: ReactNode
 }) {
@@ -127,6 +142,7 @@ export function BreaksTable({
   const state: BreaksState = {
     min,
     max,
+    showErrors,
     update: (index, patch) => onChange(value.map((b, i) => (i === index ? { ...b, ...patch } : b))),
     remove: (index) => {
       setKeys(value.map((_, i) => keyOf(i)).filter((_, i) => i !== index))
@@ -141,7 +157,7 @@ export function BreaksTable({
     <SettingsBlock
       title={m.academics_term_breaks()}
       action={
-        <Button type="button" size="sm" onClick={add}>
+        <Button type="button" size="sm" variant={quiet ? 'outline' : 'default'} onClick={add}>
           <Plus aria-hidden />
           {m.academics_break_add()}
         </Button>
@@ -159,7 +175,7 @@ export function BreaksTable({
             rowClassName={() => 'animate-in fade-in duration-200'}
           />
         </BreaksContext>
-      ) : (
+      ) : quiet ? null : (
         <Empty className="rounded-2xl border border-solid border-border p-6">
           <EmptyHeader>
             <EmptyMedia>
@@ -174,7 +190,14 @@ export function BreaksTable({
   )
 }
 
-/** Breaks the API accepts: named, with both dates. Half-filled rows stay out of a save. */
+/** Breaks the API accepts: named, with both dates. Rows left blank stay out of a save. */
 export function completeBreaks(breaks: readonly BreakIn[]): BreakIn[] {
   return breaks.filter((b) => b.name.trim() && b.start_date && b.end_date)
+}
+
+/** Started but not finished: a name without dates or dates without a name (never dropped silently). */
+export function breakIncomplete(b: BreakIn): boolean {
+  const named = Boolean(b.name.trim())
+  const dated = Boolean(b.start_date && b.end_date)
+  return named !== dated
 }

@@ -13,7 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/ui/dialog'
-import { newTermPath } from '../paths'
+import { openNewTerm } from '../new-term'
+import { programPath } from '../paths'
 import { invalidateAcademics } from '../queries'
 import { ProgramForm } from './ProgramForm'
 
@@ -33,7 +34,8 @@ export function CreateProgramDialog({
     onSuccess: async (program) => {
       await invalidateAcademics(queryClient)
       onOpenChange(false)
-      router.history.push(newTermPath(program.id))
+      router.history.push(programPath(program.id))
+      openNewTerm(program.id)
     },
   })
   return (

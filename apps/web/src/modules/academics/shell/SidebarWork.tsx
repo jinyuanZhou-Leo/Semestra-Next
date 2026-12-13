@@ -41,7 +41,8 @@ import {
 import { ScrollArea } from '@/ui/scroll-area'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor, courseLabel } from '../color'
-import { coursePath, newTermPath, termPath, termsAndCoursesPath } from '../paths'
+import { useNewTerm } from '../new-term'
+import { coursePath, termPath, termsAndCoursesPath } from '../paths'
 import { useCourses } from '../queries'
 import { useViewedTerm } from '../viewing-term'
 import { useCourseLinkTab } from './course-tab'
@@ -350,6 +351,7 @@ export function SidebarWork({ programId, pathname }: { programId: string; pathna
     pathname,
   )
   const { all, shown, hidden, save } = useSidebarPages(programId, term?.id)
+  const newTerm = useNewTerm(programId)
   const [managing, setManaging] = useState(false)
   // On a course page the tab bar's own handler is registered later and wins.
   useHostAction('nav.manage', () => setManaging(true))
@@ -393,12 +395,9 @@ export function SidebarWork({ programId, pathname }: { programId: string; pathna
             ))}
             {loaded && terms.length === 0 ? (
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  tooltip={m.academics_term_new()}
-                  render={<HistoryLink href={newTermPath(programId)} />}
-                >
+                <SidebarMenuButton tooltip={newTerm.label} {...newTerm.props}>
                   <CalendarPlus aria-hidden />
-                  <span className="truncate">{m.academics_term_new()}</span>
+                  <span className="truncate">{newTerm.label}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ) : null}

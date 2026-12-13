@@ -27,7 +27,6 @@ import { Route as AuthedPProgramIdAssistantChar123SessionIdChar125RouteImport } 
 import { Route as AuthedPProgramIdCCourseIdRouteImport } from './routes/_authed.p.$programId.c.$courseId'
 import { Route as AuthedPProgramIdSettingsIndexRouteImport } from './routes/_authed.p.$programId.settings.index'
 import { Route as AuthedPProgramIdSettingsGroupRouteImport } from './routes/_authed.p.$programId.settings.$group'
-import { Route as AuthedPProgramIdTermsNewRouteImport } from './routes/_authed.p.$programId.terms.new'
 import { Route as AuthedPProgramIdAssistantRoutinesIndexRouteImport } from './routes/_authed.p.$programId.assistant.routines.index'
 import { Route as AuthedPProgramIdAssistantRoutinesRoutineIdRouteImport } from './routes/_authed.p.$programId.assistant.routines.$routineId'
 import { Route as AuthedPProgramIdCCourseIdIndexRouteImport } from './routes/_authed.p.$programId.c.$courseId.index'
@@ -133,12 +132,6 @@ const AuthedPProgramIdSettingsGroupRoute =
     path: '/settings/$group',
     getParentRoute: () => AuthedPProgramIdRoute,
   } as any)
-const AuthedPProgramIdTermsNewRoute =
-  AuthedPProgramIdTermsNewRouteImport.update({
-    id: '/terms/new',
-    path: '/terms/new',
-    getParentRoute: () => AuthedPProgramIdRoute,
-  } as any)
 const AuthedPProgramIdAssistantRoutinesIndexRoute =
   AuthedPProgramIdAssistantRoutinesIndexRouteImport.update({
     id: '/assistant/routines/',
@@ -217,7 +210,6 @@ export interface FileRoutesByFullPath {
   '/p/$programId/assistant/{-$sessionId}': typeof AuthedPProgramIdAssistantChar123SessionIdChar125Route
   '/p/$programId/c/$courseId': typeof AuthedPProgramIdCCourseIdRouteWithChildren
   '/p/$programId/settings/$group': typeof AuthedPProgramIdSettingsGroupRoute
-  '/p/$programId/terms/new': typeof AuthedPProgramIdTermsNewRoute
   '/p/$programId/settings/': typeof AuthedPProgramIdSettingsIndexRoute
   '/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
@@ -245,7 +237,6 @@ export interface FileRoutesByTo {
   '/p/$programId': typeof AuthedPProgramIdIndexRoute
   '/p/$programId/assistant/{-$sessionId}': typeof AuthedPProgramIdAssistantChar123SessionIdChar125Route
   '/p/$programId/settings/$group': typeof AuthedPProgramIdSettingsGroupRoute
-  '/p/$programId/terms/new': typeof AuthedPProgramIdTermsNewRoute
   '/p/$programId/settings': typeof AuthedPProgramIdSettingsIndexRoute
   '/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
@@ -277,7 +268,6 @@ export interface FileRoutesById {
   '/_authed/p/$programId/assistant/{-$sessionId}': typeof AuthedPProgramIdAssistantChar123SessionIdChar125Route
   '/_authed/p/$programId/c/$courseId': typeof AuthedPProgramIdCCourseIdRouteWithChildren
   '/_authed/p/$programId/settings/$group': typeof AuthedPProgramIdSettingsGroupRoute
-  '/_authed/p/$programId/terms/new': typeof AuthedPProgramIdTermsNewRoute
   '/_authed/p/$programId/settings/': typeof AuthedPProgramIdSettingsIndexRoute
   '/_authed/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/_authed/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
@@ -309,7 +299,6 @@ export interface FileRouteTypes {
     | '/p/$programId/assistant/{-$sessionId}'
     | '/p/$programId/c/$courseId'
     | '/p/$programId/settings/$group'
-    | '/p/$programId/terms/new'
     | '/p/$programId/settings/'
     | '/p/$programId/assistant/routines/$routineId'
     | '/p/$programId/c/$courseId/$page'
@@ -337,7 +326,6 @@ export interface FileRouteTypes {
     | '/p/$programId'
     | '/p/$programId/assistant/{-$sessionId}'
     | '/p/$programId/settings/$group'
-    | '/p/$programId/terms/new'
     | '/p/$programId/settings'
     | '/p/$programId/assistant/routines/$routineId'
     | '/p/$programId/c/$courseId/$page'
@@ -368,7 +356,6 @@ export interface FileRouteTypes {
     | '/_authed/p/$programId/assistant/{-$sessionId}'
     | '/_authed/p/$programId/c/$courseId'
     | '/_authed/p/$programId/settings/$group'
-    | '/_authed/p/$programId/terms/new'
     | '/_authed/p/$programId/settings/'
     | '/_authed/p/$programId/assistant/routines/$routineId'
     | '/_authed/p/$programId/c/$courseId/$page'
@@ -518,13 +505,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedPProgramIdSettingsGroupRouteImport
       parentRoute: typeof AuthedPProgramIdRoute
     }
-    '/_authed/p/$programId/terms/new': {
-      id: '/_authed/p/$programId/terms/new'
-      path: '/terms/new'
-      fullPath: '/p/$programId/terms/new'
-      preLoaderRoute: typeof AuthedPProgramIdTermsNewRouteImport
-      parentRoute: typeof AuthedPProgramIdRoute
-    }
     '/_authed/p/$programId/assistant/routines/': {
       id: '/_authed/p/$programId/assistant/routines/'
       path: '/assistant/routines'
@@ -628,7 +608,6 @@ interface AuthedPProgramIdRouteChildren {
   AuthedPProgramIdAssistantChar123SessionIdChar125Route: typeof AuthedPProgramIdAssistantChar123SessionIdChar125Route
   AuthedPProgramIdCCourseIdRoute: typeof AuthedPProgramIdCCourseIdRouteWithChildren
   AuthedPProgramIdSettingsGroupRoute: typeof AuthedPProgramIdSettingsGroupRoute
-  AuthedPProgramIdTermsNewRoute: typeof AuthedPProgramIdTermsNewRoute
   AuthedPProgramIdSettingsIndexRoute: typeof AuthedPProgramIdSettingsIndexRoute
   AuthedPProgramIdAssistantRoutinesRoutineIdRoute: typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   AuthedPProgramIdTTermIdPageRoute: typeof AuthedPProgramIdTTermIdPageRoute
@@ -647,7 +626,6 @@ const AuthedPProgramIdRouteChildren: AuthedPProgramIdRouteChildren = {
     AuthedPProgramIdAssistantChar123SessionIdChar125Route,
   AuthedPProgramIdCCourseIdRoute: AuthedPProgramIdCCourseIdRouteWithChildren,
   AuthedPProgramIdSettingsGroupRoute: AuthedPProgramIdSettingsGroupRoute,
-  AuthedPProgramIdTermsNewRoute: AuthedPProgramIdTermsNewRoute,
   AuthedPProgramIdSettingsIndexRoute: AuthedPProgramIdSettingsIndexRoute,
   AuthedPProgramIdAssistantRoutinesRoutineIdRoute:
     AuthedPProgramIdAssistantRoutinesRoutineIdRoute,

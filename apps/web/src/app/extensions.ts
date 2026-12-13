@@ -3,7 +3,7 @@ import type * as sdk from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import { lazyRouteComponent } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
-import type { ComponentType, ReactNode } from 'react'
+import { type ComponentType, createElement, type ReactNode, use } from 'react'
 import type { ZodType } from 'zod'
 
 /**
@@ -30,7 +30,7 @@ export type Scope =
 /** A component, or one whose code loads on demand (`preloadable`). */
 type Lazy<P> = ComponentType<P>
 
-/** `preload` goes away once the code has loaded (see `preloadable`). */
+/** `preload` starts loading the code (or resolves at once once it is there; see `preloadable`). */
 export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> }
 
 /**
@@ -42,10 +42,47 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  *
  * Built on TanStack Router's `lazyRouteComponent`, which is not tied to routes: a failed load is
  * forgotten so the next preload or render tries again, and a chunk missing after a deploy
- * reloads the page once.
+ * reloads the page once. Its own component suspends with `use()` only while loading, so the
+ * render that resumes after the code arrived calls no `use()`, which React reports as a misuse
+ * ("called use() to suspend in a previous render but did not call use() when it finished"). So
+ * the wait is here: every render calls `use()` on the one load promise (marked fulfilled when
+ * it settles, so a render after that does not suspend), and the router's component only renders
+ * once the code is there.
  */
 export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }>): Preloadable<P> {
-  return lazyRouteComponent(load) as unknown as Preloadable<P>
+  const Inner = lazyRouteComponent(load) as unknown as Preloadable<P>
+  type Tracked = Promise<void> & { status?: 'fulfilled'; value?: undefined }
+  let loading: Tracked | undefined
+  let failed = false
+  const begin = (): Tracked => {
+    if (!loading) {
+      failed = false
+      const promise: Tracked = (Inner.preload?.() ?? Promise.resolve()).then(
+        () => undefined,
+        () => {
+          failed = true
+        },
+      )
+      // Settled either way: a failure is the router component's to show (and to reload for).
+      void promise.then(() => {
+        promise.status = 'fulfilled'
+        promise.value = undefined
+      })
+      loading = promise
+    }
+    return loading
+  }
+  function Preloaded(props: P & object) {
+    use(begin() as Promise<void>)
+    return createElement(Inner as ComponentType<P & object>, props)
+  }
+  const component = Preloaded as unknown as Preloadable<P>
+  // A failed load is tried again by the next preload (a hover, the next navigation).
+  component.preload = () => {
+    if (failed) loading = undefined
+    return begin()
+  }
+  return component
 }
 
 /** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */

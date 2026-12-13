@@ -81,6 +81,8 @@ export type TermWizardImportSource = {
   description?: Message
   /** Shown instead of `description`: e.g. where an import from this source for this term stands. */
   Detail?: ComponentType<TermWizardContext>
+  /** Menu position, lowest first (the Program's LMS leads: it already knows the courses). */
+  order?: number
   /**
    * What the source needs set up first (a key an onboarding step `provides`, e.g. `ai.vision`,
    * `lms`). Onboarding lists only sources whose needs are met; elsewhere they gate themselves.
@@ -89,6 +91,12 @@ export type TermWizardImportSource = {
   launch: (ctx: TermWizardContext) => Promise<CourseDraft[]>
   /** Called after the term was created for the drafts of this source that carry `extras`. */
   onCoursesCreated?: (mapping: CreatedCourseMapping) => Promise<void>
+  /**
+   * The wizard's draft was discarded: let go of what the source keeps for it (its drafts, and
+   * anything started for the new term that never reached the draft), so the next wizard starts
+   * clean.
+   */
+  onDraftDiscarded?: (ctx: TermWizardContext, drafts: CourseDraft[]) => Promise<void>
 }
 
 /**

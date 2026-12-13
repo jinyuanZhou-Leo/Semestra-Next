@@ -55,7 +55,8 @@ import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { CoursesTable } from '../components/CoursesTable'
 import { DeleteTermDialog } from '../components/DeleteTermDialog'
 import { useCurrentTerm } from '../current-term'
-import { newTermPath, termPath } from '../paths'
+import { useNewTerm } from '../new-term'
+import { termPath } from '../paths'
 import { usePins } from '../pins'
 import { useCourses, useTerms } from '../queries'
 import { TermWeekLine } from '../shell/ScopeView'
@@ -83,6 +84,7 @@ export function TermsAndCoursesPage({
 }) {
   const terms = useTerms(programId)
   const courses = useCourses(programId)
+  const newTerm = useNewTerm(programId)
   const current = useCurrentTerm(programId)
 
   const list = terms.data?.items.toSorted((a, b) => b.start_date.localeCompare(a.start_date)) ?? []
@@ -105,13 +107,9 @@ export function TermsAndCoursesPage({
         }
         actions={
           tab === 'terms' ? (
-            <Button
-              nativeButton={false}
-              size="sm"
-              render={<HistoryLink href={newTermPath(programId)} />}
-            >
+            <Button size="sm" {...newTerm.props}>
               <CalendarPlus aria-hidden data-icon="inline-start" />
-              {m.academics_term_new()}
+              {newTerm.label}
             </Button>
           ) : (
             <AddCoursesMenu
@@ -161,9 +159,7 @@ export function TermsAndCoursesPage({
                 <EmptyDescription>{m.terms_courses_terms_empty_description()}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button nativeButton={false} render={<HistoryLink href={newTermPath(programId)} />}>
-                  {m.academics_term_new()}
-                </Button>
+                <Button {...newTerm.props}>{newTerm.label}</Button>
               </EmptyContent>
             </Empty>
           }

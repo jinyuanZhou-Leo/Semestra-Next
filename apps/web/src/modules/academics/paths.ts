@@ -27,5 +27,3 @@ export function termsAndCoursesPath(
   const search = query.toString()
   return `/p/${programId}/academics${search ? `?${search}` : ''}`
 }
-
-export const newTermPath = (programId: string) => `/p/${programId}/terms/new`

@@ -31,9 +31,9 @@ import {
 
 /** The import sources, with what their menu labels read loaded up front. */
 export function useCourseSources(programId: string) {
-  const sources = useExtensions<TermWizardImportSource>(TERM_WIZARD_IMPORT_SOURCES)
-  useQueries({ queries: sources.flatMap((s) => (s.query ? [s.query(programId)] : [])) })
-  return sources
+  const contributed = useExtensions<TermWizardImportSource>(TERM_WIZARD_IMPORT_SOURCES)
+  useQueries({ queries: contributed.flatMap((s) => (s.query ? [s.query(programId)] : [])) })
+  return contributed.toSorted((a, b) => (a.order ?? 10) - (b.order ?? 10))
 }
 
 /**

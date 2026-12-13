@@ -1,13 +1,12 @@
 import { CalendarPlus } from 'lucide-react'
 import type { CardProps } from '@/app/extensions'
-import { HistoryLink } from '@/components/HistoryLink'
-import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { newTermPath } from '../paths'
+import { useNewTerm } from '../new-term'
 
 /** "New term" in the Terms card's header, so the card body is all timeline. */
 export default function TermsActions({ scope }: CardProps) {
+  const newTerm = useNewTerm(scope.programId)
   return (
     <Tooltip>
       <TooltipTrigger
@@ -15,16 +14,15 @@ export default function TermsActions({ scope }: CardProps) {
           <Button
             variant="ghost"
             size="icon-xs"
-            aria-label={m.academics_term_new()}
+            aria-label={newTerm.label}
             className="text-muted-foreground"
-            nativeButton={false}
-            render={<HistoryLink href={newTermPath(scope.programId)} />}
+            {...newTerm.props}
           />
         }
       >
         <CalendarPlus aria-hidden />
       </TooltipTrigger>
-      <TooltipContent>{m.academics_term_new()}</TooltipContent>
+      <TooltipContent>{newTerm.label}</TooltipContent>
     </Tooltip>
   )
 }

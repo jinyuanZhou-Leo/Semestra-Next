@@ -1,4 +1,8 @@
-import { importsSessionCommit } from '@semestra/api-client'
+import {
+  importsSessionCommit,
+  importsSessionDiscard,
+  importsSessionList,
+} from '@semestra/api-client'
 import { toast } from 'sonner'
 import type { QueryClient } from '@tanstack/react-query'
 import type { FileDropContribution, Scope } from '@/app/extensions'
@@ -26,6 +30,7 @@ type Extras = { importSessionId: string; importItemId: string }
 
 export function wizardSource(source: ImportSourceKind): TermWizardImportSource {
   return wizardImportSource({
+    key: (context) => ({ source, target: wizardTarget(context) }),
     id: `imports.${source}`,
     title: SOURCES[source].title,
     description: pickerOf(source).hint,
@@ -51,9 +56,12 @@ export function wizardSource(source: ImportSourceKind): TermWizardImportSource {
  */
 export function wizardImportSource({
   request,
+  key,
   ...entry
-}: Omit<TermWizardImportSource, 'launch' | 'onCoursesCreated'> & {
+}: Omit<TermWizardImportSource, 'launch' | 'onCoursesCreated' | 'onDraftDiscarded'> & {
   request: (ctx: TermWizardContext) => ImportRequest | null
+  /** The imports this source starts for a term, to find the ones a discarded draft leaves. */
+  key: (ctx: TermWizardContext) => ImportKey
 }): TermWizardImportSource {
   return {
     ...entry,
@@ -102,6 +110,25 @@ export function wizardImportSource({
         failed += data.failed
       }
       if (failed > 0) toast.error(m.imports_commit_partial({ failed }))
+    },
+    // The draft and its imports go together (M02 §5.6): the sessions its rows came from, and
+    // any import started for the new term that never reached it (closed half-way).
+    onDraftDiscarded: async (ctx, drafts) => {
+      const ids = new Set(
+        drafts.flatMap((d) => {
+          const extras = d.extras as Extras | undefined
+          return extras ? [extras.importSessionId] : []
+        }),
+      )
+      const { data } = await importsSessionList({
+        path: { program_id: ctx.programId },
+        query: { unfinished: true, limit: 100 },
+        throwOnError: true,
+      })
+      for (const session of data.items) {
+        if (matchesKey(session, key(ctx))) ids.add(session.id)
+      }
+      await Promise.all([...ids].map((id) => importsSessionDiscard({ path: { session_id: id } })))
     },
   }
 }

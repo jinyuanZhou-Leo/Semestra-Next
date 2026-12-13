@@ -22,7 +22,7 @@ import {
 import { FieldError } from '@/ui/field'
 import type { TermWizardContext, TermWizardImportSource } from '../types'
 import { CourseRowsTable, type WizardRow } from './CourseRowsTable'
-import { type DraftRow, filledRows, importedRow, newRowKey, rowsInvalid } from './draft'
+import { type DraftRow, filledRows, importedRow, newRowKey, rowsProblems } from './draft'
 import { editRow } from './edit-row'
 
 /**
@@ -35,6 +35,7 @@ export function CourseRowsEditor({
   programId,
   heading,
   sources = [],
+  quiet,
   rows,
   continuing = [],
   continuable = [],
@@ -50,6 +51,8 @@ export function CourseRowsEditor({
   heading?: ReactNode
   /** Without sources there is no "From existing material" menu (the add-course menu has them). */
   sources?: readonly TermWizardImportSource[]
+  /** In the term wizard: the table's add button is outline (its primary is "Create term"). */
+  quiet?: boolean
   rows: DraftRow[]
   /** Year-long courses chosen to continue into the term. */
   continuing?: Course[]
@@ -71,8 +74,14 @@ export function CourseRowsEditor({
     setImporting(source.id)
     try {
       const drafts = await source.launch(context)
+      // An import opened again (one waiting for review) brings back what it brought before:
+      // its new rows replace those, so nothing is listed twice.
+      const from = new Set(drafts.map((d) => d.source?.ref).filter(Boolean))
       onRowsChange((current) => [
-        ...filledRows(current),
+        ...filledRows(current).filter(
+          (row) =>
+            !(row.sourceId === source.id && row.draft?.source && from.has(row.draft.source.ref)),
+        ),
         ...drafts.map((d) => importedRow(source.id, d)),
       ])
     } catch (error) {
@@ -153,7 +162,7 @@ export function CourseRowsEditor({
             <div className="flex items-center gap-2">
               {continueMenu('outline')}
               {importMenu('outline')}
-              <Button size="sm" onClick={addRow}>
+              <Button size="sm" variant={quiet ? 'outline' : 'default'} onClick={addRow}>
                 <Plus aria-hidden />
                 {m.academics_wizard_add_row()}
               </Button>
@@ -202,9 +211,11 @@ export function CourseRowsEditor({
           />
         </div>
       )}
-      <FieldError>
-        {touched && rowsInvalid(rows) ? m.academics_wizard_rows_invalid() : null}
-      </FieldError>
+      {touched
+        ? rowsProblems(rows, continuing.length).map((problem) => (
+            <FieldError key={problem}>{problem}</FieldError>
+          ))
+        : null}
     </section>
   )
 }
