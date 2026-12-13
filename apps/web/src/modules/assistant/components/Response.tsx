@@ -202,9 +202,12 @@ function Table({ children, className }: ComponentProps<'table'>) {
   return (
     <div data-streamdown="table-wrapper" className="my-3">
       <ScrollArea className="rounded-md border border-border bg-background">
-        <table data-streamdown="table" className={cn('divide-y divide-border', className)}>
-          {children}
-        </table>
+        {/* Room below the last row for the scroll bar, which overlays the content. */}
+        <div className="pb-2.5">
+          <table data-streamdown="table" className={cn('divide-y divide-border', className)}>
+            {children}
+          </table>
+        </div>
         <ScrollBar orientation="horizontal" />
       </ScrollArea>
     </div>
