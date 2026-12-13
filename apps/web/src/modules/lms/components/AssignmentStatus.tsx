@@ -28,7 +28,9 @@ export function assignmentKind(submissionTypes: readonly string[], quiz: boolean
 /**
  * Where the user is with an assignment, as M09 tables 3b and 3d give it: the state's badge, the
  * server's marks beside it (missing, late), and the due hint; the same in the Canvas tab (M16)
- * and the gradebook (M03). A missing assignment's badge already says so, so it has no due hint.
+ * and the gradebook (M03). A missing assignment's badge already says so, so it has no due hint;
+ * like work not handed in yet, work handed in off the platform gives way to the due hint (its
+ * details say how it is handed in).
  */
 export function SubmissionStatus({
   state,
@@ -59,7 +61,7 @@ export function SubmissionStatus({
     state === null ? null : state === 'missing' ? (
       <Badge variant="destructive">{STATE_LABELS.missing()}</Badge>
     ) : state === 'unsubmitted' || state === 'offline' ? (
-      hint === null || state === 'offline' ? (
+      hint === null ? (
         <span className="whitespace-nowrap text-muted-foreground">{STATE_LABELS[state]()}</span>
       ) : null
     ) : (
