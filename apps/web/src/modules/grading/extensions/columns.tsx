@@ -1,4 +1,5 @@
 import type { CourseGrades } from '@semestra/api-client'
+import type { ReactNode } from 'react'
 import { gradingCourseSummaryListOptions } from '@semestra/api-client/react-query'
 import type { Course } from '@semestra/api-client'
 import type { CourseColumn } from '@/modules/academics/types'
@@ -47,6 +48,24 @@ function atLeast(points: number) {
   }
 }
 
+/**
+ * A value of a course that is not finished yet (`status` from the server, the only source: with
+ * "count unfinished courses" on, such a course has a percentage, points and a letter like a
+ * finished one). Set apart in the secondary color, with a hint on hover.
+ */
+function Running({ hint, children }: { hint: string; children: ReactNode }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="text-muted-foreground" />}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
+const running = (course: Course, data: unknown) => gradeOf(course, data)?.status === 'in_progress'
+
 /** The grade and GPA columns of the all-courses table and the term's course card (M03 §5.4). */
 export const courseColumns: CourseColumn[] = [
   {
@@ -58,27 +77,21 @@ export const courseColumns: CourseColumn[] = [
     cell: (course, data) => {
       const grade = gradeOf(course, data)
       if (!grade) return <span className="text-muted-foreground">—</span>
-      if (grade.percentage == null && grade.current_percentage != null) {
-        // Still running: the grade so far, set apart from final grades.
-        return (
-          <HideGrades hidden={gpaHidden(data)}>
-            <Tooltip>
-              <TooltipTrigger render={<span className="text-muted-foreground tabular-nums" />}>
-                <PercentValue value={grade.current_percentage} />
-              </TooltipTrigger>
-              <TooltipContent>{m.grading_grade_current_hint()}</TooltipContent>
-            </Tooltip>
-          </HideGrades>
-        )
-      }
+      const value = (
+        <span className="tabular-nums">
+          <PercentValue value={grade.percentage ?? grade.current_percentage} />
+          {grade.letter && !gpaHidden(data) ? (
+            <span className="ml-1.5 text-xs text-muted-foreground">{grade.letter}</span>
+          ) : null}
+        </span>
+      )
       return (
         <HideGrades hidden={gpaHidden(data)}>
-          <span className="tabular-nums">
-            <PercentValue value={grade.percentage} />
-            {grade.letter && !gpaHidden(data) ? (
-              <span className="ml-1.5 text-xs text-muted-foreground">{grade.letter}</span>
-            ) : null}
-          </span>
+          {running(course, data) ? (
+            <Running hint={m.grading_grade_current_hint()}>{value}</Running>
+          ) : (
+            value
+          )}
         </HideGrades>
       )
     },
@@ -92,13 +105,22 @@ export const courseColumns: CourseColumn[] = [
     header: m.grading_gpa,
     query,
     numeric: true,
-    hideWhenEmpty: true,
+    // Whether there is a GPA, not whether it is shown: hidden grades keep the column (as •••).
+    hasValue: (course, data) => gradeOf(course, data)?.points != null,
     showInTermCard: true,
-    cell: (course, data) => (
-      <HideGrades hidden={gpaHidden(data)}>
-        <GpaValue value={gradeOf(course, data)?.points} className="tabular-nums" />
-      </HideGrades>
-    ),
+    cell: (course, data) => {
+      const points = gradeOf(course, data)?.points
+      const value = <GpaValue value={points} className="tabular-nums" />
+      return (
+        <HideGrades hidden={gpaHidden(data)}>
+          {running(course, data) && points != null ? (
+            <Running hint={m.grading_gpa_current_hint()}>{value}</Running>
+          ) : (
+            value
+          )}
+        </HideGrades>
+      )
+    },
     cardCell: (course, data) =>
       gradeOf(course, data)?.points == null ? null : (
         <HideGrades hidden={gpaHidden(data)}>

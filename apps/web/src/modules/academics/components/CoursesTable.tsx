@@ -22,6 +22,7 @@ import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { RowMenu, useSettingsDialog } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
+import { Loading } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { HistoryLink } from '@/components/HistoryLink'
 import {
@@ -66,7 +67,6 @@ import {
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor } from '../color'
-import { AddCoursesMenu } from './AddCoursesMenu'
 import { DeleteCourseDialog } from './DeleteCourseDialog'
 import { coursePath } from '../paths'
 import { type Pin as PinRef, usePins } from '../pins'
@@ -289,20 +289,17 @@ export function CoursesTable({
   programId,
   courses,
   termId,
-  canAdd = false,
 }: {
   programId: string
   courses: Course[]
   termId?: string
-  /** With `termId`: "Add course" for that term in the empty state. */
-  canAdd?: boolean
 }) {
   const router = useRouter()
   const settings = useSettingsDialog()
   const queryClient = useQueryClient()
   const terms = useTerms(programId).data?.items ?? []
   const extensions = useExtensions<CourseColumn>(COURSE_COLUMNS)
-  const columnData = useColumnData(extensions, programId)
+  const { data: columnData, pending: columnsPending } = useColumnData(extensions, programId)
   const [sorting, setSorting] = useUiPref<SortingState>('academics.courses_sort', [])
   const lockTerm = termId !== undefined
   const { isPinned, toggle: togglePin } = usePins(programId)
@@ -349,11 +346,13 @@ export function CoursesTable({
   const selection = useRowSelection(visible.map((c) => c.id))
   const selectedVisible = selection.ids
   // A column that would be all "—" in this term (GPA before anything is finished) is left out.
+  const decidesItsPlace = (ext: CourseColumn) => lockTerm && ext.hasValue !== undefined
+  // Until such a column's data is here, whether it shows is unknown: wait rather than add it late.
+  const waiting = extensions.some((ext) => decidesItsPlace(ext) && columnsPending.has(ext.id))
   const shownExtensions = extensions.filter(
     (ext) =>
-      !lockTerm ||
-      !ext.hideWhenEmpty ||
-      inScope.some((course) => (ext.sortValue?.(course, columnData.get(ext.id)) ?? null) !== null),
+      !decidesItsPlace(ext) ||
+      inScope.some((course) => ext.hasValue?.(course, columnData.get(ext.id))),
   )
   const numeric = new Set([
     'credits',
@@ -483,24 +482,11 @@ export function CoursesTable({
           <EmptyTitle>{m.terms_courses_term_empty()}</EmptyTitle>
           <EmptyDescription>{m.terms_courses_term_empty_description()}</EmptyDescription>
         </EmptyHeader>
-        {canAdd && termId ? (
-          <EmptyContent>
-            <AddCoursesMenu
-              programId={programId}
-              termId={termId}
-              align="center"
-              trigger={
-                <Button>
-                  {m.academics_course_add()}
-                  <ChevronDown aria-hidden data-icon="inline-end" />
-                </Button>
-              }
-            />
-          </EmptyContent>
-        ) : null}
       </Empty>
     )
   }
+
+  if (waiting) return <Loading />
 
   return (
     <TableContext value={tableState}>

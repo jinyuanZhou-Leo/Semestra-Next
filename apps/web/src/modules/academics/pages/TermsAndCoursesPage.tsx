@@ -53,64 +53,41 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { CoursesTable } from '../components/CoursesTable'
 import { DeleteTermDialog } from '../components/DeleteTermDialog'
-import { useCurrentTerm } from '../current-term'
-import { newTermPath, termPath } from '../paths'
+import { type TermPhase, termsByPhase, useCurrentTerm } from '../current-term'
+import { ALL_COURSES, newTermPath, termPath } from '../paths'
 import { usePins } from '../pins'
 import { useCourses, useTerms } from '../queries'
 import { TermWeekLine } from '../shell/ScopeView'
 
-/** What the page shows: every course, or one term and its courses. */
-export type TermsSelection = { tab: 'terms' | 'courses'; term?: string }
-
-/** Local calendar date, `YYYY-MM-DD`, to compare with a term's dates. */
-function today(): string {
-  const now = new Date()
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
-}
-
-type TermGroup = { id: 'upcoming' | 'ongoing' | 'ended'; label: string; terms: Term[] }
-
-/** Newest first, split by where today falls: what is coming, what is running, what is over. */
-function groupTerms(terms: Term[]): TermGroup[] {
-  const date = today()
-  const groups: TermGroup[] = [
-    { id: 'upcoming', label: m.terms_courses_group_upcoming(), terms: [] },
-    { id: 'ongoing', label: m.terms_courses_group_ongoing(), terms: [] },
-    { id: 'ended', label: m.terms_courses_group_ended(), terms: [] },
-  ]
-  for (const term of terms) {
-    const at = term.start_date > date ? 0 : term.end_date < date ? 2 : 1
-    groups[at]?.terms.push(term)
-  }
-  return groups.filter((group) => group.terms.length > 0)
-}
+const PHASE_LABEL = {
+  upcoming: m.terms_courses_group_upcoming,
+  ongoing: m.terms_courses_group_ongoing,
+  ended: m.terms_courses_group_ended,
+} satisfies Record<TermPhase, () => string>
 
 /**
  * Terms & courses (M02 §5.3): a list on the left (all courses, then the terms grouped by date)
- * and, on the right, either the table of every course or one term with its courses. The URL
- * keeps `?tab=courses` for all courses and `?term=` for the term shown. The sidebar only shows
+ * and, on the right, either the table of every course or one term with its courses; `?term=`
+ * is the term shown or `ALL_COURSES`. The sidebar only shows
  * the current term and what is pinned; everything that manages terms and courses lives here.
  */
 export function TermsAndCoursesPage({
   programId,
-  tab,
-  termId,
+  selected: selection,
   onSelect,
 }: {
   programId: string
-  tab: 'terms' | 'courses'
-  termId: string | undefined
-  onSelect: (next: TermsSelection) => void
+  /** A term id, `ALL_COURSES`, or undefined for the current term. */
+  selected: string | undefined
+  onSelect: (selection: string) => void
 }) {
   const terms = useTerms(programId)
   const courses = useCourses(programId)
   const current = useCurrentTerm(programId)
 
   const list = terms.data?.items.toSorted((a, b) => b.start_date.localeCompare(a.start_date)) ?? []
-  const picked = list.find((t) => t.id === termId)
-  const showAll = tab === 'courses'
-  const selected = showAll ? undefined : (picked ?? current.term ?? list[0])
+  const picked = list.find((t) => t.id === selection)
+  const selected = selection === ALL_COURSES ? undefined : (picked ?? current.term ?? list[0])
   // New courses go to the term being looked at, or the current term from "All courses".
   const addTarget = selected ?? current.term ?? list[0]
 
@@ -223,8 +200,6 @@ export function TermsAndCoursesPage({
   )
 }
 
-const ALL = '__all__'
-
 /**
  * "All courses" and the terms grouped by date; a dropdown when the content area is narrow. New
  * terms start from the list's own heading: the page's one primary button adds courses.
@@ -238,24 +213,22 @@ function TermList({
   programId: string
   terms: Term[]
   selectedId: string | undefined
-  onSelect: (next: TermsSelection) => void
+  onSelect: (selection: string) => void
 }) {
   const current = useCurrentTerm(programId)
   const pins = usePins(programId)
-  const groups = groupTerms(terms)
-  const select = (id: string) =>
-    onSelect(id === ALL ? { tab: 'courses', term: undefined } : { tab: 'terms', term: id })
+  const groups = termsByPhase(terms, current.today)
   const items = [
-    { value: ALL, label: m.terms_courses_all_courses() },
+    { value: ALL_COURSES, label: m.terms_courses_all_courses() },
     ...terms.map((t) => ({ value: t.id, label: t.name })),
   ]
   return (
     <>
       <div className="flex items-center gap-2 @page-lg/main:hidden">
         <Select
-          value={selectedId ?? ALL}
+          value={selectedId ?? ALL_COURSES}
           items={items}
-          onValueChange={(next) => next && select(String(next))}
+          onValueChange={(next) => next && onSelect(String(next))}
         >
           <SelectTrigger aria-label={m.terms_courses_choose_term()} className="min-w-0 flex-1">
             <SelectValue />
@@ -280,7 +253,7 @@ function TermList({
           <ListRow
             title={m.terms_courses_all_courses()}
             selected={selectedId === undefined}
-            onSelect={() => select(ALL)}
+            onSelect={() => onSelect(ALL_COURSES)}
           />
         </ItemGroup>
         <div className="flex flex-col gap-1">
@@ -289,9 +262,11 @@ function TermList({
             <NewTermButton programId={programId} />
           </div>
           {groups.map((group) => (
-            <div key={group.id} className="flex flex-col gap-1">
-              <h4 className="px-3 pt-2 text-xs text-muted-foreground">{group.label}</h4>
-              <ItemGroup aria-label={group.label} className="gap-1">
+            <div key={group.phase} className="flex flex-col gap-1">
+              <h4 className="px-3 pt-2 text-xs text-muted-foreground">
+                {PHASE_LABEL[group.phase]()}
+              </h4>
+              <ItemGroup aria-label={PHASE_LABEL[group.phase]()} className="gap-1">
                 {group.terms.map((term) => (
                   <ListRow
                     key={term.id}
@@ -304,7 +279,7 @@ function TermList({
                     }
                     pinned={pins.isPinned({ kind: 'term', id: term.id })}
                     selected={term.id === selectedId}
-                    onSelect={() => select(term.id)}
+                    onSelect={() => onSelect(term.id)}
                   />
                 ))}
               </ItemGroup>
@@ -475,7 +450,7 @@ function TermPane({
           </DropdownMenu>
         </div>
       </div>
-      <CoursesTable programId={programId} courses={courses} termId={term.id} canAdd />
+      <CoursesTable programId={programId} courses={courses} termId={term.id} />
       <DeleteTermDialog term={term} open={deleting} onOpenChange={setDeleting} />
     </section>
   )

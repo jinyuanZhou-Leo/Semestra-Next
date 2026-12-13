@@ -37,10 +37,12 @@ export type CourseColumn = {
   /** A number: the heading and cells sit against the right so the digits line up. */
   numeric?: boolean
   /**
-   * In one term's table, left out while no course there has a value (`sortValue` is null for
-   * all), e.g. GPA before any course in the term is finished.
+   * Whether a course has something in this column. With it, one term's table leaves the column
+   * out while no course there has a value (GPA before any course in the term is finished), and
+   * waits for the column's data before it shows, so the column never pops in. Not about whether
+   * the value is shown: hidden grades still count as values.
    */
-  hideWhenEmpty?: boolean
+  hasValue?: (course: Course, data?: unknown) => boolean
   /** Also shown in the `academics.termCourses` card. */
   showInTermCard?: boolean
   /**
