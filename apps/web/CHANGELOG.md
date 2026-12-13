@@ -1,5 +1,44 @@
 # @semestra/web
 
+## 2.17.1
+
+### Patch Changes
+
+- 110eeac: <!-- area: canvas -->
+  <!-- en -->
+  Fixed the due badge overlapping the next column for work handed in off the platform.
+  <!-- zh -->
+  修复线下提交作业的截止标签压到下一栏。
+- 982b60d: <!-- area: courses -->
+  <!-- improved -->
+  <!-- en -->
+  New term opens in a dialog and points out terms that overlap or share a name.
+  <!-- zh -->
+  优化新建学期，改为对话框，并提示日期重叠或重名的学期。
+- 4b980aa: <!-- area: grades -->
+  <!-- en -->
+  Fixed plan mode counting assumed scores as earned.
+  <!-- zh -->
+  修复规划模式把假设分数算作已得。
+- 0bc1791: <!-- area: tasks -->
+  <!-- improved -->
+  <!-- en -->
+  To-do details open in a dialog.
+  <!-- zh -->
+  优化待办详情，改为对话框。
+- 9ab9579: <!-- area: tasks -->
+  <!-- en -->
+  Fixed to-do details undoing changes made elsewhere while they were open.
+  <!-- zh -->
+  修复待办详情打开时别处的修改被保存覆盖。
+- 5cd99da: <!-- area: courses -->
+  <!-- improved -->
+  <!-- en -->
+  Optimized the Terms & courses page.
+  <!-- zh -->
+  优化学期与课程页面。
+- @semestra/api-client@2.17.1
+
 ## 2.17.0
 
 ### Minor Changes
