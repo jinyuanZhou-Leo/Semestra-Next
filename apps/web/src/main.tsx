@@ -4,6 +4,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './app/api'
 import { QUERY_DEFAULTS } from './app/query-client'
+import { RouteError } from './app/host/RouteError'
 import { initSentry } from './app/sentry'
 import './app/theme.css'
 import { routeTree } from './routeTree.gen'
@@ -21,6 +22,8 @@ const router = createRouter({
   // While the next page's code loads the current page stays on screen, with NavigationProgress
   // along the top; no pending component, so the router never swaps the page for a blank one.
   defaultPendingComponent: undefined,
+  // A loader or page that throws shows the error where the page would be (the shell stays).
+  defaultErrorComponent: RouteError,
 })
 
 declare module '@tanstack/react-router' {
