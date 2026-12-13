@@ -131,3 +131,46 @@ def test_fuzzy_matching_ignores_case_and_spaces():
     assert prefix > title > unrelated
     assert nickname >= 0.9
     assert unrelated < 0.35
+
+
+@dataclass
+class Other:
+    id: str
+    name: str
+    start_date: date
+    end_date: date
+
+
+_FALL = Other("fall", "Fall 2026", date(2026, 9, 8), date(2026, 12, 20))
+_WINTER = Other("winter", "Winter 2027", date(2027, 1, 6), date(2027, 4, 30))
+
+
+def test_adjacent_terms_do_not_overlap_and_a_shared_day_counts_once():
+    adjacent = rules.term_clashes(
+        [_FALL], name="X", start=date(2026, 12, 21), end=date(2027, 4, 30)
+    )
+    assert adjacent == []
+    shared = rules.term_clashes([_FALL], name="X", start=date(2026, 12, 20), end=date(2027, 4, 30))
+    assert shared == [{"kind": "overlap", "term_id": "fall", "term_name": "Fall 2026", "days": 1}]
+
+
+def test_term_clashes_are_ordered_by_the_other_terms_dates_and_skip_the_excluded_one():
+    clashes = rules.term_clashes(
+        [_WINTER, _FALL],
+        name="  fall 2026 ",
+        start=date(2026, 12, 1),
+        end=date(2027, 1, 10),
+    )
+    assert [(c["kind"], c["term_id"]) for c in clashes] == [
+        ("overlap", "fall"),
+        ("same_name", "fall"),
+        ("overlap", "winter"),
+    ]
+    assert [clashes[0]["days"], clashes[2]["days"]] == [20, 5]
+    assert rules.term_clashes(
+        [_WINTER, _FALL],
+        name="Fall 2026",
+        start=date(2026, 12, 1),
+        end=date(2027, 1, 10),
+        exclude_id="fall",
+    ) == [{"kind": "overlap", "term_id": "winter", "term_name": "Winter 2027", "days": 5}]

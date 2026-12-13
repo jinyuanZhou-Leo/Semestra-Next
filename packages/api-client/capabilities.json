@@ -113,6 +113,14 @@
       "plugin_id": null
     },
     {
+      "name": "academics__term__check",
+      "capability": "academics.term.check",
+      "module": "academics",
+      "effect": "read",
+      "summary": "Check a term's name and dates against the Program's other terms.",
+      "plugin_id": null
+    },
+    {
       "name": "academics__term__create",
       "capability": "academics.term.create",
       "module": "academics",

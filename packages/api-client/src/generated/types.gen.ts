@@ -15962,6 +15962,48 @@ export type TermAnnouncementList = {
 };
 
 /**
+ * TermCheckInputBody
+ */
+export type TermCheckInputBody = {
+    /**
+     * Name
+     *
+     * The term's name, as it would be saved
+     */
+    name: string;
+    /**
+     * Start Date
+     *
+     * First day of the term
+     */
+    start_date: string;
+    /**
+     * End Date
+     *
+     * Last day of the term
+     */
+    end_date: string;
+    /**
+     * Term Id
+     *
+     * The term being edited, left out of the comparison
+     */
+    term_id?: string | null;
+};
+
+/**
+ * TermCheckResult
+ */
+export type TermCheckResult = {
+    /**
+     * Clashes
+     *
+     * How the term meets the Program's other terms, by their dates; a warning only, the term can be saved anyway
+     */
+    clashes: Array<TermOverlap | TermSameName>;
+};
+
+/**
  * TermCreateInputBody
  */
 export type TermCreateInputBody = {
@@ -16232,6 +16274,52 @@ export type TermList = {
      * Sorted by start date
      */
     items: Array<Term>;
+};
+
+/**
+ * TermOverlap
+ */
+export type TermOverlap = {
+    /**
+     * Kind
+     */
+    kind: 'overlap';
+    /**
+     * Term Id
+     *
+     * The other term
+     */
+    term_id: string;
+    /**
+     * Term Name
+     */
+    term_name: string;
+    /**
+     * Days
+     *
+     * Calendar days both terms cover, ends included
+     */
+    days: number;
+};
+
+/**
+ * TermSameName
+ */
+export type TermSameName = {
+    /**
+     * Kind
+     */
+    kind: 'same_name';
+    /**
+     * Term Id
+     *
+     * The other term
+     */
+    term_id: string;
+    /**
+     * Term Name
+     */
+    term_name: string;
 };
 
 /**
@@ -20754,6 +20842,38 @@ export type AcademicsProgramSetSubjectColorResponses = {
 };
 
 export type AcademicsProgramSetSubjectColorResponse = AcademicsProgramSetSubjectColorResponses[keyof AcademicsProgramSetSubjectColorResponses];
+
+export type AcademicsTermCheckData = {
+    body: TermCheckInputBody;
+    path: {
+        /**
+         * Program Id
+         *
+         * Program the term is in or goes into
+         */
+        program_id: string;
+    };
+    query?: never;
+    url: '/programs/{program_id}/terms:check';
+};
+
+export type AcademicsTermCheckErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type AcademicsTermCheckError = AcademicsTermCheckErrors[keyof AcademicsTermCheckErrors];
+
+export type AcademicsTermCheckResponses = {
+    /**
+     * Successful Response
+     */
+    200: TermCheckResult;
+};
+
+export type AcademicsTermCheckResponse = AcademicsTermCheckResponses[keyof AcademicsTermCheckResponses];
 
 export type AcademicsTermListData = {
     body?: never;

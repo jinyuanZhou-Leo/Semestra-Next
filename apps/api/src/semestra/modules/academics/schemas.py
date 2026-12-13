@@ -262,6 +262,39 @@ class TermUpdateInput(BaseModel):
     )
 
 
+class TermCheckInput(BaseModel):
+    program_id: Id = Field(description="Program the term is in or goes into")
+    name: Name = Field(description="The term's name, as it would be saved")
+    start_date: date = Field(description="First day of the term")
+    end_date: date = Field(description="Last day of the term")
+    term_id: Id | None = Field(
+        default=None, description="The term being edited, left out of the comparison"
+    )
+
+
+class TermOverlap(BaseModel):
+    kind: Literal["overlap"]
+    term_id: str = Field(description="The other term")
+    term_name: str
+    days: int = Field(description="Calendar days both terms cover, ends included")
+
+
+class TermSameName(BaseModel):
+    kind: Literal["same_name"]
+    term_id: str = Field(description="The other term")
+    term_name: str
+
+
+TermClash = Annotated[TermOverlap | TermSameName, Field(discriminator="kind")]
+
+
+class TermCheckResult(BaseModel):
+    clashes: list[TermClash] = Field(
+        description="How the term meets the Program's other terms, by their dates; a warning "
+        "only, the term can be saved anyway"
+    )
+
+
 class TermUsage(BaseModel):
     kind: str = Field(description="What goes, as <module>.<kind>, e.g. schedule.meetings")
     count: int

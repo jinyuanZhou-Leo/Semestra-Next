@@ -1544,6 +1544,7 @@
   "capability_academics_program_set_subject_color_title": "Set a subject color",
   "capability_academics_program_update_title": "Update a program",
   "capability_academics_term_get_weeks_title": "Read term weeks",
+  "capability_academics_term_check_title": "Check a term for clashes",
   "capability_academics_term_create_title": "Create a term",
   "capability_academics_term_delete_title": "Delete a term",
   "capability_academics_term_preview_delete_title": "Check what deleting a term removes",

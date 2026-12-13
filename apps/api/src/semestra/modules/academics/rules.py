@@ -69,6 +69,34 @@ def term_sort_key(term: Any) -> tuple[date, date, str]:
     return (term.start_date, term.end_date, term.id)
 
 
+def term_clashes(
+    others: Sequence[Any],
+    *,
+    name: str,
+    start: date,
+    end: date,
+    exclude_id: str | None = None,
+) -> list[dict[str, Any]]:
+    """How a term with this name and dates meets the Program's other terms (any term-like rows):
+    `overlap` for a term whose days intersect [start, end] (both ends included; `days` counts the
+    shared calendar days) and `same_name` for one with the same name, ignoring case and
+    surrounding spaces. Only a warning for the user: both are allowed. Ordered by the other
+    term's dates, an overlap before a same-name entry of the same term."""
+    wanted = _SPACES.sub(" ", name.strip()).casefold()
+    found: list[dict[str, Any]] = []
+    for term in sorted(others, key=term_sort_key):
+        if term.id == exclude_id:
+            continue
+        days = (min(end, term.end_date) - max(start, term.start_date)).days + 1
+        if days > 0:
+            found.append(
+                {"kind": "overlap", "term_id": term.id, "term_name": term.name, "days": days}
+            )
+        if _SPACES.sub(" ", term.name.strip()).casefold() == wanted:
+            found.append({"kind": "same_name", "term_id": term.id, "term_name": term.name})
+    return found
+
+
 # A UofT-style full-year course code: MAT137Y1, CSC148Y5S (M02 §2). Published to the web app as
 # `YearLongCourseCode`, so a course typed by hand follows the same rule.
 YEAR_LONG_CODE = r"^[A-Z]{2,4}\d{3,4}Y\d?[A-Z]?$"

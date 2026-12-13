@@ -1544,6 +1544,7 @@
   "capability_academics_program_set_subject_color_title": "设置学科颜色",
   "capability_academics_program_update_title": "修改 Program",
   "capability_academics_term_get_weeks_title": "读取学期周次",
+  "capability_academics_term_check_title": "检查学期是否冲突",
   "capability_academics_term_create_title": "创建学期",
   "capability_academics_term_delete_title": "删除学期",
   "capability_academics_term_preview_delete_title": "查看删除学期的影响",

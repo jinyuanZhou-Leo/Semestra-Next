@@ -30,6 +30,8 @@ from semestra.modules.academics.schemas import (
     ProgramUpdateInput,
     SubjectColorInput,
     Term,
+    TermCheckInput,
+    TermCheckResult,
     TermCreateInput,
     TermCreateResult,
     TermDeletePreview,
@@ -209,15 +211,38 @@ def term_calendar_info(ctx: SyncCtx, inp: TermRef) -> CalendarInfo:
 
 
 @capability(
+    name="academics.term.check",
+    summary="Check a term's name and dates against the Program's other terms.",
+    description="""Use before saving a new or changed term to see whether its dates overlap
+another term (`overlap`, with the shared `days`) or its name is already used (`same_name`). Pass `term_id` when editing so the term is not compared with itself. A clash is a
+warning only: tell the user, and save anyway if they still want it.""",
+    effect="read",
+    http=Http("POST", "/programs/{program_id}/terms:check"),
+    tags=TAGS,
+)
+def term_check(ctx: SyncCtx, inp: TermCheckInput) -> TermCheckResult:
+    return service.check_term(
+        ctx,
+        inp.program_id,
+        name=inp.name,
+        start=inp.start_date,
+        end=inp.end_date,
+        exclude_id=inp.term_id,
+    )
+
+
+@capability(
     name="academics.term.create",
     summary="Create a term, optionally with its courses, in one step.",
     description="""Use when the user starts a new semester. Check academics.term.list first so the
 term does not exist already. `courses` creates courses in the new term; `continue_course_ids`
 adds the new term to year-long courses still waiting for a term (`planned_terms` above their
-number of terms).""",
+number of terms). Overlapping dates or a repeated name are allowed; academics.term.check shows
+them first.""",
     effect="write",
     http=Http("POST", "/programs/{program_id}/terms"),
     tags=TAGS,
+    preview=service.preview_term_create,
     agent_output_fields=(
         "term.id",
         "term.name",
@@ -240,6 +265,7 @@ stay.""",
     effect="write",
     http=Http("PATCH", "/terms/{term_id}"),
     tags=TAGS,
+    preview=service.preview_term_update,
     agent_output_fields=("id", "name", CHANGED),
 )
 def term_update(ctx: SyncCtx, inp: TermUpdateInput) -> Term:
