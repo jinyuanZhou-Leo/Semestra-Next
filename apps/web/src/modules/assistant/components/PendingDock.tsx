@@ -250,9 +250,10 @@ function QuestionPanel({
             }
             onClick={() => answer(option.label)}
           >
-            <Kbd className="mt-0.5">{index + 1}</Kbd>
+            <Kbd>{index + 1}</Kbd>
             <ItemContent className="gap-0.5">
-              <ItemTitle>
+              {/* As tall as the number, so both centre on the same line. */}
+              <ItemTitle className="min-h-5.5">
                 {option.label}
                 {index === recommended ? (
                   <span className="text-xs font-normal text-primary">
