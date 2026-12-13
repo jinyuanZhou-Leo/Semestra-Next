@@ -91,7 +91,7 @@ const SORT_NAMES: Record<SortKey, () => string> = {
  * Tasks of a term, a course or the whole Program (M05 §5.1, §5.2): the tasks of one list, with
  * a new task added from the button by the title or the empty row at the end. The lists are in a column on the left, or, where the page has no room for it, in a
  * menu on the title. Titles are edited in place; "Edit details" in a row's ⋯ menu
- * (or Enter on the selected row) opens the side panel. The course page is the same list fixed to
+ * (or Enter on the selected row) opens the details dialog. The course page is the same list fixed to
  * the course, with the smart lists as a segmented control.
  */
 export default function TasksPage({ scope }: PageProps) {
@@ -148,7 +148,10 @@ export default function TasksPage({ scope }: PageProps) {
   const today = useProgramToday(programId)
   const listRef = useRef<HTMLElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [detailId, setDetailId] = useState<string | null>(null)
+  // The task whose details dialog is open; it stays after closing until the dialog has faded out.
+  const details = useDialogTarget<string>()
+  const detailId = details.open ? details.target : null
+  const setDetailId = (id: string | null) => (id ? details.show(id) : details.close())
   // The one row open for editing in place.
   const [editing, setEditing] = useState<{ id: string; focus: EditFocus } | null>(null)
   // Set while the new row at the end of the list is open; a new value starts a fresh task.
@@ -191,9 +194,16 @@ export default function TasksPage({ scope }: PageProps) {
     ...tasksItemGetOptions({ path: { task_id: linkedSeen ?? '' } }),
     enabled: linkedSeen !== null && detailId === linkedSeen,
   })
-  const detail =
-    items.find((t) => t.id === detailId) ??
-    (linked.data && linked.data.id === detailId ? linked.data : null)
+  const found = details.target
+    ? (items.find((t) => t.id === details.target) ??
+      (linked.data && linked.data.id === details.target ? linked.data : null))
+    : null
+  // The last copy of it, so the dialog keeps its content while it fades out after a delete.
+  const [shownDetail, setShownDetail] = useState<Task | null>(null)
+  if (found && found !== shownDetail) setShownDetail(found)
+  const detail = found ?? (shownDetail?.id === details.target ? shownDetail : null)
+  // Gone while open (deleted or moved away elsewhere): the dialog closes.
+  if (details.open && !found && shownDetail?.id === details.target) details.close()
   const sortableRows =
     viewPref.sort === 'manual' && (selection.kind === 'list' || selection.kind === 'inbox')
   const listChoices =
@@ -221,7 +231,7 @@ export default function TasksPage({ scope }: PageProps) {
     setNewKey(newCount.current)
   }
   const editDetails = (id: string) => {
-    // The side panel takes over: the open row closes (saving what was typed) first.
+    // The details dialog takes over: the open row closes (saving what was typed) first.
     stopEditing(id)
     setSelectedId(id)
     setDetailId(id)
@@ -568,7 +578,9 @@ export default function TasksPage({ scope }: PageProps) {
           lists={listChoices}
           courses={courses}
           actions={actions}
-          onClose={() => setDetailId(null)}
+          open={details.open}
+          onOpenChange={(next) => !next && details.close()}
+          onOpenChangeComplete={details.props.onOpenChangeComplete}
         />
       ) : null}
       <ConfirmDialog

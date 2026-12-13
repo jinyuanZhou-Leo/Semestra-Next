@@ -301,12 +301,14 @@ export function EndRepeatPicker({
   dueDate,
   labelId,
   className,
+  disabled,
   onChange,
 }: {
   until: string | null
   dueDate: string
   labelId?: string
   className?: string
+  disabled?: boolean
   onChange: (until: string | null) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -318,6 +320,7 @@ export function EndRepeatPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-labelledby={labelId}
+        disabled={disabled}
         render={<Button type="button" variant="outline" size="sm" className={className} />}
       >
         <CalendarDays aria-hidden />

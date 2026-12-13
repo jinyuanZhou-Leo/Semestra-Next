@@ -278,8 +278,8 @@ test('a due date moved to another term in the details says where the task went',
   const { router } = renderFallPage()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
-  await userEvent.click(within(sheet).getByRole('button', { name: /Dec 15/ }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Due date' }))
   await pickDay(/January 10/, { nextMonth: true })
   leftFor = WINTER
   await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
@@ -350,7 +350,7 @@ test("in a term's own list the page sends the list, and only the server's answer
   // Taken out of the list: now only winter shows it.
   await userEvent.click(screen.getByRole('button', { name: 'More actions for Spring essay' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   await userEvent.click(within(sheet).getByRole('combobox', { name: 'List' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Unsorted' }))
   leftFor = WINTER
@@ -431,7 +431,7 @@ test("a to-do's details say how its assignment stands, from what the sync kept",
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   // Handed in on paper: never "not submitted".
   expect(await within(sheet).findByText('No online submission')).toBeInTheDocument()
 })
@@ -906,7 +906,7 @@ test('folded completed tasks are only counted, and long lists load more on deman
   expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull()
 })
 
-test('clicking a title edits it in place without opening the side panel', async () => {
+test('clicking a title edits it in place without opening the details dialog', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'Edit title: Lab report' }))
   const input = screen.getByRole('textbox', { name: 'Title' })
@@ -914,7 +914,7 @@ test('clicking a title edits it in place without opening the side panel', async 
   await userEvent.type(input, 'Lab report v2{Enter}')
   await waitFor(() => expect(log.updates).toHaveLength(1))
   expect(log.updates[0]).toEqual({ id: 't2', body: { title: 'Lab report v2' } })
-  expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull()
 })
 
 test('an open row shows notes and chips; opening another row saves it first', async () => {
@@ -1056,16 +1056,50 @@ test('with smart parsing off the title is saved as typed', async () => {
   expect(log.creates[0]).toEqual({ title: 'Fri lab report !!!' })
 })
 
-test('"Edit details" opens the side panel, and saving closes it', async () => {
+test('"Edit details" opens the details dialog, and saving closes it', async () => {
   renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
   await userEvent.click(within(sheet).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(log.updates).toHaveLength(1))
   expect(log.updates[0]).toEqual({ id: 't2', body: { priority: 'high' } })
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+})
+
+test('closing the details dialog with unsaved changes asks before dropping them', async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  const ask = await screen.findByRole('alertdialog', { name: 'Discard changes to this to-do?' })
+  // Keeping on editing leaves the change in place.
+  await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
+  expect(within(sheet).getByRole('button', { name: 'High' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  )
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(
+    within(
+      await screen.findByRole('alertdialog', { name: 'Discard changes to this to-do?' }),
+    ).getByRole('button', { name: 'Discard' }),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  expect(log.updates).toHaveLength(0)
+})
+
+test('without unsaved changes the details dialog closes right away', async () => {
+  renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
 })
 
 test("an assessment's task keeps its title, date and course, and shows its gradebook row", async () => {
@@ -1102,7 +1136,7 @@ test("an assessment's task keeps its title, date and course, and shows its grade
     screen.getByRole('button', { name: 'More actions for APS105H1 · Final exam' }),
   )
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   // Title, due date and course follow the assessment: plain text, not fields.
   expect(within(sheet).queryByRole('textbox', { name: 'Title' })).toBeNull()
   expect(
@@ -1125,7 +1159,7 @@ test('Enter opens the selected task, but a focused button keeps Enter for itself
   screen.getByRole('button', { name: 'More actions for Read chapter 3' }).focus()
   await userEvent.keyboard('{Enter}')
   expect(await screen.findByRole('menuitem', { name: 'Edit details' })).toBeTruthy()
-  expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull()
+  expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull()
   await userEvent.keyboard('{Escape}')
   // The menu gives focus back to its button when it has closed: blur only after that.
   const trigger = screen.getByRole('button', { name: 'More actions for Read chapter 3' })
@@ -1133,7 +1167,7 @@ test('Enter opens the selected task, but a focused button keeps Enter for itself
   // Nothing focused: Enter opens the selected task.
   trigger.blur()
   await userEvent.keyboard('{Enter}')
-  expect(await screen.findByRole('dialog', { name: 'Details' })).toBeTruthy()
+  expect(await screen.findByRole('dialog', { name: 'To-do details' })).toBeTruthy()
 })
 
 test('a dated task repeats from its chip, and its row is marked', async () => {
@@ -1323,7 +1357,7 @@ test('the details set and clear when a repeat ends', async () => {
     await screen.findByRole('button', { name: 'More actions for Weekly reading' }),
   )
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   const end = within(sheet).getByRole('button', { name: 'End repeat' })
   expect(end.textContent).toMatch(/Never/)
   await userEvent.click(end)
@@ -1334,11 +1368,11 @@ test('the details set and clear when a repeat ends', async () => {
     id: 't1',
     body: { repeat: { frequency: 'weekly', interval: 1, weekdays: [], until: '2026-01-30' } },
   })
-  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Details' })).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
 
   await userEvent.click(screen.getByRole('button', { name: 'More actions for Weekly reading' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
-  const again = await screen.findByRole('dialog', { name: 'Details' })
+  const again = await screen.findByRole('dialog', { name: 'To-do details' })
   await userEvent.click(within(again).getByRole('button', { name: 'End repeat' }))
   const popover = document.querySelector<HTMLElement>('[data-slot="popover-content"]')!
   await userEvent.click(await within(popover).findByRole('button', { name: 'Never' }))
@@ -1456,7 +1490,7 @@ test('a link to a task opens its details, also when the list on screen does not 
     undefined,
     { path: '/', at: '/?task=t9' },
   )
-  const sheet = await screen.findByRole('dialog', { name: 'Details' })
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
   expect(within(sheet).getByDisplayValue('Old lab')).toBeInTheDocument()
   // The link is not repeated by a reload or by going back.
   await waitFor(() => expect(router.state.location.search).toEqual({}))
