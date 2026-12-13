@@ -36,11 +36,12 @@ This repository is a ground-up rewrite of the original [Semestra](https://github
   <img alt="Terms and courses page: the current term's courses with credits and current marks" src="docs/assets/screenshots/academics-light.webp" />
 </picture>
 
-- **A gradebook for every course** with weighted categories, dropped assessments, scores as points or percentages, and a live current mark.
+- **A gradebook for every course** with weighted categories, dropped assessments, scores as points or percentages, and a live current mark. If you already know a course's grade, enter it as the final grade.
 - **Forecasts and plan mode.** Set a target and see the average you need on what's left, or try "what if" scores without touching your real marks.
 - **Term and cumulative GPA** with built-in scales (UofT 4.0 by default, plus US 4.33, standard 4.0, Australian 7 and Korean 4.5) or your own conversion table.
-- **Full-year courses** that span several terms and still carry one final grade.
-- **An academic summary** for the whole program, with cumulative GPA and charts of GPA and credits by term.
+- **Pass/fail courses** keep assessments too, and the forecast tells you whether you're on track to pass.
+- **Full-year courses** that can belong to any terms in the program and still carry one final grade.
+- **An academic summary** for the whole program, with cumulative GPA and charts of GPA and credits by term. Hide your grades whenever you'd rather not have them on screen.
 
 ### Schedule and calendar
 
@@ -49,10 +50,11 @@ This repository is a ground-up rewrite of the original [Semestra](https://github
   <img alt="Week view of a term calendar with lectures, tutorials, practicals, deadlines and events" src="docs/assets/screenshots/schedule-light.webp" />
 </picture>
 
-- **Weekly class meetings by section** (lecture, tutorial, practical) with rooms, week ranges and one-off cancellations.
-- **One calendar for everything:** classes, assessment deadlines, task due dates, events and your LMS calendar, in week, month, list or timetable view.
+- **Weekly class meetings by section** (lecture, tutorial, practical, office hours) with rooms, week ranges and one-off cancellations.
+- **One calendar for everything:** classes, assessment deadlines, task due dates, events and your LMS calendar, in week, month, list or timetable view. Filter by course or class type, and drag to reschedule.
 - **Conflict warnings** when two meetings overlap.
-- **Export and subscribe.** Save the calendar as an image, a PDF or an `.ics` file, or add one subscription link per program to Google Calendar or your phone. The link can be reset or turned off at any time.
+- **Export and subscribe.** Save the calendar as an image, a PDF or an `.ics` file, or add one subscription link per program to Google Calendar, Apple Calendar or Outlook. The link can be reset or turned off at any time.
+- **Your week starts when you say**, and week numbers follow it everywhere: in the app, in subscribed calendars and in reminders.
 
 ### Today and tasks
 
@@ -67,15 +69,25 @@ This repository is a ground-up rewrite of the original [Semestra](https://github
 </picture>
 
 - **A Today page** with your next class, what's due in the next 7 days and today's tasks. Choose the page Semestra opens on in **Settings → Preferences → Start page**.
-- **Tasks with lists, smart lists and quick add.** Type `Fri lab report !!!` and the date and priority fill themselves in. Tasks can belong to a course, and assessments can create matching tasks when you turn that on.
+- **Tasks with lists, smart lists and quick add.** Type `Fri lab report !!!` and the date and priority fill themselves in. Tasks can repeat, have a location and belong to a course, and their term follows from the course and the due date.
+- **Paste to import.** Paste an announcement or an email into a new task, review the deadlines and events found in it, and they become tasks.
+- **Tasks that check themselves off.** Every assessment gets a matching task, done once you enter a score or submit on your LMS.
+- **Apple Reminders.** On a self-hosted server, tasks sync with Reminders on iPhone, iPad and Mac, both ways.
 - **Pages you arrange yourself.** Every program, term and course page is a board of cards you can reorder, resize and extend with plugins.
-- **On your phone**, Semestra opens a smaller app with Today, Tasks and Sem, and can be added to the home screen.
+- **On your phone**, Semestra opens a smaller app with Today, Tasks, Courses and Sem, and can be added to the home screen.
+
+### Notifications
+
+- **Class, deadline and exam reminders**, as early as you like, plus an optional morning summary of your day.
+- **LMS updates:** new grades, changed assignments and announcements as they happen.
+- **Quiet hours** stay quiet. Notifications reach your computer and phone; on iPhone, add Semestra to the home screen first.
 
 ### Course files
 
-- **Upload slides, notes and readings to each course**, preview PDFs in the app, and search inside them by keyword or, with an embedding model, by meaning.
-- **Scanned pages are read with OCR**, through your AI provider or, on a self-hosted server, a local OCR model.
-- **Sem cites your files.** Answers that use a document link to the exact pages.
+- **Upload slides, notes and readings to each course** and sort them into folders. Previews let you find text in a file and come with page thumbnails and bookmarks.
+- **Search inside your files** by keyword or, with an embedding model, by meaning, in the current folder, the whole course or the whole term.
+- **Scanned pages and handwritten notes are read too**, through your AI provider or, on a self-hosted server, a local OCR model.
+- **Ask Sem while you read.** Ask about a file right next to its preview. Sem's answers cite your files and link to the exact pages.
 
 ### Sem, the AI assistant
 
@@ -84,22 +96,33 @@ This repository is a ground-up rewrite of the original [Semestra](https://github
   <img alt="Sem explaining how a student is doing in a course and what they need on the midterm" src="docs/assets/screenshots/assistant-light.webp" />
 </picture>
 
-- **Ask about anything in your account**, like "what do I need on the midterm?" or "move my ECE243 lab to Friday". Sem uses the same capabilities as the app and by default shows a confirmation card before it changes your data.
-- **Bring your own key** for Anthropic, OpenAI, Google Gemini, Ollama, or any OpenAI- or Anthropic-compatible endpoint. Usage and cost are tracked per model.
+- **Ask about anything in your account**, like "what do I need on the midterm?" or "move my ECE243 lab to Friday". Sem uses the same capabilities as the app, by default asks before it changes your data and lists what it changed. Long jobs, like setting up a whole term, get done in one go.
+- **Routines.** Have Sem run your instructions on a schedule or when something new happens in a course, like tidying up your tasks every week. Each routine has its own permissions, and Sem only notifies you when something needs you.
+- **Bring your own key** for Anthropic, OpenAI, Google Gemini, Ollama, or any OpenAI- or Anthropic-compatible endpoint. Pick a model for each conversation, track usage and cost per model, and set a monthly spending limit.
 - **Smart import.** Drop in a syllabus, a timetable or an ICS file, then review the extracted courses, meetings and assessments before anything is saved.
 - **Memory, skills and temporary chats.** Long conversations are compacted automatically, and the context ring shows how much room is left.
-- **Permissions per feature** decide what Sem may do on its own and what needs your confirmation, and MCP clients can only delete data once you allow it. An **MCP server** at `/mcp` lets external clients use the same tools with an API token.
+- **Permissions per feature** decide what Sem may do on its own and what needs your confirmation.
+- **Bring your own AI over MCP.** ChatGPT and Claude connect by signing in; Cursor and other clients use an API token. They get the same tools and skills as Sem, and can only delete data once you allow it.
 
-### Plugins and integrations
+### Deep Canvas integration
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/plugins-dark.webp" />
   <img alt="Plugin catalog in settings: habit streak, Pomodoro, sticky note, counter, world clock and Canvas tab" src="docs/assets/screenshots/plugins-light.webp" />
 </picture>
 
-- **Canvas LMS:** link a Canvas course to import its assignments, overlay its calendar, and browse announcements, grades, modules, pages and quizzes in a Canvas tab.
+- **Link once, sync in the background.** Link every course at once in program settings. Assignments, quizzes, announcements, grades and calendar events keep up on their own, and Semestra only asks you about conflicts and new assignments.
+- **A gradebook that's ready to go.** Assignment groups become grade categories, scores included. Open any assignment to see its instructions, your submission and your instructor's feedback, even when Canvas is unreachable.
+- **Course materials in your files.** Slides and handouts on Canvas sync into the course's files in their original folders, searchable and ready for Sem.
+- **Announcements you won't miss.** Flag and search announcements, or turn one into a task. Announcements that move a deadline or an exam are listed for you to review and apply.
+- **A Canvas tab** for announcements, assignments and grades, modules, pages and quizzes, with shortcut cards on your overview.
+
+### Make it yours
+
 - **First-party plugins**, installed per account: habit streak, Pomodoro timer, sticky notes, counter and world clock. See the [plugin authoring guide](apps/docs/content/docs/plugins.mdx).
-- **Settings that inherit** from account to program, term and course, with search across every setting; light and dark themes with an accent color; full English and Simplified Chinese.
+- **A command palette.** Press Ctrl K to search pages, courses, commands, tasks, assessments and files.
+- **Settings that inherit** from account to program, term and course, all in one sidebar with search across every setting; light and dark themes with an accent color; full English and Simplified Chinese; and a small surprise on holidays.
+- **Passkeys.** Sign in with your fingerprint or face instead of a password.
 - **Your data stays yours:** export everything to one archive, import it into another instance, or delete your account.
 
 ## Tech stack
@@ -170,7 +193,7 @@ packages/
   api-client/          TypeScript client generated from OpenAPI (don't edit src/generated)
 deploy/                Dockerfile, self-host compose and Caddyfile
 docs/
-  specs/               One design spec per module, M00 to M17
+  specs/               One design spec per module, M00 to M18
 ```
 
 Most features are a module on both sides: `academics`, `grading`, `schedule`, `tasks`, `files`, `imports`, `lms`, `ai`, `plugins`, `settings`, `portability` and more (the assistant is `agent` in the API and `assistant` in the web app). A backend module declares **capabilities**, and by default each one becomes a REST route, an assistant tool and an MCP tool from a single definition. A frontend module registers its pages, cards and settings with `defineModule`.
