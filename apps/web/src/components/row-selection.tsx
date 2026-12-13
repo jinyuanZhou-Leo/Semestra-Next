@@ -79,8 +79,8 @@ export function SelectCheckbox({
 }
 
 /** The header's checkbox: every row on screen. */
-export function SelectAllCheckbox({ label, className }: { label: string; className?: string }) {
+export function SelectAllCheckbox({ label }: { label: string }) {
   const selection = use(RowSelectionContext)
   if (!selection) throw new Error('SelectAllCheckbox renders inside RowSelectionContext')
-  return <SelectCheckbox ids={selection.shown} label={label} className={className} />
+  return <SelectCheckbox ids={selection.shown} label={label} />
 }

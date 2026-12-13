@@ -272,7 +272,10 @@ function TermList({
         </Select>
         <NewTermButton programId={programId} />
       </div>
-      <nav aria-label={m.academics_terms()} className="hidden flex-col gap-4 @page-lg/main:flex">
+      <nav
+        aria-label={m.academics_terms()}
+        className="-mx-3 hidden flex-col gap-4 @page-lg/main:flex"
+      >
         <ItemGroup className="gap-1">
           <ListRow
             title={m.terms_courses_all_courses()}

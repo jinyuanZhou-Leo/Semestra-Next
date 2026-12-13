@@ -120,16 +120,8 @@ function useTableState(): TableState {
   return state
 }
 
-/**
- * Checking rows is occasional, so the boxes stay out of sight until the pointer is on a row, one
- * of them has focus, or something is checked; touch screens, which cannot hover, always show
- * them. The column keeps its width, so nothing moves when they appear.
- */
-const REVEAL =
-  'opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-checked:opacity-100 data-indeterminate:opacity-100 group-data-[selecting=true]/courses:opacity-100 pointer-coarse:opacity-100'
-
 function SelectAllHeader() {
-  return <SelectAllCheckbox label={m.academics_select_all()} className={REVEAL} />
+  return <SelectAllCheckbox label={m.academics_select_all()} />
 }
 
 function SelectCell({ row }: CellProps) {
@@ -137,7 +129,6 @@ function SelectCell({ row }: CellProps) {
     <SelectCheckbox
       ids={[row.original.id]}
       label={m.academics_select_course({ name: row.original.code || row.original.title })}
-      className={REVEAL}
     />
   )
 }
@@ -264,7 +255,7 @@ const CourseRow = memo(function CourseRow({
         if (target.closest('button,a,input,[role=checkbox]')) return
         openCourse(row.original)
       }}
-      className="group/row cursor-pointer"
+      className="cursor-pointer"
     >
       {row.getAllCells().map((cell) => (
         // The row's click is a mouse shortcut; the title link is the accessible way in.
@@ -589,14 +580,11 @@ export function CoursesTable({
           the columns do not fit, the actions column stays at the right edge so a row still visibly
           ends at the border instead of being cut off mid-cell.
         */}
-          <div
-            data-selecting={selectedVisible.length > 0}
-            className="group/courses overflow-hidden rounded-2xl border border-border"
-          >
+          <div className="overflow-hidden rounded-2xl border border-border">
             <Table>
               <TableHeader className="bg-muted/50">
                 {table.getHeaderGroups().map((group) => (
-                  <TableRow key={group.id} className="group/row hover:bg-transparent">
+                  <TableRow key={group.id} className="hover:bg-transparent">
                     {group.headers.map((h) => (
                       <SortableHead
                         key={h.id}
