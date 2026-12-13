@@ -860,7 +860,7 @@
   "grading_charts_empty": "Charts appear once a term has grades.",
   "grading_chart_gpa_label": "GPA and cumulative GPA by term",
   "grading_chart_credits_label": "Credits counted per term",
-  "grading_filter_gpa_max": "Max ({value})",
+  "grading_filter_gpa_max": "Max {value}",
   "grading_filter_gpa_at_least": "{value} or above",
   "grading_grade_current_hint": "Current grade; the course isn't finished yet",
   "grading_setup_label": "Grade scale",

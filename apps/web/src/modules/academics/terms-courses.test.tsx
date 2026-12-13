@@ -1,7 +1,7 @@
 import type { Course } from '@semestra/api-client'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Percent } from 'lucide-react'
 import { http, HttpResponse } from 'msw'
@@ -91,18 +91,24 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 150)
 const search = (router: ReturnType<typeof mount>) =>
   router.state.location.search as Record<string, string>
 
-test('the old All courses address opens the courses tab', async () => {
+/** The page's list: "All courses" and the terms, grouped by date. */
+const termList = () => screen.findByRole('navigation', { name: 'Terms' })
+
+test('the old All courses address opens All courses', async () => {
   const router = mount('/p/p1/courses')
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/academics'))
   expect(search(router)).toEqual({ tab: 'courses' })
   expect(await screen.findByRole('link', { name: 'Computer Fundamentals' })).toBeInTheDocument()
-  expect(screen.getByRole('tab', { name: 'Courses', selected: true })).toBeInTheDocument()
+  expect(within(await termList()).getByRole('button', { name: 'All courses' })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
 })
 
 test('the terms tab selects the current term and shows its courses', async () => {
   mount('/p/p1/academics')
-  const list = await screen.findByRole('list', { name: 'Terms' })
-  const items = within(list).getAllByRole('button')
+  const list = await termList()
+  const items = within(list).getAllByRole('button', { name: /Fall 2025|Winter 2026/ })
   // Newest first, the current one marked and selected.
   expect(
     items.map((item) => within(item).getAllByText(/Fall 2025|Winter 2026/)[0]?.textContent),
@@ -114,39 +120,45 @@ test('the terms tab selects the current term and shows its courses', async () =>
   expect(screen.queryByRole('columnheader', { name: 'Terms' })).not.toBeInTheDocument()
 })
 
-test('picking a term selects it and carries over to the courses tab as its filter', async () => {
+test('the list picks a term or all courses; the table has no term filter of its own', async () => {
   const router = mount('/p/p1/academics')
-  const list = await screen.findByRole('list', { name: 'Terms' })
+  const list = await termList()
   await userEvent.click(within(list).getByRole('button', { name: /Fall 2025/ }))
   await waitFor(() => expect(search(router).term).toBe('t1'))
   // Only the year-long course runs in Fall 2025.
   expect(await screen.findByRole('link', { name: 'Year-long design' })).toBeInTheDocument()
   expect(screen.queryByRole('link', { name: 'Linear Algebra' })).not.toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('tab', { name: 'Courses' }))
-  await waitFor(() => expect(search(router).tab).toBe('courses'))
-  expect(search(router).term).toBe('t1')
-  expect(await screen.findByRole('combobox', { name: 'Term' })).toHaveTextContent('Fall 2025')
-  expect(screen.queryByRole('link', { name: 'Linear Algebra' })).not.toBeInTheDocument()
+  await userEvent.click(within(list).getByRole('button', { name: 'All courses' }))
+  await waitFor(() => expect(search(router)).toEqual({ tab: 'courses' }))
+  expect(await screen.findByRole('link', { name: 'Linear Algebra' })).toBeInTheDocument()
+  expect(screen.getByRole('columnheader', { name: 'Terms' })).toBeInTheDocument()
+  expect(screen.queryByRole('combobox', { name: 'Term' })).not.toBeInTheDocument()
+
+  await userEvent.click(within(list).getByRole('button', { name: /Fall 2025/ }))
+  await waitFor(() => expect(search(router)).toEqual({ tab: 'terms', term: 't1' }))
 })
 
 test('a term can be made the current one, and follows the calendar again', async () => {
   mount('/p/p1/academics?term=t1')
   expect(await screen.findByRole('heading', { name: 'Fall 2025' })).toBeInTheDocument()
   const pane = screen.getByRole('region', { name: 'Fall 2025' })
+  // "Now" marks the current term in the list only, not again in the title.
+  const fall = within(await termList()).getByRole('button', { name: /Fall 2025/ })
   const more = within(pane).getByRole('button', { name: 'More actions' })
   await userEvent.click(more)
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Set as current term' }))
-  expect(await within(pane).findByText('Now')).toBeInTheDocument()
+  expect(await within(fall).findByText('Now')).toBeInTheDocument()
+  expect(within(pane).queryByText('Now')).not.toBeInTheDocument()
   await userEvent.click(more)
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Follow the calendar' }))
-  await waitFor(() => expect(within(pane).queryByText('Now')).not.toBeInTheDocument())
+  await waitFor(() => expect(within(fall).queryByText('Now')).not.toBeInTheDocument())
 })
 
 test('the term list only selects: its operations live in the title menu, once', async () => {
   mount('/p/p1/academics?term=t1')
   await screen.findByRole('heading', { name: 'Fall 2025' })
-  const list = screen.getByRole('list', { name: 'Terms' })
+  const list = await termList()
   expect(within(list).queryAllByRole('button', { name: /current term|Pin|Unpin/ })).toHaveLength(0)
   await userEvent.click(screen.getByRole('button', { name: 'More actions' }))
   for (const name of ['Pin to sidebar', 'Term settings', 'Delete term']) {
@@ -163,7 +175,7 @@ test('selecting rows puts the batch actions in place of the search and filters',
   const toolbar = screen.getByRole('toolbar', { hidden: true })
   // Both live in one grid cell, so the row keeps its height and the table never moves.
   expect(filters.parentElement).toBe(toolbar.parentElement)
-  expect(within(filters).getByRole('combobox', { name: 'Term' })).toBeInTheDocument()
+  expect(within(filters).getByRole('combobox', { name: 'Subject' })).toBeInTheDocument()
   expect(toolbar).toHaveAttribute('inert')
 
   await userEvent.click(screen.getByRole('checkbox', { name: 'Select APS105H1' }))
@@ -278,18 +290,52 @@ test('a single course is deleted from its row menu after a confirmation', async 
   await waitFor(() => expect(deleted).toEqual(['c1']))
 })
 
-test('each tab has exactly one Add course control, and the header button follows the tab', async () => {
-  mount('/p/p1/academics?tab=courses')
-  await screen.findByRole('searchbox', { name: 'Search courses' })
-  expect(screen.getAllByRole('button', { name: 'Add course' })).toHaveLength(1)
-  expect(screen.queryByText('New term')).not.toBeInTheDocument()
+test('the page has one Add course button, and New term sits with the term list', async () => {
+  for (const path of ['/p/p1/academics?tab=courses', '/p/p1/academics?term=t1']) {
+    mount(path)
+    const list = await termList()
+    expect(screen.getAllByRole('button', { name: 'Add course' })).toHaveLength(1)
+    expect(within(list).getByLabelText('New term')).toHaveAttribute('href', '/p/p1/terms/new')
+    cleanup()
+  }
 })
 
-test("the terms tab has New term in the header and Add course under the term's table", async () => {
-  mount('/p/p1/academics?term=t1')
-  await screen.findByRole('heading', { name: 'Fall 2025' })
-  expect(await screen.findByText('New term')).toBeInTheDocument()
-  expect(screen.getAllByRole('button', { name: 'Add course' })).toHaveLength(1)
+test('a column with no value in the term is left out there, and kept in All courses', async () => {
+  const points = defineModule({
+    id: 'fake-points',
+    kind: 'core',
+    name: () => 'Fake points',
+    description: () => '',
+    icon: Percent,
+    extensions: {
+      [COURSE_COLUMNS]: [
+        {
+          id: 'fake.points',
+          header: () => 'Points',
+          numeric: true,
+          hideWhenEmpty: true,
+          cell: (c: Course) => (c.id === 'c3' ? '4.00' : '—'),
+          sortValue: (c: Course) => (c.id === 'c3' ? 4 : null),
+        },
+      ] satisfies CourseColumn[],
+    },
+  })
+  // Fall 2025 has the year-long course, the only one with a value.
+  mount('/p/p1/academics?term=t1', [points])
+  await screen.findByRole('link', { name: 'Year-long design' })
+  expect(screen.getByRole('columnheader', { name: 'Points' })).toBeInTheDocument()
+  cleanup()
+
+  // Without the year-long course, no course in Winter 2026 has a value.
+  world.courses = world.courses.filter((c) => c.id !== 'c3')
+  mount('/p/p1/academics?term=t2', [points])
+  await screen.findByRole('link', { name: 'Linear Algebra' })
+  expect(screen.queryByRole('columnheader', { name: 'Points' })).not.toBeInTheDocument()
+  cleanup()
+
+  mount('/p/p1/academics?tab=courses', [points])
+  await screen.findByRole('link', { name: 'Linear Algebra' })
+  expect(screen.getByRole('columnheader', { name: 'Points' })).toBeInTheDocument()
 })
 
 test("the route's prefetch starts the grade column, which the table then reads from the cache", async () => {
