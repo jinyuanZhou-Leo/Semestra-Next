@@ -170,7 +170,9 @@ export function ForecastCard({
       </div>
       <ConcealedChart className="mt-3">
         <Track
-          earned={s.locked_contribution ?? 0}
+          // Earned is what the real scores already give: the plan treats its assumptions as
+          // marks, so its own figure would count them as earned and leave nothing expected.
+          earned={real.locked_contribution ?? 0}
           predicted={value}
           target={target}
           targetLabel={targetLabel}
