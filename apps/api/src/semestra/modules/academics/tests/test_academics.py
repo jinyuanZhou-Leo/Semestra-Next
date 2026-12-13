@@ -657,7 +657,7 @@ async def test_term_cards_show_clashes(api: Api, app: FastAPI):
     fall = await api.term(pid, "Fall 2026", "2026-09-08", "2026-12-20")
     winter = await api.term(pid, "Winter 2027", "2027-01-06", "2027-04-30")
     me = await api.call("GET", "/account/me")
-    overlap = {"kind": "overlap", "term_id": fall["id"], "term_name": "Fall 2026", "days": 6}
+    overlap = {"name": "Fall 2026", "overlap_days": 6}
 
     async def card(name: str, args: dict[str, Any]) -> dict[str, Any]:
         async with system_ctx(app.state, me["id"]) as ctx:
@@ -673,16 +673,32 @@ async def test_term_cards_show_clashes(api: Api, app: FastAPI):
             "end_date": "2027-01-01",
         },
     )
-    assert [c["field"] for c in created["changes"]] == ["name", "start_date", "end_date", "clashes"]
-    assert created["changes"][-1] == {"field": "clashes", "after": [overlap]}
+    assert [c["field"] for c in created["changes"]] == [
+        "name",
+        "start_date",
+        "end_date",
+        "overlapping_terms",
+    ]
+    assert created["changes"][-1] == {"field": "overlapping_terms", "after": [overlap]}
+    renamed = await card(
+        "academics.term.create",
+        {
+            "program_id": pid,
+            "name": "fall 2026",
+            "start_date": "2027-05-01",
+            "end_date": "2027-08-01",
+        },
+    )
+    assert renamed["changes"][-1] == {"field": "same_name_terms", "after": ["Fall 2026"]}
 
     # Moving the end date only: the merged values are compared, the term itself is skipped.
     moved = await card(
         "academics.term.update", {"term_id": winter["id"], "start_date": "2026-12-15"}
     )
-    clashes = moved["changes"][-1]
-    assert clashes["field"] == "clashes"
-    assert [c["term_id"] for c in clashes["after"]] == [fall["id"]]
+    assert moved["changes"][-1] == {
+        "field": "overlapping_terms",
+        "after": [{"name": "Fall 2026", "overlap_days": 6}],
+    }
     assert moved["changes"][0] == {
         "field": "start_date",
         "before": "2027-01-06",
@@ -692,4 +708,4 @@ async def test_term_cards_show_clashes(api: Api, app: FastAPI):
     quiet = await card(
         "academics.term.update", {"term_id": winter["id"], "count_break_weeks": True}
     )
-    assert all(c["field"] != "clashes" for c in quiet["changes"])
+    assert all(c["field"] != "overlapping_terms" for c in quiet["changes"])

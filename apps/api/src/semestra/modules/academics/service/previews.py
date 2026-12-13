@@ -158,11 +158,19 @@ def preview_course_delete(ctx: SyncCtx, inp: CourseRef) -> dict[str, Any]:
 
 
 def _clash_change(clashes: Sequence[Any]) -> list[dict[str, Any]]:
-    """The clashes with the Program's other terms as a row of the card (a warning, not a
-    block); no row without any."""
-    if not clashes:
-        return []
-    return [{"field": "clashes", "after": [c.model_dump(mode="json") for c in clashes]}]
+    """The clashes with the Program's other terms as rows of the card (a warning, not a
+    refusal): the terms whose dates overlap, with the shared days, and the terms of the same
+    name."""
+    overlaps = [
+        {"name": c.term_name, "overlap_days": c.days} for c in clashes if c.kind == "overlap"
+    ]
+    same = [c.term_name for c in clashes if c.kind == "same_name"]
+    rows: list[dict[str, Any]] = []
+    if overlaps:
+        rows.append({"field": "overlapping_terms", "after": overlaps})
+    if same:
+        rows.append({"field": "same_name_terms", "after": same})
+    return rows
 
 
 def _break_changes(items: Sequence[Any]) -> list[dict[str, str]]:
