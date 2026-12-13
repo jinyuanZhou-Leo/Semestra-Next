@@ -195,7 +195,7 @@ export function prefetchCourseInfo(
 export function useColumnData(
   columns: readonly CourseColumn[],
   programId: string,
-): ReadonlyMap<string, unknown> {
+): { data: ReadonlyMap<string, unknown>; pending: ReadonlySet<string> } {
   const results = useQueries({
     queries: columns.map((column) =>
       column.query
@@ -203,7 +203,13 @@ export function useColumnData(
         : { queryKey: ['academics', 'column-without-data', column.id], enabled: false },
     ),
   })
-  return new Map(columns.map((column, i) => [column.id, results[i]?.data]))
+  return {
+    data: new Map(columns.map((column, i) => [column.id, results[i]?.data])),
+    // A column without a query has nothing to wait for (its disabled query stays pending).
+    pending: new Set(
+      columns.filter((column, i) => column.query && results[i]?.isPending).map((c) => c.id),
+    ),
+  }
 }
 
 /**

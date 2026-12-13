@@ -48,6 +48,7 @@ export const shownWordMessages = {
   tasks_priority_none: m.tasks_priority_none,
   tasks_priority_none_short: m.tasks_priority_none_short,
   tasks_repeat_biweekly: m.tasks_repeat_biweekly,
+  tasks_repeat_completed_hint: m.tasks_repeat_completed_hint,
   tasks_repeat_custom: m.tasks_repeat_custom,
   tasks_repeat_daily: m.tasks_repeat_daily,
   tasks_repeat_dialog_title: m.tasks_repeat_dialog_title,

@@ -24,3 +24,10 @@ test('the GPA filter buttons are not offered while GPA is hidden', () => {
   expect(gpa?.filter?.every((f) => f.available?.(data(false)))).toBe(true)
   expect(gpa?.filter?.some((f) => f.available?.(data(true)))).toBe(false)
 })
+
+test("the GPA filters are named in the Program's own scale", () => {
+  const labels = (max: number) =>
+    gpa?.filter?.map((f) => f.label({ ...data(false), max_points: max }))
+  expect(labels(4)).toEqual(['Max 4.00', '3.50 or above', '3.00 or above'])
+  expect(labels(5)).toEqual(['Max 5.00', '4.38 or above', '3.75 or above'])
+})

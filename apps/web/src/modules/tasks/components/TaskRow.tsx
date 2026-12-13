@@ -248,7 +248,7 @@ type Props = {
   editing: EditFocus | null
   onStartEdit: (taskId: string, focus: EditFocus) => void
   onStopEdit: (taskId: string) => void
-  /** Opens the task in the side panel. */
+  /** Opens the task's details dialog. */
   onEdit: (taskId: string) => void
   /** Asks to delete the task. */
   onDelete: (taskId: string) => void
@@ -264,7 +264,7 @@ type Props = {
 /**
  * One task (M05 §5.1): check, title, course tag, due date, priority flag and star, and a way to
  * what it came from (`tasks.links`). A click on the title or the note opens the row in place
- * (`RowEditor`); the ⋯ menu opens the side panel with every field, changes the priority and
+ * (`RowEditor`); the ⋯ menu opens the details dialog with every field, changes the priority and
  * deletes.
  */
 export const TaskRow = memo(function TaskRow({
