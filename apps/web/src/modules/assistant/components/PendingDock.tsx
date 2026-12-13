@@ -141,8 +141,11 @@ function Panel({
       className={cn('h-auto flex-col items-stretch', INPUT_FRAME)}
       onKeyDown={onKeyDown}
     >
-      <div className="flex items-start gap-2 px-4 pt-3 pb-1">
-        <span className="mt-0.5 shrink-0 text-muted-foreground [&>svg]:size-4">{icon}</span>
+      <div className="flex items-start gap-2 px-4 pt-3 pb-1 text-sm leading-5">
+        {/* As tall as one line of the title, so the icon is centred on its first line. */}
+        <span className="flex h-5 shrink-0 items-center text-muted-foreground [&>svg]:size-4">
+          {icon}
+        </span>
         <div className="min-w-0 flex-1">{title}</div>
         {pager}
         {end}

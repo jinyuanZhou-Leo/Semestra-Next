@@ -148,9 +148,9 @@ function RowEditor({
         ref={notesRef}
         aria-label={m.tasks_notes_label()}
         placeholder={m.tasks_notes_label()}
-        rows={Math.min(Math.max(notes.split('\n').length, 1), 8)}
+        rows={1}
         maxLength={NOTES_MAX}
-        className="block w-full resize-none bg-transparent p-0 text-sm text-muted-foreground outline-none placeholder:text-muted-foreground/70"
+        className="block field-sizing-content w-full resize-none bg-transparent p-0 text-sm text-muted-foreground outline-none placeholder:text-muted-foreground/70"
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
         onKeyDown={(event) => keys(event, false)}
