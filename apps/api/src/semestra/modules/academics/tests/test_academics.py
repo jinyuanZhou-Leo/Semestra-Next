@@ -654,7 +654,7 @@ async def test_term_cards_show_clashes(api: Api, app: FastAPI):
 
     program = await api.program()
     pid = program["id"]
-    fall = await api.term(pid, "Fall 2026", "2026-09-08", "2026-12-20")
+    await api.term(pid, "Fall 2026", "2026-09-08", "2026-12-20")
     winter = await api.term(pid, "Winter 2027", "2027-01-06", "2027-04-30")
     me = await api.call("GET", "/account/me")
     overlap = {"name": "Fall 2026", "overlap_days": 6}

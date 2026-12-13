@@ -891,7 +891,8 @@ export const academicsProgramSetSubjectColor = <ThrowOnError extends boolean = f
  * Check a term's name and dates against the Program's other terms.
  *
  * Use before saving a new or changed term to see whether its dates overlap
- * another term (`overlap`, with the shared `days`) or its name is already used (`same_name`). Pass `term_id` when editing so the term is not compared with itself. A clash is a
+ * another term (`overlap`, with the shared `days`) or its name is already used (`same_name`).
+ * Pass `term_id` when editing so the term is not compared with itself. A clash is a
  * warning only: tell the user, and save anyway if they still want it.
  */
 export const academicsTermCheck = <ThrowOnError extends boolean = false>(options: Options<AcademicsTermCheckData, ThrowOnError>): RequestResult<AcademicsTermCheckResponses, AcademicsTermCheckErrors, ThrowOnError> => (options.client ?? client).post<AcademicsTermCheckResponses, AcademicsTermCheckErrors, ThrowOnError>({
