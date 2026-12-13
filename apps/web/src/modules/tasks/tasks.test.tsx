@@ -1270,6 +1270,34 @@ test('an open row stays open through its custom repeat dialog, even a click on i
   expect(screen.getByRole('textbox', { name: 'Title' })).toBeTruthy()
 })
 
+test("saving a custom repeat inside the details dialog doesn't save or close the details", async () => {
+  items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
+  renderTasksPage()
+  await userEvent.click(
+    await screen.findByRole('button', { name: 'More actions for Weekly reading' }),
+  )
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const details = await screen.findByRole('dialog', { name: 'To-do details' })
+  // Already changed, so a submit reaching the details form would save.
+  await userEvent.click(within(details).getByRole('button', { name: 'High' }))
+  await userEvent.click(within(details).getByRole('button', { name: 'Repeat' }))
+  await userEvent.click(await screen.findByRole('menuitemradio', { name: 'Custom…' }))
+  const repeat = await screen.findByRole('dialog', { name: 'Repeat' })
+  await userEvent.click(within(repeat).getByRole('button', { name: 'Month' }))
+  await userEvent.click(within(repeat).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Repeat' })).toBeNull())
+  // The custom repeat's Save only fills in the field: the details stay open, nothing is saved.
+  expect(screen.getByRole('dialog', { name: 'To-do details' })).toBe(details)
+  expect(log.updates).toHaveLength(0)
+  expect(within(details).getByRole('button', { name: 'Repeat' }).textContent).toMatch(/Monthly/)
+  await userEvent.click(within(details).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(log.updates).toHaveLength(1))
+  expect(log.updates[0]).toMatchObject({
+    id: 't1',
+    body: { priority: 'high', repeat: { frequency: 'monthly' } },
+  })
+})
+
 test('custom repeat days are saved in week order, whatever order they were picked in', async () => {
   items = [task({ id: 't1', title: 'Weekly reading', due_date: '2026-01-16' })]
   renderTasksPage()
@@ -1494,6 +1522,29 @@ test('a link to a task opens its details, also when the list on screen does not 
   expect(within(sheet).getByDisplayValue('Old lab')).toBeInTheDocument()
   // The link is not repeated by a reload or by going back.
   await waitFor(() => expect(router.state.location.search).toEqual({}))
+})
+
+test('a task that left the list opens again from a link after its details were closed', async () => {
+  const { queryClient, router } = renderTasksPage()
+  await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit details' }))
+  const sheet = await screen.findByRole('dialog', { name: 'To-do details' })
+  const lab = items.find((t) => t.id === 't2')!
+  await userEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('dialog', { name: 'To-do details' })).toBeNull())
+  // Moved off this list elsewhere; a link (the command palette) then opens it again.
+  items = items.filter((t) => t.id !== 't2')
+  await act(() => queryClient.invalidateQueries())
+  await waitFor(() => expect(screen.queryByText('Lab report')).toBeNull())
+  server.use(
+    http.get(`${API}/tasks/t2`, async () => {
+      await delay(20)
+      return HttpResponse.json(lab)
+    }),
+  )
+  await act(() => router.navigate({ to: '/', search: { task: 't2' } }))
+  const again = await screen.findByRole('dialog', { name: 'To-do details' })
+  expect(within(again).getByDisplayValue('Lab report')).toBeInTheDocument()
 })
 
 test('the command palette lists open tasks before finished ones that match better', async () => {

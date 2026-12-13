@@ -3895,6 +3895,7 @@
   "tasks_repeat_weekdays_label": "星期",
   "tasks_repeat_weekdays_description": "本条仍在 {date}（{weekday}）截止",
   "tasks_repeat_end": "结束重复",
+  "tasks_repeat_completed_hint": "已完成的待办不会重复。",
   "tasks_repeat_end_never": "永不",
   "error_tasks_repeat_needs_due": "设置重复需要先选日期。",
   "error_tasks_repeat_ends_before_due": "结束重复不能早于截止日期。",

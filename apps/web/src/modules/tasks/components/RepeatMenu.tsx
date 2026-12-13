@@ -191,6 +191,9 @@ function RepeatForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
+        // React's submit event bubbles through the portal: a form this dialog was opened from (the
+        // task's details) must not take it as its own submit.
+        event.stopPropagation()
         if (!valid) return
         // Only the due date's weekday is the plain weekly repeat ("Weekly"), which follows the date.
         const weekdays =

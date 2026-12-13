@@ -258,7 +258,12 @@ export function TaskDetail({
             </Tooltip>
           </div>
         </SettingRow>,
-        <SettingRow key="repeat" label={m.tasks_repeat_field()}>
+        <SettingRow
+          key="repeat"
+          label={m.tasks_repeat_field()}
+          // Shown from the start for a completed task, so nothing appears while the dialog is open.
+          description={task.completed_at !== null ? m.tasks_repeat_completed_hint() : undefined}
+        >
           {(labelId) => (
             <RepeatMenu
               repeat={draft.repeat}

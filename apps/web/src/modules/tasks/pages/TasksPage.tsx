@@ -201,6 +201,8 @@ export default function TasksPage({ scope }: PageProps) {
   // The last copy of it, so the dialog keeps its content while it fades out after a delete.
   const [shownDetail, setShownDetail] = useState<Task | null>(null)
   if (found && found !== shownDetail) setShownDetail(found)
+  // Forgotten once the dialog has closed, so opening the same task again starts afresh.
+  else if (!details.target && shownDetail) setShownDetail(null)
   const detail = found ?? (shownDetail?.id === details.target ? shownDetail : null)
   // Gone while open (deleted or moved away elsewhere): the dialog closes.
   if (details.open && !found && shownDetail?.id === details.target) details.close()
