@@ -61,6 +61,7 @@ export const copy = {
       forecast: ['预测与模拟', '按已有成绩推算剩余考核，也能代入假设。'] as Item,
       plan: ['设立目标', '定下目标绩点，每项考核要考多少，一算便知。'] as Item,
       scales: ['国际通用', '内置多伦多大学、美国 4.0、澳大利亚 7 分制等标准，也可自定义。'] as Item,
+      passfail: ['通过与否，也有数', '通过/不通过的课也能记录考核，提前知道能否通过。'] as Item,
       hide: ['低调模式', '成绩先藏起来，想看时再看。'] as Item,
       prev: '上一张',
       next: '下一张',
@@ -73,6 +74,11 @@ export const copy = {
       refs: ['@ 文件，/ 技能', '输入 @ 引用课程文件，输入 / 选择技能。'] as Item,
       ask: ['拿不准，先问你', '需要你拿主意时，Sem 给出选项让你挑。'] as Item,
       recall: ['聊过的，都记得', '以前聊过的，随时翻得出来。'] as Item,
+      routines: [
+        '自动任务，按时开工',
+        '让 Sem 按时或在课程有新动态时替你做事，只在需要你时才通知你。',
+      ] as Item,
+      models: ['模型，随你挑', '每个对话都能换一个模型。'] as Item,
       notes: [
         '无需解释，直奔主题。',
         'Sem 翻看你的课表，和每一个截止日期。',
@@ -85,7 +91,7 @@ export const copy = {
       bullets: [
         ['随手一写', '日期、优先级与课程，自动识别。'],
         ['自动完成', '在 LMS 提交或出分后，自动勾选。'],
-        ['排进日历', '在日历里拖一下改期，点一下完成。'],
+        ['粘贴即导入', '把公告或邮件粘进来，里面的截止日期都成为待办。'],
       ] as Item[],
       cta: '开始使用',
     },
@@ -97,19 +103,22 @@ export const copy = {
         ['后台同步，自动跟随', '平台一有变化就跟上，只在需要你拿主意时才打扰你。'],
         ['权重分类，一并带来', '作业组对应成绩分类，已出的分数一起导入。'],
         ['Sem 也读得懂', '关于课程的问题，Sem 会去 LMS 里找答案。'],
+        ['作业详情，就地打开', '说明、提交与老师反馈一处看全，LMS 连不上也能看。'],
+        ['课件，自动归档', '课程资料按原来的文件夹同步到文件，搜得到，Sem 也读得到。'],
+        ['公告，不再错过', '重要公告标记、搜索，一键加入待办；截止有变，第一时间发现。'],
       ] as Item[],
     },
     files: {
       eyebrow: '课程资料',
       h2: '翻遍课件，只需一搜。',
       hit: '一搜',
-      sub: '上传即可全文搜索，扫描版 PDF 也不例外。Sem 引用时标明页码，一点直达原文。',
+      sub: '上传即可全文搜索，扫描件与手写笔记也不例外。Sem 引用时标明页码，一点直达原文。',
     },
     notify: {
       eyebrow: '通知',
       h2: '事事有提醒，时时不误事。',
       bullets: [
-        ['上课与截止提醒', '提前多久，你说了算。'],
+        ['上课与截止提醒', '提前多久，你说了算；每天早上，还有一份当日摘要。'],
         ['LMS 动态', '新成绩、作业变更与公告，及时送达。'],
         ['免打扰时段', '安静时段，一律不打扰。'],
       ] as Item[],
@@ -130,6 +139,12 @@ export const copy = {
       plugins: ['看板，由你布置', '卡片随意排列，小工具按需添加。'] as Item,
       passkey: ['通行密钥', '用指纹或面容登录，不用记密码。'] as Item,
       data: ['数据随时带走', '一键导出，随时恢复。'] as Item,
+      reminders: [
+        'Apple 提醒事项',
+        '私有化部署时，待办与 iPhone、Mac 上的提醒事项双向同步。',
+      ] as Item,
+      limit: ['AI 花费，心中有数', '设定每月上限，用量与费用按模型列明。'] as Item,
+      holiday: ['节日小惊喜', '逢年过节，Semestra 也换上节日装扮。'] as Item,
     },
     close: {
       h2: '下一个学期，从容开始。',
@@ -228,6 +243,10 @@ export const copy = {
         'Fluent in every scale.',
         'University of Toronto, US 4.0, Australian 7-point and more, or your own.',
       ] as Item,
+      passfail: [
+        'Pass/fail, accounted for.',
+        "Track assessments in pass/fail courses too, and know early whether you'll pass.",
+      ] as Item,
       hide: [
         'Keep it private.',
         'Keep your grades out of sight until you want to see them.',
@@ -252,6 +271,11 @@ export const copy = {
         'Remembers the conversation.',
         'Anything you talked about before, back in a moment.',
       ] as Item,
+      routines: [
+        'Routines that run on their own.',
+        'Have Sem work on a schedule or when a course changes. It only pings you when it needs you.',
+      ] as Item,
+      models: ['Your pick of models.', 'Switch models for any conversation.'] as Item,
       notes: [
         'Skip the explaining.',
         'It reads your schedule, and every deadline.',
@@ -264,7 +288,10 @@ export const copy = {
       bullets: [
         ['Just type', 'Dates, priority and course fill themselves in.'],
         ['Checks itself off', 'Submit on your LMS or get a grade, and the task is done.'],
-        ['On your calendar', 'Drag to reschedule. Check it off right there.'],
+        [
+          'Paste to import',
+          'Paste an announcement or an email, and every deadline in it becomes a task.',
+        ],
       ] as Item[],
       cta: 'Get started',
     },
@@ -279,19 +306,34 @@ export const copy = {
         ],
         ['The weights come along', 'Assignment groups become grade categories, scores included.'],
         ['Sem reads it too', 'Ask about a course and Sem looks it up on your LMS.'],
+        [
+          'Assignment details, right there',
+          'Instructions, your submission and feedback in one place, even when your LMS is down.',
+        ],
+        [
+          'Course materials, filed for you',
+          'Course files sync into Semestra in their original folders, searchable and readable by Sem.',
+        ],
+        [
+          "Announcements you won't miss",
+          'Flag, search and turn them into tasks. Moved deadlines are caught right away.',
+        ],
       ] as Item[],
     },
     files: {
       eyebrow: 'Course files',
       h2: 'Every slide. One search away.',
       hit: 'One search',
-      sub: "Upload and search every word, even in scanned PDFs. The page numbers in Sem's answers take you straight to the source.",
+      sub: "Upload and search every word, even in scans and handwritten notes. The page numbers in Sem's answers take you straight to the source.",
     },
     notify: {
       eyebrow: 'Notifications',
       h2: 'The nudge you need, right on time.',
       bullets: [
-        ['Class and deadline reminders', 'As early as you like.'],
+        [
+          'Class and deadline reminders',
+          'As early as you like, plus a summary of your day each morning.',
+        ],
         ['LMS updates', 'New grades, changed assignments and announcements, as they happen.'],
         ['Quiet hours', 'Quiet hours stay quiet.'],
       ] as Item[],
@@ -321,6 +363,15 @@ export const copy = {
       plugins: ['Your board, your way', 'Arrange cards and add the tools you want.'] as Item,
       passkey: ['Passkeys', 'Sign in with your fingerprint or face instead of a password.'] as Item,
       data: ['Your data goes where you go', 'Export it all. Restore it anytime.'] as Item,
+      reminders: [
+        'Apple Reminders',
+        'Self-host, and your tasks sync both ways with Reminders on iPhone and Mac.',
+      ] as Item,
+      limit: [
+        'AI spending, in check',
+        'Set a monthly limit and see usage and cost by model.',
+      ] as Item,
+      holiday: ['A little holiday cheer', 'Semestra dresses up for the holidays too.'] as Item,
     },
     close: {
       h2: 'Next semester starts calmer.',

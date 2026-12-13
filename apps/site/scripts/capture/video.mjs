@@ -217,7 +217,7 @@ if (want('sem')) {
     ? '帮我在其他截止日期之间安排 ECE216 期中复习。'
     : 'Help me prep for the ECE216 midterm around my other deadlines.'
   const p = await open(`${P}/assistant`)
-  const approve = p.locator('button', { hasText: /^(Approve|批准|允许|同意)$/ })
+  const approve = p.locator('button', { hasText: /^(Approve|批准|允许|同意)(?![a-z])/ })
   const input = await p.locator('[contenteditable=true]').first().boundingBox()
   const column = { x: input.x - 32, y: 0, width: input.width + 64, height: 900 }
   await clip(
@@ -249,7 +249,11 @@ if (want('sem')) {
       await mark('proposed', { ...card, width: card.width * 0.6 })
       await p.waitForTimeout(1200)
       // Sem proposed two changes: page to the second one.
-      const next = p.locator('main button:has(svg.lucide-chevron-right)').last()
+      const next = approve
+        .first()
+        .locator('xpath=ancestor::*[contains(@class, "border")][1]')
+        .locator('button:has(svg.lucide-chevron-right)')
+        .last()
       if (await next.isVisible().catch(() => false)) {
         await next.evaluate((el) => el.click())
         // The card swaps in with a blur, which runs even with reduced motion: let it settle, or the
@@ -300,12 +304,12 @@ if (want('sem')) {
         height: answer.y + answer.height - 20,
       })
       // The approval bar folds back into the message box: end on the finished conversation.
-      await p
-        .locator('[contenteditable=true]')
+      await approve
         .first()
-        .waitFor({ timeout: 20000 })
+        .waitFor({ state: 'hidden', timeout: 20000 })
         .catch(() => {})
-      await p.waitForTimeout(1000)
+      // The screencast trails the page: hold the end long enough for it to show.
+      await p.waitForTimeout(2500)
     },
     // The conversation column, without the chat list beside it: as wide as the message box.
     () => column,
