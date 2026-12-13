@@ -86,7 +86,7 @@ for (const [code, title, pct] of [
     credits: 0.5,
     term_ids: [winter.id],
   })
-  await soft(api('PATCH', `/courses/${c.id}/grade`, { manual_percentage: pct }))
+  await soft(api('PATCH', `/courses/${c.id}/grade`, { final_override_percentage: pct }))
 }
 
 const fallCourses = {}
@@ -186,6 +186,23 @@ const assess = [
   ['Midterm', 'midterm', 26, 78, '2026-10-16T22:00:00Z'],
   ['Final exam', 'final', 40, null, '2026-12-14T14:00:00Z'],
 ]
+// A UTC moment as the date and time it falls on in Toronto (the Program's time zone).
+const local = (iso) => {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Toronto',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(new Date(iso))
+      .map(({ type, value }) => [type, value]),
+  )
+  return { due_date: `${p.year}-${p.month}-${p.day}`, due_time: `${p.hour}:${p.minute}` }
+}
 for (const [title, c, weight, score, due] of assess)
   await soft(
     api('POST', `/courses/${ece244}/assessments`, {
@@ -194,7 +211,7 @@ for (const [title, c, weight, score, due] of assess)
       weight,
       score_percentage: score,
       // The same deadlines as the stand-in Canvas (canvas.py), so syncing finds nothing to ask about.
-      due_at: due,
+      ...local(due),
     }),
   )
 // Other fall courses: a few marks each so the term GPA exists.

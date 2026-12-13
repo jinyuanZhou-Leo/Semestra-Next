@@ -191,6 +191,9 @@ function RepeatForm({
       className="space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
+        // React's submit event bubbles through the portal: a form this dialog was opened from (the
+        // task's details) must not take it as its own submit.
+        event.stopPropagation()
         if (!valid) return
         // Only the due date's weekday is the plain weekly repeat ("Weekly"), which follows the date.
         const weekdays =
@@ -301,12 +304,14 @@ export function EndRepeatPicker({
   dueDate,
   labelId,
   className,
+  disabled,
   onChange,
 }: {
   until: string | null
   dueDate: string
   labelId?: string
   className?: string
+  disabled?: boolean
   onChange: (until: string | null) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -318,6 +323,7 @@ export function EndRepeatPicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-labelledby={labelId}
+        disabled={disabled}
         render={<Button type="button" variant="outline" size="sm" className={className} />}
       >
         <CalendarDays aria-hidden />

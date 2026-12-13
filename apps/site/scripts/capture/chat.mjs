@@ -31,19 +31,19 @@ await p.locator('[contenteditable=true]').first().click()
 await p.keyboard.type(msg)
 await p.keyboard.press('Enter')
 await p
-  .locator('button', { hasText: /^(Approve|批准|允许|同意)$/ })
+  .locator('button', { hasText: /^(Approve|批准|允许|同意)(?![a-z])/ })
   .first()
   .waitFor({ timeout: 40000 })
   .catch(() => console.log('no approve'))
 await p.waitForTimeout(800)
 // The proposal card on its own: the nearest bordered box around the approve button.
-const approve = p.locator('button', { hasText: /^(Approve|批准|允许|同意)$/ }).first()
+const approve = p.locator('button', { hasText: /^(Approve|批准|允许|同意)(?![a-z])/ }).first()
 const card = approve.locator('xpath=ancestor::*[contains(@class, "border")][1]')
 const tag = `${scheme}-${locale}`
 await part(p, `proposal-${tag}`, card, { cut: true })
 if (process.env.APPROVE) {
   // One card per change: approve each as it comes up.
-  const cards = p.locator('button', { hasText: /^(Approve|批准|允许|同意)$/ })
+  const cards = p.locator('button', { hasText: /^(Approve|批准|允许|同意)(?![a-z])/ })
   for (let i = 0; i < 5; i++) {
     if (
       !(await cards

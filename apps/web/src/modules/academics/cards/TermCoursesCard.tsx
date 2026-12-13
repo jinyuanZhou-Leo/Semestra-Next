@@ -86,7 +86,7 @@ export default function TermCoursesCard({ scope }: CardProps) {
   const programId = scope.programId
   const courses = useCourses(programId, termId).data?.items
   const extra = useExtensions<CourseColumn>(COURSE_COLUMNS).filter((c) => c.showInTermCard)
-  const columnData = useColumnData(extra, programId)
+  const columnData = useColumnData(extra, programId).data
   const columns = column.columns([
     column.display({ id: 'code', header: m.academics_course_code(), cell: CodeCell }),
     column.display({ id: 'title', header: m.academics_course_title(), cell: TitleCell }),

@@ -40,7 +40,7 @@ await part(
 // The sync panel, opened from its status line in the sidebar: what changed on Canvas, waiting for a
 // decision. `lmssync` is its header and first item, for the hero.
 await p
-  .getByText(/^Canvas · /)
+  .locator('[data-sidebar=menu-button]', { hasText: /^Canvas/ })
   .first()
   .click()
 await p.waitForTimeout(1500)

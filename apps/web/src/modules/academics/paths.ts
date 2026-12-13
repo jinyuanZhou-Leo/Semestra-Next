@@ -16,14 +16,11 @@ export function coursePath(
   return fromTerm ? `${base}?fromTerm=${encodeURIComponent(fromTerm)}` : base
 }
 
-/** The "Terms & courses" page; `term` pre-selects a term (and filters the course table). */
-export function termsAndCoursesPath(
-  programId: string,
-  opts: { tab?: 'terms' | 'courses'; term?: string } = {},
-) {
-  const query = new URLSearchParams()
-  if (opts.tab) query.set('tab', opts.tab)
-  if (opts.term) query.set('term', opts.term)
-  const search = query.toString()
-  return `/p/${programId}/academics${search ? `?${search}` : ''}`
+/** `?term=` of the "Terms & courses" page for every course rather than one term. */
+export const ALL_COURSES = 'all'
+
+/** The "Terms & courses" page showing a term (`ALL_COURSES`: every course; none: the current term). */
+export function termsAndCoursesPath(programId: string, opts: { term?: string } = {}) {
+  const base = `/p/${programId}/academics`
+  return opts.term ? `${base}?term=${encodeURIComponent(opts.term)}` : base
 }
