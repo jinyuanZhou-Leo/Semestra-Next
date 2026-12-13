@@ -860,7 +860,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.file.get` | read | GET /courses/{id}/lms/files/{file_id} | 元数据 |
 | 文件内容代理 | — | GET /courses/{id}/lms/files/{file_id}/content | `routes.py`，流式代理，用于预览和下载；课程文件里有这份文件的当前版本副本时直接从副本读（`check` 也不再问平台）。文件预览（`lms.file.preview`）对课程文件已经解析过的文件直接用 M07 的页面文本（M07 `sources.current_copy`/`document_pages`），其余照旧从平台下载解析 |
 | `lms.file.save_to_course` | write | POST /courses/{id}/lms/files/{file_id}:save | 调用 M07 `save_bytes_as_file`，`source_kind='lms'`，资料行记 `item_id`（§4.6） |
-| `lms.course.import` | write | POST /programs/{id}/lms/imports:courses | 选中的外部课程（可选目标学期）→ M08 session（course items，带关联信息），返回 session id |
+| `lms.course.import` | write | POST /programs/{id}/lms/imports:courses | 选中的外部课程（可选目标学期）→ M08 session（course items，带关联信息；`source_ref` 为 `lms:<连接>:<平台课程 id>`，每次导入同一门课都一样，学期向导据此替换重复导入的行），返回 session id |
 | `lms.assignment.import` | write | POST /courses/{id}/lms/imports:assignments | 选中的作业 → M08 session：有分值的成为考核（assignment group → 课程已有分类或新分类，规则见 M08 的分类映射；权重按 group weight 推算，无法推算时留空），没有分值的成为待办；已导入的不再重复（已作为待办导入的作业转成考核只由下一行的 `add_to_gradebook` / `into: gradebook` 负责）；session 留给审核，由用户（或 Agent 经 `imports.session.commit`）提交 |
 | `lms.assignment.add_to_gradebook` | write | POST /courses/{id}/lms/imports:gradebook | 已导入为待办的作业 → 考核（同一流程）；M05 让新考核接管同来源的待办，导入记录改指向考核。成绩册的导入选择器里，已是待办、有分值的作业也能勾选（标“在待办中”）：前端把新作业交给 `lms.assignment.import`、这些交给本接口，两次都进这门课同一个未完成的导入，审核时一起列出（2026-11-26） |
 | `lms.syllabus.import` | write | POST /courses/{id}/lms/imports:syllabus | syllabus HTML → M08 文本抽取 session |

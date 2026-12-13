@@ -20,6 +20,7 @@ export const capabilityMessages = {
   capability_academics_program_list_title: m.capability_academics_program_list_title,
   capability_academics_program_set_subject_color_title: m.capability_academics_program_set_subject_color_title,
   capability_academics_program_update_title: m.capability_academics_program_update_title,
+  capability_academics_term_check_title: m.capability_academics_term_check_title,
   capability_academics_term_create_title: m.capability_academics_term_create_title,
   capability_academics_term_delete_title: m.capability_academics_term_delete_title,
   capability_academics_term_get_title: m.capability_academics_term_get_title,

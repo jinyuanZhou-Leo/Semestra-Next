@@ -1,5 +1,6 @@
 import { CircleAlert } from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode, Suspense } from 'react'
+import { retryFailedLoads } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertTitle } from '@/ui/alert'
@@ -39,9 +40,15 @@ class ErrorBoundary extends Component<
       clearTimeout(this.retry)
       this.retry = setTimeout(() => {
         this.props.onRetry?.()
-        this.setState({ error: null })
+        this.tryAgain()
       }, this.props.retryAfterMs)
     }
+  }
+
+  // Failed code loads again too: the boundary may be showing one.
+  private tryAgain() {
+    retryFailedLoads()
+    this.setState({ error: null })
   }
 
   componentWillUnmount() {
@@ -52,7 +59,7 @@ class ErrorBoundary extends Component<
     if (this.state.error == null) return this.props.children
     if (this.props.silent) return null
     const retry = (
-      <Button variant="outline" size="sm" onClick={() => this.setState({ error: null })}>
+      <Button variant="outline" size="sm" onClick={() => this.tryAgain()}>
         {m.common_retry()}
       </Button>
     )

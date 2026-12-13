@@ -24,5 +24,3 @@ export function termsAndCoursesPath(programId: string, opts: { term?: string } =
   const base = `/p/${programId}/academics`
   return opts.term ? `${base}?term=${encodeURIComponent(opts.term)}` : base
 }
-
-export const newTermPath = (programId: string) => `/p/${programId}/terms/new`

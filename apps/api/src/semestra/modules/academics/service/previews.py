@@ -2,6 +2,7 @@
 takes with it, by name."""
 
 from collections.abc import Sequence
+from datetime import date
 from typing import Any
 
 from sqlalchemy import select
@@ -16,7 +17,9 @@ from semestra.modules.academics.schemas import (
     CourseSetTermsInput,
     CourseTermsPreview,
     ProgramRef,
+    TermCreateInput,
     TermRef,
+    TermUpdateInput,
     TermUsage,
 )
 from semestra.modules.academics.service.common import (
@@ -28,7 +31,11 @@ from semestra.modules.academics.service.common import (
     program_terms,
 )
 from semestra.modules.academics.service.courses import course_usage, program_usage, term_usage
-from semestra.modules.academics.service.terms import kept_courses_usage, term_course_split
+from semestra.modules.academics.service.terms import (
+    check_term,
+    kept_courses_usage,
+    term_course_split,
+)
 
 # Lists on a card show this many names; `count` says how many there are in all.
 _SHOWN = 10
@@ -148,3 +155,102 @@ def preview_course_delete(ctx: SyncCtx, inp: CourseRef) -> dict[str, Any]:
         "target": f"{course.code} {course.title}" if course.code else course.title,
         "changes": changes,
     }
+
+
+def _clash_change(clashes: Sequence[Any]) -> list[dict[str, Any]]:
+    """The clashes with the Program's other terms as rows of the card (a warning, not a
+    refusal): the terms whose dates overlap, with the shared days, and the terms of the same
+    name."""
+    overlaps = [
+        {"name": c.term_name, "overlap_days": c.days} for c in clashes if c.kind == "overlap"
+    ]
+    same = [c.term_name for c in clashes if c.kind == "same_name"]
+    rows: list[dict[str, Any]] = []
+    if overlaps:
+        rows.append({"field": "overlapping_terms", "after": overlaps})
+    if same:
+        rows.append({"field": "same_name_terms", "after": same})
+    return rows
+
+
+def _break_changes(items: Sequence[Any]) -> list[dict[str, str]]:
+    return [
+        {"name": b.name, "start_date": b.start_date.isoformat(), "end_date": b.end_date.isoformat()}
+        for b in items
+    ]
+
+
+def preview_term_create(ctx: SyncCtx, inp: TermCreateInput) -> dict[str, Any]:
+    """The new term, its breaks and courses, and how it meets the Program's other terms."""
+    changes: list[dict[str, Any]] = [
+        {"field": "name", "after": inp.name},
+        {"field": "start_date", "after": inp.start_date.isoformat()},
+        {"field": "end_date", "after": inp.end_date.isoformat()},
+    ]
+    if inp.breaks:
+        changes.append({"field": "breaks", "after": _break_changes(inp.breaks)})
+    if inp.courses:
+        changes.append(
+            {"field": "courses", "after": [c.code or c.title for c in inp.courses][:_SHOWN]}
+        )
+    if inp.continue_course_ids:
+        kept = _course_names(courses_by_id(ctx, list(dict.fromkeys(inp.continue_course_ids))))
+        changes.append({"field": "continue_courses", "after": kept[:_SHOWN]})
+    clashes = check_term(
+        ctx,
+        inp.program_id,
+        name=inp.name,
+        start=inp.start_date,
+        end=inp.end_date,
+        exclude_id=None,
+    ).clashes
+    # No target: the name is a change of its own, and the Program goes without saying.
+    return {"changes": changes + _clash_change(clashes)}
+
+
+def preview_term_update(ctx: SyncCtx, inp: TermUpdateInput) -> dict[str, Any]:
+    """What changes in the term, before → after, and, when its name or dates move, how the new
+    values meet the Program's other terms."""
+    term = get_term_row(ctx, inp.term_id)
+    changes: list[dict[str, Any]] = []
+    for field in ("name", "start_date", "end_date"):
+        new = getattr(inp, field)
+        old = getattr(term, field)
+        if new is not None and new != old:
+            changes.append(
+                {
+                    "field": field,
+                    "before": old.isoformat() if isinstance(old, date) else old,
+                    "after": new.isoformat() if isinstance(new, date) else new,
+                }
+            )
+    if inp.breaks is not None:
+        changes.append(
+            {
+                "field": "breaks",
+                "before": [
+                    {"name": b["name"], "start_date": b["start_date"], "end_date": b["end_date"]}
+                    for b in term.breaks
+                ],
+                "after": _break_changes(inp.breaks),
+            }
+        )
+    if inp.count_break_weeks is not None and inp.count_break_weeks != term.count_break_weeks:
+        changes.append(
+            {
+                "field": "count_break_weeks",
+                "before": term.count_break_weeks,
+                "after": inp.count_break_weeks,
+            }
+        )
+    if any(c["field"] in {"name", "start_date", "end_date"} for c in changes):
+        clashes = check_term(
+            ctx,
+            term.program_id,
+            name=inp.name or term.name,
+            start=inp.start_date or term.start_date,
+            end=inp.end_date or term.end_date,
+            exclude_id=term.id,
+        ).clashes
+        changes += _clash_change(clashes)
+    return {"target": term.name, "changes": changes}

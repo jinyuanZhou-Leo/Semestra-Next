@@ -55,7 +55,9 @@ from semestra.modules.academics.service.previews import (
     preview_course_set_terms,
     preview_program_delete,
     preview_set_terms,
+    preview_term_create,
     preview_term_delete,
+    preview_term_update,
 )
 from semestra.modules.academics.service.programs import (
     create_program,
@@ -65,6 +67,7 @@ from semestra.modules.academics.service.programs import (
     update_program,
 )
 from semestra.modules.academics.service.terms import (
+    check_term,
     create_term,
     delete_preview,
     delete_term,
@@ -84,6 +87,7 @@ __all__ = [
     "ProgramFrame",
     "add_course_terms",
     "calendar_info",
+    "check_term",
     "columns",
     "course_ids_active_since",
     "course_links",
@@ -114,7 +118,9 @@ __all__ = [
     "preview_course_set_terms",
     "preview_program_delete",
     "preview_set_terms",
+    "preview_term_create",
     "preview_term_delete",
+    "preview_term_update",
     "program_courses",
     "program_links",
     "program_out",

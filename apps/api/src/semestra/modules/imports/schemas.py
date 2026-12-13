@@ -108,6 +108,11 @@ class CourseData(BaseModel):
         max_length=6,
         description="Existing terms to link it to; empty means the import's term",
     )
+    source_ref: Annotated[str, Field(max_length=200)] | None = Field(
+        default=None,
+        description="The course on the source it came from (an LMS course), the same in every "
+        "import of it",
+    )
     # ICS imports point their meetings at it instead.
     existing_course_id: Id | None = Field(
         default=None, description="An existing course with the same code, if any"

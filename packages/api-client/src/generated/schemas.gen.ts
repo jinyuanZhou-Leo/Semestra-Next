@@ -7424,6 +7424,19 @@ export const CourseDataSchema = {
             title: 'Term Ids',
             description: 'Existing terms to link it to; empty means the import\'s term'
         },
+        source_ref: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 200
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Source Ref',
+            description: 'The course on the source it came from (an LMS course), the same in every import of it'
+        },
         existing_course_id: {
             anyOf: [
                 {
@@ -28140,6 +28153,83 @@ export const TermAnnouncementListSchema = {
     title: 'TermAnnouncementList'
 } as const;
 
+export const TermCheckInputBodySchema = {
+    properties: {
+        name: {
+            type: 'string',
+            maxLength: 200,
+            minLength: 1,
+            title: 'Name',
+            description: 'The term\'s name, as it would be saved'
+        },
+        start_date: {
+            type: 'string',
+            format: 'date',
+            title: 'Start Date',
+            description: 'First day of the term'
+        },
+        end_date: {
+            type: 'string',
+            format: 'date',
+            title: 'End Date',
+            description: 'Last day of the term'
+        },
+        term_id: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 64,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Term Id',
+            description: 'The term being edited, left out of the comparison'
+        }
+    },
+    type: 'object',
+    required: [
+        'name',
+        'start_date',
+        'end_date'
+    ],
+    title: 'TermCheckInputBody'
+} as const;
+
+export const TermCheckResultSchema = {
+    properties: {
+        clashes: {
+            items: {
+                oneOf: [
+                    {
+                        $ref: '#/components/schemas/TermOverlap'
+                    },
+                    {
+                        $ref: '#/components/schemas/TermSameName'
+                    }
+                ],
+                discriminator: {
+                    propertyName: 'kind',
+                    mapping: {
+                        overlap: '#/components/schemas/TermOverlap',
+                        same_name: '#/components/schemas/TermSameName'
+                    }
+                }
+            },
+            type: 'array',
+            title: 'Clashes',
+            description: 'How the term meets the Program\'s other terms, by their dates; a warning only, the term can be saved anyway'
+        }
+    },
+    type: 'object',
+    required: [
+        'clashes'
+    ],
+    title: 'TermCheckResult'
+} as const;
+
 export const TermCreateInputBodySchema = {
     properties: {
         name: {
@@ -28581,6 +28671,64 @@ export const TermListSchema = {
         'items'
     ],
     title: 'TermList'
+} as const;
+
+export const TermOverlapSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            const: 'overlap',
+            title: 'Kind'
+        },
+        term_id: {
+            type: 'string',
+            title: 'Term Id',
+            description: 'The other term'
+        },
+        term_name: {
+            type: 'string',
+            title: 'Term Name'
+        },
+        days: {
+            type: 'integer',
+            title: 'Days',
+            description: 'Calendar days both terms cover, ends included'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'term_id',
+        'term_name',
+        'days'
+    ],
+    title: 'TermOverlap'
+} as const;
+
+export const TermSameNameSchema = {
+    properties: {
+        kind: {
+            type: 'string',
+            const: 'same_name',
+            title: 'Kind'
+        },
+        term_id: {
+            type: 'string',
+            title: 'Term Id',
+            description: 'The other term'
+        },
+        term_name: {
+            type: 'string',
+            title: 'Term Name'
+        }
+    },
+    type: 'object',
+    required: [
+        'kind',
+        'term_id',
+        'term_name'
+    ],
+    title: 'TermSameName'
 } as const;
 
 export const TermSimulateInputBodySchema = {
@@ -31311,6 +31459,20 @@ export const ImportCourseFieldsSchema = {
             maxItems: 6,
             title: 'Term Ids',
             type: 'array'
+        },
+        source_ref: {
+            anyOf: [
+                {
+                    maxLength: 200,
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            default: null,
+            description: 'The course on the source it came from (an LMS course), the same in every import of it',
+            title: 'Source Ref'
         },
         existing_course_id: {
             anyOf: [

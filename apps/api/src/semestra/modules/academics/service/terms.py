@@ -11,6 +11,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.events import events
+from semestra.modules.academics import rules
 from semestra.modules.academics.models import (
     AcademicsCourse,
     AcademicsCourseTerm,
@@ -20,6 +21,7 @@ from semestra.modules.academics.schemas import (
     Break,
     BreakIn,
     Term,
+    TermCheckResult,
     TermCreateInput,
     TermCreateResult,
     TermDeletePreview,
@@ -65,6 +67,19 @@ def _breaks(start: date, end: date, items: Sequence[BreakIn | Break]) -> list[di
 def list_terms(ctx: SyncCtx, program_id: str) -> list[Term]:
     program = get_program_row(ctx, program_id)
     return terms_out(ctx, program, program_terms(ctx, program_id))
+
+
+def check_term(
+    ctx: SyncCtx, program_id: str, *, name: str, start: date, end: date, exclude_id: str | None
+) -> TermCheckResult:
+    """How a term with these values meets the Program's other terms. Only a warning: overlapping
+    dates and equal names stay allowed. The one path of `academics.term.check` and the cards of
+    create and update."""
+    program = get_program_row(ctx, program_id)
+    clashes = rules.term_clashes(
+        program_terms(ctx, program.id), name=name, start=start, end=end, exclude_id=exclude_id
+    )
+    return TermCheckResult.model_validate({"clashes": clashes})
 
 
 def create_term(ctx: SyncCtx, inp: TermCreateInput) -> TermCreateResult:

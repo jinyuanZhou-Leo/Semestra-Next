@@ -13,7 +13,8 @@ import type {
 import { m } from '@/paraglide/messages'
 import { courseColor, courseLabel } from './color'
 import { openAddCourses, useAddCourseOptions } from './add-courses'
-import { coursePath, newTermPath, termPath } from './paths'
+import { openNewTerm } from './new-term'
+import { coursePath, termPath } from './paths'
 import { useSidebarPages } from './shell/sidebar-pages'
 import { useViewedTerm } from './viewing-term'
 
@@ -74,8 +75,8 @@ export const newTermCommand: CommandContribution = {
   title: m.academics_term_new,
   icon: CalendarPlus,
   isAvailable: ({ programId }) => Boolean(programId),
-  run: ({ programId, navigate }) => {
-    if (programId) navigate(newTermPath(programId))
+  run: ({ programId }) => {
+    if (programId) openNewTerm(programId)
   },
 }
 

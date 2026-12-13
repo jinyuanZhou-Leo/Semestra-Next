@@ -15,6 +15,13 @@ import { Switch } from '@/ui/switch'
 import { BreaksTable, completeBreaks } from '../components/BreaksTable'
 import { DateRangeField } from '../components/DateRangeField'
 import { DeleteTermDialog } from '../components/DeleteTermDialog'
+import {
+  checkTermClashes,
+  type TermClash,
+  TermClashConfirm,
+  TermClashHint,
+  useTermClashes,
+} from '../components/TermClashes'
 import { invalidateAcademics } from '../queries'
 
 /** Term "basics" (M02 §5.4): name, dates, breaks, week numbering; delete with a preview. */
@@ -38,10 +45,42 @@ function TermBasics({ term }: { term: Term }) {
       await invalidateAcademics(queryClient)
     },
   })
+  const [name, setName] = useState(term.name)
   const [start, setStart] = useState(term.start_date)
   const [end, setEnd] = useState(term.end_date)
   const [breaks, setBreaks] = useState<BreakIn[]>(term.breaks)
   const [countBreakWeeks, setCountBreakWeeks] = useState(term.count_break_weeks)
+  // New dates that clash with another term, waiting for "Save anyway" (M02 §3).
+  const [asking, setAsking] = useState<{
+    start: string
+    end: string
+    clashes: TermClash[]
+  } | null>(null)
+  const clashes = useTermClashes(term.program_id, { name, start, end, termId: term.id })
+  const key = (c: TermClash) => `${c.kind}-${c.term_id}`
+
+  const setDates = async (nextStart: string, nextEnd: string) => {
+    const before = new Set(clashes.map(key))
+    const after = await checkTermClashes(term.program_id, {
+      name,
+      start: nextStart,
+      end: nextEnd,
+      termId: term.id,
+    }).catch(() => [])
+    // Only what the change brings asks: a term that already overlapped another does not ask
+    // again each time its dates move.
+    if (after.some((c) => !before.has(key(c)))) {
+      setAsking({ start: nextStart, end: nextEnd, clashes: after })
+      return
+    }
+    saveDates(nextStart, nextEnd)
+  }
+  const saveDates = (nextStart: string, nextEnd: string) => {
+    setStart(nextStart)
+    setEnd(nextEnd)
+    queue({ start_date: nextStart, end_date: nextEnd })
+  }
+
   return (
     <>
       <SettingsGroup>
@@ -49,7 +88,12 @@ function TermBasics({ term }: { term: Term }) {
           label={m.academics_term_name()}
           value={term.name}
           required
-          onChange={(name) => queue({ name })}
+          onChange={(next) => {
+            // Saved as it is typed (a dialog would interrupt the typing): a name another term
+            // has is said under the dates, like an overlap.
+            setName(next)
+            queue({ name: next })
+          }}
         />
         <SettingRow label={m.academics_term_dates()}>
           {(labelId) => (
@@ -63,10 +107,9 @@ function TermBasics({ term }: { term: Term }) {
                 start: b.start_date,
                 end: b.end_date,
               }))}
+              describedBy={clashes.length > 0 ? `${term.id}-clashes` : undefined}
               onChange={(nextStart, nextEnd) => {
-                setStart(nextStart)
-                setEnd(nextEnd)
-                if (nextStart && nextEnd) queue({ start_date: nextStart, end_date: nextEnd })
+                if (nextStart && nextEnd) void setDates(nextStart, nextEnd)
               }}
             />
           )}
@@ -87,6 +130,22 @@ function TermBasics({ term }: { term: Term }) {
           )}
         </SettingRow>
       </SettingsGroup>
+      {clashes.length > 0 ? (
+        <div className="-mt-2 px-4">
+          <TermClashHint id={`${term.id}-clashes`} clashes={clashes} />
+        </div>
+      ) : null}
+      <TermClashConfirm
+        clashes={asking?.clashes ?? []}
+        open={asking !== null}
+        title={m.academics_term_clash_save_title()}
+        action={m.academics_term_clash_save()}
+        onOpenChange={(shown) => !shown && setAsking(null)}
+        onConfirm={() => {
+          if (asking) saveDates(asking.start, asking.end)
+          setAsking(null)
+        }}
+      />
       <BreaksTable
         value={breaks}
         min={start}

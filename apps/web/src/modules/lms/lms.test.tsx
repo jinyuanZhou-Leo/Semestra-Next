@@ -918,7 +918,7 @@ test('external courses group by term, current terms first', () => {
   expect(groups.map((g) => g.term)).toEqual(['2026 Fall', '2025 Fall', 'No term'])
 })
 
-test('the course picker skips linked courses and starts an import into the term', async () => {
+test('the course picker ticks the term’s courses, skips linked ones and adds them straight away', async () => {
   const started = vi.fn<(body: unknown) => void>()
   server.use(
     http.get(`${API}/programs/p1/lms-binding`, () =>
@@ -930,7 +930,22 @@ test('the course picker skips linked courses and starts an import into the term'
         provider: 'canvas',
         truncated: false,
         items: [
-          external({ external_id: '101', code: 'APS105H1', name: 'Computer Fundamentals' }),
+          external({
+            external_id: '101',
+            code: 'APS105H1',
+            name: 'Computer Fundamentals',
+            start_at: '2026-09-08T04:00:00Z',
+            end_at: '2026-12-20T05:00:00Z',
+          }),
+          external({
+            external_id: '103',
+            code: 'ECE110H1',
+            name: 'Electrical Fundamentals',
+            term: '2026 Winter',
+            is_current: false,
+            start_at: '2026-01-06T05:00:00Z',
+            end_at: '2026-04-30T04:00:00Z',
+          }),
           external({
             external_id: '102',
             code: 'MAT188H1',
@@ -960,8 +975,10 @@ test('the course picker skips linked courses and starts an import into the term'
     'true',
   )
   expect(screen.getByText('Linked to MAT188')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('checkbox', { name: /Computer Fundamentals/ }))
-  await userEvent.click(screen.getByRole('button', { name: 'Review 1' }))
+  // Running during the new term: ticked to begin with; another term's course is not.
+  expect(screen.getByRole('checkbox', { name: /Computer Fundamentals/ })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: /Electrical Fundamentals/ })).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Add 1 courses' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalled())
   expect(started).toHaveBeenCalledWith({
     external_course_ids: ['101'],

@@ -623,3 +623,89 @@ async def test_week_numbers_are_the_accounts_not_the_requests(api: Api, app: Fas
     user_id = (await api.call("GET", "/account/me"))["id"]
     async with system_ctx(app.state, user_id) as ctx:
         assert await ctx.run(service.week_start) == stored
+
+
+async def test_term_check_warns_about_overlaps_and_names_but_never_blocks(api: Api):
+    program = await api.program()
+    pid = program["id"]
+    fall = await api.term(pid, "Fall 2026", "2026-09-08", "2026-12-20")
+    url = f"/programs/{pid}/terms:check"
+    body = {"name": "fall 2026 ", "start_date": "2026-12-01", "end_date": "2027-01-10"}
+
+    result = await api.call("POST", url, json=body)
+    assert result["clashes"] == [
+        {"kind": "overlap", "term_id": fall["id"], "term_name": "Fall 2026", "days": 20},
+        {"kind": "same_name", "term_id": fall["id"], "term_name": "Fall 2026"},
+    ]
+    # The term being edited is not compared with itself.
+    own = await api.call("POST", url, json={**body, "term_id": fall["id"]})
+    assert own == {"clashes": []}
+    disjoint = {"name": "Winter 2027", "start_date": "2027-01-06", "end_date": "2027-04-30"}
+    assert await api.call("POST", url, json=disjoint) == {"clashes": []}
+
+    # Only a warning: the same values still save, on create and on update.
+    clashing = await api.term(pid, "Fall 2026", "2026-12-01", "2027-01-10")
+    assert clashing["name"] == "Fall 2026"
+    await api.call("PATCH", f"/terms/{clashing['id']}", json={"end_date": "2026-12-10"})
+
+
+async def test_term_cards_show_clashes(api: Api, app: FastAPI):
+    from semestra.modules.agent.display import make_preview
+
+    program = await api.program()
+    pid = program["id"]
+    await api.term(pid, "Fall 2026", "2026-09-08", "2026-12-20")
+    winter = await api.term(pid, "Winter 2027", "2027-01-06", "2027-04-30")
+    me = await api.call("GET", "/account/me")
+    overlap = {"name": "Fall 2026", "overlap_days": 6}
+
+    async def card(name: str, args: dict[str, Any]) -> dict[str, Any]:
+        async with system_ctx(app.state, me["id"]) as ctx:
+            ctx.actor = "agent"
+            return await make_preview(ctx, registry.get(name), args)
+
+    created = await card(
+        "academics.term.create",
+        {
+            "program_id": pid,
+            "name": "Late fall",
+            "start_date": "2026-12-15",
+            "end_date": "2027-01-01",
+        },
+    )
+    assert [c["field"] for c in created["changes"]] == [
+        "name",
+        "start_date",
+        "end_date",
+        "overlapping_terms",
+    ]
+    assert created["changes"][-1] == {"field": "overlapping_terms", "after": [overlap]}
+    renamed = await card(
+        "academics.term.create",
+        {
+            "program_id": pid,
+            "name": "fall 2026",
+            "start_date": "2027-05-01",
+            "end_date": "2027-08-01",
+        },
+    )
+    assert renamed["changes"][-1] == {"field": "same_name_terms", "after": ["Fall 2026"]}
+
+    # Moving the end date only: the merged values are compared, the term itself is skipped.
+    moved = await card(
+        "academics.term.update", {"term_id": winter["id"], "start_date": "2026-12-15"}
+    )
+    assert moved["changes"][-1] == {
+        "field": "overlapping_terms",
+        "after": [{"name": "Fall 2026", "overlap_days": 6}],
+    }
+    assert moved["changes"][0] == {
+        "field": "start_date",
+        "before": "2027-01-06",
+        "after": "2026-12-15",
+    }
+    # A change that leaves name and dates alone is not checked.
+    quiet = await card(
+        "academics.term.update", {"term_id": winter["id"], "count_break_weeks": True}
+    )
+    assert all(c["field"] != "overlapping_terms" for c in quiet["changes"])

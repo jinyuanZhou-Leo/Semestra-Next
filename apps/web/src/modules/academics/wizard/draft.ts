@@ -42,33 +42,53 @@ const EMPTY_DRAFT: WizardDraft = {
   continueIds: [],
 }
 
-const key = (programId: string) => `semestra.termWizard.${programId}`
+/**
+ * The draft is UI state on the server (M11 §5.5), one per Program, so "Keep draft" keeps it
+ * across tabs and devices; `null` once it is created or discarded (M02 §5.6).
+ */
+export const DRAFT_PREF = 'academics.term_wizard'
 
-/** The wizard survives a reload of the tab (sessionStorage, per Program; M02 §5.6). */
-export function loadDraft(programId: string): WizardDraft {
-  try {
-    const raw = sessionStorage.getItem(key(programId))
-    if (raw) return { ...EMPTY_DRAFT, ...(JSON.parse(raw) as Partial<WizardDraft>) }
-  } catch {
-    // Storage blocked or a broken value: start over.
-  }
-  return EMPTY_DRAFT
+export function draftOf(stored: Partial<WizardDraft> | null): WizardDraft {
+  return { ...EMPTY_DRAFT, ...stored }
 }
 
-export function saveDraft(programId: string, draft: WizardDraft) {
-  try {
-    sessionStorage.setItem(key(programId), JSON.stringify(draft))
-  } catch {
-    // Storage blocked: the draft only lives in memory.
+/**
+ * What is stored of the draft: imported rows of a source that can `restore` keep only which
+ * import item they are (a course description alone can be 5,000 characters, UI state 16 KB).
+ */
+export function storableDraft(draft: WizardDraft, restorable: ReadonlySet<string>): WizardDraft {
+  return {
+    ...draft,
+    rows: draft.rows.map((row) =>
+      row.draft && row.sourceId && restorable.has(row.sourceId)
+        ? {
+            ...row,
+            draft: { title: row.draft.title, source: row.draft.source, extras: row.draft.extras },
+          }
+        : row,
+    ),
   }
 }
 
-export function clearDraft(programId: string) {
-  try {
-    sessionStorage.removeItem(key(programId))
-  } catch {
-    // Nothing stored.
-  }
+/** Rows that came back from storage with only their import item, and so need `restore`. */
+export const rowsToRestore = (rows: readonly DraftRow[], restorable: ReadonlySet<string>) =>
+  rows.filter((row): row is DraftRow & { sourceId: string; draft: CourseDraft } =>
+    Boolean(row.draft?.extras && row.sourceId && restorable.has(row.sourceId)),
+  )
+
+/**
+ * The rows with what `restore` read back, by row key: the full draft, or, for an import that is
+ * gone, none of what it brought (the row stays its source's, so importing it again replaces it).
+ */
+export function withRestored(
+  rows: readonly DraftRow[],
+  restored: Readonly<Record<string, CourseDraft | null>>,
+): DraftRow[] {
+  return rows.map((row) => {
+    if (!row.draft || !(row.key in restored)) return row
+    const full = restored[row.key]
+    return { ...row, draft: full ?? { title: row.draft.title, source: row.draft.source } }
+  })
 }
 
 /** Whether leaving would lose anything worth asking about. */
@@ -76,16 +96,89 @@ export function isDirty(draft: WizardDraft): boolean {
   return Boolean(draft.name || draft.start || draft.end || draft.breaks.length || draft.rows.length)
 }
 
-/** "Fall 2026" / "2026 秋季" from the start date (M02 §5.6). */
-export function suggestTermName(start: string): string {
+type Season = 'winter' | 'spring' | 'summer' | 'fall'
+
+function seasonOf(month: number): Season {
+  if (month === 1) return 'winter'
+  if (month <= 4) return 'spring'
+  if (month <= 7) return 'summer'
+  return 'fall'
+}
+
+const DEFAULT_NAMES = {
+  winter: m.academics_term_name_winter,
+  spring: m.academics_term_name_spring,
+  summer: m.academics_term_name_summer,
+  fall: m.academics_term_name_fall,
+}
+
+const ZH_SEASONS: Record<Season, string> = { winter: '冬', spring: '春', summer: '夏', fall: '秋' }
+const EN_WORD = /\b(fall|autumn|winter|spring|summer)\b/i
+const ZH_WORD = /(秋|冬|春|夏)(?=季|学期)/
+const YEAR = /(?<!\d)(?:19|20)\d{2}(?!\d)/
+
+/** "Fall" → "Winter" in the same case as the word it replaces. */
+function sameCase(word: string, original: string): string {
+  if (original === original.toUpperCase()) return word.toUpperCase()
+  if (original[0] === original[0]?.toUpperCase()) return word[0]!.toUpperCase() + word.slice(1)
+  return word
+}
+
+/**
+ * A name for a term starting on `start` (M02 §5.6), following how the user named the term before
+ * it: "Fall term" → "Winter term", "Winter 2026" → "Fall 2026", "2026 秋季" → "2027 冬季" (the
+ * season word swapped, a year replaced by the new one; the year added when a term already has
+ * that name). Without an earlier term, or one whose
+ * name has no season in it, the app's own "Fall 2026" / "2026 秋季".
+ */
+export function suggestTermName(
+  start: string,
+  previous?: Pick<Term, 'name'>,
+  taken: readonly string[] = [],
+): string {
   const match = /^(\d{4})-(\d{2})/.exec(start)
   if (!match) return ''
   const year = Number(match[1])
+  const season = seasonOf(Number(match[2]))
+  const name = previous?.name.trim() ?? ''
+  const en = EN_WORD.exec(name)
+  const zh = ZH_WORD.exec(name)
+  if (!en && !zh) return DEFAULT_NAMES[season]({ year })
+  let next = en
+    ? name.replace(
+        EN_WORD,
+        sameCase(
+          season === 'fall' && en[1]!.toLowerCase() === 'autumn' ? 'autumn' : season,
+          en[1]!,
+        ),
+      )
+    : name.replace(ZH_WORD, ZH_SEASONS[season])
+  next = next.replace(YEAR, String(year))
+  // "Winter term" again a year later: the year tells them apart.
+  return taken.includes(next) && !YEAR.test(next) ? `${next} ${year}` : next
+}
+
+/** The term a new one starting on `start` follows: the latest that starts before it. */
+export function previousTerm<T extends Pick<Term, 'start_date'>>(
+  terms: readonly T[],
+  start: string,
+): T | undefined {
+  const before = terms.filter((t) => t.start_date < start)
+  const pool = before.length > 0 ? before : terms
+  return pool.toSorted((a, b) => b.start_date.localeCompare(a.start_date))[0]
+}
+
+/** The first of the month after the last term ends: where a new term's calendar opens. */
+export function nextTermMonth(terms: readonly Pick<Term, 'end_date'>[]): string | undefined {
+  const last = terms
+    .map((t) => t.end_date)
+    .toSorted()
+    .at(-1)
+  const match = last ? /^(\d{4})-(\d{2})/.exec(last) : null
+  if (!match) return undefined
   const month = Number(match[2])
-  if (month === 1) return m.academics_term_name_winter({ year })
-  if (month <= 4) return m.academics_term_name_spring({ year })
-  if (month <= 7) return m.academics_term_name_summer({ year })
-  return m.academics_term_name_fall({ year })
+  const year = Number(match[1]) + (month === 12 ? 1 : 0)
+  return `${year}-${String((month % 12) + 1).padStart(2, '0')}-01`
 }
 
 /**
@@ -143,6 +236,30 @@ export const filledRows = (rows: readonly DraftRow[]) => rows.filter((row) => !r
 
 export const rowsInvalid = (rows: readonly DraftRow[]) =>
   filledRows(rows).some((row) => !row.title.trim() || creditsProblem(row.credits))
+
+/**
+ * What is wrong with the rows, by row: its code, else its position in the table (`offset` rows
+ * come before them, the continuing courses). One message per kind of problem.
+ */
+export function rowsProblems(rows: readonly DraftRow[], offset = 0): string[] {
+  const label = (row: DraftRow, index: number) =>
+    row.code.trim() || m.academics_wizard_row({ n: offset + index + 1 })
+  const untitled: string[] = []
+  const credits: string[] = []
+  rows.forEach((row, index) => {
+    if (rowIsEmpty(row)) return
+    if (!row.title.trim()) untitled.push(label(row, index))
+    if (creditsProblem(row.credits)) credits.push(label(row, index))
+  })
+  return [
+    ...(untitled.length > 0
+      ? [m.academics_wizard_rows_untitled({ rows: untitled.join(m.common_list_separator()) })]
+      : []),
+    ...(credits.length > 0
+      ? [m.academics_wizard_rows_credits({ rows: credits.join(m.common_list_separator()) })]
+      : []),
+  ]
+}
 
 export function rowIsEmpty(row: DraftRow): boolean {
   return !row.code.trim() && !row.title.trim() && !row.credits.trim()

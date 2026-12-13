@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react'
-import { Suspense } from 'react'
+import { startTransition, Suspense } from 'react'
 import { expect, test, vi } from 'vitest'
 import { PluginBoundary } from './host/PluginBoundary'
 import { preload, preloadable } from './extensions'
@@ -50,5 +50,55 @@ test('after a failed preload the page shows its error, not an endless skeleton',
     )
   })
   expect(await screen.findByText('Something went wrong here')).toBeInTheDocument()
+  vi.restoreAllMocks()
+})
+
+test('rendering before the code is there suspends once and resumes without a React warning', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  let resolve: (mod: { default: typeof Hello }) => void = () => {}
+  const Lazy = preloadable(() => new Promise<{ default: typeof Hello }>((r) => (resolve = r)))
+  // As a navigation renders it: in a transition, so React replays the suspended render.
+  const view = render(<Suspense fallback={<p>loading</p>}>{null}</Suspense>)
+  await act(async () => {
+    startTransition(() =>
+      view.rerender(
+        <Suspense fallback={<p>loading</p>}>
+          <Lazy name="Ada" />
+        </Suspense>,
+      ),
+    )
+  })
+  await act(async () => resolve({ default: Hello }))
+  expect(await screen.findByText('Hello Ada')).toBeInTheDocument()
+  // TanStack's lazy component alone calls use() only while loading, which React reports
+  // ("called use() to suspend in a previous render but did not call use() when it finished").
+  expect(errors).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+})
+
+test('"Try again" after a failed load loads the code again, without a React warning', async () => {
+  const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+  let resolve: (mod: { default: typeof Hello }) => void = () => {}
+  const load = vi
+    .fn<() => Promise<{ default: typeof Hello }>>()
+    .mockRejectedValueOnce(new Error('network'))
+    .mockImplementationOnce(() => new Promise((r) => (resolve = r)))
+  const Lazy = preloadable(load)
+  await preload(Lazy)
+  await act(async () => {
+    render(
+      <PluginBoundary>
+        <Lazy name="Ada" />
+      </PluginBoundary>,
+    )
+  })
+  errors.mockClear()
+  await act(async () =>
+    startTransition(() => screen.getByRole('button', { name: 'Retry' }).click()),
+  )
+  expect(load).toHaveBeenCalledTimes(2)
+  await act(async () => resolve({ default: Hello }))
+  expect(await screen.findByText('Hello Ada')).toBeInTheDocument()
+  expect(errors).not.toHaveBeenCalled()
   vi.restoreAllMocks()
 })

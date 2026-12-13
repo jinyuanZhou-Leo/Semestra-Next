@@ -379,6 +379,8 @@ test('the wizard source turns accepted courses into drafts and commits them once
         data: { code: 'MAT137Y1', title: 'Calculus', planned_terms: 2 },
       }),
       item({ id: 'k2', type: 'course', decision: 'reject', data: { title: 'Duplicate' } }),
+      // Named on its source: the same in every import of it.
+      item({ id: 'k3', type: 'course', data: { title: 'Physics', source_ref: 'lms:c:7' } }),
     ],
   })
   const source = wizardSource('syllabus')
@@ -390,8 +392,10 @@ test('the wizard source turns accepted courses into drafts and commits them once
       code: 'MAT137Y1',
       title: 'Calculus',
       plannedTerms: 2,
+      source: { kind: 'syllabus', ref: 'k1' },
       extras: { importSessionId: 's1', importItemId: 'k1' },
     }),
+    expect.objectContaining({ title: 'Physics', source: { kind: 'syllabus', ref: 'lms:c:7' } }),
   ])
 
   const commit = vi.fn<(body: unknown) => void>()
@@ -405,6 +409,85 @@ test('the wizard source turns accepted courses into drafts and commits them once
   expect(commit).toHaveBeenCalledWith({
     wizard_courses: [{ item_id: 'k1', course_id: 'new-course' }],
   })
+})
+
+test('discarding the wizard draft discards every import started for a new term, whatever its dates', async () => {
+  const target = { kind: 'term_wizard', start_date: '2026-09-01', end_date: '2026-12-20' } as const
+  server.use(
+    http.get(`${API}/programs/:programId/imports`, () =>
+      HttpResponse.json({
+        items: [
+          // Closed half-way, and one from before the dates were changed: both the draft's.
+          session({ id: 'open', status: 'extracting', target: { ...target, term_id: null } }),
+          session({
+            id: 'earlier',
+            target: { ...target, start_date: '2027-01-04', term_id: null },
+          }),
+          // Another source's, and one for a term that exists: left alone.
+          session({ id: 'ics', source_kind: 'ics', target: { ...target, term_id: null } }),
+          session({ id: 'existing', target: { ...target, term_id: 't1' } }),
+        ],
+        next_cursor: null,
+      }),
+    ),
+  )
+  const discarded: string[] = []
+  server.use(
+    http.post(`${API}/imports/:id\\:discard`, ({ params }) => {
+      discarded.push(String(params.id))
+      return HttpResponse.json(session({ status: 'discarded' }))
+    }),
+  )
+  await wizardSource('syllabus').onDraftDiscarded?.({ programId: 'p1', startDate: '2026-12-01' })
+  expect(discarded.toSorted()).toEqual(['earlier', 'open'])
+})
+
+test('a kept draft reads its courses back from their import, and says which import is gone', async () => {
+  const kept = session({
+    target: { kind: 'term_wizard', term_id: null },
+    items: [
+      item({ id: 'k1', type: 'course', data: { title: 'Calculus', description: 'Limits.' } }),
+    ],
+  })
+  server.use(
+    http.get(`${API}/imports/s1`, () => HttpResponse.json(kept)),
+    http.get(`${API}/imports/gone`, () =>
+      HttpResponse.json({ error: { code: 'common.not_found', params: {} } }, { status: 404 }),
+    ),
+  )
+  const stored = (sessionId: string, itemId: string) => ({
+    title: 'Calculus',
+    source: { kind: 'syllabus', ref: itemId },
+    extras: { importSessionId: sessionId, importItemId: itemId },
+  })
+  const restored = await wizardSource('syllabus').restore?.([
+    stored('s1', 'k1'),
+    stored('gone', 'k2'),
+  ])
+  expect(restored?.[0]?.description).toBe('Limits.')
+  expect(restored?.[1]).toBeNull()
+})
+
+test('a picker whose pick is final hands the wizard its session without a review', async () => {
+  const picked = session({ id: 's9', target: { kind: 'term_wizard' }, items: [] })
+  const outcome = openImport({
+    programId: 'p1',
+    mode: 'wizard',
+    source: 'picker',
+    picker: {
+      title: () => 'Pick',
+      hint: () => 'Pick some',
+      component: ({ onStarted }) => (
+        <button type="button" onClick={() => onStarted(picked)}>
+          Start
+        </button>
+      ),
+      final: true,
+    },
+  })
+  renderWithRouter(<ImportHost />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Start' }))
+  expect(await outcome).toEqual({ session: picked })
 })
 
 test('opening a second import cancels the first', async () => {

@@ -137,7 +137,10 @@ export function academicsHandlers(world: World) {
         items: Object.fromEntries(Object.entries(world.uiState).filter(wanted)),
       })
     }),
-    http.put(`${API}/me/ui-state/:key`, () => HttpResponse.json({ ok: true })),
+    http.put(`${API}/me/ui-state/:key`, async ({ request, params }) => {
+      world.uiState[String(params.key)] = ((await request.json()) as { value: unknown }).value
+      return HttpResponse.json({ ok: true })
+    }),
     http.get(`${API}/jobs`, () => HttpResponse.json({ items: [], next_cursor: null })),
     http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [] })),
     // Every setting at its default, at any level.
@@ -250,8 +253,37 @@ export function academicsHandlers(world: World) {
     ),
     // The calendar's filter panel lists the Program's class types.
     http.get(`${API}/programs/:id/event-types`, () => HttpResponse.json({ items: [] })),
+    // `academics.term.check`: the same clashes the API finds (overlapping dates, the same name).
+    http.post(`${API}/programs/:id/terms\\:check`, async ({ request, params }) => {
+      const body = (await request.json()) as {
+        name: string
+        start_date: string
+        end_date: string
+        term_id?: string | null
+      }
+      const others = world.terms.filter((t) => t.program_id === params.id && t.id !== body.term_id)
+      const day = (iso: string) => Date.parse(`${iso}T00:00Z`) / 86_400_000
+      const clashes = others.flatMap((t) => {
+        const days =
+          Math.min(day(t.end_date), day(body.end_date)) -
+          Math.max(day(t.start_date), day(body.start_date)) +
+          1
+        return [
+          ...(days > 0 ? [{ kind: 'overlap', term_id: t.id, term_name: t.name, days }] : []),
+          ...(body.name.trim() && t.name.toLowerCase() === body.name.trim().toLowerCase()
+            ? [{ kind: 'same_name', term_id: t.id, term_name: t.name }]
+            : []),
+        ]
+      })
+      return HttpResponse.json({ clashes })
+    }),
     http.post(`${API}/programs/:id/terms`, async ({ request, params }) => {
-      const body = (await request.json()) as { name: string; start_date: string; end_date: string }
+      const body = (await request.json()) as {
+        name: string
+        start_date: string
+        end_date: string
+        courses?: unknown[]
+      }
       world.termCreates.push(body)
       const created = term({
         id: `t${world.terms.length + 1}`,
@@ -259,7 +291,11 @@ export function academicsHandlers(world: World) {
         ...body,
       })
       world.terms.push(created)
-      return HttpResponse.json({ term: created, course_ids: [], continued_course_ids: [] })
+      return HttpResponse.json({
+        term: created,
+        course_ids: (body.courses ?? []).map((_, i) => `${created.id}-c${i + 1}`),
+        continued_course_ids: [],
+      })
     }),
   ]
 }

@@ -132,6 +132,10 @@ export function ImportDialog({
 
   const started = (detail: ImportSessionDetail) => {
     storeSession(queryClient, detail)
+    if (request.mode === 'wizard' && request.source === 'picker' && request.picker.final) {
+      close({ session: detail })
+      return
+    }
     setResumed(false)
     setSessionId(detail.id)
   }

@@ -302,7 +302,7 @@ test('the page has one Add course button, and New term sits with the term list',
     mount(path)
     const list = await termList()
     expect(screen.getAllByRole('button', { name: 'Add course' })).toHaveLength(1)
-    expect(within(list).getByLabelText('New term')).toHaveAttribute('href', '/p/p1/terms/new')
+    expect(within(list).getByRole('button', { name: 'New term' })).toBeInTheDocument()
     cleanup()
   }
 })

@@ -54,7 +54,8 @@ import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { CoursesTable } from '../components/CoursesTable'
 import { DeleteTermDialog } from '../components/DeleteTermDialog'
 import { type TermPhase, termsByPhase, useCurrentTerm } from '../current-term'
-import { ALL_COURSES, newTermPath, termPath } from '../paths'
+import { useNewTerm } from '../new-term'
+import { ALL_COURSES, termPath } from '../paths'
 import { usePins } from '../pins'
 import { useCourses, useTerms } from '../queries'
 import { TermWeekLine } from '../shell/ScopeView'
@@ -83,6 +84,7 @@ export function TermsAndCoursesPage({
 }) {
   const terms = useTerms(programId)
   const courses = useCourses(programId)
+  const newTerm = useNewTerm(programId)
   const current = useCurrentTerm(programId)
 
   const list = terms.data?.items.toSorted((a, b) => b.start_date.localeCompare(a.start_date)) ?? []
@@ -132,9 +134,7 @@ export function TermsAndCoursesPage({
                 <EmptyDescription>{m.terms_courses_terms_empty_description()}</EmptyDescription>
               </EmptyHeader>
               <EmptyContent>
-                <Button nativeButton={false} render={<HistoryLink href={newTermPath(programId)} />}>
-                  {m.academics_term_new()}
-                </Button>
+                <Button {...newTerm.props}>{newTerm.label}</Button>
               </EmptyContent>
             </Empty>
           }
@@ -292,23 +292,23 @@ function TermList({
 }
 
 function NewTermButton({ programId }: { programId: string }) {
+  const newTerm = useNewTerm(programId)
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
-            nativeButton={false}
             variant="ghost"
             size="icon-sm"
-            aria-label={m.academics_term_new()}
+            aria-label={newTerm.label}
             className="-mr-2"
-            render={<HistoryLink href={newTermPath(programId)} />}
+            {...newTerm.props}
           />
         }
       >
         <Plus aria-hidden />
       </TooltipTrigger>
-      <TooltipContent>{m.academics_term_new()}</TooltipContent>
+      <TooltipContent>{newTerm.label}</TooltipContent>
     </Tooltip>
   )
 }

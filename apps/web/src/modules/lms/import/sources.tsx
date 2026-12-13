@@ -65,8 +65,8 @@ function courseRequest(programId: string, target: CourseImportTarget) {
           <CoursePicker programId={programId} target={target} onStarted={onStarted} />
         </Suspense>
       ),
-      // The LMS's wizard imports carry the new term's dates only.
-      resumes: { source: 'lms' as const, target: wizardTarget(target), lms: 'courses' },
+      // Picking is the whole import: the courses go straight to the term's course table.
+      final: true,
     },
   }
 }
@@ -78,16 +78,14 @@ export const wizardCourseSource: TermWizardImportSource = wizardImportSource({
   Title: CoursesTitle,
   query: (programId) => lmsProgramBindingGetOptions({ path: { program_id: programId } }),
   description: m.lms_import_courses_hint,
-  Detail: importDetail(
-    ({ startDate, endDate }) => ({
-      source: 'lms',
-      target: wizardTarget({ startDate, endDate }),
-      lms: 'courses',
-    }),
-    m.lms_import_courses_hint,
-  ),
   icon: School,
   requires: 'lms',
+  order: 0,
+  key: ({ startDate, endDate }) => ({
+    source: 'lms',
+    target: wizardTarget({ startDate, endDate }),
+    lms: 'courses',
+  }),
   request: ({ programId, startDate, endDate }) => courseRequest(programId, { startDate, endDate }),
 })
 
