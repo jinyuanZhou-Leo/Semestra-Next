@@ -3,6 +3,20 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.17.1 (2026-12-13)
+
+### Improved
+
+- **Terms & courses:** New term opens in a dialog and points out terms that overlap or share a name.
+- **Terms & courses:** Optimized the Terms & courses page.
+- **Tasks:** To-do details open in a dialog.
+
+### Fixed
+
+- **Grades:** Fixed plan mode counting assumed scores as earned.
+- **Tasks:** Fixed to-do details undoing changes made elsewhere while they were open.
+- **Canvas:** Fixed the due badge overlapping the next column for work handed in off the platform.
+
 ## 2.17.0 (2026-12-12)
 
 ### Improved
