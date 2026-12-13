@@ -6,14 +6,14 @@ import {
   CalendarSync,
   ChevronDown,
   Ellipsis,
-  ExternalLink,
+  ArrowRight,
   Pin,
   PinOff,
   Plus,
   Settings,
   Trash2,
 } from 'lucide-react'
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings'
 import { PageHeader } from '@/app/host/PageHeader'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -49,7 +49,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/ui/select'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/tabs'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { CoursesTable } from '../components/CoursesTable'
@@ -60,26 +59,49 @@ import { usePins } from '../pins'
 import { useCourses, useTerms } from '../queries'
 import { TermWeekLine } from '../shell/ScopeView'
 
-type Tab = 'terms' | 'courses'
+/** What the page shows: every course, or one term and its courses. */
+export type TermsSelection = { tab: 'terms' | 'courses'; term?: string }
+
+/** Local calendar date, `YYYY-MM-DD`, to compare with a term's dates. */
+function today(): string {
+  const now = new Date()
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+type TermGroup = { id: 'upcoming' | 'ongoing' | 'ended'; label: string; terms: Term[] }
+
+/** Newest first, split by where today falls: what is coming, what is running, what is over. */
+function groupTerms(terms: Term[]): TermGroup[] {
+  const date = today()
+  const groups: TermGroup[] = [
+    { id: 'upcoming', label: m.terms_courses_group_upcoming(), terms: [] },
+    { id: 'ongoing', label: m.terms_courses_group_ongoing(), terms: [] },
+    { id: 'ended', label: m.terms_courses_group_ended(), terms: [] },
+  ]
+  for (const term of terms) {
+    const at = term.start_date > date ? 0 : term.end_date < date ? 2 : 1
+    groups[at]?.terms.push(term)
+  }
+  return groups.filter((group) => group.terms.length > 0)
+}
 
 /**
- * Terms & courses (M02 §5.3): the same courses seen by time (a term and its courses) or as one
- * table. `termId` is shared by both tabs through the URL: the selected term on one, the term
- * filter on the other. The sidebar only shows the current term and what is pinned; everything
- * that manages terms and courses lives here.
+ * Terms & courses (M02 §5.3): a list on the left (all courses, then the terms grouped by date)
+ * and, on the right, either the table of every course or one term with its courses. The URL
+ * keeps `?tab=courses` for all courses and `?term=` for the term shown. The sidebar only shows
+ * the current term and what is pinned; everything that manages terms and courses lives here.
  */
 export function TermsAndCoursesPage({
   programId,
   tab,
   termId,
-  onTabChange,
-  onTermChange,
+  onSelect,
 }: {
   programId: string
-  tab: Tab
+  tab: 'terms' | 'courses'
   termId: string | undefined
-  onTabChange: (tab: Tab) => void
-  onTermChange: (termId: string | undefined) => void
+  onSelect: (next: TermsSelection) => void
 }) {
   const terms = useTerms(programId)
   const courses = useCourses(programId)
@@ -87,12 +109,13 @@ export function TermsAndCoursesPage({
 
   const list = terms.data?.items.toSorted((a, b) => b.start_date.localeCompare(a.start_date)) ?? []
   const picked = list.find((t) => t.id === termId)
-  const selected = picked ?? current.term ?? list[0]
-  // New courses go to the term being looked at: the selected one, or the filtered one.
-  const addTarget = tab === 'terms' ? selected : (picked ?? current.term)
+  const showAll = tab === 'courses'
+  const selected = showAll ? undefined : (picked ?? current.term ?? list[0])
+  // New courses go to the term being looked at, or the current term from "All courses".
+  const addTarget = selected ?? current.term ?? list[0]
 
   return (
-    <Tabs value={tab} onValueChange={(next) => onTabChange(next as Tab)} className="gap-0">
+    <>
       <PageHeader
         title={m.academics_nav_terms_and_courses()}
         subtitle={
@@ -104,50 +127,21 @@ export function TermsAndCoursesPage({
             : null
         }
         actions={
-          tab === 'terms' ? (
-            <Button
-              nativeButton={false}
-              size="sm"
-              render={<HistoryLink href={newTermPath(programId)} />}
-            >
-              <CalendarPlus aria-hidden data-icon="inline-start" />
-              {m.academics_term_new()}
-            </Button>
-          ) : (
-            <AddCoursesMenu
-              programId={programId}
-              termId={addTarget?.id ?? ''}
-              align="end"
-              trigger={
-                <Button size="sm" disabled={!addTarget}>
-                  <Plus aria-hidden data-icon="inline-start" />
-                  {m.academics_course_add()}
-                  <ChevronDown aria-hidden data-icon="inline-end" />
-                </Button>
-              }
-            />
-          )
+          <AddCoursesMenu
+            programId={programId}
+            termId={addTarget?.id ?? ''}
+            align="end"
+            trigger={
+              <Button size="sm" disabled={!addTarget}>
+                <Plus aria-hidden data-icon="inline-start" />
+                {m.academics_course_add()}
+                <ChevronDown aria-hidden data-icon="inline-end" />
+              </Button>
+            }
+          />
         }
-      >
-        {/*
-          The gray rule is an inset shadow, not a border: a border shrinks the list's content box
-          and lifts the triggers, so the active underline that the line variant draws at the
-          list's bottom edge ends up off the rule instead of on it. The vertical padding stays as
-          the variant expects for the same reason.
-        */}
-        <TabsList
-          variant="line"
-          className="w-full justify-start px-0 shadow-[inset_0_-1px_0_var(--color-border)]"
-        >
-          <TabsTrigger value="terms" className="flex-none rounded-none">
-            {m.terms_courses_tab_terms()}
-          </TabsTrigger>
-          <TabsTrigger value="courses" className="flex-none rounded-none">
-            {m.terms_courses_tab_courses()}
-          </TabsTrigger>
-        </TabsList>
-      </PageHeader>
-      <div className="px-6 pt-4 pb-6">
+      />
+      <div className="px-6 pt-2 pb-6">
         <AsyncBoundary
           query={terms}
           isEmpty={(page) => page.items.length === 0}
@@ -171,75 +165,99 @@ export function TermsAndCoursesPage({
           {() => (
             <AsyncBoundary query={courses}>
               {(page) => (
-                <>
-                  <TabsContent value="terms">
-                    {selected ? (
-                      <TermsTab
-                        programId={programId}
-                        terms={list}
-                        selected={selected}
-                        onSelect={onTermChange}
-                        courses={page.items}
-                      />
-                    ) : null}
-                  </TabsContent>
-                  <TabsContent value="courses">
-                    {page.items.length === 0 ? (
-                      <Empty>
-                        <EmptyHeader>
-                          <EmptyMedia variant="icon">
-                            <BookOpen aria-hidden />
-                          </EmptyMedia>
-                          <EmptyTitle>{m.academics_courses_empty()}</EmptyTitle>
-                          <EmptyDescription>
-                            {m.academics_courses_empty_description()}
-                          </EmptyDescription>
-                        </EmptyHeader>
-                      </Empty>
-                    ) : (
-                      <CoursesTable
-                        programId={programId}
-                        courses={page.items}
-                        termId={picked?.id}
-                        onTermChange={onTermChange}
-                      />
-                    )}
-                  </TabsContent>
-                </>
+                <div className="grid gap-6 @page-lg/main:grid-cols-[var(--spacing-page-side)_minmax(0,1fr)]">
+                  <TermList
+                    programId={programId}
+                    terms={list}
+                    selectedId={selected?.id}
+                    onSelect={onSelect}
+                  />
+                  {selected ? (
+                    <TermPane
+                      key={selected.id}
+                      programId={programId}
+                      term={selected}
+                      courses={page.items}
+                      isCurrent={selected.id === current.term?.id}
+                      isManual={current.isManual}
+                      onSetCurrent={() => current.setCurrentTerm(selected.id)}
+                      onFollowCalendar={() => current.setCurrentTerm(null)}
+                    />
+                  ) : (
+                    <section
+                      aria-label={m.terms_courses_all_courses()}
+                      className="min-w-0 space-y-4"
+                    >
+                      <div className="flex min-h-9 items-center">
+                        <div className="min-w-0">
+                          <h2 className={PAGE_HEADING}>{m.terms_courses_all_courses()}</h2>
+                          <p className="text-sm text-muted-foreground">
+                            {m.academics_course_count({ count: page.items.length })}
+                          </p>
+                        </div>
+                      </div>
+                      {page.items.length === 0 ? (
+                        <Empty>
+                          <EmptyHeader>
+                            <EmptyMedia variant="icon">
+                              <BookOpen aria-hidden />
+                            </EmptyMedia>
+                            <EmptyTitle>{m.academics_courses_empty()}</EmptyTitle>
+                            <EmptyDescription>
+                              {m.academics_courses_empty_description()}
+                            </EmptyDescription>
+                          </EmptyHeader>
+                        </Empty>
+                      ) : (
+                        <CoursesTable programId={programId} courses={page.items} />
+                      )}
+                    </section>
+                  )}
+                </div>
               )}
             </AsyncBoundary>
           )}
         </AsyncBoundary>
       </div>
-    </Tabs>
+    </>
   )
 }
 
-function TermsTab({
+const ALL = '__all__'
+
+/**
+ * "All courses" and the terms grouped by date; a dropdown when the content area is narrow. New
+ * terms start from the list's own heading: the page's one primary button adds courses.
+ */
+function TermList({
   programId,
   terms,
-  selected,
+  selectedId,
   onSelect,
-  courses,
 }: {
   programId: string
   terms: Term[]
-  selected: Term
-  onSelect: (termId: string) => void
-  courses: Parameters<typeof CoursesTable>[0]['courses']
+  selectedId: string | undefined
+  onSelect: (next: TermsSelection) => void
 }) {
   const current = useCurrentTerm(programId)
   const pins = usePins(programId)
-  const items = terms.map((t) => ({ value: t.id, label: t.name }))
+  const groups = groupTerms(terms)
+  const select = (id: string) =>
+    onSelect(id === ALL ? { tab: 'courses', term: undefined } : { tab: 'terms', term: id })
+  const items = [
+    { value: ALL, label: m.terms_courses_all_courses() },
+    ...terms.map((t) => ({ value: t.id, label: t.name })),
+  ]
   return (
-    <div className="grid gap-6 @page-lg/main:grid-cols-[18rem_minmax(0,1fr)]">
-      <div className="@page-lg/main:hidden">
+    <>
+      <div className="flex items-center gap-2 @page-lg/main:hidden">
         <Select
-          value={selected.id}
+          value={selectedId ?? ALL}
           items={items}
-          onValueChange={(next) => next && onSelect(String(next))}
+          onValueChange={(next) => next && select(String(next))}
         >
-          <SelectTrigger aria-label={m.terms_courses_choose_term()} className="w-full">
+          <SelectTrigger aria-label={m.terms_courses_choose_term()} className="min-w-0 flex-1">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -252,32 +270,68 @@ function TermsTab({
             </SelectGroup>
           </SelectContent>
         </Select>
+        <NewTermButton programId={programId} />
       </div>
-      <ItemGroup aria-label={m.academics_terms()} className="hidden gap-1 @page-lg/main:flex">
-        {terms.map((term) => (
-          <TermRow
-            key={term.id}
-            term={term}
-            selected={term.id === selected.id}
-            isCurrent={term.id === current.term?.id}
-            pinned={pins.isPinned({ kind: 'term', id: term.id })}
-            onSelect={() => onSelect(term.id)}
+      <nav aria-label={m.academics_terms()} className="hidden flex-col gap-4 @page-lg/main:flex">
+        <ItemGroup className="gap-1">
+          <ListRow
+            title={m.terms_courses_all_courses()}
+            selected={selectedId === undefined}
+            onSelect={() => select(ALL)}
           />
-        ))}
-      </ItemGroup>
-      <TermPane
-        key={selected.id}
-        programId={programId}
-        term={selected}
-        courses={courses}
-        isCurrent={selected.id === current.term?.id}
-        isManual={current.isManual}
-        pinned={pins.isPinned({ kind: 'term', id: selected.id })}
-        onTogglePin={() => pins.toggle({ kind: 'term', id: selected.id })}
-        onSetCurrent={() => current.setCurrentTerm(selected.id)}
-        onFollowCalendar={() => current.setCurrentTerm(null)}
-      />
-    </div>
+        </ItemGroup>
+        <div className="flex flex-col gap-1">
+          <div className="flex h-8 items-center justify-between px-3">
+            <h3 className="text-sm font-medium">{m.academics_terms()}</h3>
+            <NewTermButton programId={programId} />
+          </div>
+          {groups.map((group) => (
+            <div key={group.id} className="flex flex-col gap-1">
+              <h4 className="px-3 pt-2 text-xs text-muted-foreground">{group.label}</h4>
+              <ItemGroup aria-label={group.label} className="gap-1">
+                {group.terms.map((term) => (
+                  <ListRow
+                    key={term.id}
+                    title={term.name}
+                    description={m.academics_course_count({ count: term.course_count })}
+                    badge={
+                      term.id === current.term?.id ? (
+                        <Badge variant="secondary">{m.academics_term_current_badge()}</Badge>
+                      ) : null
+                    }
+                    pinned={pins.isPinned({ kind: 'term', id: term.id })}
+                    selected={term.id === selectedId}
+                    onSelect={() => select(term.id)}
+                  />
+                ))}
+              </ItemGroup>
+            </div>
+          ))}
+        </div>
+      </nav>
+    </>
+  )
+}
+
+function NewTermButton({ programId }: { programId: string }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            nativeButton={false}
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.academics_term_new()}
+            className="-mr-2"
+            render={<HistoryLink href={newTermPath(programId)} />}
+          />
+        }
+      >
+        <Plus aria-hidden />
+      </TooltipTrigger>
+      <TooltipContent>{m.academics_term_new()}</TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -285,17 +339,19 @@ function termDates(term: Term): string {
   return `${formatDate(`${term.start_date}T00:00`)} – ${formatDate(`${term.end_date}T00:00`)}`
 }
 
-function TermRow({
-  term,
+function ListRow({
+  title,
+  description = undefined,
+  badge = null,
+  pinned = false,
   selected,
-  isCurrent,
-  pinned,
   onSelect,
 }: {
-  term: Term
+  title: string
+  description?: string
+  badge?: ReactNode
+  pinned?: boolean
   selected: boolean
-  isCurrent: boolean
-  pinned: boolean
   onSelect: () => void
 }) {
   return (
@@ -310,8 +366,8 @@ function TermRow({
     >
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="w-full">
-          <span className="truncate font-medium">{term.name}</span>
-          {isCurrent ? <Badge>{m.academics_term_current_badge()}</Badge> : null}
+          <span className="truncate font-medium">{title}</span>
+          {badge}
           {pinned ? (
             <Tooltip>
               <TooltipTrigger render={<span className="shrink-0 text-muted-foreground" />}>
@@ -322,9 +378,9 @@ function TermRow({
             </Tooltip>
           ) : null}
         </ItemTitle>
-        <ItemDescription className="truncate text-xs">
-          {termDates(term)} · {m.academics_course_count({ count: term.course_count })}
-        </ItemDescription>
+        {description ? (
+          <ItemDescription className="truncate text-xs">{description}</ItemDescription>
+        ) : null}
       </ItemContent>
     </Item>
   )
@@ -336,8 +392,6 @@ function TermPane({
   courses,
   isCurrent,
   isManual,
-  pinned,
-  onTogglePin,
   onSetCurrent,
   onFollowCalendar,
 }: {
@@ -346,50 +400,33 @@ function TermPane({
   courses: Parameters<typeof CoursesTable>[0]['courses']
   isCurrent: boolean
   isManual: boolean
-  pinned: boolean
-  onTogglePin: () => void
   onSetCurrent: () => void
   onFollowCalendar: () => void
 }) {
   const [deleting, setDeleting] = useState(false)
   const settings = useSettingsDialog()
+  const pins = usePins(programId)
+  const pinned = pins.isPinned({ kind: 'term', id: term.id })
+  const onTogglePin = () => pins.toggle({ kind: 'term', id: term.id })
   return (
     <section aria-label={term.name} className="min-w-0 space-y-4">
       <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0 shrink-0 @page-sm/main:shrink">
-          <h2 className={cn(PAGE_HEADING, 'flex items-center gap-2')}>
-            <span className="truncate">{term.name}</span>
-            {isCurrent ? <Badge>{m.academics_term_current_badge()}</Badge> : null}
-          </h2>
+          <h2 className={cn(PAGE_HEADING, 'truncate')}>{term.name}</h2>
           <p className="text-sm text-muted-foreground">
             {termDates(term)}
-            {term.is_current ? <TermWeekLine term={term} /> : null} ·{' '}
-            {m.academics_course_count({ count: term.course_count })}
+            {term.is_current ? <TermWeekLine term={term} /> : null}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {courses.length > 0 ? (
-            <AddCoursesMenu
-              programId={programId}
-              termId={term.id}
-              align="end"
-              trigger={
-                <Button size="sm" className="mr-1">
-                  <Plus aria-hidden data-icon="inline-start" />
-                  {m.academics_course_add()}
-                  <ChevronDown aria-hidden data-icon="inline-end" />
-                </Button>
-              }
-            />
-          ) : null}
           <Button
             nativeButton={false}
             size="sm"
             variant="outline"
             render={<HistoryLink href={termPath(programId, term.id)} />}
           >
-            <ExternalLink aria-hidden data-icon="inline-start" />
             {m.terms_courses_open_term()}
+            <ArrowRight aria-hidden data-icon="inline-end" />
           </Button>
           <DropdownMenu>
             <Tooltip>
@@ -435,7 +472,7 @@ function TermPane({
           </DropdownMenu>
         </div>
       </div>
-      <CoursesTable programId={programId} courses={courses} termId={term.id} lockTerm canAdd />
+      <CoursesTable programId={programId} courses={courses} termId={term.id} canAdd />
       <DeleteTermDialog term={term} open={deleting} onOpenChange={setDeleting} />
     </section>
   )

@@ -29,10 +29,18 @@ export type CourseColumn = {
    */
   filter?: {
     id: string
-    label: Message
+    /** The option's name; it may use the column's data (e.g. the GPA scale's maximum). */
+    label: (data?: unknown) => string
     test: (course: Course, data?: unknown) => boolean
     available?: (data?: unknown) => boolean
   }[]
+  /** A number: the heading and cells sit against the right so the digits line up. */
+  numeric?: boolean
+  /**
+   * In one term's table, left out while no course there has a value (`sortValue` is null for
+   * all), e.g. GPA before any course in the term is finished.
+   */
+  hideWhenEmpty?: boolean
   /** Also shown in the `academics.termCourses` card. */
   showInTermCard?: boolean
   /**

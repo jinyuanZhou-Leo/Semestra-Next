@@ -2,7 +2,9 @@ import type { CourseGrades } from '@semestra/api-client'
 import { gradingCourseSummaryListOptions } from '@semestra/api-client/react-query'
 import type { Course } from '@semestra/api-client'
 import type { CourseColumn } from '@/modules/academics/types'
+import { formatGpa } from '@/lib/format'
 import { m } from '@/paraglide/messages'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { GpaValue, HideGrades, PercentValue } from '../components/GradeValue'
 
 const grades = (data: unknown) => data as CourseGrades | undefined
@@ -29,6 +31,12 @@ const available = (data: unknown) => !gpaHidden(data)
 const query = (programId: string) =>
   gradingCourseSummaryListOptions({ path: { program_id: programId } })
 
+/** A point threshold on the Program's scale, for the filter's label (3.5 on 4.0, 4.38 on 5.0). */
+function scaled(points: number, data: unknown): string {
+  const max = grades(data)?.max_points ?? 4
+  return formatGpa((points / 4) * max)
+}
+
 /** The thresholds are written for a 4.0 scale (3.5 = 87.5 %, 3.0 = 75 %) and scaled to the Program's maximum. */
 function atLeast(points: number) {
   return (course: Course, data: unknown) => {
@@ -45,15 +53,28 @@ export const courseColumns: CourseColumn[] = [
     id: 'grading.grade',
     header: m.grading_grade,
     query,
+    numeric: true,
     showOnPhone: true,
     cell: (course, data) => {
       const grade = gradeOf(course, data)
       if (!grade) return <span className="text-muted-foreground">—</span>
-      const percentage = grade.percentage ?? grade.current_percentage
+      if (grade.percentage == null && grade.current_percentage != null) {
+        // Still running: the grade so far, set apart from final grades.
+        return (
+          <HideGrades hidden={gpaHidden(data)}>
+            <Tooltip>
+              <TooltipTrigger render={<span className="text-muted-foreground tabular-nums" />}>
+                <PercentValue value={grade.current_percentage} />
+              </TooltipTrigger>
+              <TooltipContent>{m.grading_grade_current_hint()}</TooltipContent>
+            </Tooltip>
+          </HideGrades>
+        )
+      }
       return (
         <HideGrades hidden={gpaHidden(data)}>
           <span className="tabular-nums">
-            <PercentValue value={percentage} />
+            <PercentValue value={grade.percentage} />
             {grade.letter && !gpaHidden(data) ? (
               <span className="ml-1.5 text-xs text-muted-foreground">{grade.letter}</span>
             ) : null}
@@ -70,6 +91,8 @@ export const courseColumns: CourseColumn[] = [
     id: 'grading.gpa',
     header: m.grading_gpa,
     query,
+    numeric: true,
+    hideWhenEmpty: true,
     showInTermCard: true,
     cell: (course, data) => (
       <HideGrades hidden={gpaHidden(data)}>
@@ -86,7 +109,7 @@ export const courseColumns: CourseColumn[] = [
     filter: [
       {
         id: 'grading.gpa_max',
-        label: m.grading_filter_gpa_max,
+        label: (data) => m.grading_filter_gpa_max({ value: scaled(4, data) }),
         available,
         test: (course, data) => {
           const max = grades(data)?.max_points
@@ -94,8 +117,18 @@ export const courseColumns: CourseColumn[] = [
           return max !== undefined && own != null && !gpaHidden(data) && own >= max - 1e-9
         },
       },
-      { id: 'grading.gpa_3_5', label: m.grading_filter_gpa_3_5, test: atLeast(3.5), available },
-      { id: 'grading.gpa_3_0', label: m.grading_filter_gpa_3_0, test: atLeast(3), available },
+      {
+        id: 'grading.gpa_3_5',
+        label: (data) => m.grading_filter_gpa_at_least({ value: scaled(3.5, data) }),
+        test: atLeast(3.5),
+        available,
+      },
+      {
+        id: 'grading.gpa_3_0',
+        label: (data) => m.grading_filter_gpa_at_least({ value: scaled(3, data) }),
+        test: atLeast(3),
+        available,
+      },
     ],
   },
 ]

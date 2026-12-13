@@ -16,16 +16,7 @@ import {
 } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import {
-  BookOpen,
-  ChevronDown,
-  ExternalLink,
-  Pin,
-  PinOff,
-  SearchX,
-  Settings,
-  Trash2,
-} from 'lucide-react'
+import { BookOpen, ChevronDown, Pin, PinOff, SearchX, Settings, Trash2 } from 'lucide-react'
 import { createContext, memo, use, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
@@ -117,6 +108,8 @@ type TableState = {
   termSpan: (course: Course) => string
   extensions: ReadonlyMap<string, CourseColumn>
   columnData: ReadonlyMap<string, unknown>
+  /** The cell classes of a column (alignment, width, when it hides). */
+  columnClass: (columnId: string) => string
 }
 
 const TableContext = createContext<TableState | null>(null)
@@ -127,8 +120,16 @@ function useTableState(): TableState {
   return state
 }
 
+/**
+ * Checking rows is occasional, so the boxes stay out of sight until the pointer is on a row, one
+ * of them has focus, or something is checked; touch screens, which cannot hover, always show
+ * them. The column keeps its width, so nothing moves when they appear.
+ */
+const REVEAL =
+  'opacity-0 transition-opacity group-hover/row:opacity-100 focus-visible:opacity-100 data-checked:opacity-100 data-indeterminate:opacity-100 group-data-[selecting=true]/courses:opacity-100 pointer-coarse:opacity-100'
+
 function SelectAllHeader() {
-  return <SelectAllCheckbox label={m.academics_select_all()} />
+  return <SelectAllCheckbox label={m.academics_select_all()} className={REVEAL} />
 }
 
 function SelectCell({ row }: CellProps) {
@@ -136,6 +137,7 @@ function SelectCell({ row }: CellProps) {
     <SelectCheckbox
       ids={[row.original.id]}
       label={m.academics_select_course({ name: row.original.code || row.original.title })}
+      className={REVEAL}
     />
   )
 }
@@ -143,13 +145,16 @@ function SelectCell({ row }: CellProps) {
 function CodeCell({ row }: CellProps) {
   const { isPinned } = useTableState()
   return (
-    <span className="flex items-center gap-2 font-medium whitespace-nowrap">
+    <span className="flex max-w-48 items-center gap-2 font-medium whitespace-nowrap">
       <span
         aria-hidden
         className="size-2.5 shrink-0 rounded-full"
         style={{ backgroundColor: courseColor(row.original) }}
       />
-      {row.original.code || '—'}
+      {/* Codes from an LMS can be a whole sentence; the full code is in the tooltip. */}
+      <span className="truncate" title={row.original.code ?? undefined}>
+        {row.original.code || '—'}
+      </span>
       {isPinned({ kind: 'course', id: row.original.id }) ? (
         <Tooltip>
           <TooltipTrigger render={<span className="shrink-0 text-muted-foreground" />}>
@@ -169,7 +174,8 @@ function TitleCell({ row }: CellProps) {
     <HistoryLink
       href={coursePath(programId, row.original.id)}
       onClick={(event) => event.stopPropagation()}
-      className="hover:underline"
+      title={row.original.title}
+      className="line-clamp-2 hover:underline"
     >
       {row.original.title}
     </HistoryLink>
@@ -199,16 +205,12 @@ function ExtensionCell({ row, column: col }: CellProps) {
 const ActionsHeader = () => <span className="sr-only">{m.common_actions()}</span>
 
 function ActionsCell({ row }: CellProps) {
-  const { isPinned, togglePin, openCourse, openSettings, askDelete } = useTableState()
+  const { isPinned, togglePin, openSettings, askDelete } = useTableState()
   const course = row.original
   const pin: PinRef = { kind: 'course', id: course.id }
   const pinned = isPinned(pin)
   return (
     <RowMenu label={m.terms_courses_course_actions({ name: course.code || course.title })}>
-      <DropdownMenuItem onClick={() => openCourse(course)}>
-        <ExternalLink aria-hidden />
-        {m.academics_course_open()}
-      </DropdownMenuItem>
       <DropdownMenuItem onClick={() => togglePin(pin)}>
         {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
         {pinned ? m.academics_unpin() : m.academics_pin()}
@@ -251,7 +253,7 @@ const CourseRow = memo(function CourseRow({
   row: Row<typeof features, Course>
   selected: boolean
 }) {
-  const { openCourse } = useTableState()
+  const { openCourse, columnClass } = useTableState()
   return (
     <TableRow
       data-state={selected ? 'selected' : undefined}
@@ -262,14 +264,18 @@ const CourseRow = memo(function CourseRow({
         if (target.closest('button,a,input,[role=checkbox]')) return
         openCourse(row.original)
       }}
-      className="cursor-pointer"
+      className="group/row cursor-pointer"
     >
       {row.getAllCells().map((cell) => (
         // The row's click is a mouse shortcut; the title link is the accessible way in.
         // oxlint-disable-next-line jsx-a11y/control-has-associated-label
         <TableCell
           key={cell.id}
-          className={cn('py-2 whitespace-normal', cell.column.id === 'actions' && STICKY_END_CELL)}
+          className={cn(
+            'py-2 whitespace-normal',
+            columnClass(cell.column.id),
+            cell.column.id === 'actions' && STICKY_END_CELL,
+          )}
         >
           <FlexRender cell={cell} />
         </TableCell>
@@ -285,23 +291,19 @@ async function runInOrder(ids: readonly string[], action: (id: string) => Promis
 
 /**
  * The Program's courses as a table (M02 §5.3): search, filters, sorting, pinning and batch changes.
- * `termId` is the term filter, shared with the page's terms tab through the URL; with `lockTerm`
- * the table shows that term only, without the term column and filter.
+ * With `termId` it shows that term's courses only, without the term column; which term is shown
+ * is chosen in the page's list, not here.
  */
 export function CoursesTable({
   programId,
   courses,
   termId,
-  onTermChange,
-  lockTerm = false,
   canAdd = false,
 }: {
   programId: string
   courses: Course[]
   termId?: string
-  onTermChange?: (termId: string | undefined) => void
-  lockTerm?: boolean
-  /** With `lockTerm`: "Add course" for that term, in the empty state and the table's foot. */
+  /** With `termId`: "Add course" for that term in the empty state. */
   canAdd?: boolean
 }) {
   const router = useRouter()
@@ -311,7 +313,7 @@ export function CoursesTable({
   const extensions = useExtensions<CourseColumn>(COURSE_COLUMNS)
   const columnData = useColumnData(extensions, programId)
   const [sorting, setSorting] = useUiPref<SortingState>('academics.courses_sort', [])
-  const termFilter = termId ?? ALL
+  const lockTerm = termId !== undefined
   const { isPinned, toggle: togglePin } = usePins(programId)
   const [subjectFilter, setSubjectFilter] = useState(ALL)
   const [search, setSearch] = useState('')
@@ -341,7 +343,6 @@ export function CoursesTable({
   const needle = search.trim().toLowerCase().replaceAll(/\s+/g, '')
 
   const visible = inScope.filter((course) => {
-    if (!lockTerm && termFilter !== ALL && !course.term_ids.includes(termFilter)) return false
     if (subjectFilter !== ALL && course.subject_code !== subjectFilter) return false
     if (needle) {
       const haystack = [course.code, course.alias, course.title]
@@ -356,6 +357,29 @@ export function CoursesTable({
   })
   const selection = useRowSelection(visible.map((c) => c.id))
   const selectedVisible = selection.ids
+  // A column that would be all "—" in this term (GPA before anything is finished) is left out.
+  const shownExtensions = extensions.filter(
+    (ext) =>
+      !lockTerm ||
+      !ext.hideWhenEmpty ||
+      inScope.some((course) => (ext.sortValue?.(course, columnData.get(ext.id)) ?? null) !== null),
+  )
+  const numeric = new Set([
+    'credits',
+    ...extensions.filter((ext) => ext.numeric).map((ext) => `ext:${ext.id}`),
+  ])
+  /**
+   * Where each column sits: numbers against the right; the title takes the width left over and
+   * truncates; subject and "counts toward GPA" make way first when the content area narrows
+   * (the Sem panel open), so the grades stay in view without scrolling.
+   */
+  const columnClass = (id: string) =>
+    cn(
+      numeric.has(id) && 'text-right',
+      id === 'title' && 'w-full min-w-40',
+      (id === 'subject' || id === 'gpa') && 'hidden @page-xl/main:table-cell',
+    )
+
   const tableState: TableState = {
     programId,
     isPinned,
@@ -366,6 +390,7 @@ export function CoursesTable({
     termSpan,
     extensions: new Map(extensions.map((ext) => [ext.id, ext])),
     columnData,
+    columnClass,
   }
 
   const columns = column.columns([
@@ -415,7 +440,7 @@ export function CoursesTable({
       sortFn: sortBy((c) => (c.include_in_gpa ? 1 : 0)),
       cell: GpaCell,
     }),
-    ...extensions.map((ext) =>
+    ...shownExtensions.map((ext) =>
       column.display({
         id: `ext:${ext.id}`,
         header: ext.header(),
@@ -538,16 +563,7 @@ export function CoursesTable({
               value={search}
               onValueChange={setSearch}
             />
-            <div className="ml-auto flex items-center justify-end gap-2">
-              {lockTerm ? null : (
-                <FilterSelect
-                  label={m.academics_filter_term()}
-                  value={termFilter}
-                  onChange={(next) => onTermChange?.(next === ALL ? undefined : next)}
-                  options={terms.map((t) => ({ value: t.id, label: t.name }))}
-                  allLabel={m.academics_filter_all_terms()}
-                />
-              )}
+            <div className="flex flex-wrap items-center gap-2">
               <FilterSelect
                 label={m.academics_filter_subject()}
                 value={subjectFilter}
@@ -561,7 +577,7 @@ export function CoursesTable({
                   label={group.label}
                   value={columnFilters[group.id] ?? ALL}
                   onChange={(next) => setColumnFilters({ ...columnFilters, [group.id]: next })}
-                  options={group.options.map((f) => ({ value: f.id, label: f.label() }))}
+                  options={group.options.map((f) => ({ value: f.id, label: f.label(group.data) }))}
                   allLabel={m.academics_filter_any_column({ column: group.label })}
                 />
               ))}
@@ -573,20 +589,25 @@ export function CoursesTable({
           the columns do not fit, the actions column stays at the right edge so a row still visibly
           ends at the border instead of being cut off mid-cell.
         */}
-          <div className="overflow-hidden rounded-2xl border border-border">
+          <div
+            data-selecting={selectedVisible.length > 0}
+            className="group/courses overflow-hidden rounded-2xl border border-border"
+          >
             <Table>
               <TableHeader className="bg-muted/50">
                 {table.getHeaderGroups().map((group) => (
-                  <TableRow key={group.id} className="hover:bg-transparent">
+                  <TableRow key={group.id} className="group/row hover:bg-transparent">
                     {group.headers.map((h) => (
                       <SortableHead
                         key={h.id}
                         column={h.column}
                         className={cn(
                           'h-auto py-2',
+                          columnClass(h.column.id),
                           h.column.id === 'select' && 'w-10',
                           h.column.id === 'actions' && STICKY_END_HEAD,
                         )}
+                        buttonClassName={numeric.has(h.column.id) ? 'ml-0 -mr-2' : undefined}
                       >
                         <table.FlexRender header={h} />
                       </SortableHead>
@@ -612,7 +633,6 @@ export function CoursesTable({
                   <Button
                     variant="outline"
                     onClick={() => {
-                      if (!lockTerm) onTermChange?.(undefined)
                       setSubjectFilter(ALL)
                       setSearch('')
                       setColumnFilters({})
@@ -664,7 +684,7 @@ function FilterSelect({
   const items = [{ value: ALL, label: allLabel }, ...options]
   return (
     <Select value={value} items={items} onValueChange={(next) => onChange(String(next ?? ALL))}>
-      <SelectTrigger aria-label={label} className="w-44">
+      <SelectTrigger aria-label={label} className="w-36">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
