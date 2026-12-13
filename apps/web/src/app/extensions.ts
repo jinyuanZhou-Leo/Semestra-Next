@@ -50,24 +50,27 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  * once the code is there.
  */
 export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }>): Preloadable<P> {
-  const Inner = lazyRouteComponent(load) as unknown as Preloadable<P>
   type Tracked = Promise<void> & { status?: 'fulfilled'; value?: undefined }
   let loading: Tracked | undefined
+  // The router's load never rejects (it keeps the error for its component), so failures are
+  // noted on the way in.
   let failed = false
+  const Inner = lazyRouteComponent(() =>
+    load().catch((error: unknown) => {
+      failed = true
+      throw error
+    }),
+  ) as unknown as Preloadable<P>
   const begin = (): Tracked => {
     if (!loading) {
       failed = false
-      const promise: Tracked = (Inner.preload?.() ?? Promise.resolve()).then(
-        () => undefined,
-        () => {
-          failed = true
-        },
-      )
       // Settled either way: a failure is the router component's to show (and to reload for).
-      void promise.then(() => {
+      // Marked in the same step, so code awaiting the preload renders without suspending.
+      const settle = () => {
         promise.status = 'fulfilled'
         promise.value = undefined
-      })
+      }
+      const promise: Tracked = (Inner.preload?.() ?? Promise.resolve()).then(settle, settle)
       loading = promise
     }
     return loading

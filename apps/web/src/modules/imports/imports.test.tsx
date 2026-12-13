@@ -407,6 +407,62 @@ test('the wizard source turns accepted courses into drafts and commits them once
   })
 })
 
+test('discarding the wizard draft discards its imports and the ones started for the term', async () => {
+  const draftOf = (sessionId: string) => ({
+    title: 'Calculus',
+    extras: { importSessionId: sessionId, importItemId: 'k1' },
+  })
+  const target = { kind: 'term_wizard', start_date: '2026-09-01', end_date: '2026-12-20' } as const
+  server.use(
+    http.get(`${API}/programs/:programId/imports`, () =>
+      HttpResponse.json({
+        items: [
+          // Started for this term and closed half-way: never reached the draft.
+          session({ id: 'open', status: 'extracting', target: { ...target, term_id: null } }),
+          // Another term's, another source's: left alone.
+          session({ id: 'other', target: { ...target, start_date: '2027-01-04', term_id: null } }),
+          session({ id: 'ics', source_kind: 'ics', target: { ...target, term_id: null } }),
+        ],
+        next_cursor: null,
+      }),
+    ),
+  )
+  const discarded: string[] = []
+  server.use(
+    http.post(`${API}/imports/:id\\:discard`, ({ params }) => {
+      discarded.push(String(params.id))
+      return HttpResponse.json(session({ status: 'discarded' }))
+    }),
+  )
+  await wizardSource('syllabus').onDraftDiscarded?.(
+    { programId: 'p1', startDate: '2026-09-01', endDate: '2026-12-20' },
+    [draftOf('in-draft')],
+  )
+  expect(discarded.toSorted()).toEqual(['in-draft', 'open'])
+})
+
+test('a picker whose pick is final hands the wizard its session without a review', async () => {
+  const picked = session({ id: 's9', target: { kind: 'term_wizard' }, items: [] })
+  const outcome = openImport({
+    programId: 'p1',
+    mode: 'wizard',
+    source: 'picker',
+    picker: {
+      title: () => 'Pick',
+      hint: () => 'Pick some',
+      component: ({ onStarted }) => (
+        <button type="button" onClick={() => onStarted(picked)}>
+          Start
+        </button>
+      ),
+      final: true,
+    },
+  })
+  renderWithRouter(<ImportHost />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Start' }))
+  expect(await outcome).toEqual({ session: picked })
+})
+
 test('opening a second import cancels the first', async () => {
   const first = openImport({
     programId: 'p1',

@@ -14,12 +14,15 @@ import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 import academics from './manifest'
+import { closeNewTerm, openNewTerm as openNewTermDialog } from './new-term'
 import { type World, academicsHandlers, defaultWorld } from './test-data'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   sessionStorage.clear()
+  // "New term" is an app-wide overlay: one a test left open must not cover the next test's app.
+  closeNewTerm()
   vi.unstubAllGlobals()
 })
 afterAll(() => server.close())
@@ -367,10 +370,15 @@ test('with a single Program the Program menu still offers a new one', async () =
 test('a Program without terms has a single way to add one in the sidebar', async () => {
   world.terms = []
   world.courses = []
-  mount('/p/p1/summary')
+  const { router } = mount('/p/p1/summary')
   const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
-  expect(await within(nav).findAllByRole('link', { name: 'New term' })).toHaveLength(1)
+  expect(await within(nav).findAllByRole('button', { name: 'New term' })).toHaveLength(1)
   expect(within(nav).getByText('Pages')).toBeInTheDocument()
+  // A dialog over the page, not a page of its own.
+  await userEvent.click(within(nav).getByRole('button', { name: 'New term' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New term' })
+  expect(within(dialog).getByRole('button', { name: 'Dates' })).toBeInTheDocument()
+  expect(router.state.location.pathname).toBe('/p/p1/summary')
 })
 
 test('signing out from the account menu asks first', async () => {
@@ -461,7 +469,7 @@ function dayButtonName(iso: string): string {
 
 /** Opens the date picker labeled `name` and chooses `iso` (`yyyy-MM-dd`). */
 /** Opens the range picker `name` and clicks the first and the last day of the range. */
-async function pickDates(name: string, start: string, end: string) {
+async function pickDates(name: string | RegExp, start: string, end: string) {
   await userEvent.click(screen.getByRole('button', { name }))
   for (const iso of [start, end]) await clickDay(iso)
 }
@@ -489,34 +497,107 @@ async function clickDay(iso: string) {
   throw new Error(`could not find ${iso} in the date picker`)
 }
 
-test('the term wizard survives a reload and creates the term in one request', async () => {
-  const first = mount('/p/p1/terms/new')
-  await screen.findByRole('button', { name: 'Dates' })
+/** Opens "New term" as its entry points do, once the page is there. */
+async function openNewTerm() {
+  await screen.findByRole('navigation', { name: 'Main navigation' })
+  act(() => openNewTermDialog('p1'))
+  return within(await screen.findByRole('dialog', { name: 'New term' }))
+}
+
+test('the term wizard keeps its draft on the server and creates the term in one request', async () => {
+  world.terms = []
+  world.courses = []
+  const first = mount('/p/p1/summary')
+  let dialog = await openNewTerm()
+  // Without dates only the dates are asked for: the name is suggested from them.
+  await userEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  expect(dialog.getAllByText('Required')).toHaveLength(1)
   await pickDates('Dates', '2026-09-08', '2026-12-20')
   await userEvent.keyboard('{Escape}')
-  expect(screen.getByLabelText('Name')).toHaveValue('Fall 2026')
-  await userEvent.click(screen.getByRole('button', { name: 'Next' }))
-  await userEvent.click(await screen.findByRole('button', { name: 'Add course' }))
-  await userEvent.type(screen.getByLabelText('Title, row 1'), 'Signals')
+  expect(dialog.getByLabelText('Name')).toHaveValue('Fall 2026')
+  await userEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  await userEvent.click(await dialog.findByRole('button', { name: 'Add course' }))
+  await userEvent.type(dialog.getByLabelText('Title, row 1'), 'Signals')
+  // Closing with something typed asks; "Keep draft" keeps it.
+  await userEvent.click(dialog.getByRole('button', { name: 'Back' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Keep draft' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  await waitFor(() =>
+    expect(world.uiState['academics.term_wizard.p1']).toMatchObject({ name: 'Fall 2026' }),
+  )
   first.unmount()
 
-  // A reload: the same tab, a new app.
-  const { router } = mount('/p/p1/terms/new')
-  expect(await screen.findByLabelText('Title, row 1')).toHaveValue('Signals')
-  expect(screen.getByText('Fall 2026 · New courses: 1')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Create term' }))
-  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t3'))
+  // Another tab or device: the same draft, and the entry says so.
+  const { router } = mount('/p/p1/summary')
+  const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
+  await userEvent.click(await within(nav).findByRole('button', { name: 'Continue new term' }))
+  dialog = within(await screen.findByRole('dialog', { name: 'New term' }))
+  await userEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  expect(await dialog.findByLabelText('Title, row 1')).toHaveValue('Signals')
+  expect(dialog.getByText('Fall 2026 · New courses: 1')).toBeInTheDocument()
+  await userEvent.click(dialog.getByRole('button', { name: 'Create term' }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/t/t1'))
   expect(world.termCreates).toEqual([
     expect.objectContaining({
       name: 'Fall 2026',
       start_date: '2026-09-08',
       end_date: '2026-12-20',
       courses: [expect.objectContaining({ title: 'Signals', planned_terms: 1 })],
-      // ESC180Y1 already has both its terms, so nothing waits to be continued.
       continue_course_ids: [],
     }),
   ])
-  expect(sessionStorage.getItem('semestra.termWizard.p1')).toBeNull()
+  await waitFor(() => expect(world.uiState['academics.term_wizard.p1']).toBeNull())
+})
+
+test('a term that overlaps another is said while editing and asked about once on creating', async () => {
+  mount('/p/p1/summary')
+  const dialog = await openNewTerm()
+  await pickDates('Dates', '2026-04-20', '2026-08-14')
+  await userEvent.keyboard('{Escape}')
+  expect(await dialog.findByText('Overlaps Winter 2026')).toBeInTheDocument()
+  // Allowed: Next goes on.
+  await userEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  await userEvent.click(await dialog.findByRole('button', { name: 'Create term' }))
+  const confirm = within(await screen.findByRole('alertdialog'))
+  expect(confirm.getByRole('heading', { name: 'Create this term anyway?' })).toBeInTheDocument()
+  expect(confirm.getByText('Overlaps Winter 2026')).toBeInTheDocument()
+  await userEvent.click(confirm.getByRole('button', { name: 'Go back' }))
+  expect(world.termCreates).toEqual([])
+  await userEvent.click(dialog.getByRole('button', { name: 'Create term' }))
+  await userEvent.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Create anyway' }),
+  )
+  await waitFor(() => expect(world.termCreates).toHaveLength(1))
+})
+
+test('a break with a name but no dates stops the wizard instead of being dropped', async () => {
+  mount('/p/p1/summary')
+  const dialog = await openNewTerm()
+  await pickDates('Dates', '2026-09-08', '2026-12-20')
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(dialog.getByRole('button', { name: 'Add break' }))
+  await userEvent.type(dialog.getByRole('textbox', { name: 'Break name' }), 'Reading week')
+  await userEvent.click(dialog.getByRole('button', { name: 'Next' }))
+  expect(dialog.getByText('Each break needs a name and dates.')).toBeInTheDocument()
+  expect(dialog.queryByRole('button', { name: 'Create term' })).not.toBeInTheDocument()
+})
+
+test('discarding the draft forgets it', async () => {
+  world.uiState['academics.term_wizard.p1'] = {
+    step: 0,
+    name: 'Fall 2026',
+    nameEdited: true,
+    start: '2026-09-08',
+    end: '2026-12-20',
+  }
+  mount('/p/p1/summary')
+  const dialog = await openNewTerm()
+  expect(dialog.getByLabelText('Name')).toHaveValue('Fall 2026')
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+  await waitFor(() => expect(world.uiState['academics.term_wizard.p1']).toBeNull())
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 test('a year-long course waiting for a term is continued only when chosen', async () => {
@@ -529,8 +610,8 @@ test('a year-long course waiting for a term is continued only when chosen', asyn
     end_term_id: 't2',
     planned_terms: 2,
   })
-  mount('/p/p1/terms/new')
-  await screen.findByRole('button', { name: 'Dates' })
+  mount('/p/p1/summary')
+  await openNewTerm()
   await pickDates('Dates', '2026-09-08', '2026-12-20')
   await userEvent.keyboard('{Escape}')
   await userEvent.click(screen.getByRole('button', { name: 'Next' }))
@@ -686,6 +767,29 @@ test('a level the page does not have opens on the current term, with the course 
   // The term's settings are the entry under its row.
   expect(section.getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page')
   expect(section.getByRole('button', { name: /^Course\s*· Choose…$/ })).toBeInTheDocument()
+})
+
+test('new term dates that overlap another term are saved only after asking', async () => {
+  const saved: unknown[] = []
+  server.use(
+    http.patch(`${API}/terms/t2`, async ({ request }) => {
+      saved.push(await request.json())
+      return HttpResponse.json(world.terms[1])
+    }),
+  )
+  mount('/p/p1?settings=term/general')
+  const dialog = await settingsAt('Winter 2026')
+  await within(dialog).findByRole('textbox', { name: 'Name' })
+  await pickDates(/^Dates/, '2025-12-01', '2026-04-30')
+  const confirm = within(await screen.findByRole('alertdialog'))
+  expect(confirm.getByRole('heading', { name: 'Save these dates anyway?' })).toBeInTheDocument()
+  expect(confirm.getByText('Overlaps Fall 2025')).toBeInTheDocument()
+  await userEvent.click(confirm.getByRole('button', { name: 'Save anyway' }))
+  await waitFor(() =>
+    expect(saved).toEqual([
+      expect.objectContaining({ start_date: '2025-12-01', end_date: '2026-04-30' }),
+    ]),
+  )
 })
 
 test("search finds a setting of the page's course from the account settings, and names where it is", async () => {
