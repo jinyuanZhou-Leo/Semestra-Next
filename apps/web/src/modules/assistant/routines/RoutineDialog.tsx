@@ -222,8 +222,6 @@ function RoutineForm({
   const listed = useQuery(agentRoutineListOptions({ query: { program_id: programId } })).data
   const createOff = !routine && !!listed && listed.enabled_count >= listed.enabled_limit
 
-  // A new routine without a name takes the start of its prompt; a saved one keeps a name.
-  const titleMissing = !!routine && !draft.title.trim()
   const promptMissing = !prompt.text.trim()
   const promptTooLong = prompt.text.trim().length > PROMPT_MAX
   // A skill picked earlier that is no longer there: a run would fail on it.
@@ -238,7 +236,7 @@ function RoutineForm({
     // Read from the editor: Enter right after a keystroke can come before `prompt` re-renders.
     const value = editor.current?.read() ?? prompt
     const text = value.text.trim()
-    if (titleMissing || !text || text.length > PROMPT_MAX || goneSkills.length > 0 || pending) {
+    if (!text || text.length > PROMPT_MAX || goneSkills.length > 0 || pending) {
       return
     }
     const trigger =
@@ -246,7 +244,9 @@ function RoutineForm({
         ? { schedule: null, event: eventOf(draft) }
         : { schedule: scheduleOf(draft), event: null }
     const body = {
-      title: draft.title.trim() || undefined,
+      // Without a name the server names it from the start of the prompt: a new routine takes
+      // it, and a saved one whose name is cleared too (left out, a saved one keeps its name).
+      title: routine ? draft.title.trim() : draft.title.trim() || undefined,
       prompt: text,
       references: value.references,
       permission: draft.permission,
@@ -268,17 +268,12 @@ function RoutineForm({
       <ScrollArea>
         <div className="flex flex-col gap-6">
           <SettingsGroup>
-            <SettingRow
-              label={m.routines_name()}
-              htmlFor={`${fid}-title`}
-              note={touched && titleMissing ? <FieldError>{m.common_required()}</FieldError> : null}
-            >
+            <SettingRow label={m.routines_name()} htmlFor={`${fid}-title`}>
               <Input
                 id={`${fid}-title`}
                 className="w-64"
                 maxLength={TITLE_MAX}
-                aria-invalid={(touched && titleMissing) || undefined}
-                placeholder={routine ? undefined : m.routines_name_placeholder()}
+                placeholder={m.routines_name_placeholder()}
                 value={draft.title}
                 onChange={(e) => set('title', e.target.value)}
               />

@@ -31,7 +31,7 @@ import manifest from './manifest'
 import { panel } from './store'
 import { preloadMarkdown } from './components/Markdown'
 import { Remembered } from './components/Remembered'
-import { groupSessions } from './components/SessionList'
+import { groupSessions, SessionList } from './components/SessionList'
 import { ApprovalsSection } from './settings/ApprovalsSection'
 import { MemorySection } from './settings/MemorySection'
 import { usePageScope } from './scope'
@@ -2117,6 +2117,27 @@ test('a conversation archived from its menu leaves the list and is found under A
   expect(
     await (await conversations()).findByRole('button', { name: 'Lab questions' }),
   ).toBeInTheDocument()
+})
+
+test('the menu button of a conversation in the history list is not left hidden without hover', async () => {
+  // It is revealed by hovering the row; on a phone there is no hover, and Unarchive is only in
+  // it. jsdom applies no media queries, so what can be checked is that the rule is on the button.
+  archiveServer([session({ id: 's2', title: 'Lab questions' })])
+  renderWithRouter(<SessionList activeId={null} onSelect={() => {}} />)
+  expect(await screen.findByRole('button', { name: 'Actions for Lab questions' })).toHaveClass(
+    '[@media(hover:none)]:opacity-100',
+  )
+})
+
+test('the menu button of a conversation in the page column is not left hidden without hover', async () => {
+  // A touch tablet is wider than a phone and has no hover either; jsdom applies no media queries,
+  // so what can be checked is the rule on the button (stacked with md, which hides it otherwise).
+  archiveServer([session({ id: 's2', title: 'Lab questions' })])
+  renderAssistantPage()
+  const list = await conversations()
+  expect(await list.findByRole('button', { name: 'Actions for Lab questions' })).toHaveClass(
+    '[@media(hover:none)]:md:opacity-100',
+  )
 })
 
 test('the open conversation says it is archived until it is unarchived', async () => {

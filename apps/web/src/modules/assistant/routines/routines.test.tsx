@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
-import { API, renderWithRouter, server } from '@/test-utils'
+import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Toaster } from '@/ui/sonner'
+import { loadRoutine } from './queries'
 import { RoutinesPage } from './RoutinesPage'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -487,20 +488,55 @@ test('with every preset added there is no presets section', async () => {
   expect(screen.queryByText('Presets')).not.toBeInTheDocument()
 })
 
-test('a routine on an event has Run now off and says why', async () => {
+test('a routine on an event has no Run now: it runs when the event happens', async () => {
   const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
   serve([routine({ schedule: null, event, next_run_at: null })])
   show('r1')
-  const button = await screen.findByRole('button', { name: 'Run now' })
-  expect(button).toBeDisabled()
-  await userEvent.hover(button.parentElement!)
-  expect(
-    await screen.findByText(
-      'Runs when it happens: New announcement in any course',
-      {},
-      { timeout: 3000 },
-    ),
-  ).toBeInTheDocument()
+  expect(await screen.findByText(/New announcement in any course/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
+})
+
+test('on a routine at the limit the enable switch is off from the first render', async () => {
+  serve([routine({ id: 'r3', title: 'Old', enabled: false })], [], 10)
+  const queryClient = newQueryClient()
+  // What the route's loader reads before the page shows.
+  await loadRoutine(queryClient, 'p1', 'r3')
+  renderWithRouter(
+    <SidebarProvider>
+      <RoutinesPage
+        programId="p1"
+        routineId="r3"
+        navigate={{
+          session: vi.fn<(id: string | null) => void>(),
+          routine: vi.fn<(id: string | null) => void>(),
+        }}
+      />
+    </SidebarProvider>,
+    queryClient,
+    { path: '/p/$programId/assistant/routines', at: '/p/p1/assistant/routines' },
+  )
+  // The first time the switch is there, it already says it cannot be turned on.
+  expect(await screen.findByRole('switch', { name: 'Enable Old' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+})
+
+test('a saved routine can be given an empty name, and the server names it from the prompt', async () => {
+  const calls = serve([routine()])
+  show('r1')
+  // A toast of an earlier test can have an Edit of its own: this one is in the routine's header.
+  const header = (await screen.findByRole('heading', { level: 2, name: 'Morning plan' }))
+    .parentElement!
+  await userEvent.click(within(header.parentElement!).getByRole('button', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit routine' })
+  const name = within(dialog).getByRole('textbox', { name: 'Name' })
+  expect(name).toHaveAttribute('placeholder', 'Leave empty to use the start of the prompt')
+  await userEvent.clear(name)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+  expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ title: '' })
+  expect(within(dialog).queryByText('Required')).not.toBeInTheDocument()
 })
 
 test('a run on events says what it ran on, and one with nothing new can run again', async () => {
@@ -527,6 +563,36 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
   await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s8'))
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
+})
+
+test('with no model connected, a run on events says why it cannot run again', async () => {
+  const item = {
+    event: 'announcement',
+    course_id: 'c1',
+    course: 'APS105H1',
+    ref: 'announcement:Quiz',
+    title: 'Quiz',
+    url: '/p/p1/c/c1',
+    at: NOW,
+  }
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  serve(
+    [routine({ schedule: null, event, next_run_at: null })],
+    [run({ id: 'u3', status: 'quiet', summary: '', trigger: [item] })],
+  )
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [{ purpose: 'chat', available: false, reason: 'no_provider' }],
+        usage_limit: { monthly_limit_usd: null, spent_usd: 0, reached: false, resets_on: null },
+      }),
+    ),
+  )
+  show('r1')
+  expect(await screen.findByText(/Run again is unavailable/)).toHaveTextContent(
+    'Available once a model provider is connected',
+  )
+  expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled()
 })
 
 test('the prompt takes skills with / and courses with @, and the routine keeps them', async () => {

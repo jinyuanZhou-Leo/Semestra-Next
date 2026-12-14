@@ -12265,7 +12265,7 @@ export type RoutineUpdateInputBody = {
     /**
      * Title
      *
-     * New name
+     * New name; empty names it from the start of the prompt, as when created without one. Leave it out to keep the name
      */
     title?: string | null;
     /**

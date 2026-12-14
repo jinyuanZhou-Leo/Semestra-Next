@@ -3,14 +3,14 @@
 from typing import Any
 
 from semestra.core.context import SyncCtx
-from semestra.modules.agent.models import AgentRoutineRun
+from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
 from semestra.modules.agent.routines import archiving, editing, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineRef,
     RoutineUpdateInput,
-    title_from,
+    named,
 )
 
 
@@ -61,18 +61,25 @@ def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
         reason = {"reason": "routine_limit"} if inp.enabled is None else {}
         changes.append({"field": "enabled", "after": False, **reason})
     return {
-        "target": inp.title or title_from(inp.prompt, inp.references),
+        "target": named(inp.title, inp.prompt, inp.references),
         "changes": changes,
         "link": _link(inp.program_id),
     }
+
+
+def _new_title(row: AgentRoutine, inp: RoutineUpdateInput) -> str:
+    prompt = row.prompt if inp.prompt is None else inp.prompt
+    references = row.references if inp.references is None else inp.references
+    return named(inp.title, prompt, references)
 
 
 def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
     row = views.get_row(ctx, inp.id)
     old, old_event = views.schedule_of(row), views.event_of(row)
     changes: list[Any] = []
-    if inp.title is not None and inp.title != row.title:
-        changes.append({"field": "title", "before": row.title, "after": inp.title})
+    title = None if inp.title is None else _new_title(row, inp)
+    if title is not None and title != row.title:
+        changes.append({"field": "title", "before": row.title, "after": title})
     if (inp.schedule is not None and inp.schedule != old) or (
         inp.event is not None and inp.event != old_event
     ):
@@ -92,7 +99,7 @@ def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
     if inp.schedule is not None or (inp.enabled and inp.event is None):
         changes += _next_change(ctx, row.program_id, inp.schedule or old, enabled)
     return {
-        "target": inp.title or row.title,
+        "target": title or row.title,
         "changes": changes,
         "link": _link(row.program_id, row.id),
     }
