@@ -146,6 +146,8 @@ export function AssistantPage({
           className="hidden @page-lg/main:flex"
           activeId={conversation.currentId}
           programId={programId}
+          // A routine's run is not among the conversations: it is reached from the routines.
+          routinesActive={!!session?.routine}
           onSelect={(id) => onNavigate(id)}
           onNew={() => onNavigate(null)}
           onRoutines={onRoutines}

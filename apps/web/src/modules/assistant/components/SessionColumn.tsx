@@ -21,7 +21,6 @@ import {
 } from '@/ui/sidebar'
 import {
   type SessionEditing,
-  RoutineMark,
   SessionMenuItems,
   TemporaryMark,
   groupSessions,
@@ -45,7 +44,7 @@ export function SessionColumn({
 }: {
   activeId: string | null
   programId: string
-  /** The routines page is open (M12 自动任务). */
+  /** The routines page, or a routine run’s conversation, is open (M12 自动任务). */
   routinesActive?: boolean
   onSelect: (id: string) => void
   onNew: () => void
@@ -146,14 +145,8 @@ function SessionEntry({
       >
         <span className="min-w-0 flex-1 truncate text-left">
           {session.temporary ? <TemporaryMark /> : null}
-          {session.routine ? <RoutineMark /> : null}
           {title}
         </span>
-        {session.routine?.unread ? (
-          <span className="size-1.5 shrink-0 rounded-full bg-primary">
-            <span className="sr-only">{m.routines_unread()}</span>
-          </span>
-        ) : null}
       </SidebarMenuButton>
       <DropdownMenu>
         <DropdownMenuTrigger

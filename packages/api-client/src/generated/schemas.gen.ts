@@ -21591,6 +21591,11 @@ export const RoutineOutSchema = {
             title: 'Unread',
             description: 'Runs whose conversation the user has not opened'
         },
+        conversations: {
+            type: 'integer',
+            title: 'Conversations',
+            description: 'Its runs\' conversations not archived: archived when it is deleted'
+        },
         created_at: {
             type: 'string',
             format: 'date-time',
@@ -21617,6 +21622,7 @@ export const RoutineOutSchema = {
         'next_run_at',
         'last_run',
         'unread',
+        'conversations',
         'created_at',
         'updated_at'
     ],

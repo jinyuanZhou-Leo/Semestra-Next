@@ -211,7 +211,7 @@ function useRoutineActions(
       <ConfirmDialog
         {...deleting.props}
         title={m.routines_delete_title()}
-        description={m.routines_delete_description()}
+        description={archivedText(deleting.target?.conversations ?? 0)}
         confirmLabel={m.routines_delete()}
         pending={remove.isPending}
         onConfirm={() => deleting.target && remove.mutate({ path: { id: deleting.target.id } })}
@@ -304,6 +304,12 @@ function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions
       </DropdownMenuItem>
     </>
   )
+}
+
+/** Deleting a routine archives its runs' conversations (they are kept): how many. */
+function archivedText(count: number): string | null {
+  if (count === 0) return null
+  return count === 1 ? m.routines_delete_archived_one() : m.routines_delete_archived({ count })
 }
 
 /** "Every weekday at 08:00 · Next Dec 1 08:00", "New announcement in all courses", or "· Off". */

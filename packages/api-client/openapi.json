@@ -5055,7 +5055,7 @@
           "agent"
         ],
         "summary": "Delete a routine.",
-        "description": "The conversations of its past runs are kept.",
+        "description": "The conversations of its past runs are kept, archived.",
         "operationId": "agentRoutineDelete",
         "security": [
           {
@@ -5439,7 +5439,7 @@
           "agent"
         ],
         "summary": "List the user's assistant conversations.",
-        "description": "Newest first; pinned ones are sorted by the client.",
+        "description": "Newest first; pinned ones are sorted by the client. Not the conversations of\nroutine runs: those are listed with the routine's runs.",
         "operationId": "agentSessionList",
         "security": [
           {
@@ -42959,6 +42959,11 @@
             "title": "Unread",
             "description": "Runs whose conversation the user has not opened"
           },
+          "conversations": {
+            "type": "integer",
+            "title": "Conversations",
+            "description": "Its runs' conversations not archived: archived when it is deleted"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -42985,6 +42990,7 @@
           "next_run_at",
           "last_run",
           "unread",
+          "conversations",
           "created_at",
           "updated_at"
         ],
