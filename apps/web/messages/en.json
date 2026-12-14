@@ -4020,6 +4020,8 @@
   "routines_status_missed": "Missed",
   "routines_not_run": "Did not run: {reason}",
   "routines_not_finished": "Did not finish: {reason}",
+  "routines_not_run_error": "Did not run. {error}",
+  "routines_not_finished_error": "Did not finish. {error}",
   "routines_reason_off": "the routine was turned off",
   "routines_reason_running": "the previous run had not finished",
   "routines_reason_limit": "this month's AI limit was reached",

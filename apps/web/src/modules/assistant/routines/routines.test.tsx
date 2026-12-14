@@ -450,6 +450,17 @@ test('the prompt takes skills with / and courses with @, and the routine keeps t
   )
 })
 
+test('a failed run with any other error shows the error as its own sentence', async () => {
+  serve(
+    [routine()],
+    [run({ status: 'failed', reason: 'ai.provider_unreachable', session_id: null, summary: '' })],
+  )
+  show('r1')
+  expect(
+    await screen.findByText("Did not finish. Couldn't connect to the AI provider."),
+  ).toBeInTheDocument()
+})
+
 test('a skill no longer available fails the run, and the routine is not saved with it', async () => {
   const gone = { kind: 'skill' as const, id: 'gone', label: 'Gone' }
   const calls = serve(

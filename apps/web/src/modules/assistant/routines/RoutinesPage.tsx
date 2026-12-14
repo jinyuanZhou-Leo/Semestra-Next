@@ -668,7 +668,7 @@ const STATUS: Record<
 }
 
 /** Why a run did not run or finish, said of the past ("the previous run had not finished"). */
-function reasonText(code: string | null): string {
+function reasonText(code: string | null): string | null {
   switch (code) {
     case 'agent.routine_off':
       return m.routines_reason_off()
@@ -693,9 +693,21 @@ function reasonText(code: string | null): string {
     case null:
       return m.routines_reason_interrupted()
     default:
-      // An error's own sentence, ended inside "Did not finish: …" by nothing.
-      return errorText(code).replace(/[。.]$/, '')
+      // Any other error is a whole sentence of its own, not a clause: see notDoneText.
+      return null
   }
+}
+
+/** "Did not run/finish: <reason>", or the error's own sentence after a plain lead-in. */
+function notDoneText(kind: 'run' | 'finish', code: string | null): string {
+  const reason = reasonText(code)
+  if (reason !== null) {
+    return kind === 'run' ? m.routines_not_run({ reason }) : m.routines_not_finished({ reason })
+  }
+  const error = errorText(code ?? '')
+  return kind === 'run'
+    ? m.routines_not_run_error({ error })
+    : m.routines_not_finished_error({ error })
 }
 
 function IconTip({ label, children }: { label: string; children: ReactNode }) {
@@ -734,9 +746,9 @@ function RunRow({
   // Sem had answered part of it: what it said is in its conversation.
   const detail =
     run.status === 'skipped'
-      ? m.routines_not_run({ reason: reasonText(run.reason) })
+      ? notDoneText('run', run.reason)
       : run.status === 'failed'
-        ? m.routines_not_finished({ reason: reasonText(run.reason) })
+        ? notDoneText('finish', run.reason)
         : run.status === 'missed'
           ? status.label()
           : run.status === 'quiet'
