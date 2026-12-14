@@ -841,6 +841,19 @@
 }
 
 /*
+ * A dialog whose form gains and loses rows as you fill it in (a choice that shows more fields)
+ * sets `data-anchor="top"` on `DialogContent`: it stays at a fixed distance from the top of the
+ * window and only its bottom edge moves, instead of the centred dialog jumping both ways. Put its
+ * body in a ScrollArea (below) so it still fits the window. Unlayered so it wins over the
+ * content's centring utilities and the scroll rule's height.
+ */
+[data-slot='dialog-content'][data-anchor='top'] {
+  top: 5dvh;
+  max-height: 90dvh;
+  --tw-translate-y: 0;
+}
+
+/*
  * A dialog whose body can grow long scrolls it in a shadcn ScrollArea placed directly inside
  * `DialogContent`, or inside a `<form>` that is (header and footer stay put); a popover's body
  * likewise, directly inside `PopoverContent`. The dialog becomes a

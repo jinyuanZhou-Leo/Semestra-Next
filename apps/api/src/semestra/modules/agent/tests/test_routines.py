@@ -458,6 +458,42 @@ async def test_a_once_routine_turns_off_after_it_ran_and_cannot_be_set_in_the_pa
     assert after["last_run"]["status"] == "done"
 
 
+async def test_a_routine_without_a_name_takes_the_start_of_its_prompt(agent: Agent):
+    program = await agent.program()
+    body = {"program_id": program["id"], "schedule": DAILY_8}
+    named = await agent.call(
+        "POST", "/agent/routines", json={**body, "prompt": "\n  Plan my day\nThen list tasks"}
+    )
+    assert named["title"] == "Plan my day"
+    long = await agent.call("POST", "/agent/routines", json={**body, "prompt": "word " * 40})
+    assert len(long["title"]) == 80
+    assert long["title"].endswith("…")
+    # A name that is given is kept.
+    kept = await agent.call(
+        "POST", "/agent/routines", json={**body, "title": "Mine", "prompt": "Plan my day"}
+    )
+    assert kept["title"] == "Mine"
+    # Skills picked at the start are left out; things picked with @ keep their name.
+    skill = {"kind": "skill", "id": "lms-updates", "label": "Read LMS updates"}
+    course = {"kind": "course", "id": "c1", "label": "MAT 137"}
+    picked = await agent.call(
+        "POST",
+        "/agent/routines",
+        json={
+            **body,
+            "prompt": "/Read LMS updates Summarise new announcements in @MAT 137",
+            "references": [skill, course],
+        },
+    )
+    assert picked["title"] == "Summarise new announcements in MAT 137"
+    only_skill = await agent.call(
+        "POST",
+        "/agent/routines",
+        json={**body, "prompt": "/Read LMS updates", "references": [skill]},
+    )
+    assert only_skill["title"] == "Read LMS updates"
+
+
 async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
     routine = await _routine(agent)
     await agent.call(

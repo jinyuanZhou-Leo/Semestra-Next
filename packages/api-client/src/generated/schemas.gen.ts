@@ -21373,11 +21373,18 @@ export const RoutineCreateInputBodySchema = {
             description: 'Program it runs in'
         },
         title: {
-            type: 'string',
-            maxLength: 80,
-            minLength: 1,
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 80,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Title',
-            description: 'A short name, e.g. \'Weekday morning plan\''
+            description: 'A short name, e.g. \'Weekday morning plan\'; the start of the prompt when left out'
         },
         prompt: {
             type: 'string',
@@ -21465,7 +21472,6 @@ export const RoutineCreateInputBodySchema = {
     type: 'object',
     required: [
         'program_id',
-        'title',
         'prompt'
     ],
     title: 'RoutineCreateInputBody'

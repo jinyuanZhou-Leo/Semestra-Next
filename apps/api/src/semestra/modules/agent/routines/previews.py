@@ -11,6 +11,7 @@ from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineRef,
     RoutineUpdateInput,
+    title_from,
 )
 
 
@@ -60,7 +61,11 @@ def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
         # Off because the account is at its limit, not because it was asked: the card says so.
         reason = {"reason": "routine_limit"} if inp.enabled is None else {}
         changes.append({"field": "enabled", "after": False, **reason})
-    return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
+    return {
+        "target": inp.title or title_from(inp.prompt, inp.references),
+        "changes": changes,
+        "link": _link(inp.program_id),
+    }
 
 
 def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
