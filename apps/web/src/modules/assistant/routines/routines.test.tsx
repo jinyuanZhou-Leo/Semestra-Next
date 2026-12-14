@@ -36,6 +36,7 @@ function routine(overrides: Partial<RoutineOut> = {}): RoutineOut {
     next_run_at: '2026-12-01T13:00:00Z',
     last_run: null,
     unread: 0,
+    conversations: 0,
     created_at: NOW,
     updated_at: NOW,
     ...overrides,
@@ -131,6 +132,10 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
       const found = items.find((r) => r.id === params.id)!
       return HttpResponse.json({ ...found, ...body })
     }),
+    http.delete(`${API}/agent/routines/:id`, async ({ request }) => {
+      await record(request)
+      return HttpResponse.json({ deleted: true })
+    }),
     http.post(`${API}/agent/routines/:id\\:run`, async ({ request }) => {
       await record(request)
       // The run has its conversation by the time the runs are read again.
@@ -194,6 +199,23 @@ test('the list shows when each routine runs and turns one off', async () => {
       body: { enabled: false },
     }),
   )
+})
+
+test('deleting a routine says its run conversations are archived', async () => {
+  const calls = serve([routine({ conversations: 3 }), routine({ id: 'r3', title: 'Clean up' })])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Actions for Morning plan' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Its 3 run conversations will be archived.')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({ method: 'DELETE', path: '/agent/routines/r1', body: null }),
+  )
+  // A routine that has not run has nothing to say about it.
+  await userEvent.click(screen.getByRole('button', { name: 'Actions for Clean up' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('archived')
 })
 
 test('turning on a once routine whose time has passed says so and offers to edit it', async () => {

@@ -2,11 +2,16 @@
 
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import Select, and_, case, func, select, update
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
-from semestra.modules.agent.models import AgentMessage, AgentRoutine, AgentRoutineRun
+from semestra.modules.agent.models import (
+    AgentMessage,
+    AgentRoutine,
+    AgentRoutineRun,
+    AgentSession,
+)
 from semestra.modules.agent.routines import presets, states
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule
 from semestra.modules.agent.routines.schemas import RoutineOut, RoutineRunOut, TriggerItem
@@ -50,6 +55,17 @@ def answer_text(ctx: SyncCtx, session_id: str) -> str:
     return "\n\n".join(p for p in parts if p).strip()
 
 
+def listed_conversations(routine_ids: list[str]) -> Select[str]:
+    """The ids of the routines' run conversations that are not archived: archived when a routine
+    is deleted, so its runs do not flood the conversation list (M12 自动任务)."""
+    return (
+        select(AgentSession.id)
+        .join(AgentRoutineRun, AgentRoutineRun.session_id == AgentSession.id)
+        .where(AgentRoutineRun.routine_id.in_(routine_ids), AgentSession.archived_at.is_(None))
+        .distinct()
+    )
+
+
 def runs_out(ctx: SyncCtx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
     out: list[RoutineRunOut] = []
     for r in rows:
@@ -81,18 +97,24 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
     locale = (ctx.user.locale if ctx.user else None) or ctx.locale
     ids = [r.id for r in rows]
     unread: dict[str, int] = {}
+    conversations: dict[str, int] = {}
     last: dict[str, AgentRoutineRun] = {}
     if ids:
-        unread = {
-            routine_id: count
-            for routine_id, count in (
-                ctx.db.execute(
-                    select(AgentRoutineRun.routine_id, func.count())
-                    .where(AgentRoutineRun.routine_id.in_(ids), states.unread())
-                    .group_by(AgentRoutineRun.routine_id)
-                )
-            ).all()
-        }
+        for routine_id, unread_count, listed in ctx.db.execute(
+            select(
+                AgentRoutineRun.routine_id,
+                func.count(case((states.unread(), AgentRoutineRun.id))),
+                func.count(
+                    func.distinct(
+                        case((AgentSession.archived_at.is_(None), AgentRoutineRun.session_id))
+                    )
+                ),
+            )
+            .join(AgentSession, AgentSession.id == AgentRoutineRun.session_id)
+            .where(AgentRoutineRun.routine_id.in_(ids))
+            .group_by(AgentRoutineRun.routine_id)
+        ).all():
+            unread[routine_id], conversations[routine_id] = unread_count, listed
         newest = (
             select(AgentRoutineRun.routine_id, func.max(AgentRoutineRun.created_at).label("at"))
             .where(AgentRoutineRun.routine_id.in_(ids))
@@ -126,6 +148,7 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
             next_run_at=r.next_run_at,
             last_run=by_routine.get(r.id),
             unread=unread.get(r.id, 0),
+            conversations=conversations.get(r.id, 0),
             created_at=r.created_at,
             updated_at=r.updated_at,
         )

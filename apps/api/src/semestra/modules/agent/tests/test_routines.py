@@ -150,6 +150,41 @@ async def test_run_now_is_the_users_own_and_keeps_the_schedule(
     assert again["next_run_at"] == routine["next_run_at"]
 
 
+async def test_deleting_a_routine_archives_its_runs_conversations(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    for answer in ("First.", "Second."):
+        clock.advance(minutes=1)
+        model.then(say(answer))
+        await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+        await run_jobs()
+        await agent.app.state.agent.drain()
+    runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    ran = {r["session_id"] for r in runs}
+    assert len(ran) == 2
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["conversations"] == 2
+
+    # Deleted through Sem: its card says where the conversations go.
+    session = await agent.session()
+    model.then(
+        call("search_tools", {"queries": ["agent routine delete"]}),
+        call("agent.routine.delete", {"id": routine["id"]}),
+        say("Deleted."),
+    )
+    await agent.send(session["id"], "delete my morning plan")
+    [proposal] = cards(await agent.detail(session["id"]))
+    assert {"field": "archived_conversations", "after": 2} in raw(proposal["preview"]["changes"])
+    await agent.decide(session["id"], proposal["id"])
+    assert (await agent.call("GET", "/agent/routines"))["items"] == []
+
+    # Kept, but archived: not among the conversations, and still there among the archived.
+    listed = (await agent.call("GET", "/agent/sessions"))["items"]
+    assert [s["id"] for s in listed] == [session["id"]]
+    archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
+    assert {s["id"] for s in archived} == ran
+
+
 async def test_a_run_has_the_skills_and_courses_its_prompt_picked(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
 ):

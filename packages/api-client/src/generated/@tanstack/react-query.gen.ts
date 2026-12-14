@@ -1972,7 +1972,7 @@ export const agentRoutineCreateMutation = (options?: Partial<Options<AgentRoutin
 /**
  * Delete a routine.
  *
- * The conversations of its past runs are kept.
+ * The conversations of its past runs are kept, archived.
  */
 export const agentRoutineDeleteMutation = (options?: Partial<Options<AgentRoutineDeleteData>>): UseMutationOptions<AgentRoutineDeleteResponse, AgentRoutineDeleteError, Options<AgentRoutineDeleteData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineDeleteResponse, AgentRoutineDeleteError, Options<AgentRoutineDeleteData>> = {

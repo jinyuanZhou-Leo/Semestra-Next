@@ -112,7 +112,7 @@ def routine_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> RoutineOut:
 @capability(
     name="agent.routine.delete",
     summary="Delete a routine.",
-    description="The conversations of its past runs are kept.",
+    description="The conversations of its past runs are kept, archived.",
     effect="destructive",
     http=Http("DELETE", "/agent/routines/{id}"),
     expose=AGENT_AND_HTTP,

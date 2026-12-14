@@ -2010,7 +2010,7 @@ export const agentRoutineCreate = <ThrowOnError extends boolean = false>(options
 /**
  * Delete a routine.
  *
- * The conversations of its past runs are kept.
+ * The conversations of its past runs are kept, archived.
  */
 export const agentRoutineDelete = <ThrowOnError extends boolean = false>(options: Options<AgentRoutineDeleteData, ThrowOnError>): RequestResult<AgentRoutineDeleteResponses, AgentRoutineDeleteErrors, ThrowOnError> => (options.client ?? client).delete<AgentRoutineDeleteResponses, AgentRoutineDeleteErrors, ThrowOnError>({
     security: [{
