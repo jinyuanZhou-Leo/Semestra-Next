@@ -1,3 +1,4 @@
+import { LIST_FRAME, LIST_ROW, LIST_SEPARATOR } from '@/lib/list-row'
 import { UsageLimitNotice } from '@/components/AiRequired'
 import type { FolderOut, ItemOut, SearchHit } from '@semestra/api-client'
 import { filesDocumentSearch } from '@semestra/api-client'
@@ -170,12 +171,13 @@ export function SearchResults({
       {folderMatches.length > 0 ? (
         <section className="space-y-2">
           <Heading count={folderMatches.length}>{m.files_search_folders()}</Heading>
-          <ItemGroup className="rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {folderMatches.map((match, index) => (
               <div key={match.entry.id}>
-                {index > 0 ? <ItemSeparator /> : null}
+                {index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <Item
                   size="sm"
+                  className={LIST_ROW}
                   render={(props) => (
                     <button type="button" {...props} onClick={() => onOpenFolder(match.entry)} />
                   )}
@@ -203,12 +205,13 @@ export function SearchResults({
       {nameMatches.length > 0 ? (
         <section className="space-y-2">
           <Heading count={nameMatches.length}>{m.files_search_names()}</Heading>
-          <ItemGroup className="rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {nameMatches.map((match, index) => (
               <div key={match.entry.id}>
-                {index > 0 ? <ItemSeparator /> : null}
+                {index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <Item
                   size="sm"
+                  className={LIST_ROW}
                   render={(props) => (
                     <button type="button" {...props} onClick={() => onOpenItem(match.entry)} />
                   )}
@@ -248,12 +251,13 @@ export function SearchResults({
         ) : hits.length === 0 ? (
           <p className="text-xs text-muted-foreground">{m.files_search_no_passages()}</p>
         ) : (
-          <ItemGroup className="rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {hits.map((hit, index) => (
               <div key={hit.citation_id}>
-                {index > 0 ? <ItemSeparator /> : null}
+                {index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <Item
                   size="sm"
+                  className={LIST_ROW}
                   render={(props) => (
                     <button type="button" {...props} onClick={() => onOpenHit(hit)} />
                   )}
