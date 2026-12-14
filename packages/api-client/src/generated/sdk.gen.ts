@@ -1958,7 +1958,8 @@ export const agentPresetList = <ThrowOnError extends boolean = false>(options?: 
  * List the user's routines: prompts Sem runs on its own at set times or when something happens.
  *
  * Each with its schedule (in the Program's time zone) or event, whether it is on,
- * when it runs next and how its last run went.
+ * when it runs next and how its last run went. Also how many routines are on across all Programs
+ * (`enabled_count`) and the most that can be (`enabled_limit`).
  */
 export const agentRoutineList = <ThrowOnError extends boolean = false>(options?: Options<AgentRoutineListData, ThrowOnError>): RequestResult<AgentRoutineListResponses, AgentRoutineListErrors, ThrowOnError> => (options?.client ?? client).get<AgentRoutineListResponses, AgentRoutineListErrors, ThrowOnError>({
     security: [{

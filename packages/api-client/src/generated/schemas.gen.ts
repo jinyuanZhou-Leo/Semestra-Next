@@ -21473,11 +21473,23 @@ export const RoutineListSchema = {
             },
             type: 'array',
             title: 'Items'
+        },
+        enabled_count: {
+            type: 'integer',
+            title: 'Enabled Count',
+            description: 'Routines that are on across all the user\'s Programs, whatever `program_id` filters `items` to'
+        },
+        enabled_limit: {
+            type: 'integer',
+            title: 'Enabled Limit',
+            description: 'At most this many routines can be on across all Programs'
         }
     },
     type: 'object',
     required: [
-        'items'
+        'items',
+        'enabled_count',
+        'enabled_limit'
     ],
     title: 'RoutineList'
 } as const;

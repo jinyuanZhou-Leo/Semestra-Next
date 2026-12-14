@@ -411,7 +411,8 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
         )  # fmt: skip
     body = {"program_id": first["program_id"], "title": "One more", "prompt": "x"}
     error = await agent.call("POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8})
-    assert error["error"]["code"] == "agent.routine_limit"
+    # All ten are in this Program: nothing to say about other ones.
+    assert error["error"]["code"] == "agent.routine_limit_here"
     # Off ones do not count.
     off = await agent.call(
         "POST", "/agent/routines", json={**body, "schedule": DAILY_8, "enabled": False}
@@ -429,7 +430,33 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
         409,
         json={**body, "program_id": other["id"], "schedule": DAILY_8},
     )
+    assert error["error"]["code"] == "agent.routine_limit"
     assert error["error"]["params"] == {"limit": 10, "elsewhere": 10}
+
+
+async def test_the_list_says_how_many_are_on_across_the_account(agent: Agent):
+    first = await _routine(agent)
+    other = await agent.call(
+        "POST", "/programs", json={"name": "Other", "timezone": "America/Toronto"}
+    )
+    body = {"title": "R", "prompt": "x", "schedule": DAILY_8}
+    await agent.call("POST", "/agent/routines", json={**body, "program_id": other["id"]})
+    await agent.call(
+        "POST", "/agent/routines", json={**body, "program_id": other["id"], "enabled": False}
+    )
+    # The count is the account's, not the filtered Program's; off ones are not in it.
+    listed = await agent.call("GET", f"/agent/routines?program_id={first['program_id']}")
+    assert len(listed["items"]) == 1
+    assert (listed["enabled_count"], listed["enabled_limit"]) == (2, 10)
+    # At the limit a new routine can still be made, turned off.
+    for _ in range(8):
+        await agent.call("POST", "/agent/routines", json={**body, "program_id": other["id"]})
+    full = await agent.call("GET", "/agent/routines")
+    assert full["enabled_count"] == 10
+    made = await agent.call(
+        "POST", "/agent/routines", json={**body, "program_id": other["id"], "enabled": False}
+    )
+    assert made["enabled"] is False
 
 
 # --- Sem ------------------------------------------------------------------------------------

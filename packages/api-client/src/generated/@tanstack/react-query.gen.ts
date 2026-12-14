@@ -1925,7 +1925,8 @@ export const agentRoutineListQueryKey = (options?: Options<AgentRoutineListData>
  * List the user's routines: prompts Sem runs on its own at set times or when something happens.
  *
  * Each with its schedule (in the Program's time zone) or event, whether it is on,
- * when it runs next and how its last run went.
+ * when it runs next and how its last run went. Also how many routines are on across all Programs
+ * (`enabled_count`) and the most that can be (`enabled_limit`).
  */
 export const agentRoutineListOptions = (options?: Options<AgentRoutineListData>) => queryOptions<AgentRoutineListResponse, AgentRoutineListError, AgentRoutineListResponse, ReturnType<typeof agentRoutineListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

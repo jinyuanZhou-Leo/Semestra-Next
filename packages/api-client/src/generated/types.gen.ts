@@ -12093,6 +12093,18 @@ export type RoutineList = {
      * Items
      */
     items: Array<RoutineOut>;
+    /**
+     * Enabled Count
+     *
+     * Routines that are on across all the user's Programs, whatever `program_id` filters `items` to
+     */
+    enabled_count: number;
+    /**
+     * Enabled Limit
+     *
+     * At most this many routines can be on across all Programs
+     */
+    enabled_limit: number;
 };
 
 /**

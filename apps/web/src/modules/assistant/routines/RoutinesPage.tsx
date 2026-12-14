@@ -164,6 +164,9 @@ function useRoutineActions(
 ) {
   const queryClient = useQueryClient()
   const gate = useAiGate('chat')
+  // Account-wide, whatever Program's routines the list holds.
+  const listed = useQuery(agentRoutineListOptions({ query: { program_id: programId } })).data
+  const atLimit = listed ? listed.enabled_count >= listed.enabled_limit : false
   const [started, setStarted] = useState<{ routineId: string; runId: string } | null>(null)
   const edit = useDialogTarget<{ routine: RoutineOut | null; preset: PresetOut | null }>()
   const deleting = useDialogTarget<RoutineOut>()
@@ -243,6 +246,9 @@ function useRoutineActions(
         { onSuccess: (result) => setStarted({ routineId: run.routine_id, runId: result.run_id }) },
       ),
     running: runNow.isPending || runAgain.isPending,
+    /** Another one cannot be turned on: said beside each switch that is off. */
+    atLimit,
+    limit: listed?.enabled_limit ?? 0,
     // Nothing would answer now (no model, the monthly AI limit): said beside the detail's button.
     blocked: gate?.blocking ?? false,
   }
@@ -276,6 +282,24 @@ function OpenWhenStarted({
     if (sessionId) open(sessionId)
   }, [sessionId])
   return null
+}
+
+/** Turns it on or off; at the account's limit one that is off says why it cannot be turned on. */
+function EnableSwitch({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
+  const blocked = actions.atLimit && !routine.enabled
+  const control = (
+    <Switch
+      checked={routine.enabled}
+      disabled={blocked}
+      aria-label={m.routines_enabled({ title: routine.title })}
+      onCheckedChange={(on) => actions.toggle(routine, on)}
+    />
+  )
+  return blocked ? (
+    <IconTip label={m.routines_limit_tip({ limit: actions.limit })}>{control}</IconTip>
+  ) : (
+    control
+  )
 }
 
 function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
@@ -387,7 +411,15 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
       ) : (
         <>
           <div className="flex items-end justify-between gap-4">
-            <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
+            <p className="text-sm text-muted-foreground">
+              {m.routines_description()}{' '}
+              <span className="whitespace-nowrap">
+                {m.routines_enabled_count({
+                  count: list.data?.enabled_count ?? 0,
+                  limit: list.data?.enabled_limit ?? 0,
+                })}
+              </span>
+            </p>
             <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
               <Plus aria-hidden />
               {m.routines_new()}
@@ -418,11 +450,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions className="relative z-10">
-                    <Switch
-                      checked={routine.enabled}
-                      aria-label={m.routines_enabled({ title: routine.title })}
-                      onCheckedChange={(on) => actions.toggle(routine, on)}
-                    />
+                    <EnableSwitch routine={routine} actions={actions} />
                     <RowMenu label={m.routines_actions({ title: routine.title })}>
                       <MenuItems routine={routine} actions={actions} />
                     </RowMenu>
@@ -559,11 +587,7 @@ function RoutineDetail({
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Switch
-            checked={routine.enabled}
-            aria-label={m.routines_enabled({ title: routine.title })}
-            onCheckedChange={(on) => actions.toggle(routine, on)}
-          />
+          <EnableSwitch routine={routine} actions={actions} />
           {routine.event ? (
             // No "Run now"; what keeps "Run again" in its runs off is said here all the same.
             <AiRequired purpose="chat">{() => null}</AiRequired>

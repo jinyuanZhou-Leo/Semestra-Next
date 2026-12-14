@@ -38,7 +38,8 @@ HTTP_ONLY = ("http",)
     summary="List the user's routines: prompts Sem runs on its own at set times or when "
     "something happens.",
     description="""Each with its schedule (in the Program's time zone) or event, whether it is on,
-when it runs next and how its last run went.""",
+when it runs next and how its last run went. Also how many routines are on across all Programs
+(`enabled_count`) and the most that can be (`enabled_limit`).""",
     effect="read",
     http=Http("GET", "/agent/routines"),
     expose=AGENT_AND_HTTP,
@@ -49,7 +50,11 @@ def routine_list(ctx: SyncCtx, inp: RoutineListInput) -> RoutineList:
     if inp.program_id:
         stmt = stmt.where(AgentRoutine.program_id == inp.program_id)
     rows = list(ctx.db.scalars(stmt.order_by(AgentRoutine.created_at)))
-    return RoutineList(items=views.routines_out(ctx, rows))
+    return RoutineList(
+        items=views.routines_out(ctx, rows),
+        enabled_count=editing.enabled_count(ctx),
+        enabled_limit=editing.MAX_ENABLED,
+    )
 
 
 @capability(

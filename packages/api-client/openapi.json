@@ -4995,7 +4995,7 @@
           "agent"
         ],
         "summary": "List the user's routines: prompts Sem runs on its own at set times or when something happens.",
-        "description": "Each with its schedule (in the Program's time zone) or event, whether it is on,\nwhen it runs next and how its last run went.",
+        "description": "Each with its schedule (in the Program's time zone) or event, whether it is on,\nwhen it runs next and how its last run went. Also how many routines are on across all Programs\n(`enabled_count`) and the most that can be (`enabled_limit`).",
         "operationId": "agentRoutineList",
         "security": [
           {
@@ -42842,11 +42842,23 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "enabled_count": {
+            "type": "integer",
+            "title": "Enabled Count",
+            "description": "Routines that are on across all the user's Programs, whatever `program_id` filters `items` to"
+          },
+          "enabled_limit": {
+            "type": "integer",
+            "title": "Enabled Limit",
+            "description": "At most this many routines can be on across all Programs"
           }
         },
         "type": "object",
         "required": [
-          "items"
+          "items",
+          "enabled_count",
+          "enabled_limit"
         ],
         "title": "RoutineList"
       },

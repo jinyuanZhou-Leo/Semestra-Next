@@ -84,6 +84,13 @@ class RoutineOut(BaseModel):
 
 class RoutineList(BaseModel):
     items: list[RoutineOut]
+    enabled_count: int = Field(
+        description="Routines that are on across all the user's Programs, whatever `program_id` "
+        "filters `items` to"
+    )
+    enabled_limit: int = Field(
+        description="At most this many routines can be on across all Programs"
+    )
 
 
 class RoutineRunList(BaseModel):

@@ -32,6 +32,18 @@ def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
 register_program_usage("agent", ("routines",), program_usage)
 
 
+def enabled_count(ctx: SyncCtx) -> int:
+    """How many routines are on across the account (what `MAX_ENABLED` bounds)."""
+    return (
+        ctx.db.scalar(
+            select(func.count()).where(
+                AgentRoutine.user_id == ctx.user_id, AgentRoutine.enabled.is_(True)
+            )
+        )
+        or 0
+    )
+
+
 def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) -> None:
     """At most `MAX_ENABLED` routines are on across the account. The error says how many of them
     are in other Programs, as the page lists one Program's."""
@@ -50,7 +62,9 @@ def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) ->
     )
     if len(rows) >= MAX_ENABLED:
         elsewhere = sum(1 for p in rows if p != program_id)
-        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
+        # Another code when all of them are in this Program: no "0 in other Programs".
+        code = "agent.routine_limit" if elsewhere else "agent.routine_limit_here"
+        raise AppError(code, 409, limit=MAX_ENABLED, elsewhere=elsewhere)
 
 
 def plan(ctx: SyncCtx, row: AgentRoutine, *, was_on: bool = False) -> None:
