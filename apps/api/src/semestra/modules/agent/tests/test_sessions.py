@@ -52,6 +52,18 @@ async def test_session_crud(agent: Agent):
     await agent.call("GET", f"/agent/sessions/{a['id']}", 404)
 
 
+async def test_an_archived_conversation_is_not_pinned(agent: Agent):
+    # Archived is out of the way: archiving unpins, and an archived one cannot be pinned, so the
+    # archived list has no pinned group and unarchiving brings it back by when it was used.
+    session = await agent.session()
+    path = f"/agent/sessions/{session['id']}"
+    await agent.call("PATCH", path, json={"pinned": True})
+    archived = await agent.call("PATCH", path, json={"archived": True})
+    assert (archived["pinned"], archived["archived_at"] is not None) == (False, True)
+    assert (await agent.call("PATCH", path, json={"pinned": True}))["pinned"] is False
+    assert (await agent.call("PATCH", path, json={"archived": False}))["pinned"] is False
+
+
 async def test_sessions_are_private(
     app: FastAPI, agent: Agent, client: AsyncClient, make_user: MakeUser, login_as
 ):

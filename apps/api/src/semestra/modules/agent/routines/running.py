@@ -86,13 +86,8 @@ def finish(ctx: SyncCtx, run: AgentRoutineRun, status: RunStatus, reason: str | 
     with the marks it holds (`states.outcome`)."""
     status, reason = states.outcome(run, status, reason)
     if status == "quiet":
-        # Nothing to tell: not notified, and kept out of the conversations (still in the runs).
+        # Nothing to tell: not notified (its conversation is opened from the runs, like any run's).
         run.seen_at = ctx.now
-        if run.session_id is not None:
-            session = ctx.db.get(AgentSession, run.session_id)
-            if session is not None and session.archived_at is None:
-                session.archived_at = ctx.now
-                events.publish(ctx, "agent.session.updated", {"session_id": session.id})
     states.move(ctx, run, status, reason)
     routine = ctx.db.get(AgentRoutine, run.routine_id)
     if routine is None or status not in states.TOLD:

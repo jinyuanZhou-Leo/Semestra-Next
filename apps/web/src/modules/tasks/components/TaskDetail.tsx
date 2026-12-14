@@ -200,7 +200,6 @@ export function TaskDetail({
         <FieldOrigins
           targetId={task.id}
           field="title"
-          size="lg"
           onApply={(value) => set('title', String(value))}
         />
       </div>

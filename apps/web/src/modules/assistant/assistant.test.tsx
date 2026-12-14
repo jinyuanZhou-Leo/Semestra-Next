@@ -2039,6 +2039,21 @@ test('on the page, a routine run’s conversation belongs to the routines, not t
   expect(screen.getByRole('button', { name: 'Routines' })).toHaveAttribute('aria-current', 'page')
 })
 
+test('a routine run’s conversation offers neither pin nor archive', async () => {
+  // It is opened from its routine, not from the list: pinning or archiving would show nowhere.
+  const user = userEvent.setup()
+  srv.detail.session = session({
+    title: 'Morning plan',
+    routine: { routine_id: 'r1', scheduled_for: NOW, day: '2026-01-15', unread: false },
+  })
+  server.use(http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })))
+  renderAssistantPage('s1')
+  await user.click(await screen.findByRole('button', { name: 'Actions for Morning plan · Jan 15' }))
+  expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: 'Archive' })).toBeNull()
+})
+
 /** Conversations kept by the fake server, archived or not; PATCH moves them. */
 function archiveServer(items: AgentSessionOut[]) {
   const sessions = new Map(items.map((s) => [s.id, s]))
@@ -2090,8 +2105,11 @@ test('a conversation archived from its menu leaves the list and is found under A
   expect(archived.queryByRole('button', { name: 'Essay outline' })).toBeNull()
   expect(fake.lists.some((params) => params.get('archived') === 'true')).toBe(true)
 
+  // Archiving unpins and an archived conversation cannot be pinned: no pin here.
   await user.click(archived.getByRole('button', { name: 'Actions for Lab questions' }))
-  await user.click(await screen.findByRole('menuitem', { name: 'Unarchive' }))
+  const unarchive = await screen.findByRole('menuitem', { name: 'Unarchive' })
+  expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull()
+  await user.click(unarchive)
   expect(await archived.findByText('No archived conversations')).toBeInTheDocument()
   expect(fake.patches.at(-1)).toEqual({ id: 's2', body: { archived: false } })
 

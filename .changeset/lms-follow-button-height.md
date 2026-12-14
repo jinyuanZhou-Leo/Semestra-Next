@@ -4,6 +4,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Fixed the "Use the Canvas value" button not lining up with the field beside it.
+Fixed the height of the "Use the Canvas value" button.
 <!-- zh -->
-修复“改回 Canvas 的值”按钮与旁边输入框高度不一致。
+修复“改回 Canvas 的值”按钮的高度。
