@@ -8,16 +8,17 @@ import {
   FileX,
   GraduationCap,
   Link2,
+  ListChecks,
+  Plus,
 } from 'lucide-react'
-import { CircleAlert, ListChecks, Plus } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { RetryAlert } from '@/components/RetryAlert'
 import { SafeHtml } from '@/components/SafeHtml'
-import { errorCode, errorMessage } from '@/lib/errors'
+import { errorCode } from '@/lib/errors'
 import { formatBytes, formatDateTime, formatPercent } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { Concealed } from '@/modules/grading/components/GradeValue'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
@@ -576,16 +577,5 @@ export function AssignmentError({
         </EmptyHeader>
       </Empty>
     )
-  return (
-    <Alert variant="destructive">
-      <CircleAlert aria-hidden />
-      <AlertTitle>{m.common_load_failed()}</AlertTitle>
-      <AlertDescription>{errorMessage(error)}</AlertDescription>
-      <AlertAction>
-        <Button variant="outline" size="sm" onClick={onRetry}>
-          {m.common_retry()}
-        </Button>
-      </AlertAction>
-    </Alert>
-  )
+  return <RetryAlert error={error} title={m.common_load_failed()} onRetry={onRetry} />
 }
