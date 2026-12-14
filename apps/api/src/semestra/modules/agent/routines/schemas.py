@@ -1,5 +1,6 @@
 """What the routines' capabilities take and give (M12 自动任务)."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -19,10 +20,19 @@ Prompt = Annotated[
 ]
 
 
-def title_from(prompt: str) -> str:
+def title_from(prompt: str, references: Sequence[MessageReference] = ()) -> str:
     """A routine made without a name takes the start of its prompt: the first line, as long as a
-    name can be."""
-    line = next((ln.strip() for ln in prompt.splitlines() if ln.strip()), "")
+    name can be. Skills picked at its start (`/<label>`) are left out and things picked with `@`
+    keep only their name, so a prompt that starts with a skill is named after what it asks."""
+    text = prompt.strip()
+    skills = sorted((f"/{r.label}" for r in references if r.kind == "skill"), key=len, reverse=True)
+    first_skill = ""
+    while lead := next((s for s in skills if text.startswith(s)), None):
+        first_skill = first_skill or lead[1:]
+        text = text[len(lead) :].lstrip()
+    for label in sorted({r.label for r in references if r.kind != "skill"}, key=len, reverse=True):
+        text = text.replace(f"@{label}", label)
+    line = next((ln.strip() for ln in text.splitlines() if ln.strip()), first_skill)
     return line if len(line) <= TITLE_MAX else line[: TITLE_MAX - 1].rstrip() + "…"
 
 

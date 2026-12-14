@@ -56,7 +56,7 @@ def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
     ]
     if not inp.enabled:
         changes.append({"field": "enabled", "after": False})
-    target = inp.title or title_from(inp.prompt)
+    target = inp.title or title_from(inp.prompt, inp.references)
     return {"target": target, "changes": changes, "link": _link(inp.program_id)}
 
 
