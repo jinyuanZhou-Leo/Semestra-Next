@@ -5,7 +5,9 @@ A run that ended with nothing new to tell ("quiet") used to set it too, so openi
 routine's runs showed it as archived though it was in no list and could not be unarchived. The
 conversations of runs that are still recorded as quiet are unarchived: the system archived them,
 and the interface had no way to archive a routine's conversation, so no choice of the user's is
-lost. Conversations whose run records are gone (deleted routines, runs past 90 days) stay as
+lost. Archived is also out of the way: no archived conversation stays pinned (Pin is hidden there,
+so a pin left on one that moved to Archived could not be undone); the pins removed are not
+recorded, so the downgrade cannot restore them. Conversations whose run records are gone (deleted routines, runs past 90 days) stay as
 they are.
 
 Revision ID: 0121
@@ -31,6 +33,7 @@ def upgrade() -> None:
         "SELECT session_id FROM agent_routine_runs "
         "WHERE status = 'quiet' AND session_id IS NOT NULL)"
     )
+    op.execute("UPDATE agent_sessions SET pinned = 0 WHERE archived_at IS NOT NULL")
 
 
 def downgrade() -> None:

@@ -1,5 +1,5 @@
 """Upgrading to "archived means the user archived it" (migration 0121): the conversations a quiet
-routine run archived by itself are unarchived; every other archive stays."""
+routine run archived by itself are unarchived; every other archive stays, unpinned."""
 
 import sqlite3
 from pathlib import Path
@@ -19,18 +19,20 @@ def test_quiet_runs_conversations_are_unarchived_and_the_users_archives_kept(tmp
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     # quiet: archived by its quiet run; done: a run's, never archived; chat: the user archived
     # it; open: the user's, not archived; gone: a run's whose record is gone (archived then).
-    for session, archived in (
-        ("quiet", "2026-12-01"),
-        ("done", None),
-        ("chat", "2026-12-02"),
-        ("open", None),
-        ("gone", "2026-12-03"),
+    # Pinned: the quiet one (unarchived, so stays pinned), "gone" (archived: unpinned) and
+    # "open" (not archived: stays pinned).
+    for session, archived, pinned in (
+        ("quiet", "2026-12-01", 1),
+        ("done", None, 0),
+        ("chat", "2026-12-02", 0),
+        ("open", None, 1),
+        ("gone", "2026-12-03", 1),
     ):
         db.execute(
             "INSERT INTO agent_sessions (id, user_id, title, pinned, state, created_at, "
-            "updated_at, archived_at) VALUES (?, 'u', 'x', 0, '{}', '2026-12-01', "
+            "updated_at, archived_at) VALUES (?, 'u', 'x', ?, '{}', '2026-12-01', "
             "'2026-12-01', ?)",
-            (session, archived),
+            (session, pinned, archived),
         )
     for run, session, status in (
         ("r1", "quiet", "quiet"),
@@ -48,11 +50,11 @@ def test_quiet_runs_conversations_are_unarchived_and_the_users_archives_kept(tmp
 
     command.upgrade(cfg, "head")
     db = sqlite3.connect(path)
-    rows = db.execute("SELECT id, archived_at FROM agent_sessions ORDER BY id").fetchall()
+    rows = db.execute("SELECT id, archived_at, pinned FROM agent_sessions ORDER BY id").fetchall()
     assert rows == [
-        ("chat", "2026-12-02"),
-        ("done", None),
-        ("gone", "2026-12-03"),
-        ("open", None),
-        ("quiet", None),
+        ("chat", "2026-12-02", 0),
+        ("done", None, 0),
+        ("gone", "2026-12-03", 0),
+        ("open", None, 1),
+        ("quiet", None, 1),
     ]

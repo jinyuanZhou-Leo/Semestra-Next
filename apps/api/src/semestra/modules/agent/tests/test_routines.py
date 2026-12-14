@@ -213,6 +213,32 @@ async def test_deleting_a_routine_archives_all_its_runs_conversations_with_their
     ]
 
 
+async def test_deleting_a_routine_unpins_its_conversations_and_renames_only_those_it_moves(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    await _run_now(agent, model, run_jobs, routine, say("First."))
+    clock.advance(days=1)
+    await _run_now(agent, model, run_jobs, routine, say("Second."))
+    runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    pinned_id, archived_id = (r["session_id"] for r in runs)
+    # One pinned run conversation; one the user archived already (they named it themselves).
+    await agent.call("PATCH", f"/agent/sessions/{pinned_id}", json={"pinned": True})
+    await agent.call(
+        "PATCH", f"/agent/sessions/{archived_id}", json={"title": "Mine", "archived": True}
+    )
+
+    await agent.call("DELETE", f"/agent/routines/{routine['id']}")
+
+    archived = {
+        s["id"]: s for s in (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
+    }
+    assert set(archived) == {pinned_id, archived_id}
+    assert archived[pinned_id]["pinned"] is False
+    assert archived[archived_id]["title"] == "Mine"
+    assert archived[pinned_id]["title"].startswith("Morning plan · ")
+
+
 async def test_runs_past_their_90_days_archive_their_conversations_with_their_day(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
 ):

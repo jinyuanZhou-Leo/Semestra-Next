@@ -11,7 +11,7 @@ routine's name it starts from).
 
 from datetime import date
 
-from sqlalchemy import ColumnElement, Select, func, select, update
+from sqlalchemy import ColumnElement, Select, func, select
 
 from semestra.core.context import DEFAULT_LOCALE, SyncCtx, pick_locale, system_sync_ctx
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun, AgentSession
@@ -61,10 +61,11 @@ def archive(ctx: SyncCtx, *runs: ColumnElement[bool]) -> None:
         .where(*runs, AgentRoutineRun.session_id.is_not(None))
         .order_by(AgentRoutineRun.scheduled_for)
     ).all()
+    moved = set(ids)
     named: set[str] = set()
     for user_id, session_id, scheduled_for, program_id, routine_title in rows:
-        if session_id is None or session_id in named:
-            continue  # several runs in one conversation: the first one's day
+        if session_id is None or session_id not in moved or session_id in named:
+            continue  # already archived, or several runs in one conversation: the first one's day
         named.add(session_id)
         session = ctx.db.get(AgentSession, session_id)
         if session is None:
@@ -73,10 +74,7 @@ def archive(ctx: SyncCtx, *runs: ColumnElement[bool]) -> None:
         day = scheduled_for.astimezone(views.zone_of(owner, program_id)).date()
         label = _day(day, _locale(owner))
         session.title = f"{session.title or routine_title}{_SEPARATOR}{label}"
-    if ids:
-        ctx.db.execute(
-            update(AgentSession).where(AgentSession.id.in_(ids)).values(archived_at=ctx.now)
-        )
+        session.set_archived(ctx.now)
     ctx.db.flush()
 
 
