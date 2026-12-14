@@ -477,12 +477,12 @@ function RoutineForm({
         }}
       />
       <p className="-mt-2 text-xs text-muted-foreground">
-        {[
-          createOff && listed ? m.routines_create_off_note({ limit: listed.enabled_limit }) : null,
-          draft.trigger === 'event' ? m.routines_rules_event() : m.routines_rules_time(),
-        ]
-          .filter(Boolean)
-          .join(' ')}
+        {createOff && listed ? (
+          <span className="block">{m.routines_create_off_note({ limit: listed.enabled_limit })}</span>
+        ) : null}
+        <span className="block">
+          {draft.trigger === 'event' ? m.routines_rules_event() : m.routines_rules_time()}
+        </span>
       </p>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
