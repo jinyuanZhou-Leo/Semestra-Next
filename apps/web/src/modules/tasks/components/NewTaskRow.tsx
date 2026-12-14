@@ -236,7 +236,7 @@ function NewTaskEditor({
           rows={1}
           maxLength={NOTES_MAX}
           className={cn(
-            'block field-sizing-content w-full resize-none bg-transparent p-0 text-muted-foreground outline-none placeholder:text-muted-foreground/70',
+            'block max-h-[4lh] field-sizing-content w-full resize-none overflow-hidden bg-transparent p-0 text-muted-foreground outline-none placeholder:text-muted-foreground/70',
             compact ? 'text-xs' : 'text-sm',
           )}
           value={notes}
