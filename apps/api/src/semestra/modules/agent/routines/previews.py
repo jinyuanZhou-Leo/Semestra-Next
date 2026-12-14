@@ -2,11 +2,9 @@
 
 from typing import Any
 
-from sqlalchemy import func, select
-
 from semestra.core.context import SyncCtx
-from semestra.modules.agent.models import AgentRoutine
-from semestra.modules.agent.routines import editing, views
+from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
+from semestra.modules.agent.routines import archiving, editing, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
@@ -109,15 +107,13 @@ def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
 
 def preview_delete(ctx: SyncCtx, inp: RoutineRef) -> dict[str, Any]:
     """The routine as its page shows it: when it runs and what it may do; and how many of its
-    runs' conversations are archived with it (`editing.delete_routine`)."""
+    runs' conversations move to Archived with it (`archiving`)."""
     row = views.get_row(ctx, inp.id)
     changes = [
         _trigger_change(ctx, views.schedule_of(row), views.event_of(row)),
         {"field": "permission", "after": row.permission},
     ]
-    archived = ctx.db.scalar(
-        select(func.count()).select_from(views.listed_conversations([row.id]).subquery())
-    )
+    archived = archiving.count(ctx, AgentRoutineRun.routine_id == row.id)
     if archived:
         changes.append({"field": "archived_conversations", "after": archived})
     return {"target": row.title, "changes": changes, "link": _link(row.program_id)}

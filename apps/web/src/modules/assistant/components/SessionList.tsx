@@ -225,7 +225,7 @@ export function useSessionEditing(onDeleted?: (id: string) => void) {
     rename: renaming.show,
     togglePin: (session: AgentSessionOut) =>
       update.mutate({ path: { id: session.id }, body: { pinned: !session.pinned } }),
-    /** Archived, it moves to the archived conversations; an open one stays open. */
+    /** Archived, it moves to the archived conversations, unpinned; an open one stays open. */
     toggleArchive: (session: AgentSessionOut) =>
       update.mutate({ path: { id: session.id }, body: { archived: !session.archived_at } }),
     remove: deleting.show,
@@ -237,7 +237,8 @@ export type SessionEditing = ReturnType<typeof useSessionEditing>
 
 /**
  * Rename, pin, archive and delete, as items of a conversation's ⋯ menu. A routine's run is not
- * among the conversations (it is opened from its routine), so it has nothing to archive from.
+ * among the conversations (it is opened from its routine), so it is neither pinned nor archived;
+ * an archived conversation is not pinned (archiving unpins it), so it has no pin either.
  */
 export function SessionMenuItems({
   session,
@@ -252,10 +253,12 @@ export function SessionMenuItems({
         <Pencil aria-hidden />
         {m.assistant_rename()}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={() => editing.togglePin(session)}>
-        {session.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-        {session.pinned ? m.assistant_unpin() : m.assistant_pin()}
-      </DropdownMenuItem>
+      {session.routine || session.archived_at ? null : (
+        <DropdownMenuItem onClick={() => editing.togglePin(session)}>
+          {session.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+          {session.pinned ? m.assistant_unpin() : m.assistant_pin()}
+        </DropdownMenuItem>
+      )}
       {session.routine ? null : (
         <DropdownMenuItem onClick={() => editing.toggleArchive(session)}>
           {session.archived_at ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}

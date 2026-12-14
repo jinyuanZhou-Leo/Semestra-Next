@@ -24,7 +24,7 @@ from sqlalchemy import Row, delete, func, select, update
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import CoreJob, periodic
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun, AgentSession
-from semestra.modules.agent.routines import running, states, views
+from semestra.modules.agent.routines import archiving, running, states, views
 from semestra.modules.agent.routines.rules import (
     CATCH_UP,
     DAILY_RUNS,
@@ -263,13 +263,8 @@ def _get[T](ctx: SyncCtx, model: type[T], row_id: str) -> T | None:
 
 @periodic("agent.routines.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=5))
 def cleanup(ctx: SyncCtx) -> None:
-    """Runs are kept for 90 days. Their conversations are kept but archived, as when the routine
-    is deleted: once its run is gone, a conversation would otherwise join the conversation list."""
+    """Runs are kept for 90 days. Their conversations are kept but move to Archived, as when the
+    routine is deleted: once its run is gone, a conversation would otherwise join the list."""
     old = AgentRoutineRun.created_at < ctx.now - RETENTION
-    ran = select(AgentRoutineRun.session_id).where(old, AgentRoutineRun.session_id.is_not(None))
-    ctx.db.execute(
-        update(AgentSession)
-        .where(AgentSession.id.in_(ran), AgentSession.archived_at.is_(None))
-        .values(archived_at=ctx.now)
-    )
+    archiving.archive(ctx, old)
     ctx.db.execute(delete(AgentRoutineRun).where(old))
