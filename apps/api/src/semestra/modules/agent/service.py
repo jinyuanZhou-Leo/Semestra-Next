@@ -275,6 +275,8 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
     if "model" in fields:
         row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()
+    # Other tabs and devices read the list (and the conversation) again.
+    events.publish(ctx, "agent.session.updated", {"session_id": row.id})
     return row
 
 

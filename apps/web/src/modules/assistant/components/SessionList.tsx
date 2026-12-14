@@ -23,6 +23,7 @@ import {
 } from 'lucide-react'
 import { useId, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
+import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { type DialogTargetProps, useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
@@ -118,9 +119,9 @@ function RenameDialog({
   const queryClient = useQueryClient()
   const [title, setTitle] = useState(session?.title ?? '')
   const update = useMutation({
-    ...agentSessionUpdateMutation(),
-    onSuccess: (updated) => {
-      sessionUpdated(queryClient, updated)
+    ...withRequestId(agentSessionUpdateMutation()),
+    onSuccess: (updated, variables) => {
+      sessionUpdated(queryClient, updated, requestIdOf(variables))
       onOpenChange(false)
     },
     onError: toastError,
@@ -174,11 +175,11 @@ function RenameDialog({
  * change in place. Reading the conversation again would drop an answer that is streaming in (the
  * server's copy does not hold it yet).
  */
-function sessionUpdated(queryClient: QueryClient, session: AgentSessionOut) {
-  queryClient.setQueryData<AgentSessionDetail>(
-    agentSessionGetQueryKey({ path: { id: session.id } }),
-    (detail) => detail && { ...detail, session },
-  )
+function sessionUpdated(queryClient: QueryClient, session: AgentSessionOut, requestId?: string) {
+  const key = agentSessionGetQueryKey({ path: { id: session.id } })
+  queryClient.setQueryData<AgentSessionDetail>(key, (detail) => detail && { ...detail, session })
+  // The change's own event (other tabs read the conversation again on it) must not do that here.
+  markUpToDate(queryClient, requestId, { queryKey: key, exact: true })
   void invalidateOperations(queryClient, ['agentSessionList'])
 }
 
@@ -188,8 +189,8 @@ export function useSessionEditing(onDeleted?: (id: string) => void) {
   const renaming = useDialogTarget<AgentSessionOut>()
   const deleting = useDialogTarget<AgentSessionOut>()
   const update = useMutation({
-    ...agentSessionUpdateMutation(),
-    onSuccess: (updated) => sessionUpdated(queryClient, updated),
+    ...withRequestId(agentSessionUpdateMutation()),
+    onSuccess: (updated, variables) => sessionUpdated(queryClient, updated, requestIdOf(variables)),
     onError: toastError,
   })
   const remove = useMutation({
