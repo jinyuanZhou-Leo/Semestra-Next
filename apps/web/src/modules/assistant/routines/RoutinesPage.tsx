@@ -1,4 +1,5 @@
 import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import { LIST_FRAME, LIST_ROW, LIST_ROW_BASE, LIST_ROW_LINK, LIST_SEPARATOR } from '@/lib/list-row'
 import {
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
@@ -17,8 +18,10 @@ import {
   Check,
   ChevronRight,
   CircleAlert,
+  CircleDashed,
   CircleSlash,
   Clock,
+  ClockFading,
   type LucideIcon,
   Megaphone,
   NotebookPen,
@@ -27,7 +30,6 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
   Sun,
   Trash2,
   Zap,
@@ -394,11 +396,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
               {m.routines_new()}
             </Button>
           </div>
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {items.map((routine, i) => (
               <div key={routine.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
-                <Item className="relative hover:bg-muted/50">
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
+                <Item className={LIST_ROW}>
                   <ItemMedia variant="icon">
                     <RoutineIcon routine={routine} />
                   </ItemMedia>
@@ -406,7 +408,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                     <ItemTitle className="w-full">
                       <button
                         type="button"
-                        className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
+                        className={LIST_ROW_LINK}
                         onClick={() => navigate.routine(routine.id)}
                       >
                         {routine.title}
@@ -632,10 +634,10 @@ function RoutineDetail({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {(runs.data?.items ?? []).map((run, i) => (
               <div key={run.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <RunRow
                   run={run}
                   timezone={timezone}
@@ -658,7 +660,11 @@ const STATUS: Record<
 > = {
   queued: { icon: Clock, label: m.routines_status_queued, className: 'text-muted-foreground' },
   running: { icon: null, label: m.routines_status_running, className: '' },
-  quiet: { icon: Sparkles, label: m.routines_status_quiet, className: 'text-muted-foreground/60' },
+  quiet: {
+    icon: CircleDashed,
+    label: m.routines_status_quiet,
+    className: 'text-muted-foreground/60',
+  },
   done: { icon: Check, label: m.routines_status_done, className: 'text-muted-foreground' },
   failed: { icon: CircleAlert, label: m.routines_status_failed, className: 'text-destructive' },
   skipped: {
@@ -667,14 +673,14 @@ const STATUS: Record<
     className: 'text-muted-foreground',
   },
   missed: {
-    icon: CircleSlash,
+    icon: ClockFading,
     label: m.routines_status_missed,
     className: 'text-muted-foreground',
   },
 }
 
 /** Why a run did not run or finish, said of the past ("the previous run had not finished"). */
-function reasonText(code: string | null): string {
+function reasonText(code: string | null): string | null {
   switch (code) {
     case 'agent.routine_off':
       return m.routines_reason_off()
@@ -692,12 +698,28 @@ function reasonText(code: string | null): string {
       return m.routines_reason_time_limit()
     case 'agent.skill_unavailable':
       return m.routines_reason_skill_unavailable()
+    case 'ai.model_not_found':
+      // Its message names the model, which the run does not keep.
+      return m.routines_reason_model_missing()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()
     default:
-      return errorText(code)
+      // Any other error is a whole sentence of its own, not a clause: see notDoneText.
+      return null
   }
+}
+
+/** "Did not run/finish: <reason>", or the error's own sentence after a plain lead-in. */
+function notDoneText(kind: 'run' | 'finish', code: string | null): string {
+  const reason = reasonText(code)
+  if (reason !== null) {
+    return kind === 'run' ? m.routines_not_run({ reason }) : m.routines_not_finished({ reason })
+  }
+  const error = errorText(code ?? '')
+  return kind === 'run'
+    ? m.routines_not_run_error({ error })
+    : m.routines_not_finished_error({ error })
 }
 
 function IconTip({ label, children }: { label: string; children: ReactNode }) {
@@ -732,12 +754,13 @@ function RunRow({
     .filter(Boolean)
     .join(' · ')
   const again = run.trigger?.length && AGAIN.has(run.status)
-  // Why it did not run or finish; what Sem answered otherwise.
+  // Why it did not run or finish; what Sem answered otherwise. A failed run says why even when
+  // Sem had answered part of it: what it said is in its conversation.
   const detail =
     run.status === 'skipped'
-      ? m.routines_not_run({ reason: reasonText(run.reason) })
-      : run.status === 'failed' && !run.summary
-        ? m.routines_not_finished({ reason: reasonText(run.reason) })
+      ? notDoneText('run', run.reason)
+      : run.status === 'failed'
+        ? notDoneText('finish', run.reason)
         : run.status === 'missed'
           ? status.label()
           : run.status === 'quiet'
@@ -746,7 +769,7 @@ function RunRow({
               ? (run.trigger ?? []).map(triggerItemText).join(m.routines_list_separator())
               : run.summary
   return (
-    <Item className={cn('relative', run.session_id && 'hover:bg-muted/50')}>
+    <Item className={run.session_id ? LIST_ROW : LIST_ROW_BASE}>
       <ItemMedia>
         {Icon ? (
           <IconTip label={status.label()}>
@@ -759,11 +782,7 @@ function RunRow({
       <ItemContent className="min-w-0">
         <ItemTitle className={cn('w-full', run.status === 'quiet' && 'text-muted-foreground')}>
           {run.session_id ? (
-            <button
-              type="button"
-              className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
-              onClick={() => onOpen(run.session_id!)}
-            >
+            <button type="button" className={LIST_ROW_LINK} onClick={() => onOpen(run.session_id!)}>
               {title}
             </button>
           ) : (

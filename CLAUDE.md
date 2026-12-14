@@ -192,6 +192,7 @@ docs/                设计稿与模块规格
 ## UI 相关
  - 使用shadcn/ui组件前先使用context7查对应组件的文档
  - shadcn组件文件夹中的shadcn组件禁止修改 (apps/web/src/ui)
+ - 带分隔线、外框的列表里可点的行（自动任务、搜索结果、设置里的操作行）用 `lib/list-row.ts` 的 `LIST_FRAME`（容器，`overflow-hidden` 把首尾行裁成外框圆角）/`LIST_SEPARATOR`/`LIST_ROW`（行，`Item` 去掉自带圆角，悬停与键盘聚焦都是通栏底色，不用 ring）/`LIST_ROW_LINK`（行里撑满整行的按钮）。不要在这种列表里直接用 `Item` 的默认圆角加 `hover:bg-*`：悬停会变成缩进 1px 的胶囊，和分隔线、外框对不上。
  - 页面正文的工具栏、搜索框、侧栏、正文标题用 `lib/page.ts` 的 `PAGE_TOOLBAR`/`PAGE_SEARCH`/`PAGE_SIDE`/`PAGE_HEADING`（M02 §5.1）；看板卡片的列表、行、主数字、进度环用 `app/board/card-ui.ts` 的类常量和 `app/board/CardStat.tsx`（M10 §5.2）。直接 import，不要照抄类名。
  - 删除/撤销/移除/退出登录一类按钮和菜单项一律用 shadcn 的 `destructive` variant（`Button`、`DropdownMenuItem` 都有）；删除、撤销、批量操作和退出登录要用 `ConfirmDialog`（退出登录用 `SignOutDialog`）二次确认；表单里尚未保存的行（草稿行、可再添加的条目）的移除按钮只标红，不弹确认；但删除成绩分类这类立即改变换算结果的条目要确认；在编辑对话框里改的条目（如换算表的 GPA 区间）以保存为确认，有未保存的修改时关闭对话框要先确认放弃。
  - 立即生效的开/关（如成绩册的「按分类分组」「计入未结课」）用 shadcn `Switch` + `Label`，不要用 `Toggle` 按钮；表单里提交时才生效的勾选项仍用 `Checkbox`。
