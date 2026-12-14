@@ -455,8 +455,13 @@ export default function TasksPage({ scope }: PageProps) {
           {() => (
             <>
               {!completedView && open.length === 0 && newKey === null && !showPasted ? (
-                // Below the finished tasks' row when there are some, so that row stays put.
-                <Empty className={doneTotal > 0 ? 'order-last' : undefined}>
+                // With finished tasks: collapsed, after their row (which stays put) and centred in
+                // the rest; opened, just above their list instead of far below it.
+                <Empty
+                  className={
+                    doneTotal === 0 ? undefined : doneOpen ? 'flex-none py-8' : 'order-last'
+                  }
+                >
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <ListChecks aria-hidden />

@@ -634,6 +634,10 @@ test('a list with only finished tasks says it is empty, under the row that count
   const empty = await screen.findByText('No tasks here')
   // Shown after the finished row, so that row stays where it was.
   expect(empty.closest('[data-slot="empty"]')).toHaveClass('order-last')
+  // Opened, the finished tasks follow it right away instead of leaving it below them.
+  await userEvent.click(screen.getByRole('button', { name: /1 completed/ }))
+  expect(await screen.findByText('Done one')).toBeTruthy()
+  expect(empty.closest('[data-slot="empty"]')).not.toHaveClass('order-last')
 })
 
 test('the Today card shows what is due and its add button adds a task due today', async () => {
