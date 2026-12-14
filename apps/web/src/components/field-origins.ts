@@ -24,8 +24,6 @@ export type FieldOriginProps = {
    * The button then stays, disabled, with the reason in its tooltip.
    */
   refuse?: (value: OriginValue) => string | null
-  /** The height of the field beside it, which the button matches: `default` h-9, `lg` h-10. */
-  size?: 'default' | 'lg'
 }
 
 /**
