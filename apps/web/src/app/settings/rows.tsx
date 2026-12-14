@@ -21,6 +21,7 @@ import {
   ItemTitle,
 } from '@/ui/item'
 import { Label } from '@/ui/label'
+import { LIST_FRAME, LIST_ROW, LIST_SEPARATOR } from '@/lib/list-row'
 import { cn } from '@/lib/utils'
 import { Textarea } from '@/ui/textarea'
 
@@ -70,14 +71,7 @@ export function SettingsBlock({
 export function SettingsGroup({ children, className, ...props }: ComponentProps<typeof ItemGroup>) {
   const rows = Children.toArray(children)
   return (
-    <ItemGroup
-      className={cn(
-        'gap-0 has-data-[size=sm]:gap-0 has-data-[size=xs]:gap-0',
-        className ?? 'rounded-2xl border',
-      )}
-      data-settings-rows
-      {...props}
-    >
+    <ItemGroup className={cn(LIST_FRAME, className)} data-settings-rows {...props}>
       {rows.map((row, index) => (
         // `toArray` keys every element, so the separator can share its row's key.
         <SeparatedRow key={isValidElement(row) ? row.key : index} first={index === 0}>
@@ -91,7 +85,7 @@ export function SettingsGroup({ children, className, ...props }: ComponentProps<
 function SeparatedRow({ first, children }: { first: boolean; children: ReactNode }) {
   return (
     <>
-      {first ? null : <ItemSeparator className="my-0" />}
+      {first ? null : <ItemSeparator className={LIST_SEPARATOR} />}
       {children}
     </>
   )
@@ -174,9 +168,9 @@ export function ActionRow({
     <Item
       data-settings-row
       render={<button type="button" {...props} />}
-      // The hover tint is inset from the group's border, with its own corners.
       className={cn(
-        'isolate cursor-pointer font-medium before:absolute before:inset-1 before:-z-10 before:rounded-xl before:transition-colors hover:before:bg-muted relative',
+        LIST_ROW,
+        'cursor-pointer font-medium',
         destructive ? 'text-destructive' : 'text-primary',
       )}
     >
