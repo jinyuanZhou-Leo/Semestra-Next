@@ -1,0 +1,79 @@
+{
+  "version": "2.18.0",
+  "date": "2026-12-14",
+  "level": "minor",
+  "items": [
+    {
+      "kind": "new",
+      "area": "sem",
+      "en": "Added conversation archiving.",
+      "zh": "新增对话归档。"
+    },
+    {
+      "kind": "fixed",
+      "area": "general",
+      "en": "Improved the message when a page fails to load.",
+      "zh": "优化页面加载失败时的提示。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Fixed row hover corners in lists.",
+      "zh": "修复列表行悬停时的圆角。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Tables in Sem's answers scroll with the app's slim scroll bar, and the icon on a question card lines up with its text.",
+      "zh": "优化 Sem 回答中的表格滚动条，修正提问卡片图标与文字未对齐。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Improved routine run history.",
+      "zh": "优化自动任务的运行记录。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Routine runs no longer fill the conversation list.",
+      "zh": "优化自动任务的运行对话，不再挤进对话列表。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Improved the routine dialog.",
+      "zh": "优化自动任务对话框。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Improved the Routines page.",
+      "zh": "优化自动任务页面。"
+    },
+    {
+      "kind": "fixed",
+      "area": "sem",
+      "en": "Improved the routine limit hint.",
+      "zh": "优化自动任务的启用上限提示。"
+    },
+    {
+      "kind": "fixed",
+      "area": "tasks",
+      "en": "Task notes show up to four lines, with no scroll bar.",
+      "zh": "修复待办备注出现滚动条，备注最多显示四行。"
+    },
+    {
+      "kind": "fixed",
+      "area": "tasks",
+      "en": "A to-do list with only finished tasks now says it is empty instead of showing a blank page.",
+      "zh": "只剩已完成待办的列表现在会显示空状态，不再是一片空白。"
+    },
+    {
+      "kind": "fixed",
+      "area": "canvas",
+      "en": "Fixed the height of the \"Use the Canvas value\" button.",
+      "zh": "修复“改回 Canvas 的值”按钮的高度。"
+    }
+  ]
+}

@@ -3,6 +3,26 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.18.0 (2026-12-14)
+
+### New
+
+- **Sem:** Added conversation archiving.
+
+### Fixed
+
+- **General:** Improved the message when a page fails to load.
+- **Sem:** Fixed row hover corners in lists.
+- **Sem:** Tables in Sem's answers scroll with the app's slim scroll bar, and the icon on a question card lines up with its text.
+- **Sem:** Improved routine run history.
+- **Sem:** Routine runs no longer fill the conversation list.
+- **Sem:** Improved the routine dialog.
+- **Sem:** Improved the Routines page.
+- **Sem:** Improved the routine limit hint.
+- **Tasks:** Task notes show up to four lines, with no scroll bar.
+- **Tasks:** A to-do list with only finished tasks now says it is empty instead of showing a blank page.
+- **Canvas:** Fixed the height of the "Use the Canvas value" button.
+
 ## 2.17.1 (2026-12-13)
 
 ### Improved

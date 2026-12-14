@@ -1,5 +1,25 @@
 # @semestra/api
 
+## 2.18.0
+
+### Patch Changes
+
+- a150497: <!-- area: sem -->
+  <!-- en -->
+  Routine runs no longer fill the conversation list.
+  <!-- zh -->
+  优化自动任务的运行对话，不再挤进对话列表。
+- b5c5331: <!-- area: sem -->
+  <!-- en -->
+  Improved the routine dialog.
+  <!-- zh -->
+  优化自动任务对话框。
+- c31d8b8: <!-- area: sem -->
+  <!-- en -->
+  Improved the routine limit hint.
+  <!-- zh -->
+  优化自动任务的启用上限提示。
+
 ## 2.17.1
 
 ### Patch Changes
