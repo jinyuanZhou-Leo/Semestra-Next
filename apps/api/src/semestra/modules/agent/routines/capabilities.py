@@ -38,7 +38,9 @@ HTTP_ONLY = ("http",)
     summary="List the user's routines: prompts Sem runs on its own at set times or when "
     "something happens.",
     description="""Each with its schedule (in the Program's time zone) or event, whether it is on,
-when it runs next and how its last run went.""",
+when it runs next and how its last run went. Also how many routines are on across all Programs
+(`enabled_count`), how many of them are in other Programs than `program_id`
+(`enabled_elsewhere`), and the most that can be on (`enabled_limit`).""",
     effect="read",
     http=Http("GET", "/agent/routines"),
     expose=AGENT_AND_HTTP,
@@ -49,7 +51,13 @@ def routine_list(ctx: SyncCtx, inp: RoutineListInput) -> RoutineList:
     if inp.program_id:
         stmt = stmt.where(AgentRoutine.program_id == inp.program_id)
     rows = list(ctx.db.scalars(stmt.order_by(AgentRoutine.created_at)))
-    return RoutineList(items=views.routines_out(ctx, rows))
+    count, elsewhere = editing.enabled_counts(ctx, inp.program_id)
+    return RoutineList(
+        items=views.routines_out(ctx, rows),
+        enabled_count=count,
+        enabled_limit=editing.MAX_ENABLED,
+        enabled_elsewhere=elsewhere,
+    )
 
 
 @capability(
@@ -80,7 +88,8 @@ runs without this conversation, so write it to stand on its own; for an event, t
 message lists what happened. `permission` is what its runs may do without the user there: give
 the least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user
 asks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and
-permission. At most {editing.MAX_ENABLED} routines can be on across all Programs.""",
+permission. At most {editing.MAX_ENABLED} routines can be on across all Programs: leave out
+`enabled` and a new one is created off once that many are on.""",
     effect="write",
     http=Http("POST", "/agent/routines"),
     expose=AGENT_AND_HTTP,
@@ -112,7 +121,7 @@ def routine_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> RoutineOut:
 @capability(
     name="agent.routine.delete",
     summary="Delete a routine.",
-    description="The conversations of its past runs are kept.",
+    description="The conversations of its past runs are kept, archived.",
     effect="destructive",
     http=Http("DELETE", "/agent/routines/{id}"),
     expose=AGENT_AND_HTTP,

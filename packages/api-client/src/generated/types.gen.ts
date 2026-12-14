@@ -12080,9 +12080,9 @@ export type RoutineCreateInputBody = {
     /**
      * Enabled
      *
-     * Whether it runs
+     * Whether it runs. Leave it out to have it on while fewer than the most routines are on, and off once that many are; `true` at the limit is refused
      */
-    enabled?: boolean;
+    enabled?: boolean | null;
 };
 
 /**
@@ -12093,6 +12093,24 @@ export type RoutineList = {
      * Items
      */
     items: Array<RoutineOut>;
+    /**
+     * Enabled Count
+     *
+     * Routines that are on across all the user's Programs, whatever `program_id` filters `items` to
+     */
+    enabled_count: number;
+    /**
+     * Enabled Limit
+     *
+     * At most this many routines can be on across all Programs
+     */
+    enabled_limit: number;
+    /**
+     * Enabled Elsewhere
+     *
+     * Of `enabled_count`, those in Programs other than `program_id` (0 without it)
+     */
+    enabled_elsewhere: number;
 };
 
 /**
@@ -12154,6 +12172,12 @@ export type RoutineOut = {
      * Runs whose conversation the user has not opened
      */
     unread: number;
+    /**
+     * Conversations
+     *
+     * Its runs' conversations not archived: archived when it is deleted
+     */
+    conversations: number;
     /**
      * Created At
      */

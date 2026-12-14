@@ -1,6 +1,7 @@
 import type { EventTrigger, PresetOut, RoutineOut, Schedule } from '@semestra/api-client'
 import {
   agentRoutineCreateMutation,
+  agentRoutineListOptions,
   agentRoutineUpdateMutation,
   agentSkillListOptions,
 } from '@semestra/api-client/react-query'
@@ -217,6 +218,9 @@ function RoutineForm({
   const create = useMutation({ ...agentRoutineCreateMutation(), onSuccess, onError })
   const update = useMutation({ ...agentRoutineUpdateMutation(), onSuccess, onError })
   const pending = create.isPending || update.isPending
+  // At the account's limit the server makes a new routine turned off; the form says so.
+  const listed = useQuery(agentRoutineListOptions({ query: { program_id: programId } })).data
+  const createOff = !routine && !!listed && listed.enabled_count >= listed.enabled_limit
 
   // A new routine without a name takes the start of its prompt; a saved one keeps a name.
   const titleMissing = !!routine && !draft.title.trim()
@@ -483,6 +487,16 @@ function RoutineForm({
           setConfirmAll(false)
         }}
       />
+      <p className="-mt-2 text-xs text-muted-foreground">
+        {createOff && listed ? (
+          <span className="block">
+            {m.routines_create_off_note({ limit: listed.enabled_limit })}
+          </span>
+        ) : null}
+        <span className="block">
+          {draft.trigger === 'event' ? m.routines_rules_event() : m.routines_rules_time()}
+        </span>
+      </p>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
           {m.common_cancel()}

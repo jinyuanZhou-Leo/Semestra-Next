@@ -209,12 +209,15 @@ def list_sessions(ctx: SyncCtx, inp: AgentSessionListInput) -> list[AgentSession
         if inp.archived
         else AgentSession.archived_at.is_(None)
     )
+    # The user's own conversations: a routine's runs are opened from its run history, so a daily
+    # routine does not push them out of the list (M12 自动任务).
+    stmt = stmt.where(
+        ~select(AgentRoutineRun.id).where(AgentRoutineRun.session_id == AgentSession.id).exists()
+    )
     if inp.query:
         stmt = stmt.where(func.lower(AgentSession.title).contains(inp.query.lower()))
     stmt = stmt.order_by(AgentSession.updated_at.desc()).limit(inp.limit)
-    rows = (ctx.db.scalars(stmt)).all()
-    runs = routine_runs(ctx, [r.id for r in rows])
-    return [session_out(r, runs.get(r.id)) for r in rows]
+    return [session_out(r) for r in ctx.db.scalars(stmt).all()]
 
 
 def create_session(

@@ -82,19 +82,6 @@ export function TemporaryMark() {
   )
 }
 
-/** Before the title of a routine's run (M12 自动任务). */
-export function RoutineMark() {
-  return (
-    <>
-      <CalendarClock
-        aria-hidden
-        className="mr-1 inline size-3.5 align-[-2px] text-muted-foreground"
-      />
-      <span className="sr-only">{m.routines_title()}: </span>
-    </>
-  )
-}
-
 /** A routine's run is named by its routine and the day it ran in the Program: "Morning plan · Dec 1". */
 export function sessionTitle(session: Pick<AgentSessionOut, 'title' | 'routine'>): string {
   const title = session.title || m.assistant_untitled()
@@ -338,15 +325,9 @@ export function SessionList({
                         onClick={() => onSelect(session.id)}
                       >
                         {session.temporary ? <TemporaryMark /> : null}
-                        {session.routine ? <RoutineMark /> : null}
                         {sessionTitle(session)}
                       </button>
                     </ItemContent>
-                    {session.routine?.unread ? (
-                      <span className="size-1.5 shrink-0 rounded-full bg-primary">
-                        <span className="sr-only">{m.routines_unread()}</span>
-                      </span>
-                    ) : null}
                     <ItemActions>
                       <DropdownMenu>
                         <DropdownMenuTrigger

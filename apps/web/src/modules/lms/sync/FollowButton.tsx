@@ -11,7 +11,7 @@ import { useProgramId, useSync } from './status'
  * Beside a field of an imported item whose saved value differs from the LMS's (M09 §4.1): puts
  * the LMS's value into the form, its value in the tooltip. Gone once used.
  */
-export default function FollowButton({ targetId, field, onApply, refuse }: FieldOriginProps) {
+export default function FollowButton({ targetId, field, onApply, refuse, size }: FieldOriginProps) {
   const { status, provider } = useSync(useProgramId())
   const [used, setUsed] = useState(false)
   const differs = status?.different.find((d) => d.target_id === targetId && d.field === field)
@@ -23,7 +23,7 @@ export default function FollowButton({ targetId, field, onApply, refuse }: Field
         render={
           <Button
             type="button"
-            size="icon-xs"
+            size={size === 'lg' ? 'icon-lg' : 'icon'}
             variant="outline"
             aria-label={m.lms_sync_follow({ provider })}
             // Focusable while disabled, so the reason stays reachable from the keyboard.
