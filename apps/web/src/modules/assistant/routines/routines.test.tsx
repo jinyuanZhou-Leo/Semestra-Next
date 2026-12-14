@@ -486,7 +486,7 @@ test('a skill no longer available fails the run, and the routine is not saved wi
 test('rows of the routine and run lists are tinted edge to edge inside a clipping frame', async () => {
   serve([routine()], [run()])
   show('r1')
-  const runRow = (await screen.findByRole('button', { name: 'Nov 30 8:00 AM' })).closest(
+  const runRow = (await screen.findByRole('button', { name: 'Mon, Nov 30 8:00 AM' })).closest(
     '[data-slot=item]',
   )
   expect(runRow).toHaveClass('rounded-none', 'hover:bg-muted/50')
