@@ -43153,15 +43153,14 @@
             "anyOf": [
               {
                 "type": "string",
-                "maxLength": 80,
-                "minLength": 1
+                "maxLength": 80
               },
               {
                 "type": "null"
               }
             ],
             "title": "Title",
-            "description": "New name"
+            "description": "New name; empty names it from the start of the prompt, as when created without one. Leave it out to keep the name"
           },
           "prompt": {
             "anyOf": [

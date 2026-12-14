@@ -15,7 +15,7 @@ from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_r
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineUpdateInput,
-    title_from,
+    named,
 )
 
 # At most this many routines are on across the account (owner 2026-11-30: what bounds the worst
@@ -147,7 +147,7 @@ def create(ctx: SyncCtx, inp: RoutineCreateInput) -> AgentRoutine:
     row = AgentRoutine(
         user_id=ctx.user_id,
         program_id=inp.program_id,
-        title=inp.title or title_from(inp.prompt, inp.references),
+        title=named(inp.title, inp.prompt, inp.references),
         prompt=inp.prompt,
         references=[r.model_dump() for r in inp.references],
         schedule=inp.schedule.model_dump(mode="json") if inp.schedule is not None else None,
@@ -169,8 +169,6 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
     check_update(ctx, inp)
     row = views.get_row(ctx, inp.id)
     was_on = row.enabled
-    if inp.title is not None:
-        row.title = inp.title
     if inp.prompt is not None:
         row.prompt = inp.prompt
         # References belong to the text they were picked in: a new text without new ones keeps
@@ -183,6 +181,8 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
             ]
     if inp.references is not None:
         row.references = [r.model_dump() for r in inp.references]
+    if inp.title is not None:
+        row.title = named(inp.title, row.prompt, row.references)
     if inp.schedule is not None:
         row.schedule, row.event = inp.schedule.model_dump(mode="json"), None
     if inp.event is not None:

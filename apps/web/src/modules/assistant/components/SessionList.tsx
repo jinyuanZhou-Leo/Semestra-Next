@@ -421,7 +421,7 @@ export function SessionList({
                             <Button
                               variant="ghost"
                               size="icon-xs"
-                              className="opacity-0 group-hover/session:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100"
+                              className="opacity-0 group-hover/session:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100 [@media(hover:none)]:opacity-100"
                               aria-label={m.assistant_history_actions({
                                 title: sessionTitle(session),
                               })}

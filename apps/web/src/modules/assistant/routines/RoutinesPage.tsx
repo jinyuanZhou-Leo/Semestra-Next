@@ -610,23 +610,8 @@ function RoutineDetail({
             <Pencil aria-hidden />
             {m.routines_edit()}
           </Button>
-          {routine.event ? (
-            // It runs when the event happens; the notice of what keeps "Run again" in its runs
-            // off is said here all the same.
-            <AiRequired purpose="chat">
-              <Tooltip>
-                <TooltipTrigger render={<span className="inline-flex" />}>
-                  <Button variant="outline" size="sm" disabled>
-                    <Play aria-hidden />
-                    {m.routines_run_now()}
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>
-                  {m.routines_run_on_event({ when: triggerText(routine, names) })}
-                </TooltipContent>
-              </Tooltip>
-            </AiRequired>
-          ) : (
+          {/* One on an event runs when it happens; the line under the title says on what. */}
+          {routine.event ? null : (
             <AiRequired purpose="chat">
               <Button
                 variant="outline"

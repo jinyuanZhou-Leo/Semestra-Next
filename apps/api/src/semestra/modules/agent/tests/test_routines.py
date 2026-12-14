@@ -494,6 +494,19 @@ async def test_a_routine_without_a_name_takes_the_start_of_its_prompt(agent: Age
     assert only_skill["title"] == "Read LMS updates"
 
 
+async def test_an_update_with_an_empty_name_names_it_from_the_prompt(agent: Agent):
+    program = await agent.program()
+    body = {"program_id": program["id"], "schedule": DAILY_8, "prompt": "Plan my day\nThen more"}
+    routine = await agent.call("POST", "/agent/routines", json={**body, "title": "Mine"})
+    url = f"/agent/routines/{routine['id']}"
+    # Left out, the name stays; empty, it is made from the prompt as when created without one.
+    assert (await agent.call("PATCH", url, json={"permission": "read"}))["title"] == "Mine"
+    assert (await agent.call("PATCH", url, json={"title": "  "}))["title"] == "Plan my day"
+    # With a new prompt in the same update, from the new one.
+    renamed = await agent.call("PATCH", url, json={"title": "", "prompt": "Check grades"})
+    assert renamed["title"] == "Check grades"
+
+
 async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
     routine = await _routine(agent)
     await agent.call(

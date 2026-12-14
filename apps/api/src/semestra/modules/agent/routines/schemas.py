@@ -15,6 +15,8 @@ TITLE_MAX = 80
 PROMPT_MAX = 4000
 
 Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=TITLE_MAX)]
+# An update may leave the name empty: it is then made from the prompt as on creation.
+NewTitle = Annotated[str, StringConstraints(strip_whitespace=True, max_length=TITLE_MAX)]
 Prompt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROMPT_MAX)
 ]
@@ -34,6 +36,12 @@ def title_from(prompt: str, references: Sequence[MessageReference] = ()) -> str:
         text = text.replace(f"@{label}", label)
     line = next((ln.strip() for ln in text.splitlines() if ln.strip()), first_skill)
     return line if len(line) <= TITLE_MAX else line[: TITLE_MAX - 1].rstrip() + "…"
+
+
+def named(title: str | None, prompt: str, references: Sequence[MessageReference | dict]) -> str:
+    """The name a routine gets: the given one, or the start of its prompt when there is none (on
+    creation and when an update leaves it empty). `references` may be stored ones."""
+    return title or title_from(prompt, [MessageReference.model_validate(r) for r in references])
 
 
 _PERMISSION_HELP = (
@@ -159,7 +167,11 @@ class RoutineCreateInput(BaseModel):
 
 class RoutineUpdateInput(BaseModel):
     id: str = Field(min_length=1, max_length=64, description="Routine id")
-    title: Title | None = Field(default=None, description="New name")
+    title: NewTitle | None = Field(
+        default=None,
+        description="New name; empty names it from the start of the prompt, as when created "
+        "without one. Leave it out to keep the name",
+    )
     prompt: Prompt | None = Field(default=None, description=_PROMPT_HELP)
     references: list[MessageReference] | None = Field(
         default=None, max_length=20, description="Replaces the references (UI only)"
