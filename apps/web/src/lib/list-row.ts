@@ -21,10 +21,11 @@ export const LIST_ROW_BASE = 'relative rounded-none'
 /**
  * A row that is clickable as a whole (an `Item` rendered as a button, or one with a stretched
  * `LIST_ROW_LINK`): tinted on hover; on keyboard focus it also gets an inset ring (an outer
- * ring would be cut off by the frame), so focus can be told from hover.
+ * ring would be cut off by the frame), so focus can be told from hover. The first and last row
+ * take the frame's corners so that ring is not cut at the corners either.
  */
 export const LIST_ROW =
-  'relative rounded-none ring-inset hover:bg-muted/50 focus-visible:border-transparent focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 has-[.list-row-link:focus-visible]:bg-muted/50 has-[.list-row-link:focus-visible]:ring-2 has-[.list-row-link:focus-visible]:ring-ring/50'
+  'relative rounded-none first:rounded-t-[inherit] last:rounded-b-[inherit] ring-inset hover:bg-muted/50 focus-visible:border-transparent focus-visible:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring/50 has-[.list-row-link:focus-visible]:bg-muted/50 has-[.list-row-link:focus-visible]:ring-2 has-[.list-row-link:focus-visible]:ring-ring/50'
 
 /**
  * The button inside a `LIST_ROW` that opens it, stretched over the whole row so that controls
