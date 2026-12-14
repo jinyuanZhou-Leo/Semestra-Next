@@ -32,6 +32,30 @@ def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
 register_program_usage("agent", ("routines",), program_usage)
 
 
+def enabled_counts(ctx: SyncCtx, program_id: str | None = None) -> tuple[int, int]:
+    """How many routines are on across the account (what `MAX_ENABLED` bounds), and how many of
+    them are outside `program_id` (0 without one)."""
+    programs = (
+        ctx.db.execute(
+            select(AgentRoutine.program_id).where(
+                AgentRoutine.user_id == ctx.user_id, AgentRoutine.enabled.is_(True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    elsewhere = sum(1 for p in programs if p != program_id) if program_id else 0
+    return len(programs), elsewhere
+
+
+def created_on(ctx: SyncCtx, inp: RoutineCreateInput) -> bool:
+    """Whether a new routine is made on: as asked, or without `enabled`, on while there is room
+    among the routines on and off once the account is at `MAX_ENABLED`."""
+    if inp.enabled is not None:
+        return inp.enabled
+    return enabled_counts(ctx)[0] < MAX_ENABLED
+
+
 def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) -> None:
     """At most `MAX_ENABLED` routines are on across the account. The error says how many of them
     are in other Programs, as the page lists one Program's."""
@@ -50,7 +74,9 @@ def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) ->
     )
     if len(rows) >= MAX_ENABLED:
         elsewhere = sum(1 for p in rows if p != program_id)
-        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
+        # Another code when all of them are in this Program: no "0 in other Programs".
+        code = "agent.routine_limit" if elsewhere else "agent.routine_limit_here"
+        raise AppError(code, 409, limit=MAX_ENABLED, elsewhere=elsewhere)
 
 
 def plan(ctx: SyncCtx, row: AgentRoutine, *, was_on: bool = False) -> None:
@@ -94,7 +120,7 @@ def check_create(ctx: SyncCtx, inp: RoutineCreateInput) -> None:
         check_limit(ctx, inp.program_id)
     if inp.event is not None:
         _check_event(ctx, inp.program_id, inp.event)
-    if inp.enabled and inp.schedule is not None:
+    if created_on(ctx, inp) and inp.schedule is not None:
         _check_once(
             inp.schedule, next_run(inp.schedule, views.zone_of(ctx, inp.program_id), ctx.now)
         )
@@ -124,7 +150,7 @@ def create(ctx: SyncCtx, inp: RoutineCreateInput) -> AgentRoutine:
         event=inp.event.model_dump(mode="json") if inp.event is not None else None,
         preset=inp.preset,
         permission=inp.permission,
-        enabled=inp.enabled,
+        enabled=created_on(ctx, inp),
         created_at=ctx.now,
         updated_at=ctx.now,
     )

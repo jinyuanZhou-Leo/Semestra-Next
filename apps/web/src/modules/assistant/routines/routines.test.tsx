@@ -99,7 +99,7 @@ const SKILLS = [
   },
 ]
 
-function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
+function serve(items: RoutineOut[], runs: RoutineRunOut[] = [], elsewhereOn = 0) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const record = async (request: Request) => {
     const url = new URL(request.url)
@@ -111,7 +111,14 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: SKILLS })),
     http.get(`${API}/programs/p1/file-names`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/agent/routines`, () => HttpResponse.json({ items })),
+    http.get(`${API}/agent/routines`, () =>
+      HttpResponse.json({
+        items,
+        enabled_count: items.filter((r) => r.enabled).length + elsewhereOn,
+        enabled_limit: 10,
+        enabled_elsewhere: elsewhereOn,
+      }),
+    ),
     http.get(`${API}/agent/routine-presets`, () => HttpResponse.json({ items: PRESETS })),
     http.get(`${API}/agent/routines/:id`, ({ params }) => {
       const found = items.find((r) => r.id === params.id)
@@ -201,6 +208,47 @@ test('the list shows when each routine runs and turns one off', async () => {
       body: { enabled: false },
     }),
   )
+})
+
+test("the list says how many are on, as all Programs' when some are in other ones", async () => {
+  serve([routine()], [], 6)
+  show()
+  expect(await screen.findByText('7/10 on across all Programs')).toBeInTheDocument()
+})
+
+test('the list says how many are on in short when all of them are in this Program', async () => {
+  serve([routine(), routine({ id: 'r2', title: 'Other' })])
+  show()
+  expect(await screen.findByText('2/10 on')).toBeInTheDocument()
+})
+
+test('at the limit a new routine is made turned off, and one that is off cannot be turned on', async () => {
+  const calls = serve([routine({ id: 'r3', title: 'Old', enabled: false })], [], 10)
+  show()
+  expect(await screen.findByRole('switch', { name: 'Enable Old' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  expect(
+    within(dialog).getByText(/10 of 10 are on, so this one is created turned off/),
+  ).toBeVisible()
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Weekly')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Review')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  // Whether it is made on is the server's to decide (off at the limit), as for Sem.
+  await waitFor(() =>
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: '/agent/routines',
+        body: expect.objectContaining({ title: 'Weekly' }),
+      }),
+    ),
+  )
+  const sent = calls.find((c) => c.method === 'POST' && c.path === '/agent/routines')
+  expect(sent?.body).not.toHaveProperty('enabled')
 })
 
 test('deleting a routine says its run conversations are archived', async () => {

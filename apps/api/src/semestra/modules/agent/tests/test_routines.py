@@ -478,12 +478,14 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
                   "schedule": DAILY_8},
         )  # fmt: skip
     body = {"program_id": first["program_id"], "title": "One more", "prompt": "x"}
-    error = await agent.call("POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8})
-    assert error["error"]["code"] == "agent.routine_limit"
-    # Off ones do not count.
-    off = await agent.call(
-        "POST", "/agent/routines", json={**body, "schedule": DAILY_8, "enabled": False}
+    error = await agent.call(
+        "POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8, "enabled": True}
     )
+    # All ten are in this Program: nothing to say about other ones.
+    assert error["error"]["code"] == "agent.routine_limit_here"
+    # Without `enabled` it is made off; off ones do not count.
+    off = await agent.call("POST", "/agent/routines", json={**body, "schedule": DAILY_8})
+    assert (off["enabled"], off["next_run_at"]) == (False, None)
     await agent.call("PATCH", f"/agent/routines/{off['id']}", 409, json={"enabled": True})
     await agent.call("PATCH", f"/agent/routines/{first['id']}", json={"enabled": False})
     await agent.call("PATCH", f"/agent/routines/{off['id']}", json={"enabled": True})
@@ -495,9 +497,32 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
         "POST",
         "/agent/routines",
         409,
-        json={**body, "program_id": other["id"], "schedule": DAILY_8},
+        json={**body, "program_id": other["id"], "schedule": DAILY_8, "enabled": True},
     )
+    assert error["error"]["code"] == "agent.routine_limit"
     assert error["error"]["params"] == {"limit": 10, "elsewhere": 10}
+
+
+async def test_the_list_says_how_many_are_on_across_the_account(agent: Agent):
+    first = await _routine(agent)
+    other = await agent.call(
+        "POST", "/programs", json={"name": "Other", "timezone": "America/Toronto"}
+    )
+    body = {"title": "R", "prompt": "x", "schedule": DAILY_8}
+    await agent.call("POST", "/agent/routines", json={**body, "program_id": other["id"]})
+    await agent.call(
+        "POST", "/agent/routines", json={**body, "program_id": other["id"], "enabled": False}
+    )
+    # The count is the account's, not the filtered Program's; off ones are not in it. It says
+    # how many are in other Programs.
+    listed = await agent.call("GET", f"/agent/routines?program_id={first['program_id']}")
+    assert len(listed["items"]) == 1
+    assert (listed["enabled_count"], listed["enabled_limit"]) == (2, 10)
+    assert listed["enabled_elsewhere"] == 1
+    here = await agent.call("GET", f"/agent/routines?program_id={other['id']}")
+    assert here["enabled_elsewhere"] == 1
+    full = await agent.call("GET", "/agent/routines")
+    assert (full["enabled_count"], full["enabled_elsewhere"]) == (2, 0)
 
 
 # --- Sem ------------------------------------------------------------------------------------
@@ -535,6 +560,33 @@ async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: 
     ]  # fmt: skip
     assert preview["link"]["to"].endswith("/assistant/routines")
     assert (await agent.call("GET", "/agent/routines"))["items"] == []
+
+
+async def test_sem_s_card_says_a_routine_is_made_off_at_the_limit(agent: Agent, model: FakeModel):
+    first = await _routine(agent)
+    for i in range(9):
+        await agent.call(
+            "POST",
+            "/agent/routines",
+            json={"program_id": first["program_id"], "title": f"R{i}", "prompt": "x",
+                  "schedule": DAILY_8},
+        )  # fmt: skip
+    session = await agent.session({"program_id": first["program_id"]})
+    model.then(
+        call("search_tools", {"queries": ["agent routine create"]}),
+        call(
+            "agent.routine.create",
+            {"title": "Weekly review", "prompt": "Review my week", "schedule": DAILY_8},
+        ),
+        say("Confirm to add it."),
+    )
+    await agent.send(session["id"], "Every morning review my week")
+    [proposal] = cards(await agent.detail(session["id"]))
+    changes = proposal["preview"]["changes"]
+    # No next run, and why it is off.
+    assert [c["field"] for c in changes] == ["schedule", "prompt", "permission", "enabled"]
+    assert changes[-1]["after"] is False
+    assert changes[-1]["shown"]["after"] == {"k": "word", "key": "assistant_value_off_at_limit"}
 
 
 # --- what a run may do ----------------------------------------------------------------------
