@@ -10,13 +10,15 @@ import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import update
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import run_periodic
+from semestra.modules.agent.models import AgentRoutineRun
 from semestra.modules.agent.routines import scheduling
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, allows, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, raw, say
-from semestra.testing import Clock
+from semestra.testing import Clock, direct_session
 
 RunJobs = Callable[[], Awaitable[None]]
 TORONTO = ZoneInfo("America/Toronto")
@@ -108,8 +110,11 @@ async def test_a_routine_runs_at_its_time_in_a_new_conversation_and_remembers_th
     assert "Plan my day" in prompt
     assert "previous run" not in prompt
 
+    # Its conversation is the routine's, not among the user's own chats.
+    chat = await agent.session()
     listed = (await agent.call("GET", "/agent/sessions"))["items"]
-    [session] = [s for s in listed if s["id"] == run["session_id"]]
+    assert [s["id"] for s in listed] == [chat["id"]]
+    session = (await agent.detail(run["session_id"]))["session"]
     assert session["title"] == "Morning plan"
     assert session["routine"]["unread"] is True
     after = await agent.call("GET", f"/agent/routines/{routine['id']}")
@@ -145,6 +150,69 @@ async def test_run_now_is_the_users_own_and_keeps_the_schedule(
     assert run["status"] == "done"
     again = await agent.call("GET", f"/agent/routines/{routine['id']}")
     assert again["next_run_at"] == routine["next_run_at"]
+
+
+async def test_deleting_a_routine_archives_its_runs_conversations(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    for answer in ("First.", "Second."):
+        clock.advance(minutes=1)
+        model.then(say(answer))
+        await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+        await run_jobs()
+        await agent.app.state.agent.drain()
+    runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    ran = {r["session_id"] for r in runs}
+    assert len(ran) == 2
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["conversations"] == 2
+
+    # Deleted through Sem: its card says where the conversations go.
+    session = await agent.session()
+    model.then(
+        call("search_tools", {"queries": ["agent routine delete"]}),
+        call("agent.routine.delete", {"id": routine["id"]}),
+        say("Deleted."),
+    )
+    await agent.send(session["id"], "delete my morning plan")
+    [proposal] = cards(await agent.detail(session["id"]))
+    assert {"field": "archived_conversations", "after": 2} in raw(proposal["preview"]["changes"])
+    await agent.decide(session["id"], proposal["id"])
+    assert (await agent.call("GET", "/agent/routines"))["items"] == []
+
+    # Kept, but archived: not among the conversations, and still there among the archived.
+    listed = (await agent.call("GET", "/agent/sessions"))["items"]
+    assert [s["id"] for s in listed] == [session["id"]]
+    archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
+    assert {s["id"] for s in archived} == ran
+
+
+async def test_runs_past_their_90_days_archive_their_conversations(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    model.then(say("Done."))
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+
+    with direct_session(
+        agent.app
+    ) as db:  # 91 days old; the sign-in would expire if the clock moved
+        db.execute(
+            update(AgentRoutineRun)
+            .where(AgentRoutineRun.id == run["id"])
+            .values(created_at=clock.now - timedelta(days=91))
+        )
+        db.commit()
+    await run_periodic(agent.app.state, "agent.routines.cleanup")
+
+    # The run record is gone; its conversation does not join the list but is kept, archived.
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"] == []
+    assert (await agent.call("GET", "/agent/sessions"))["items"] == []
+    archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
+    assert [s["id"] for s in archived] == [run["session_id"]]
 
 
 async def test_a_run_has_the_skills_and_courses_its_prompt_picked(
@@ -390,6 +458,42 @@ async def test_a_once_routine_turns_off_after_it_ran_and_cannot_be_set_in_the_pa
     assert after["last_run"]["status"] == "done"
 
 
+async def test_a_routine_without_a_name_takes_the_start_of_its_prompt(agent: Agent):
+    program = await agent.program()
+    body = {"program_id": program["id"], "schedule": DAILY_8}
+    named = await agent.call(
+        "POST", "/agent/routines", json={**body, "prompt": "\n  Plan my day\nThen list tasks"}
+    )
+    assert named["title"] == "Plan my day"
+    long = await agent.call("POST", "/agent/routines", json={**body, "prompt": "word " * 40})
+    assert len(long["title"]) == 80
+    assert long["title"].endswith("…")
+    # A name that is given is kept.
+    kept = await agent.call(
+        "POST", "/agent/routines", json={**body, "title": "Mine", "prompt": "Plan my day"}
+    )
+    assert kept["title"] == "Mine"
+    # Skills picked at the start are left out; things picked with @ keep their name.
+    skill = {"kind": "skill", "id": "lms-updates", "label": "Read LMS updates"}
+    course = {"kind": "course", "id": "c1", "label": "MAT 137"}
+    picked = await agent.call(
+        "POST",
+        "/agent/routines",
+        json={
+            **body,
+            "prompt": "/Read LMS updates Summarise new announcements in @MAT 137",
+            "references": [skill, course],
+        },
+    )
+    assert picked["title"] == "Summarise new announcements in MAT 137"
+    only_skill = await agent.call(
+        "POST",
+        "/agent/routines",
+        json={**body, "prompt": "/Read LMS updates", "references": [skill]},
+    )
+    assert only_skill["title"] == "Read LMS updates"
+
+
 async def test_a_new_program_time_zone_moves_the_next_run(agent: Agent):
     routine = await _routine(agent)
     await agent.call(
@@ -410,12 +514,14 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
                   "schedule": DAILY_8},
         )  # fmt: skip
     body = {"program_id": first["program_id"], "title": "One more", "prompt": "x"}
-    error = await agent.call("POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8})
-    assert error["error"]["code"] == "agent.routine_limit"
-    # Off ones do not count.
-    off = await agent.call(
-        "POST", "/agent/routines", json={**body, "schedule": DAILY_8, "enabled": False}
+    error = await agent.call(
+        "POST", "/agent/routines", 409, json={**body, "schedule": DAILY_8, "enabled": True}
     )
+    # All ten are in this Program: nothing to say about other ones.
+    assert error["error"]["code"] == "agent.routine_limit_here"
+    # Without `enabled` it is made off; off ones do not count.
+    off = await agent.call("POST", "/agent/routines", json={**body, "schedule": DAILY_8})
+    assert (off["enabled"], off["next_run_at"]) == (False, None)
     await agent.call("PATCH", f"/agent/routines/{off['id']}", 409, json={"enabled": True})
     await agent.call("PATCH", f"/agent/routines/{first['id']}", json={"enabled": False})
     await agent.call("PATCH", f"/agent/routines/{off['id']}", json={"enabled": True})
@@ -427,9 +533,32 @@ async def test_at_most_ten_routines_can_be_on_across_the_account(agent: Agent):
         "POST",
         "/agent/routines",
         409,
-        json={**body, "program_id": other["id"], "schedule": DAILY_8},
+        json={**body, "program_id": other["id"], "schedule": DAILY_8, "enabled": True},
     )
+    assert error["error"]["code"] == "agent.routine_limit"
     assert error["error"]["params"] == {"limit": 10, "elsewhere": 10}
+
+
+async def test_the_list_says_how_many_are_on_across_the_account(agent: Agent):
+    first = await _routine(agent)
+    other = await agent.call(
+        "POST", "/programs", json={"name": "Other", "timezone": "America/Toronto"}
+    )
+    body = {"title": "R", "prompt": "x", "schedule": DAILY_8}
+    await agent.call("POST", "/agent/routines", json={**body, "program_id": other["id"]})
+    await agent.call(
+        "POST", "/agent/routines", json={**body, "program_id": other["id"], "enabled": False}
+    )
+    # The count is the account's, not the filtered Program's; off ones are not in it. It says
+    # how many are in other Programs.
+    listed = await agent.call("GET", f"/agent/routines?program_id={first['program_id']}")
+    assert len(listed["items"]) == 1
+    assert (listed["enabled_count"], listed["enabled_limit"]) == (2, 10)
+    assert listed["enabled_elsewhere"] == 1
+    here = await agent.call("GET", f"/agent/routines?program_id={other['id']}")
+    assert here["enabled_elsewhere"] == 1
+    full = await agent.call("GET", "/agent/routines")
+    assert (full["enabled_count"], full["enabled_elsewhere"]) == (2, 0)
 
 
 # --- Sem ------------------------------------------------------------------------------------
@@ -467,6 +596,33 @@ async def test_sem_always_asks_before_setting_up_a_routine(agent: Agent, model: 
     ]  # fmt: skip
     assert preview["link"]["to"].endswith("/assistant/routines")
     assert (await agent.call("GET", "/agent/routines"))["items"] == []
+
+
+async def test_sem_s_card_says_a_routine_is_made_off_at_the_limit(agent: Agent, model: FakeModel):
+    first = await _routine(agent)
+    for i in range(9):
+        await agent.call(
+            "POST",
+            "/agent/routines",
+            json={"program_id": first["program_id"], "title": f"R{i}", "prompt": "x",
+                  "schedule": DAILY_8},
+        )  # fmt: skip
+    session = await agent.session({"program_id": first["program_id"]})
+    model.then(
+        call("search_tools", {"queries": ["agent routine create"]}),
+        call(
+            "agent.routine.create",
+            {"title": "Weekly review", "prompt": "Review my week", "schedule": DAILY_8},
+        ),
+        say("Confirm to add it."),
+    )
+    await agent.send(session["id"], "Every morning review my week")
+    [proposal] = cards(await agent.detail(session["id"]))
+    changes = proposal["preview"]["changes"]
+    # No next run, and why it is off.
+    assert [c["field"] for c in changes] == ["schedule", "prompt", "permission", "enabled"]
+    assert changes[-1]["after"] is False
+    assert changes[-1]["shown"]["after"] == {"k": "word", "key": "assistant_value_off_at_limit"}
 
 
 # --- what a run may do ----------------------------------------------------------------------

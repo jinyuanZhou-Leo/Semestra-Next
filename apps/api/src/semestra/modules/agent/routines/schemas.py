@@ -1,5 +1,6 @@
 """What the routines' capabilities take and give (M12 自动任务)."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -17,6 +18,23 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Prompt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROMPT_MAX)
 ]
+
+
+def title_from(prompt: str, references: Sequence[MessageReference] = ()) -> str:
+    """A routine made without a name takes the start of its prompt: the first line, as long as a
+    name can be. Skills picked at its start (`/<label>`) are left out and things picked with `@`
+    keep only their name, so a prompt that starts with a skill is named after what it asks."""
+    text = prompt.strip()
+    skills = sorted((f"/{r.label}" for r in references if r.kind == "skill"), key=len, reverse=True)
+    first_skill = ""
+    while lead := next((s for s in skills if text.startswith(s)), None):
+        first_skill = first_skill or lead[1:]
+        text = text[len(lead) :].lstrip()
+    for label in sorted({r.label for r in references if r.kind != "skill"}, key=len, reverse=True):
+        text = text.replace(f"@{label}", label)
+    line = next((ln.strip() for ln in text.splitlines() if ln.strip()), first_skill)
+    return line if len(line) <= TITLE_MAX else line[: TITLE_MAX - 1].rstrip() + "…"
+
 
 _PERMISSION_HELP = (
     "What its runs may do on their own: `read` only reads; `draft` also prepares imports the "
@@ -78,12 +96,25 @@ class RoutineOut(BaseModel):
     next_run_at: datetime | None
     last_run: RoutineRunOut | None
     unread: int = Field(description="Runs whose conversation the user has not opened")
+    conversations: int = Field(
+        description="Its runs' conversations not archived: archived when it is deleted"
+    )
     created_at: datetime
     updated_at: datetime
 
 
 class RoutineList(BaseModel):
     items: list[RoutineOut]
+    enabled_count: int = Field(
+        description="Routines that are on across all the user's Programs, whatever `program_id` "
+        "filters `items` to"
+    )
+    enabled_limit: int = Field(
+        description="At most this many routines can be on across all Programs"
+    )
+    enabled_elsewhere: int = Field(
+        description="Of `enabled_count`, those in Programs other than `program_id` (0 without it)"
+    )
 
 
 class RoutineRunList(BaseModel):
@@ -92,7 +123,11 @@ class RoutineRunList(BaseModel):
 
 class RoutineCreateInput(BaseModel):
     program_id: str = Field(min_length=1, max_length=64, description="Program it runs in")
-    title: Title = Field(description="A short name, e.g. 'Weekday morning plan'")
+    title: Title | None = Field(
+        default=None,
+        description="A short name, e.g. 'Weekday morning plan'; the start of the prompt when left "
+        "out",
+    )
     prompt: Prompt = Field(description=_PROMPT_HELP)
     references: list[MessageReference] = Field(
         default_factory=list,
@@ -109,7 +144,11 @@ class RoutineCreateInput(BaseModel):
         default=None, description="The preset it is added from (agent.preset.list)"
     )
     permission: Permission = Field(default="draft", description=_PERMISSION_HELP)
-    enabled: bool = Field(default=True, description="Whether it runs")
+    enabled: bool | None = Field(
+        default=None,
+        description="Whether it runs. Leave it out to have it on while fewer than the most "
+        "routines are on, and off once that many are; `true` at the limit is refused",
+    )
 
     @model_validator(mode="after")
     def _one_trigger(self) -> RoutineCreateInput:

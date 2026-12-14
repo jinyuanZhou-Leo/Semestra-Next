@@ -75,6 +75,13 @@ _EVERY = {
     "yearly": "tasks_repeat_every_years",
 }
 
+# Why a value is what it is when the user did not ask for it (a change's `reason`): the message
+# that words the value with its reason.
+_REASONS = {
+    # A new routine made off as the account is at its limit of routines on.
+    "routine_limit": "assistant_value_off_at_limit",
+}
+
 _DAY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _MOMENT = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}")
 _CLOCK = re.compile(r"^(\d{2}):(\d{2})(:\d{2})?$")
@@ -267,6 +274,9 @@ def shape(value: Any, field: str | None = None) -> dict[str, Any]:
 def _side(change: dict[str, Any], side: str) -> dict[str, Any]:
     field = change.get("field")
     value = change.get(side)
+    reason = change.get("reason")
+    if side == "after" and isinstance(reason, str) and reason in _REASONS:
+        return {"k": "word", "key": _REASONS[reason]}
     if value is None or value == "" or value == []:
         if isinstance(field, str) and field in _EMPTY:
             return {"k": "word", "key": _EMPTY[field]}

@@ -13,6 +13,7 @@ export const shownWordMessages = {
   assistant_value_from_week: m.assistant_value_from_week,
   assistant_value_more: m.assistant_value_more,
   assistant_value_no: m.assistant_value_no,
+  assistant_value_off_at_limit: m.assistant_value_off_at_limit,
   assistant_value_root_folder: m.assistant_value_root_folder,
   assistant_value_weeks: m.assistant_value_weeks,
   assistant_value_yes: m.assistant_value_yes,

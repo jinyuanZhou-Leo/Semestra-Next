@@ -2,13 +2,16 @@
 
 from typing import Any
 
+from sqlalchemy import func, select
+
 from semestra.core.context import SyncCtx
-from semestra.modules.agent.routines import views
+from semestra.modules.agent.routines import editing, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineRef,
     RoutineUpdateInput,
+    title_from,
 )
 
 
@@ -47,15 +50,22 @@ def _trigger_change(
 
 
 def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
+    enabled = editing.created_on(ctx, inp)
     changes: list[Any] = [
         _trigger_change(ctx, inp.schedule, inp.event),
-        *_next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
+        *_next_change(ctx, inp.program_id, inp.schedule, enabled),
         {"field": "prompt", "after": inp.prompt},
         {"field": "permission", "after": inp.permission},
     ]
-    if not inp.enabled:
-        changes.append({"field": "enabled", "after": False})
-    return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
+    if not enabled:
+        # Off because the account is at its limit, not because it was asked: the card says so.
+        reason = {"reason": "routine_limit"} if inp.enabled is None else {}
+        changes.append({"field": "enabled", "after": False, **reason})
+    return {
+        "target": inp.title or title_from(inp.prompt, inp.references),
+        "changes": changes,
+        "link": _link(inp.program_id),
+    }
 
 
 def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
@@ -90,10 +100,16 @@ def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
 
 
 def preview_delete(ctx: SyncCtx, inp: RoutineRef) -> dict[str, Any]:
-    """The routine as its page shows it: when it runs and what it may do."""
+    """The routine as its page shows it: when it runs and what it may do; and how many of its
+    runs' conversations are archived with it (`editing.delete_routine`)."""
     row = views.get_row(ctx, inp.id)
     changes = [
         _trigger_change(ctx, views.schedule_of(row), views.event_of(row)),
         {"field": "permission", "after": row.permission},
     ]
+    archived = ctx.db.scalar(
+        select(func.count()).select_from(views.listed_conversations([row.id]).subquery())
+    )
+    if archived:
+        changes.append({"field": "archived_conversations", "after": archived})
     return {"target": row.title, "changes": changes, "link": _link(row.program_id)}
