@@ -187,8 +187,11 @@ class AgentSessionCreateInput(BaseModel):
 class AgentSessionUpdateInput(BaseModel):
     id: str = Field(description="Session id.")
     title: str | None = Field(default=None, max_length=200, description="New title.")
-    pinned: bool | None = Field(default=None, description="Pin to the top of the list.")
-    archived: bool | None = Field(default=None, description="Archive or restore.")
+    pinned: bool | None = Field(
+        default=None,
+        description="Pin to the top of the list. An archived conversation is not pinned.",
+    )
+    archived: bool | None = Field(default=None, description="Archive (which unpins) or restore.")
     model: AgentModelChoice | None = Field(
         default=None,
         description="The model to answer with from now on; null follows the AI settings.",

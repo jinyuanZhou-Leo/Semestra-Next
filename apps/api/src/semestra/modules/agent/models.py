@@ -40,6 +40,15 @@ class AgentSession(Base, OwnedMixin):
     # The client's key for the new conversation: creating it twice returns this one (M12 §4).
     client_key: Mapped[str | None] = mapped_column(String, default=None)
 
+    def set_pinned(self, pinned: bool) -> None:
+        """Archived is out of the way: an archived conversation is never pinned, so the archived
+        list has no pinned group (and Pin is hidden there, so nobody could unpin it)."""
+        self.pinned = pinned and self.archived_at is None
+
+    def set_archived(self, at: datetime | None) -> None:
+        self.archived_at = at
+        self.set_pinned(self.pinned)  # archiving unpins
+
 
 class AgentMessage(Base, OwnedMixin):
     """One message of the transcript. `content` is what the UI shows, a list of blocks: text,
