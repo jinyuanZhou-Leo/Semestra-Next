@@ -10,13 +10,15 @@ import pytest
 from pydantic import ValidationError
 from pydantic_ai.messages import ModelMessage
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from sqlalchemy import update
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import run_periodic
+from semestra.modules.agent.models import AgentRoutineRun
 from semestra.modules.agent.routines import scheduling
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, allows, next_run
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, call, cards, raw, say
-from semestra.testing import Clock
+from semestra.testing import Clock, direct_session
 
 RunJobs = Callable[[], Awaitable[None]]
 TORONTO = ZoneInfo("America/Toronto")
@@ -183,6 +185,34 @@ async def test_deleting_a_routine_archives_its_runs_conversations(
     assert [s["id"] for s in listed] == [session["id"]]
     archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
     assert {s["id"] for s in archived} == ran
+
+
+async def test_runs_past_their_90_days_archive_their_conversations(
+    agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
+):
+    routine = await _routine(agent)
+    model.then(say("Done."))
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+
+    with direct_session(
+        agent.app
+    ) as db:  # 91 days old; the sign-in would expire if the clock moved
+        db.execute(
+            update(AgentRoutineRun)
+            .where(AgentRoutineRun.id == run["id"])
+            .values(created_at=clock.now - timedelta(days=91))
+        )
+        db.commit()
+    await run_periodic(agent.app.state, "agent.routines.cleanup")
+
+    # The run record is gone; its conversation does not join the list but is kept, archived.
+    assert (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"] == []
+    assert (await agent.call("GET", "/agent/sessions"))["items"] == []
+    archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
+    assert [s["id"] for s in archived] == [run["session_id"]]
 
 
 async def test_a_run_has_the_skills_and_courses_its_prompt_picked(
