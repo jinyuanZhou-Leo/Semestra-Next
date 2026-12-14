@@ -4110,6 +4110,7 @@
   "routines_status_queued": "即将运行",
   "routines_status_quiet": "无新内容",
   "routines_run_again": "重新运行",
+  "routines_run_again_blocked": "暂时不能重新运行",
   "routines_reason_daily_limit": "今天的运行次数已达上限",
   "routines_run_header_event": "自动任务 · {title} · {trigger}",
   "error_agent_routine_on_event": "发生事件时运行的自动任务不能立即运行。",

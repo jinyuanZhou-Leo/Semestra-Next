@@ -4110,6 +4110,7 @@
   "routines_status_queued": "Starting soon",
   "routines_status_quiet": "Nothing new",
   "routines_run_again": "Run again",
+  "routines_run_again_blocked": "Run again is unavailable",
   "routines_reason_daily_limit": "it had reached today's run limit",
   "routines_run_header_event": "Routine · {title} · {trigger}",
   "error_agent_routine_on_event": "A routine that runs on an event can't be run now.",

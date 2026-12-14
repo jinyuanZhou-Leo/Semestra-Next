@@ -553,6 +553,7 @@ function RoutineDetail({
     started: navigate.session,
   })
   const names = useCourseNames(programId)
+  const gate = useAiGate('chat')
   const routine = query.data
 
   if (query.isError && toApiError(query.error).status !== 404) {
@@ -648,6 +649,15 @@ function RoutineDetail({
       </section>
       <section className="space-y-3">
         <h3 className="font-heading text-sm font-medium">{m.routines_runs()}</h3>
+        {/* One on an event has no Run now to say it, so "Run again" below says it here. */}
+        {routine.event && gate?.blocking ? (
+          <p className="text-xs text-muted-foreground">
+            {m.routines_run_again_blocked()} · {gate.line} ·{' '}
+            <Button variant="link" className="h-auto p-0 text-xs" onClick={gate.fix}>
+              {gate.action}
+            </Button>
+          </p>
+        ) : null}
         {runs.isPending ? (
           <Skeleton className="h-16 rounded-2xl" />
         ) : (runs.data?.items ?? []).length === 0 ? (

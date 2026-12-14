@@ -565,6 +565,36 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
 })
 
+test('with no model connected, a run on events says why it cannot run again', async () => {
+  const item = {
+    event: 'announcement',
+    course_id: 'c1',
+    course: 'APS105H1',
+    ref: 'announcement:Quiz',
+    title: 'Quiz',
+    url: '/p/p1/c/c1',
+    at: NOW,
+  }
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  serve(
+    [routine({ schedule: null, event, next_run_at: null })],
+    [run({ id: 'u3', status: 'quiet', summary: '', trigger: [item] })],
+  )
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [{ purpose: 'chat', available: false, reason: 'no_provider' }],
+        usage_limit: { monthly_limit_usd: null, spent_usd: 0, reached: false, resets_on: null },
+      }),
+    ),
+  )
+  show('r1')
+  expect(await screen.findByText(/Run again is unavailable/)).toHaveTextContent(
+    'Available once a model provider is connected',
+  )
+  expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled()
+})
+
 test('the prompt takes skills with / and courses with @, and the routine keeps them', async () => {
   const calls = serve([routine()])
   show()

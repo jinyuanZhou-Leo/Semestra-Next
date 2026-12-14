@@ -168,7 +168,12 @@ function SessionEntry({
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
-            <SidebarMenuAction showOnHover aria-label={m.assistant_history_actions({ title })} />
+            <SidebarMenuAction
+              showOnHover
+              // Revealed by hover (md and up); a touch tablet has none, so it stays visible.
+              className="[@media(hover:none)]:md:opacity-100"
+              aria-label={m.assistant_history_actions({ title })}
+            />
           }
         >
           <MoreHorizontal aria-hidden />

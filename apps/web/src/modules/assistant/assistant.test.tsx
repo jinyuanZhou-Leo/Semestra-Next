@@ -2111,6 +2111,17 @@ test('the menu button of a conversation in the history list is not left hidden w
   )
 })
 
+test('the menu button of a conversation in the page column is not left hidden without hover', async () => {
+  // A touch tablet is wider than a phone and has no hover either; jsdom applies no media queries,
+  // so what can be checked is the rule on the button (stacked with md, which hides it otherwise).
+  archiveServer([session({ id: 's2', title: 'Lab questions' })])
+  renderAssistantPage()
+  const list = await conversations()
+  expect(await list.findByRole('button', { name: 'Actions for Lab questions' })).toHaveClass(
+    '[@media(hover:none)]:md:opacity-100',
+  )
+})
+
 test('the open conversation says it is archived until it is unarchived', async () => {
   const user = userEvent.setup()
   srv.detail.session = session({ title: 'Lab questions' })
