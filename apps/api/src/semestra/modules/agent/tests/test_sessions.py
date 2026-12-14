@@ -15,9 +15,19 @@ from semestra.core.config import Settings
 from semestra.modules.agent import skills
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, say
 from semestra.modules.files.tests.conftest import make_png
-from semestra.testing import MakeUser
+from semestra.testing import MakeUser, collect_events
 
 MESSAGES = Path(__file__).resolve().parents[6] / "web" / "messages"
+
+
+async def test_changing_a_conversation_tells_the_other_tabs(agent: Agent):
+    session = await agent.session()
+    user = (await agent.call("GET", "/account/me"))["id"]
+    for change in ({"archived": True}, {"title": "Grades"}, {"pinned": True}):
+        with collect_events(agent.app, user) as pushed:
+            await agent.call("PATCH", f"/agent/sessions/{session['id']}", json=change)
+        told = [e["data"] for e in pushed if e["type"] == "agent.session.updated"]
+        assert told == [{"session_id": session["id"]}], change
 
 
 async def test_session_crud(agent: Agent):
