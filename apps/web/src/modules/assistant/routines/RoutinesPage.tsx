@@ -39,13 +39,13 @@ import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
 import { AiRequired, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { RetryAlert } from '@/components/RetryAlert'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { errorMessage, errorText, toastError } from '@/lib/errors'
+import { errorText, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses, useProgram } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertAction, AlertDescription } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
@@ -523,15 +523,11 @@ function RoutineDetail({
   if (query.isError && toApiError(query.error).status !== 404) {
     // The server failed, which says nothing about whether the routine exists.
     return (
-      <Alert variant="destructive" className="mx-auto max-w-xl">
-        <CircleAlert aria-hidden />
-        <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-        <AlertAction className="top-1/2 -translate-y-1/2">
-          <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
-            {m.common_retry()}
-          </Button>
-        </AlertAction>
-      </Alert>
+      <RetryAlert
+        error={query.error}
+        className="mx-auto max-w-xl"
+        onRetry={() => void query.refetch()}
+      />
     )
   }
   if (query.isError) {

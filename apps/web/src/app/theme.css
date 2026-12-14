@@ -490,6 +490,17 @@
   [data-slot='dialog-content']:has(> [data-slot='dialog-close']) > [data-slot='dialog-header'] {
     padding-inline-end: 2rem;
   }
+  /*
+   * An Alert with one line of text (a title or a description, not both) has its action centred
+   * beside it; with both, the action stays in the top corner next to the title.
+   */
+  [data-slot='alert']:has(> [data-slot='alert-action']):not(
+      :has(> [data-slot='alert-title']):has(> [data-slot='alert-description'])
+    )
+    > [data-slot='alert-action'] {
+    top: 50%;
+    translate: 0 -50%;
+  }
 }
 
 /*
