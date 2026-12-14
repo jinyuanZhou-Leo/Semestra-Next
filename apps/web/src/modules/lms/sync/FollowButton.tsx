@@ -23,13 +23,14 @@ export default function FollowButton({ targetId, field, onApply, refuse }: Field
         render={
           <Button
             type="button"
-            size="icon-xs"
+            size="icon"
             variant="outline"
             aria-label={m.lms_sync_follow({ provider })}
             // Focusable while disabled, so the reason stays reachable from the keyboard.
             disabled={refused !== null}
             focusableWhenDisabled
-            className="aria-disabled:opacity-50"
+            // As tall as the field beside it, whatever that is: stretched across the row, and square.
+            className="aspect-square h-auto min-h-9 w-auto self-stretch aria-disabled:opacity-50"
             onClick={() => {
               onApply(differs.platform as OriginValue)
               setUsed(true)

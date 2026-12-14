@@ -155,7 +155,7 @@ async def user_request(
                 how = "The user ran it now and is watching: send no notification"
             else:
                 how = (
-                    "It runs on its own; your answer stays in the conversation list, unread. "
+                    "It runs on its own; your answer stays in the routine's run history, unread. "
                     "Send the user a notification (agent.notification.send) when what you found "
                     "needs their attention soon, and only then; when the message says when to "
                     "notify, follow it"

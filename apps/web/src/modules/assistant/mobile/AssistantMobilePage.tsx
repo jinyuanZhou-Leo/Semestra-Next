@@ -6,7 +6,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Conversation } from '../components/Conversation'
-import { SessionList, sessionTitle } from '../components/SessionList'
+import { ArchivedMark, SessionList, sessionTitle } from '../components/SessionList'
 import { usePageConversation } from '../page-conversation'
 import { programScope } from '../scope'
 import { sessionQueryOptions } from '../use-chat'
@@ -37,8 +37,9 @@ export default function AssistantMobilePage({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-1 border-b px-2 pt-[env(safe-area-inset-top)]">
-        <h1 className="min-w-0 flex-1 truncate px-2 py-3 font-heading text-base font-semibold">
-          {title}
+        <h1 className="flex min-w-0 flex-1 items-center gap-1 px-2 py-3 font-heading text-base font-semibold">
+          <span className="truncate">{title}</span>
+          {session?.archived_at ? <ArchivedMark /> : null}
         </h1>
         <Button
           variant="ghost"

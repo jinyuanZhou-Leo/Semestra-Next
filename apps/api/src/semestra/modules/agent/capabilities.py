@@ -39,7 +39,8 @@ class Deleted(BaseModel):
 @capability(
     name="agent.session.list",
     summary="List the user's assistant conversations.",
-    description="Newest first; pinned ones are sorted by the client.",
+    description="""Newest first; pinned ones are sorted by the client. Not the conversations of
+routine runs: those are listed with the routine's runs.""",
     effect="read",
     http=Http("GET", "/agent/sessions"),
     expose=HTTP_ONLY,

@@ -840,6 +840,18 @@ test('a new section is saved with all its times in one request', async () => {
   ])
 })
 
+test('the "Add a time" row of the section dialog fills its table cell, inside the clipping frame', async () => {
+  mount('/p/p1/c/c1/schedule')
+  await screen.findByRole('button', { name: 'Actions for LEC0101' }, { timeout: 10_000 })
+  await userEvent.click(screen.getByRole('button', { name: 'Add section' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Add section' })
+  const row = within(dialog).getByRole('button', { name: 'Add a time' })
+  // A padded cell would leave the tint as a square floating inside the frame, off its corners.
+  expect(row.closest('td')).toHaveClass('p-0')
+  expect(row).toHaveClass('rounded-none', 'hover:bg-muted/50')
+  expect(row.closest('.overflow-hidden')).toHaveClass('rounded-2xl', 'border')
+})
+
 test("editing a section into another section's code merges it after a confirmation", async () => {
   const other = {
     ...section,

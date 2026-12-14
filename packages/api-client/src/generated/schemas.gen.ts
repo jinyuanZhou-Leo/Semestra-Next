@@ -765,7 +765,7 @@ export const AgentSessionUpdateInputBodySchema = {
                 }
             ],
             title: 'Pinned',
-            description: 'Pin to the top of the list.'
+            description: 'Pin to the top of the list. An archived conversation is not pinned.'
         },
         archived: {
             anyOf: [
@@ -777,7 +777,7 @@ export const AgentSessionUpdateInputBodySchema = {
                 }
             ],
             title: 'Archived',
-            description: 'Archive or restore.'
+            description: 'Archive (which unpins) or restore.'
         },
         model: {
             anyOf: [
@@ -21373,11 +21373,18 @@ export const RoutineCreateInputBodySchema = {
             description: 'Program it runs in'
         },
         title: {
-            type: 'string',
-            maxLength: 80,
-            minLength: 1,
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 80,
+                    minLength: 1
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Title',
-            description: 'A short name, e.g. \'Weekday morning plan\''
+            description: 'A short name, e.g. \'Weekday morning plan\'; the start of the prompt when left out'
         },
         prompt: {
             type: 'string',
@@ -21450,16 +21457,21 @@ export const RoutineCreateInputBodySchema = {
             default: 'draft'
         },
         enabled: {
-            type: 'boolean',
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Enabled',
-            description: 'Whether it runs',
-            default: true
+            description: 'Whether it runs. Leave it out to have it on while fewer than the most routines are on, and off once that many are; `true` at the limit is refused'
         }
     },
     type: 'object',
     required: [
         'program_id',
-        'title',
         'prompt'
     ],
     title: 'RoutineCreateInputBody'
@@ -21473,11 +21485,29 @@ export const RoutineListSchema = {
             },
             type: 'array',
             title: 'Items'
+        },
+        enabled_count: {
+            type: 'integer',
+            title: 'Enabled Count',
+            description: 'Routines that are on across all the user\'s Programs, whatever `program_id` filters `items` to'
+        },
+        enabled_limit: {
+            type: 'integer',
+            title: 'Enabled Limit',
+            description: 'At most this many routines can be on across all Programs'
+        },
+        enabled_elsewhere: {
+            type: 'integer',
+            title: 'Enabled Elsewhere',
+            description: 'Of `enabled_count`, those in Programs other than `program_id` (0 without it)'
         }
     },
     type: 'object',
     required: [
-        'items'
+        'items',
+        'enabled_count',
+        'enabled_limit',
+        'enabled_elsewhere'
     ],
     title: 'RoutineList'
 } as const;
@@ -21591,6 +21621,11 @@ export const RoutineOutSchema = {
             title: 'Unread',
             description: 'Runs whose conversation the user has not opened'
         },
+        conversations: {
+            type: 'integer',
+            title: 'Conversations',
+            description: 'Its runs\' conversations not archived yet: what deleting it moves to Archived'
+        },
         created_at: {
             type: 'string',
             format: 'date-time',
@@ -21617,6 +21652,7 @@ export const RoutineOutSchema = {
         'next_run_at',
         'last_run',
         'unread',
+        'conversations',
         'created_at',
         'updated_at'
     ],
@@ -21752,15 +21788,14 @@ export const RoutineUpdateInputBodySchema = {
             anyOf: [
                 {
                     type: 'string',
-                    maxLength: 80,
-                    minLength: 1
+                    maxLength: 80
                 },
                 {
                     type: 'null'
                 }
             ],
             title: 'Title',
-            description: 'New name'
+            description: 'New name; empty names it from the start of the prompt, as when created without one. Leave it out to keep the name'
         },
         prompt: {
             anyOf: [

@@ -209,12 +209,15 @@ def list_sessions(ctx: SyncCtx, inp: AgentSessionListInput) -> list[AgentSession
         if inp.archived
         else AgentSession.archived_at.is_(None)
     )
+    # The user's own conversations: a routine's runs are opened from its run history, so a daily
+    # routine does not push them out of the list (M12 自动任务).
+    stmt = stmt.where(
+        ~select(AgentRoutineRun.id).where(AgentRoutineRun.session_id == AgentSession.id).exists()
+    )
     if inp.query:
         stmt = stmt.where(func.lower(AgentSession.title).contains(inp.query.lower()))
     stmt = stmt.order_by(AgentSession.updated_at.desc()).limit(inp.limit)
-    rows = (ctx.db.scalars(stmt)).all()
-    runs = routine_runs(ctx, [r.id for r in rows])
-    return [session_out(r, runs.get(r.id)) for r in rows]
+    return [session_out(r) for r in ctx.db.scalars(stmt).all()]
 
 
 def create_session(
@@ -265,13 +268,15 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
     fields = inp.model_fields_set
     if "title" in fields:
         row.title = (inp.title or "").strip() or None
-    if "pinned" in fields and inp.pinned is not None:
-        row.pinned = inp.pinned
     if "archived" in fields and inp.archived is not None:
-        row.archived_at = ctx.now if inp.archived else None
+        row.set_archived(ctx.now if inp.archived else None)
+    if "pinned" in fields and inp.pinned is not None:
+        row.set_pinned(inp.pinned)
     if "model" in fields:
         row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()
+    # Other tabs and devices read the list (and the conversation) again.
+    events.publish(ctx, "agent.session.updated", {"session_id": row.id})
     return row
 
 

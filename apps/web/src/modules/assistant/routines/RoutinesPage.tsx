@@ -1,4 +1,10 @@
-import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import type {
+  PresetOut,
+  RoutineList as Listed,
+  RoutineOut,
+  RoutineRunOut,
+} from '@semestra/api-client'
+import { LIST_FRAME, LIST_ROW, LIST_ROW_BASE, LIST_ROW_LINK, LIST_SEPARATOR } from '@/lib/list-row'
 import {
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
@@ -15,10 +21,11 @@ import {
   CalendarClock,
   CalendarRange,
   Check,
-  ChevronRight,
   CircleAlert,
+  CircleDashed,
   CircleSlash,
   Clock,
+  ClockFading,
   type LucideIcon,
   Megaphone,
   NotebookPen,
@@ -27,7 +34,6 @@ import {
   Plus,
   RotateCcw,
   ShieldAlert,
-  Sparkles,
   Sun,
   Trash2,
   Zap,
@@ -39,6 +45,7 @@ import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
 import { AiRequired, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { RetryAlert } from '@/components/RetryAlert'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -102,11 +109,6 @@ export function RoutinesPage({
   navigate: Navigate
 }) {
   const editing = useSessionEditing()
-  const routine = useQuery({
-    ...agentRoutineGetOptions({ path: { id: routineId ?? '' } }),
-    enabled: routineId !== null,
-  }).data
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ShellToolbar>
@@ -120,8 +122,6 @@ export function RoutinesPage({
               >
                 {m.routines_title()}
               </button>
-              <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate px-1.5">{routine?.title}</span>
             </>
           ) : (
             <span className="truncate px-1.5">{m.routines_title()}</span>
@@ -164,6 +164,9 @@ function useRoutineActions(
 ) {
   const queryClient = useQueryClient()
   const gate = useAiGate('chat')
+  // Account-wide, whatever Program's routines the list holds.
+  const listed = useQuery(agentRoutineListOptions({ query: { program_id: programId } })).data
+  const atLimit = listed ? listed.enabled_count >= listed.enabled_limit : false
   const [started, setStarted] = useState<{ routineId: string; runId: string } | null>(null)
   const edit = useDialogTarget<{ routine: RoutineOut | null; preset: PresetOut | null }>()
   const deleting = useDialogTarget<RoutineOut>()
@@ -208,7 +211,7 @@ function useRoutineActions(
       <ConfirmDialog
         {...deleting.props}
         title={m.routines_delete_title()}
-        description={m.routines_delete_description()}
+        description={archivedText(deleting.target?.conversations ?? 0)}
         confirmLabel={m.routines_delete()}
         pending={remove.isPending}
         onConfirm={() => deleting.target && remove.mutate({ path: { id: deleting.target.id } })}
@@ -243,6 +246,9 @@ function useRoutineActions(
         { onSuccess: (result) => setStarted({ routineId: run.routine_id, runId: result.run_id }) },
       ),
     running: runNow.isPending || runAgain.isPending,
+    /** Another one cannot be turned on: said beside each switch that is off. */
+    atLimit,
+    limit: listed?.enabled_limit ?? 0,
     // Nothing would answer now (no model, the monthly AI limit): said beside the detail's button.
     blocked: gate?.blocking ?? false,
   }
@@ -278,6 +284,33 @@ function OpenWhenStarted({
   return null
 }
 
+/** How many routines are on of the most: the account's, so said as all Programs' when some of
+ * them are in other Programs (the page lists this one's). */
+function enabledCountText(listed: Listed | undefined) {
+  const counts = { count: listed?.enabled_count ?? 0, limit: listed?.enabled_limit ?? 0 }
+  return listed && listed.enabled_elsewhere > 0
+    ? m.routines_enabled_count_all(counts)
+    : m.routines_enabled_count(counts)
+}
+
+/** Turns it on or off; at the account's limit one that is off says why it cannot be turned on. */
+function EnableSwitch({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
+  const blocked = actions.atLimit && !routine.enabled
+  const control = (
+    <Switch
+      checked={routine.enabled}
+      disabled={blocked}
+      aria-label={m.routines_enabled({ title: routine.title })}
+      onCheckedChange={(on) => actions.toggle(routine, on)}
+    />
+  )
+  return blocked ? (
+    <IconTip label={m.routines_limit_tip({ limit: actions.limit })}>{control}</IconTip>
+  ) : (
+    control
+  )
+}
+
 function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
   return (
     <>
@@ -301,6 +334,12 @@ function MenuItems({ routine, actions }: { routine: RoutineOut; actions: Actions
       </DropdownMenuItem>
     </>
   )
+}
+
+/** Deleting a routine archives its runs' conversations (they are kept): how many. */
+function archivedText(count: number): string | null {
+  if (count === 0) return null
+  return count === 1 ? m.routines_delete_archived_one() : m.routines_delete_archived({ count })
 }
 
 /** "Every weekday at 08:00 · Next Dec 1 08:00", "New announcement in all courses", or "· Off". */
@@ -356,9 +395,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
     started: navigate.session,
   })
   const names = useCourseNames(programId)
+  const presets = useQuery(presetsOptions())
   const items = list.data?.items ?? []
 
-  if (list.isPending) {
+  // The presets are part of the first view: it does not grow when they arrive.
+  if (list.isPending || presets.isPending) {
     return (
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 pt-2">
         <Skeleton className="h-16 rounded-2xl" />
@@ -369,7 +410,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 pt-2">
       {items.length === 0 ? (
-        <Empty>
+        <Empty className="flex-none border-0 p-0 py-4">
           <EmptyHeader>
             <EmptyMedia variant="icon">
               <CalendarClock aria-hidden />
@@ -387,17 +428,20 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
       ) : (
         <>
           <div className="flex items-end justify-between gap-4">
-            <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
+            <p className="text-sm text-muted-foreground">
+              {m.routines_description()}{' '}
+              <span className="whitespace-nowrap">{enabledCountText(list.data)}</span>
+            </p>
             <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
               <Plus aria-hidden />
               {m.routines_new()}
             </Button>
           </div>
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {items.map((routine, i) => (
               <div key={routine.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
-                <Item className="relative hover:bg-muted/50">
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
+                <Item className={LIST_ROW}>
                   <ItemMedia variant="icon">
                     <RoutineIcon routine={routine} />
                   </ItemMedia>
@@ -405,7 +449,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                     <ItemTitle className="w-full">
                       <button
                         type="button"
-                        className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
+                        className={LIST_ROW_LINK}
                         onClick={() => navigate.routine(routine.id)}
                       >
                         {routine.title}
@@ -418,11 +462,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
                     </ItemDescription>
                   </ItemContent>
                   <ItemActions className="relative z-10">
-                    <Switch
-                      checked={routine.enabled}
-                      aria-label={m.routines_enabled({ title: routine.title })}
-                      onCheckedChange={(on) => actions.toggle(routine, on)}
-                    />
+                    <EnableSwitch routine={routine} actions={actions} />
                     <RowMenu label={m.routines_actions({ title: routine.title })}>
                       <MenuItems routine={routine} actions={actions} />
                     </RowMenu>
@@ -433,7 +473,11 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
           </ItemGroup>
         </>
       )}
-      <Presets added={new Set(items.map((r) => r.preset))} onAdd={actions.create} />
+      <Presets
+        presets={presets.data?.items ?? []}
+        added={new Set(items.map((r) => r.preset))}
+        onAdd={actions.create}
+      />
       {actions.dialogs}
     </div>
   )
@@ -448,14 +492,17 @@ const PRESET_ICONS: Record<PresetOut['id'], LucideIcon> = {
   due_check: AlarmClock,
 }
 
+/** The presets not added yet; none left, no section. */
 function Presets({
+  presets: all,
   added,
   onAdd,
 }: {
+  presets: readonly PresetOut[]
   added: ReadonlySet<string | null | undefined>
   onAdd: (preset: PresetOut) => void
 }) {
-  const presets = useQuery(presetsOptions()).data?.items ?? []
+  const presets = all.filter((preset) => !added.has(preset.id))
   if (presets.length === 0) return null
   return (
     <section className="mt-4 space-y-3">
@@ -463,16 +510,11 @@ function Presets({
       <div className="grid gap-3 @page-lg/main:grid-cols-2">
         {presets.map((preset) => {
           const Icon = PRESET_ICONS[preset.id]
-          const done = added.has(preset.id)
           return (
             <button
               key={preset.id}
               type="button"
-              disabled={done}
-              className={cn(
-                'flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/30',
-                done ? 'cursor-default' : 'hover:bg-muted/50',
-              )}
+              className="flex flex-col gap-2 rounded-2xl border p-4 text-left transition-colors outline-none hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/30"
               onClick={() => onAdd(preset)}
             >
               <span className="flex items-center gap-2.5">
@@ -480,12 +522,6 @@ function Presets({
                   <Icon aria-hidden className="size-4" />
                 </span>
                 <span className="min-w-0 truncate text-sm font-medium">{preset.title}</span>
-                {done ? (
-                  <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
-                    <Check aria-hidden className="size-3.5" />
-                    {m.routines_preset_added()}
-                  </span>
-                ) : null}
               </span>
               <span className="text-sm text-muted-foreground">{preset.description}</span>
               <span className="flex items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5">
@@ -517,8 +553,19 @@ function RoutineDetail({
     started: navigate.session,
   })
   const names = useCourseNames(programId)
+  const gate = useAiGate('chat')
   const routine = query.data
 
+  if (query.isError && toApiError(query.error).status !== 404) {
+    // The server failed, which says nothing about whether the routine exists.
+    return (
+      <RetryAlert
+        error={query.error}
+        className="mx-auto max-w-xl"
+        onRetry={() => void query.refetch()}
+      />
+    )
+  }
   if (query.isError) {
     return (
       <Empty>
@@ -559,15 +606,13 @@ function RoutineDetail({
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Switch
-            checked={routine.enabled}
-            aria-label={m.routines_enabled({ title: routine.title })}
-            onCheckedChange={(on) => actions.toggle(routine, on)}
-          />
-          {routine.event ? (
-            // No "Run now"; what keeps "Run again" in its runs off is said here all the same.
-            <AiRequired purpose="chat">{() => null}</AiRequired>
-          ) : (
+          <EnableSwitch routine={routine} actions={actions} />
+          <Button variant="outline" size="sm" onClick={() => actions.edit(routine)}>
+            <Pencil aria-hidden />
+            {m.routines_edit()}
+          </Button>
+          {/* One on an event runs when it happens; the line under the title says on what. */}
+          {routine.event ? null : (
             <AiRequired purpose="chat">
               <Button
                 variant="outline"
@@ -581,11 +626,6 @@ function RoutineDetail({
             </AiRequired>
           )}
           <RowMenu label={m.routines_actions({ title: routine.title })}>
-            <DropdownMenuItem onClick={() => actions.edit(routine)}>
-              <Pencil aria-hidden />
-              {m.routines_edit()}
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem variant="destructive" onClick={() => actions.remove(routine)}>
               <Trash2 aria-hidden />
               {m.routines_delete()}
@@ -609,6 +649,15 @@ function RoutineDetail({
       </section>
       <section className="space-y-3">
         <h3 className="font-heading text-sm font-medium">{m.routines_runs()}</h3>
+        {/* One on an event has no Run now to say it, so "Run again" below says it here. */}
+        {routine.event && gate?.blocking ? (
+          <p className="text-xs text-muted-foreground">
+            {m.routines_run_again_blocked()} · {gate.line} ·{' '}
+            <Button variant="link" className="h-auto p-0 text-xs" onClick={gate.fix}>
+              {gate.action}
+            </Button>
+          </p>
+        ) : null}
         {runs.isPending ? (
           <Skeleton className="h-16 rounded-2xl" />
         ) : (runs.data?.items ?? []).length === 0 ? (
@@ -621,10 +670,10 @@ function RoutineDetail({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ItemGroup className="gap-0 rounded-2xl border">
+          <ItemGroup className={LIST_FRAME}>
             {(runs.data?.items ?? []).map((run, i) => (
               <div key={run.id}>
-                {i > 0 ? <ItemSeparator className="my-0" /> : null}
+                {i > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
                 <RunRow
                   run={run}
                   timezone={timezone}
@@ -647,7 +696,11 @@ const STATUS: Record<
 > = {
   queued: { icon: Clock, label: m.routines_status_queued, className: 'text-muted-foreground' },
   running: { icon: null, label: m.routines_status_running, className: '' },
-  quiet: { icon: Sparkles, label: m.routines_status_quiet, className: 'text-muted-foreground/60' },
+  quiet: {
+    icon: CircleDashed,
+    label: m.routines_status_quiet,
+    className: 'text-muted-foreground/60',
+  },
   done: { icon: Check, label: m.routines_status_done, className: 'text-muted-foreground' },
   failed: { icon: CircleAlert, label: m.routines_status_failed, className: 'text-destructive' },
   skipped: {
@@ -656,14 +709,14 @@ const STATUS: Record<
     className: 'text-muted-foreground',
   },
   missed: {
-    icon: CircleSlash,
+    icon: ClockFading,
     label: m.routines_status_missed,
     className: 'text-muted-foreground',
   },
 }
 
 /** Why a run did not run or finish, said of the past ("the previous run had not finished"). */
-function reasonText(code: string | null): string {
+function reasonText(code: string | null): string | null {
   switch (code) {
     case 'agent.routine_off':
       return m.routines_reason_off()
@@ -681,12 +734,28 @@ function reasonText(code: string | null): string {
       return m.routines_reason_time_limit()
     case 'agent.skill_unavailable':
       return m.routines_reason_skill_unavailable()
+    case 'ai.model_not_found':
+      // Its message names the model, which the run does not keep.
+      return m.routines_reason_model_missing()
     case 'agent.interrupted':
     case null:
       return m.routines_reason_interrupted()
     default:
-      return errorText(code)
+      // Any other error is a whole sentence of its own, not a clause: see notDoneText.
+      return null
   }
+}
+
+/** "Did not run/finish: <reason>", or the error's own sentence after a plain lead-in. */
+function notDoneText(kind: 'run' | 'finish', code: string | null): string {
+  const reason = reasonText(code)
+  if (reason !== null) {
+    return kind === 'run' ? m.routines_not_run({ reason }) : m.routines_not_finished({ reason })
+  }
+  const error = errorText(code ?? '')
+  return kind === 'run'
+    ? m.routines_not_run_error({ error })
+    : m.routines_not_finished_error({ error })
 }
 
 function IconTip({ label, children }: { label: string; children: ReactNode }) {
@@ -721,12 +790,13 @@ function RunRow({
     .filter(Boolean)
     .join(' · ')
   const again = run.trigger?.length && AGAIN.has(run.status)
-  // Why it did not run or finish; what Sem answered otherwise.
+  // Why it did not run or finish; what Sem answered otherwise. A failed run says why even when
+  // Sem had answered part of it: what it said is in its conversation.
   const detail =
     run.status === 'skipped'
-      ? m.routines_not_run({ reason: reasonText(run.reason) })
-      : run.status === 'failed' && !run.summary
-        ? m.routines_not_finished({ reason: reasonText(run.reason) })
+      ? notDoneText('run', run.reason)
+      : run.status === 'failed'
+        ? notDoneText('finish', run.reason)
         : run.status === 'missed'
           ? status.label()
           : run.status === 'quiet'
@@ -735,7 +805,7 @@ function RunRow({
               ? (run.trigger ?? []).map(triggerItemText).join(m.routines_list_separator())
               : run.summary
   return (
-    <Item className={cn('relative', run.session_id && 'hover:bg-muted/50')}>
+    <Item className={run.session_id ? LIST_ROW : LIST_ROW_BASE}>
       <ItemMedia>
         {Icon ? (
           <IconTip label={status.label()}>
@@ -748,11 +818,7 @@ function RunRow({
       <ItemContent className="min-w-0">
         <ItemTitle className={cn('w-full', run.status === 'quiet' && 'text-muted-foreground')}>
           {run.session_id ? (
-            <button
-              type="button"
-              className="truncate rounded-sm text-left outline-none after:absolute after:inset-0 focus-visible:ring-3 focus-visible:ring-ring/30"
-              onClick={() => onOpen(run.session_id!)}
-            >
+            <button type="button" className={LIST_ROW_LINK} onClick={() => onOpen(run.session_id!)}>
               {title}
             </button>
           ) : (

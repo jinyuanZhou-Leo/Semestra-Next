@@ -28,8 +28,10 @@ To answer with a different model in one conversation, pick it at the bottom left
 box. By default Sem uses the model chosen for it in Settings → **AI → Models**. When a
 conversation nears the length the model can keep in mind, the message box shows how much is used.
 
-You can pin, rename, search and delete conversations. A message you haven't sent, including its
-attachments, stays with its conversation when you go to another page.
+You can pin, rename, search, archive and delete conversations. Archived conversations leave the
+list and are no longer pinned; **Archived** at the bottom of the list shows them, an archived conversation you have open shows
+an archive icon after its title, and **Unarchive** in a conversation's menu brings it back. A message you haven't sent, including its attachments, stays with its conversation
+when you go to another page.
 
 ### Refer to courses and files
 
@@ -123,7 +125,8 @@ conversations**.
 A routine has Sem run a prompt you wrote, either at set times (list today's plan every weekday
 morning, sum up the week every Sunday evening) or when something happens in your courses (explain
 a new grade, check what's left before a deadline). Open **Routines** above the conversation list on
-the Sem page, select **New**, and give it a name and the prompt, then choose when it runs:
+the Sem page, select **New**, and write the prompt (the name can be left empty, also when you edit
+it later: it then takes the start of the prompt), then choose when it runs:
 
 - **On a schedule**: how often it repeats (once, daily, weekly or monthly) and a time, in the
   Program's time zone.
@@ -150,7 +153,7 @@ routine can send you notifications; setting up or changing a routine always need
 
 **Presets** below the list are ready-made routines, such as a daily plan, a weekly review or date
 changes in announcements. Select one to open it filled in, change anything you like, and create
-it; it's then your own routine. A preset you've already added is marked **Added**.
+it; it's then your own routine. A preset you have added is no longer listed; it comes back if you delete that routine.
 
 You can also ask Sem to set one up, such as "every Friday afternoon, look at next week's
 deadlines and put them in order". Sem shows the name, prompt and time first, and creates it only
@@ -158,25 +161,27 @@ once you approve, along with the permissions it asks for. Changing an existing r
 same way. To simply be reminded at a
 time, a [task](/docs/tasks) with a due time is enough.
 
-Each run starts a new conversation named after the routine and the date, marked as a routine in
-the conversation list. Sem doesn't ask you questions during a run, and nothing waits for your
+Each run starts a new conversation named after the routine and the date. It's opened from the
+routine's run history, not listed with your own conversations, and **Routines** shows a dot while
+a run is unread. Sem doesn't ask you questions during a run, and nothing waits for your
 approval: changes happen or not according to the routine's permissions. A routine on a
 schedule sees the previous run's result, so you can ask it what changed since last time.
 
 A routine on an event runs a few minutes after the first event, with everything that happened in
 the meantime in one run. The run's conversation shows what it ran on, and selecting one opens it.
 When there's nothing worth telling you (an announcement that changes no dates, say), the run is
-marked **Nothing new** and doesn't notify you or appear in the conversation list. Only things that
+marked **Nothing new** and doesn't notify you or count as unread. Only things that
 happen while the routine is on count: what was already there when you turned it on, and files Sem
 or an import saved for you, don't start it. A run about new files waits until Semestra has read
 them, so Sem can see what's inside. **Due soon** also counts a to-do added or moved into that
 time after you turned the routine on.
 
-Each routine's page lists its runs,
-and **Run now** tries a routine on a schedule right away. A run on an event that was skipped,
-didn't finish or had nothing new can be run again on the same events.
+Each routine's page lists its runs; select one to open its conversation. **Run now** tries a routine on a schedule right away. A run on an event that was skipped,
+didn't finish or had nothing new can be run again on the same events. Runs are kept for 90 days. The
+conversations of older runs, and of all of a routine's runs when you delete it, are kept: they move
+to **Archived** with the day they ran after their title, and Sem can still find them.
 
-- Up to 10 routines can be on at once, across all your Programs.
+- Up to 10 routines can be on at once, across all your Programs. At the limit, new routines are created turned off and the switches of those that are off can't be turned on; turn one off first.
 - A routine on an event runs at most 10 times a day; further events that day are skipped.
 - A run is stopped after an hour and counted as not finished.
 - A run is skipped while the previous one is still going. After the server was down, only the
@@ -188,7 +193,7 @@ didn't finish or had nothing new can be run again on the same events.
 ### Notifying you
 
 When a run finishes, Sem decides whether its result is worth a notification: only when there's
-something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait in the conversation list.
+something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait, unread, in the routine's run history.
 To decide yourself, say in the prompt when to notify you and what to say, such as "notify me
 every time" or "only notify me about assignments I haven't handed in, with their due time"; Sem
 follows it. The presets include this; routines added before version 2.16 keep their old prompts, so Sem

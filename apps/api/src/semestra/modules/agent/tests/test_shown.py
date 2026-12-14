@@ -13,6 +13,7 @@ from semestra.modules.agent import mcp_elicit
 from semestra.modules.agent.shown import (
     _EMPTY,  # pyright: ignore[reportPrivateUsage]
     _OWN,  # pyright: ignore[reportPrivateUsage]
+    _REASONS,  # pyright: ignore[reportPrivateUsage]
     _WORDS,  # pyright: ignore[reportPrivateUsage]
     ShownValue,
     edit_schema,
@@ -181,6 +182,7 @@ def test_the_words_it_names_are_the_web_app_s() -> None:
     named = (
         _keys(_SAMPLES)
         | set(_EMPTY.values())
+        | set(_REASONS.values())
         | {key for own in _OWN.values() for key in own.values()}
         | {w[k] for w in repeats for k in ("key", "on") if w[k]}
         | {"assistant_value_cleared"}
