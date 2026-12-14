@@ -3,12 +3,14 @@
 from typing import Any
 
 from semestra.core.context import SyncCtx
-from semestra.modules.agent.routines import views
+from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
+from semestra.modules.agent.routines import archiving, editing, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineRef,
     RoutineUpdateInput,
+    named,
 )
 
 
@@ -47,23 +49,37 @@ def _trigger_change(
 
 
 def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
+    enabled = editing.created_on(ctx, inp)
     changes: list[Any] = [
         _trigger_change(ctx, inp.schedule, inp.event),
-        *_next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
+        *_next_change(ctx, inp.program_id, inp.schedule, enabled),
         {"field": "prompt", "after": inp.prompt},
         {"field": "permission", "after": inp.permission},
     ]
-    if not inp.enabled:
-        changes.append({"field": "enabled", "after": False})
-    return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
+    if not enabled:
+        # Off because the account is at its limit, not because it was asked: the card says so.
+        reason = {"reason": "routine_limit"} if inp.enabled is None else {}
+        changes.append({"field": "enabled", "after": False, **reason})
+    return {
+        "target": named(inp.title, inp.prompt, inp.references),
+        "changes": changes,
+        "link": _link(inp.program_id),
+    }
+
+
+def _new_title(row: AgentRoutine, inp: RoutineUpdateInput) -> str:
+    prompt = row.prompt if inp.prompt is None else inp.prompt
+    references = row.references if inp.references is None else inp.references
+    return named(inp.title, prompt, references)
 
 
 def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
     row = views.get_row(ctx, inp.id)
     old, old_event = views.schedule_of(row), views.event_of(row)
     changes: list[Any] = []
-    if inp.title is not None and inp.title != row.title:
-        changes.append({"field": "title", "before": row.title, "after": inp.title})
+    title = None if inp.title is None else _new_title(row, inp)
+    if title is not None and title != row.title:
+        changes.append({"field": "title", "before": row.title, "after": title})
     if (inp.schedule is not None and inp.schedule != old) or (
         inp.event is not None and inp.event != old_event
     ):
@@ -83,17 +99,21 @@ def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:
     if inp.schedule is not None or (inp.enabled and inp.event is None):
         changes += _next_change(ctx, row.program_id, inp.schedule or old, enabled)
     return {
-        "target": inp.title or row.title,
+        "target": title or row.title,
         "changes": changes,
         "link": _link(row.program_id, row.id),
     }
 
 
 def preview_delete(ctx: SyncCtx, inp: RoutineRef) -> dict[str, Any]:
-    """The routine as its page shows it: when it runs and what it may do."""
+    """The routine as its page shows it: when it runs and what it may do; and how many of its
+    runs' conversations move to Archived with it (`archiving`)."""
     row = views.get_row(ctx, inp.id)
     changes = [
         _trigger_change(ctx, views.schedule_of(row), views.event_of(row)),
         {"field": "permission", "after": row.permission},
     ]
+    archived = archiving.count(ctx, AgentRoutineRun.routine_id == row.id)
+    if archived:
+        changes.append({"field": "archived_conversations", "after": archived})
     return {"target": row.title, "changes": changes, "link": _link(row.program_id)}

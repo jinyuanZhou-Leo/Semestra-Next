@@ -31,7 +31,7 @@ import manifest from './manifest'
 import { panel } from './store'
 import { preloadMarkdown } from './components/Markdown'
 import { Remembered } from './components/Remembered'
-import { groupSessions } from './components/SessionList'
+import { groupSessions, SessionList } from './components/SessionList'
 import { ApprovalsSection } from './settings/ApprovalsSection'
 import { MemorySection } from './settings/MemorySection'
 import { usePageScope } from './scope'
@@ -1990,6 +1990,174 @@ test('on the page, attaching a file to a new conversation keeps the text being t
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/assistant/s1'))
   expect(await screen.findByText('notes.txt')).toBeInTheDocument()
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent(/^Look at this$/)
+})
+
+/** The full page, wide enough for its column of conversations. */
+function renderAssistantPage(sessionId: string | null = null) {
+  const root = createRootRoute({ component: Outlet })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/p/$programId/assistant/{-$sessionId}',
+    component: () => (
+      <AssistantPage
+        programId="p1"
+        sessionId={sessionId}
+        onNavigate={() => {}}
+        onRoutines={() => {}}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({
+      initialEntries: [sessionId ? `/p/p1/assistant/${sessionId}` : '/p/p1/assistant'],
+    }),
+  })
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <SidebarProvider>
+        <RouterProvider router={router} />
+      </SidebarProvider>
+    </QueryClientProvider>,
+  )
+}
+
+test('on the page, a routine run’s conversation belongs to the routines, not the conversations', async () => {
+  srv.detail.session = session({
+    title: 'Morning plan',
+    routine: { routine_id: 'r1', scheduled_for: NOW, day: '2026-01-15', unread: false },
+  })
+  // The list holds the user's own conversations only.
+  server.use(
+    http.get(`${API}/agent/sessions`, () =>
+      HttpResponse.json({ items: [session({ id: 's2', title: 'Lab questions' })] }),
+    ),
+  )
+  renderAssistantPage('s1')
+  expect(await screen.findByRole('button', { name: 'Lab questions' })).toBeInTheDocument()
+  expect(await screen.findByRole('heading', { name: 'Morning plan · Jan 15' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Routines' })).toHaveAttribute('aria-current', 'page')
+})
+
+test('a routine run’s conversation offers neither pin nor archive', async () => {
+  // It is opened from its routine, not from the list: pinning or archiving would show nowhere.
+  const user = userEvent.setup()
+  srv.detail.session = session({
+    title: 'Morning plan',
+    routine: { routine_id: 'r1', scheduled_for: NOW, day: '2026-01-15', unread: false },
+  })
+  server.use(http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })))
+  renderAssistantPage('s1')
+  await user.click(await screen.findByRole('button', { name: 'Actions for Morning plan · Jan 15' }))
+  expect(await screen.findByRole('menuitem', { name: 'Rename' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: 'Archive' })).toBeNull()
+})
+
+/** Conversations kept by the fake server, archived or not; PATCH moves them. */
+function archiveServer(items: AgentSessionOut[]) {
+  const sessions = new Map(items.map((s) => [s.id, s]))
+  const lists: URLSearchParams[] = []
+  const patches: { id: string; body: Record<string, unknown> }[] = []
+  server.use(
+    http.get(`${API}/agent/sessions`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      lists.push(params)
+      const archived = params.get('archived') === 'true'
+      return HttpResponse.json({
+        items: [...sessions.values()].filter((s) => !!s.archived_at === archived),
+      })
+    }),
+    http.patch(`${API}/agent/sessions/:id`, async ({ params, request }) => {
+      const id = String(params.id)
+      const body = (await request.json()) as Record<string, unknown>
+      patches.push({ id, body })
+      const updated = { ...sessions.get(id)!, archived_at: body.archived ? NOW : null }
+      sessions.set(id, updated)
+      return HttpResponse.json(updated)
+    }),
+  )
+  return { lists, patches }
+}
+
+/** The page's column of conversations, or of the archived ones. */
+async function conversations(name = 'History') {
+  return within(await screen.findByRole('navigation', { name }))
+}
+
+test('a conversation archived from its menu leaves the list and is found under Archived', async () => {
+  const user = userEvent.setup()
+  const fake = archiveServer([
+    session({ id: 's2', title: 'Lab questions' }),
+    session({ id: 's3', title: 'Essay outline' }),
+  ])
+  renderAssistantPage()
+  const list = await conversations()
+  await user.click(await list.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+  await waitFor(() => expect(list.queryByRole('button', { name: 'Lab questions' })).toBeNull())
+  expect(fake.patches).toEqual([{ id: 's2', body: { archived: true } }])
+  expect(list.getByRole('button', { name: 'Essay outline' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Archived' }))
+  const archived = await conversations('Archived')
+  expect(await archived.findByRole('button', { name: 'Lab questions' })).toBeInTheDocument()
+  expect(archived.queryByRole('button', { name: 'Essay outline' })).toBeNull()
+  expect(fake.lists.some((params) => params.get('archived') === 'true')).toBe(true)
+
+  // Archiving unpins and an archived conversation cannot be pinned: no pin here.
+  await user.click(archived.getByRole('button', { name: 'Actions for Lab questions' }))
+  const unarchive = await screen.findByRole('menuitem', { name: 'Unarchive' })
+  expect(screen.queryByRole('menuitem', { name: 'Pin' })).toBeNull()
+  await user.click(unarchive)
+  expect(await archived.findByText('No archived conversations')).toBeInTheDocument()
+  expect(fake.patches.at(-1)).toEqual({ id: 's2', body: { archived: false } })
+
+  await user.click(screen.getByRole('button', { name: 'Back to conversations' }))
+  expect(
+    await (await conversations()).findByRole('button', { name: 'Lab questions' }),
+  ).toBeInTheDocument()
+})
+
+test('the menu button of a conversation in the history list is not left hidden without hover', async () => {
+  // It is revealed by hovering the row; on a phone there is no hover, and Unarchive is only in
+  // it. jsdom applies no media queries, so what can be checked is that the rule is on the button.
+  archiveServer([session({ id: 's2', title: 'Lab questions' })])
+  renderWithRouter(<SessionList activeId={null} onSelect={() => {}} />)
+  expect(await screen.findByRole('button', { name: 'Actions for Lab questions' })).toHaveClass(
+    '[@media(hover:none)]:opacity-100',
+  )
+})
+
+test('the menu button of a conversation in the page column is not left hidden without hover', async () => {
+  // A touch tablet is wider than a phone and has no hover either; jsdom applies no media queries,
+  // so what can be checked is the rule on the button (stacked with md, which hides it otherwise).
+  archiveServer([session({ id: 's2', title: 'Lab questions' })])
+  renderAssistantPage()
+  const list = await conversations()
+  expect(await list.findByRole('button', { name: 'Actions for Lab questions' })).toHaveClass(
+    '[@media(hover:none)]:md:opacity-100',
+  )
+})
+
+test('the open conversation says it is archived until it is unarchived', async () => {
+  const user = userEvent.setup()
+  srv.detail.session = session({ title: 'Lab questions' })
+  archiveServer([session({ title: 'Lab questions' })])
+  renderAssistantPage('s1')
+  const heading = await screen.findByRole('heading', { name: 'Lab questions' })
+  expect(within(heading).queryByText('Archived')).toBeNull()
+
+  const list = await conversations()
+  await user.click(await list.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+  expect(await within(heading).findByText('Archived')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Archived' }))
+  const archived = await conversations('Archived')
+  await user.click(await archived.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Unarchive' }))
+  await waitFor(() => expect(within(heading).queryByText('Archived')).toBeNull())
 })
 
 test('files dropped in quick succession into a new conversation create it once', async () => {

@@ -9,10 +9,14 @@ from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.modules.academics.service import register_program_usage
-from semestra.modules.agent.models import AgentRoutine
-from semestra.modules.agent.routines import states, views
+from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun
+from semestra.modules.agent.routines import archiving, states, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
-from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineUpdateInput
+from semestra.modules.agent.routines.schemas import (
+    RoutineCreateInput,
+    RoutineUpdateInput,
+    named,
+)
 
 # At most this many routines are on across the account (owner 2026-11-30: what bounds the worst
 # cost).
@@ -30,6 +34,30 @@ def program_usage(ctx: SyncCtx, program_id: str) -> dict[str, int]:
 
 
 register_program_usage("agent", ("routines",), program_usage)
+
+
+def enabled_counts(ctx: SyncCtx, program_id: str | None = None) -> tuple[int, int]:
+    """How many routines are on across the account (what `MAX_ENABLED` bounds), and how many of
+    them are outside `program_id` (0 without one)."""
+    programs = (
+        ctx.db.execute(
+            select(AgentRoutine.program_id).where(
+                AgentRoutine.user_id == ctx.user_id, AgentRoutine.enabled.is_(True)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    elsewhere = sum(1 for p in programs if p != program_id) if program_id else 0
+    return len(programs), elsewhere
+
+
+def created_on(ctx: SyncCtx, inp: RoutineCreateInput) -> bool:
+    """Whether a new routine is made on: as asked, or without `enabled`, on while there is room
+    among the routines on and off once the account is at `MAX_ENABLED`."""
+    if inp.enabled is not None:
+        return inp.enabled
+    return enabled_counts(ctx)[0] < MAX_ENABLED
 
 
 def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) -> None:
@@ -50,7 +78,9 @@ def check_limit(ctx: SyncCtx, program_id: str, *, besides: str | None = None) ->
     )
     if len(rows) >= MAX_ENABLED:
         elsewhere = sum(1 for p in rows if p != program_id)
-        raise AppError("agent.routine_limit", 409, limit=MAX_ENABLED, elsewhere=elsewhere)
+        # Another code when all of them are in this Program: no "0 in other Programs".
+        code = "agent.routine_limit" if elsewhere else "agent.routine_limit_here"
+        raise AppError(code, 409, limit=MAX_ENABLED, elsewhere=elsewhere)
 
 
 def plan(ctx: SyncCtx, row: AgentRoutine, *, was_on: bool = False) -> None:
@@ -94,7 +124,7 @@ def check_create(ctx: SyncCtx, inp: RoutineCreateInput) -> None:
         check_limit(ctx, inp.program_id)
     if inp.event is not None:
         _check_event(ctx, inp.program_id, inp.event)
-    if inp.enabled and inp.schedule is not None:
+    if created_on(ctx, inp) and inp.schedule is not None:
         _check_once(
             inp.schedule, next_run(inp.schedule, views.zone_of(ctx, inp.program_id), ctx.now)
         )
@@ -117,14 +147,14 @@ def create(ctx: SyncCtx, inp: RoutineCreateInput) -> AgentRoutine:
     row = AgentRoutine(
         user_id=ctx.user_id,
         program_id=inp.program_id,
-        title=inp.title,
+        title=named(inp.title, inp.prompt, inp.references),
         prompt=inp.prompt,
         references=[r.model_dump() for r in inp.references],
         schedule=inp.schedule.model_dump(mode="json") if inp.schedule is not None else None,
         event=inp.event.model_dump(mode="json") if inp.event is not None else None,
         preset=inp.preset,
         permission=inp.permission,
-        enabled=inp.enabled,
+        enabled=created_on(ctx, inp),
         created_at=ctx.now,
         updated_at=ctx.now,
     )
@@ -139,8 +169,6 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
     check_update(ctx, inp)
     row = views.get_row(ctx, inp.id)
     was_on = row.enabled
-    if inp.title is not None:
-        row.title = inp.title
     if inp.prompt is not None:
         row.prompt = inp.prompt
         # References belong to the text they were picked in: a new text without new ones keeps
@@ -153,6 +181,8 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
             ]
     if inp.references is not None:
         row.references = [r.model_dump() for r in inp.references]
+    if inp.title is not None:
+        row.title = named(inp.title, row.prompt, row.references)
     if inp.schedule is not None:
         row.schedule, row.event = inp.schedule.model_dump(mode="json"), None
     if inp.event is not None:
@@ -173,7 +203,10 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
 
 
 def delete_routine(ctx: SyncCtx, routine_id: str) -> None:
+    """Its runs go with it; their conversations are kept but move to Archived, so a routine that
+    ran every day does not flood the conversation list (the confirmation says how many)."""
     row = views.get_row(ctx, routine_id)
+    archiving.archive(ctx, AgentRoutineRun.routine_id == row.id)
     ctx.db.delete(row)
     ctx.db.flush()
     events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})

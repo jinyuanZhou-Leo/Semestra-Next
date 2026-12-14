@@ -2,12 +2,16 @@
 
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, case, func, select, update
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
-from semestra.modules.agent.models import AgentMessage, AgentRoutine, AgentRoutineRun
-from semestra.modules.agent.routines import presets, states
+from semestra.modules.agent.models import (
+    AgentMessage,
+    AgentRoutine,
+    AgentRoutineRun,
+)
+from semestra.modules.agent.routines import archiving, presets, states
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule
 from semestra.modules.agent.routines.schemas import RoutineOut, RoutineRunOut, TriggerItem
 from semestra.modules.agent.schemas import MessageReference
@@ -81,18 +85,26 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
     locale = (ctx.user.locale if ctx.user else None) or ctx.locale
     ids = [r.id for r in rows]
     unread: dict[str, int] = {}
+    conversations: dict[str, int] = {}
     last: dict[str, AgentRoutineRun] = {}
     if ids:
-        unread = {
-            routine_id: count
-            for routine_id, count in (
-                ctx.db.execute(
-                    select(AgentRoutineRun.routine_id, func.count())
-                    .where(AgentRoutineRun.routine_id.in_(ids), states.unread())
-                    .group_by(AgentRoutineRun.routine_id)
-                )
-            ).all()
-        }
+        for routine_id, unread_count in ctx.db.execute(
+            select(
+                AgentRoutineRun.routine_id,
+                func.count(case((states.unread(), AgentRoutineRun.id))),
+            )
+            .where(AgentRoutineRun.routine_id.in_(ids))
+            .group_by(AgentRoutineRun.routine_id)
+        ).all():
+            unread[routine_id] = unread_count
+        # What deleting it moves to Archived, as its confirmation says (`archiving`).
+        moving = archiving.moving(AgentRoutineRun.routine_id.in_(ids)).subquery()
+        for routine_id, listed in ctx.db.execute(
+            select(moving.c.routine_id, func.count(func.distinct(moving.c.id))).group_by(
+                moving.c.routine_id
+            )
+        ).all():
+            conversations[routine_id] = listed
         newest = (
             select(AgentRoutineRun.routine_id, func.max(AgentRoutineRun.created_at).label("at"))
             .where(AgentRoutineRun.routine_id.in_(ids))
@@ -126,6 +138,7 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
             next_run_at=r.next_run_at,
             last_run=by_routine.get(r.id),
             unread=unread.get(r.id, 0),
+            conversations=conversations.get(r.id, 0),
             created_at=r.created_at,
             updated_at=r.updated_at,
         )

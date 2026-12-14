@@ -4,7 +4,6 @@
 from sqlalchemy import select
 
 from semestra.core.context import SyncCtx
-from semestra.core.errors import AppError
 from semestra.core.events import Event, events
 from semestra.modules.agent.models import AgentPresetOff, AgentPresetOffer
 from semestra.modules.agent.routines import editing
@@ -52,12 +51,8 @@ def on_program_bound(ctx: SyncCtx, event: Event) -> None:
             AgentPresetOff.user_id == ctx.user_id, AgentPresetOff.preset == ANNOUNCEMENT_PRESET
         )
     )
-    enabled = turned_off is None and ai.available(ctx, "chat")
-    if enabled:
-        try:
-            editing.check_limit(ctx, program_id)
-        except AppError:
-            enabled = False
+    # A free place is `editing.create`'s to decide (`None`).
+    enabled = None if turned_off is None and ai.available(ctx, "chat") else False
     editing.create(
         ctx,
         RoutineCreateInput(

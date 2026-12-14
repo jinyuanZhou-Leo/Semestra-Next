@@ -4,9 +4,10 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
-import { API, renderWithRouter, server } from '@/test-utils'
+import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Toaster } from '@/ui/sonner'
+import { loadRoutine } from './queries'
 import { RoutinesPage } from './RoutinesPage'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -36,6 +37,7 @@ function routine(overrides: Partial<RoutineOut> = {}): RoutineOut {
     next_run_at: '2026-12-01T13:00:00Z',
     last_run: null,
     unread: 0,
+    conversations: 0,
     created_at: NOW,
     updated_at: NOW,
     ...overrides,
@@ -98,7 +100,7 @@ const SKILLS = [
   },
 ]
 
-function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
+function serve(items: RoutineOut[], runs: RoutineRunOut[] = [], elsewhereOn = 0) {
   const calls: { method: string; path: string; body: unknown }[] = []
   const record = async (request: Request) => {
     const url = new URL(request.url)
@@ -110,7 +112,14 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
     http.get(`${API}/agent/sessions`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/agent/skills`, () => HttpResponse.json({ items: SKILLS })),
     http.get(`${API}/programs/p1/file-names`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/agent/routines`, () => HttpResponse.json({ items })),
+    http.get(`${API}/agent/routines`, () =>
+      HttpResponse.json({
+        items,
+        enabled_count: items.filter((r) => r.enabled).length + elsewhereOn,
+        enabled_limit: 10,
+        enabled_elsewhere: elsewhereOn,
+      }),
+    ),
     http.get(`${API}/agent/routine-presets`, () => HttpResponse.json({ items: PRESETS })),
     http.get(`${API}/agent/routines/:id`, ({ params }) => {
       const found = items.find((r) => r.id === params.id)
@@ -130,6 +139,10 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = []) {
       const body = await record(request)
       const found = items.find((r) => r.id === params.id)!
       return HttpResponse.json({ ...found, ...body })
+    }),
+    http.delete(`${API}/agent/routines/:id`, async ({ request }) => {
+      await record(request)
+      return HttpResponse.json({ deleted: true })
     }),
     http.post(`${API}/agent/routines/:id\\:run`, async ({ request }) => {
       await record(request)
@@ -185,7 +198,9 @@ test('the list shows when each routine runs and turns one off', async () => {
   expect(await screen.findByText('Morning plan')).toBeInTheDocument()
   // Only a routine that may delete is marked in the list.
   expect(screen.getAllByLabelText('Full access')).toHaveLength(1)
-  expect(screen.getByText(/^Every weekday at 8:00 AM · Next Dec 1 8:00 AM$/)).toBeInTheDocument()
+  expect(
+    screen.getByText(/^Every weekday at 8:00 AM · Next Tue, Dec 1 8:00 AM$/),
+  ).toBeInTheDocument()
   await userEvent.click(screen.getByRole('switch', { name: 'Enable Morning plan' }))
   await waitFor(() =>
     expect(calls).toContainEqual({
@@ -194,6 +209,64 @@ test('the list shows when each routine runs and turns one off', async () => {
       body: { enabled: false },
     }),
   )
+})
+
+test("the list says how many are on, as all Programs' when some are in other ones", async () => {
+  serve([routine()], [], 6)
+  show()
+  expect(await screen.findByText('7/10 on across all Programs')).toBeInTheDocument()
+})
+
+test('the list says how many are on in short when all of them are in this Program', async () => {
+  serve([routine(), routine({ id: 'r2', title: 'Other' })])
+  show()
+  expect(await screen.findByText('2/10 on')).toBeInTheDocument()
+})
+
+test('at the limit a new routine is made turned off, and one that is off cannot be turned on', async () => {
+  const calls = serve([routine({ id: 'r3', title: 'Old', enabled: false })], [], 10)
+  show()
+  expect(await screen.findByRole('switch', { name: 'Enable Old' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  expect(
+    within(dialog).getByText(/10 of 10 are on, so this one is created turned off/),
+  ).toBeVisible()
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Weekly')
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Review')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  // Whether it is made on is the server's to decide (off at the limit), as for Sem.
+  await waitFor(() =>
+    expect(calls).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: '/agent/routines',
+        body: expect.objectContaining({ title: 'Weekly' }),
+      }),
+    ),
+  )
+  const sent = calls.find((c) => c.method === 'POST' && c.path === '/agent/routines')
+  expect(sent?.body).not.toHaveProperty('enabled')
+})
+
+test('deleting a routine says its run conversations move to Archived', async () => {
+  const calls = serve([routine({ conversations: 3 }), routine({ id: 'r3', title: 'Clean up' })])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'Actions for Morning plan' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  const dialog = await screen.findByRole('alertdialog')
+  expect(dialog).toHaveTextContent('Its 3 run conversations will move to Archived.')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+  await waitFor(() =>
+    expect(calls).toContainEqual({ method: 'DELETE', path: '/agent/routines/r1', body: null }),
+  )
+  // A routine that has not run has nothing to say about it.
+  await userEvent.click(screen.getByRole('button', { name: 'Actions for Clean up' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  expect(await screen.findByRole('alertdialog')).not.toHaveTextContent(/archived/i)
 })
 
 test('turning on a once routine whose time has passed says so and offers to edit it', async () => {
@@ -286,6 +359,20 @@ test('full access is taken only once confirmed, and a new routine is created wit
   )
 })
 
+test('a new routine can be created without a name, and the server names it', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Tidy my to-dos')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+  const body = calls.find((c) => c.method === 'POST')?.body as Record<string, unknown>
+  expect(body.prompt).toBe('Tidy my to-dos')
+  expect(body).not.toHaveProperty('title')
+  expect(within(dialog).queryByText('Required')).not.toBeInTheDocument()
+})
+
 test('a routine shows its runs, a skipped run says why, and Run now opens the new run', async () => {
   const calls = serve(
     [routine()],
@@ -298,6 +385,15 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
         summary: '',
       }),
       run({ unread: true, skipped: ['tasks.item.delete'] }),
+      // Stopped at the time limit after Sem had answered part of it.
+      run({
+        id: 'u4',
+        scheduled_for: '2026-11-27T13:00:00Z',
+        status: 'failed',
+        reason: 'agent.routine_time_limit',
+        session_id: 's4',
+        summary: 'Half of a plan',
+      }),
     ],
   )
   const navigate = show('r1')
@@ -309,8 +405,13 @@ test('a routine shows its runs, a skipped run says why, and Run now opens the ne
   expect(screen.getByText('Did not run: the previous run had not finished')).toBeInTheDocument()
   // What the routine's permission did not allow is listed with the run.
   expect(screen.getByText('Not allowed: Delete a task')).toBeInTheDocument()
+  // A failed run says why, whatever Sem had answered; the answer is in its conversation.
+  expect(screen.getByText('Did not finish: it ran for the one-hour maximum')).toBeInTheDocument()
+  expect(screen.queryByText('Half of a plan')).not.toBeInTheDocument()
+  // Each run is told by its day of the week too.
+  expect(screen.getByRole('button', { name: 'Fri, Nov 27 8:00 AM' })).toBeInTheDocument()
 
-  await userEvent.click(screen.getByRole('button', { name: 'Nov 30 8:00 AM' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Mon, Nov 30 8:00 AM' }))
   expect(navigate.session).toHaveBeenCalledWith('s1')
 
   // Run now opens the run's conversation once it has one.
@@ -350,13 +451,11 @@ test('a routine on an event is created for the courses chosen', async () => {
   )
 })
 
-test('a preset opens the new routine filled in, and one already added says so', async () => {
+test('a preset opens the new routine filled in, and one already added is not offered again', async () => {
   const calls = serve([routine({ preset: 'daily_plan' })])
   show()
-  const added = await screen.findByRole('button', { name: /Daily plan/ })
-  expect(added).toBeDisabled()
-  expect(added).toHaveTextContent('Added')
-  const card = screen.getByRole('button', { name: /Date changes in announcements/ })
+  const card = await screen.findByRole('button', { name: /Date changes in announcements/ })
+  expect(screen.queryByRole('button', { name: /Daily plan/ })).not.toBeInTheDocument()
   expect(card).toHaveTextContent('Lines up changed dates for you to review.')
   expect(card).toHaveTextContent('New announcement')
   await userEvent.click(card)
@@ -379,6 +478,67 @@ test('a preset opens the new routine filled in, and one already added says so', 
   )
 })
 
+test('with every preset added there is no presets section', async () => {
+  serve([
+    routine({ preset: 'daily_plan' }),
+    routine({ id: 'r3', title: 'Dates', preset: 'announcement_changes' }),
+  ])
+  show()
+  await screen.findByText('Dates')
+  expect(screen.queryByText('Presets')).not.toBeInTheDocument()
+})
+
+test('a routine on an event has no Run now: it runs when the event happens', async () => {
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  serve([routine({ schedule: null, event, next_run_at: null })])
+  show('r1')
+  expect(await screen.findByText(/New announcement in any course/)).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
+})
+
+test('on a routine at the limit the enable switch is off from the first render', async () => {
+  serve([routine({ id: 'r3', title: 'Old', enabled: false })], [], 10)
+  const queryClient = newQueryClient()
+  // What the route's loader reads before the page shows.
+  await loadRoutine(queryClient, 'p1', 'r3')
+  renderWithRouter(
+    <SidebarProvider>
+      <RoutinesPage
+        programId="p1"
+        routineId="r3"
+        navigate={{
+          session: vi.fn<(id: string | null) => void>(),
+          routine: vi.fn<(id: string | null) => void>(),
+        }}
+      />
+    </SidebarProvider>,
+    queryClient,
+    { path: '/p/$programId/assistant/routines', at: '/p/p1/assistant/routines' },
+  )
+  // The first time the switch is there, it already says it cannot be turned on.
+  expect(await screen.findByRole('switch', { name: 'Enable Old' })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+})
+
+test('a saved routine can be given an empty name, and the server names it from the prompt', async () => {
+  const calls = serve([routine()])
+  show('r1')
+  // A toast of an earlier test can have an Edit of its own: this one is in the routine's header.
+  const header = (await screen.findByRole('heading', { level: 2, name: 'Morning plan' }))
+    .parentElement!
+  await userEvent.click(within(header.parentElement!).getByRole('button', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit routine' })
+  const name = within(dialog).getByRole('textbox', { name: 'Name' })
+  expect(name).toHaveAttribute('placeholder', 'Leave empty to use the start of the prompt')
+  await userEvent.clear(name)
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true))
+  expect(calls.find((c) => c.method === 'PATCH')?.body).toMatchObject({ title: '' })
+  expect(within(dialog).queryByText('Required')).not.toBeInTheDocument()
+})
+
 test('a run on events says what it ran on, and one with nothing new can run again', async () => {
   const item = (title: string) => ({
     event: 'announcement',
@@ -396,14 +556,43 @@ test('a run on events says what it ran on, and one with nothing new can run agai
   )
   const navigate = show('r1')
   expect(await screen.findByText('New announcement in any course')).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Run now' })).not.toBeInTheDocument()
   expect(
-    screen.getByRole('button', { name: 'Nov 30 8:00 AM · New announcement · 2' }),
+    screen.getByRole('button', { name: 'Mon, Nov 30 8:00 AM · New announcement · 2' }),
   ).toBeInTheDocument()
   expect(screen.getByText('Nothing new · APS105H1: Lab moved · APS105H1: Quiz')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Run again' }))
   await waitFor(() => expect(navigate.session).toHaveBeenLastCalledWith('s8'))
   expect(calls).toContainEqual({ method: 'POST', path: '/agent/routine-runs/u3:again', body: null })
+})
+
+test('with no model connected, a run on events says why it cannot run again', async () => {
+  const item = {
+    event: 'announcement',
+    course_id: 'c1',
+    course: 'APS105H1',
+    ref: 'announcement:Quiz',
+    title: 'Quiz',
+    url: '/p/p1/c/c1',
+    at: NOW,
+  }
+  const event = { kind: 'announcement' as const, course_ids: null, inbox: false, lead: null }
+  serve(
+    [routine({ schedule: null, event, next_run_at: null })],
+    [run({ id: 'u3', status: 'quiet', summary: '', trigger: [item] })],
+  )
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [{ purpose: 'chat', available: false, reason: 'no_provider' }],
+        usage_limit: { monthly_limit_usd: null, spent_usd: 0, reached: false, resets_on: null },
+      }),
+    ),
+  )
+  show('r1')
+  expect(await screen.findByText(/Run again is unavailable/)).toHaveTextContent(
+    'Available once a model provider is connected',
+  )
+  expect(screen.getByRole('button', { name: 'Run again' })).toBeDisabled()
 })
 
 test('the prompt takes skills with / and courses with @, and the routine keeps them', async () => {
@@ -434,6 +623,17 @@ test('the prompt takes skills with / and courses with @, and the routine keeps t
   )
 })
 
+test('a failed run with any other error shows the error as its own sentence', async () => {
+  serve(
+    [routine()],
+    [run({ status: 'failed', reason: 'ai.provider_unreachable', session_id: null, summary: '' })],
+  )
+  show('r1')
+  expect(
+    await screen.findByText("Did not finish. Couldn't connect to the AI provider."),
+  ).toBeInTheDocument()
+})
+
 test('a skill no longer available fails the run, and the routine is not saved with it', async () => {
   const gone = { kind: 'skill' as const, id: 'gone', label: 'Gone' }
   const calls = serve(
@@ -446,12 +646,44 @@ test('a skill no longer available fails the run, and the routine is not saved wi
       'Did not finish: a skill in its prompt is no longer available; edit the routine to remove it',
     ),
   ).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Actions for Morning plan' }))
-  await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  // The conversations' list has an Edit of its own: this one is in the routine's header.
+  const header = screen.getByRole('heading', { level: 2, name: 'Morning plan' }).parentElement!
+  await userEvent.click(within(header.parentElement!).getByRole('button', { name: 'Edit' }))
   const dialog = await screen.findByRole('dialog', { name: 'Edit routine' })
   expect(
     await within(dialog).findByText('/Gone is no longer available. Remove it from the prompt.'),
   ).toBeInTheDocument()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   expect(calls.filter((c) => c.method === 'PATCH')).toEqual([])
+})
+
+test('a server error on a routine is not reported as the routine being gone, and can be retried', async () => {
+  serve([routine()])
+  let failing = true
+  server.use(
+    http.get(`${API}/agent/routines/r1`, () =>
+      failing
+        ? HttpResponse.json(
+            { error: { code: 'unknown', params: {}, request_id: 'r' } },
+            { status: 500 },
+          )
+        : HttpResponse.json(routine()),
+    ),
+  )
+  show('r1')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
+  expect(screen.queryByText('This routine no longer exists')).not.toBeInTheDocument()
+  failing = false
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByRole('heading', { name: 'Morning plan' })).toBeInTheDocument()
+})
+
+test('rows of the routine and run lists are tinted edge to edge inside a clipping frame', async () => {
+  serve([routine()], [run()])
+  show('r1')
+  const runRow = (await screen.findByRole('button', { name: 'Mon, Nov 30 8:00 AM' })).closest(
+    '[data-slot=item]',
+  )
+  expect(runRow).toHaveClass('rounded-none', 'hover:bg-muted/50')
+  expect(runRow?.closest('[data-slot=item-group]')).toHaveClass('overflow-hidden')
 })

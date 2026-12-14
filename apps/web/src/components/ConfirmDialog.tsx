@@ -17,7 +17,8 @@ type Props = {
   /** Called when opening or closing has finished: clear what it was about here (`useDialogTarget`). */
   onOpenChangeComplete?: (open: boolean) => void
   title: string
-  description: ReactNode
+  /** Left out when the title says it all. */
+  description?: ReactNode
   confirmLabel: string
   pending?: boolean
   /** Keeps the confirm button off, e.g. until what will be deleted is known. */
@@ -52,7 +53,7 @@ export function ConfirmDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>{description}</AlertDialogDescription>
+          {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}
         </AlertDialogHeader>
         {extra}
         <AlertDialogFooter>

@@ -1,23 +1,12 @@
-import {
-  agentSessionListOptions,
-  agentRoutineGetOptions,
-  agentRoutineRunListOptions,
-} from '@semestra/api-client/react-query'
 import { createFileRoute } from '@tanstack/react-router'
+import { loadRoutine } from '@/modules/assistant/routines/queries'
 import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
 
 /** One routine (M12 自动任务): its prompt and runs. */
 export const Route = createFileRoute('/_authed/p/$programId/assistant/routines/$routineId')({
-  loader: ({ context, params }) => {
-    const { queryClient } = context
-    void queryClient.prefetchQuery(agentSessionListOptions({ query: { limit: 100 } }))
-    void queryClient.prefetchQuery(agentRoutineRunListOptions({ path: { id: params.routineId } }))
-    // A deleted routine shows its own empty state instead of the route's error.
-    return queryClient
-      .ensureQueryData(agentRoutineGetOptions({ path: { id: params.routineId } }))
-      .catch(() => undefined)
-  },
+  loader: ({ context, params }) =>
+    loadRoutine(context.queryClient, params.programId, params.routineId),
   component: Routine,
 })
 

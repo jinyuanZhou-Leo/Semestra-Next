@@ -15,9 +15,19 @@ from semestra.core.config import Settings
 from semestra.modules.agent import skills
 from semestra.modules.agent.tests.conftest import Agent, FakeModel, say
 from semestra.modules.files.tests.conftest import make_png
-from semestra.testing import MakeUser
+from semestra.testing import MakeUser, collect_events
 
 MESSAGES = Path(__file__).resolve().parents[6] / "web" / "messages"
+
+
+async def test_changing_a_conversation_tells_the_other_tabs(agent: Agent):
+    session = await agent.session()
+    user = (await agent.call("GET", "/account/me"))["id"]
+    for change in ({"archived": True}, {"title": "Grades"}, {"pinned": True}):
+        with collect_events(agent.app, user) as pushed:
+            await agent.call("PATCH", f"/agent/sessions/{session['id']}", json=change)
+        told = [e["data"] for e in pushed if e["type"] == "agent.session.updated"]
+        assert told == [{"session_id": session["id"]}], change
 
 
 async def test_session_crud(agent: Agent):
@@ -40,6 +50,18 @@ async def test_session_crud(agent: Agent):
 
     await agent.call("DELETE", f"/agent/sessions/{a['id']}")
     await agent.call("GET", f"/agent/sessions/{a['id']}", 404)
+
+
+async def test_an_archived_conversation_is_not_pinned(agent: Agent):
+    # Archived is out of the way: archiving unpins, and an archived one cannot be pinned, so the
+    # archived list has no pinned group and unarchiving brings it back by when it was used.
+    session = await agent.session()
+    path = f"/agent/sessions/{session['id']}"
+    await agent.call("PATCH", path, json={"pinned": True})
+    archived = await agent.call("PATCH", path, json={"archived": True})
+    assert (archived["pinned"], archived["archived_at"] is not None) == (False, True)
+    assert (await agent.call("PATCH", path, json={"pinned": True}))["pinned"] is False
+    assert (await agent.call("PATCH", path, json={"archived": False}))["pinned"] is False
 
 
 async def test_sessions_are_private(
