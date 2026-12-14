@@ -251,13 +251,13 @@ test('at the limit a new routine is made turned off, and one that is off cannot 
   expect(sent?.body).not.toHaveProperty('enabled')
 })
 
-test('deleting a routine says its run conversations are archived', async () => {
+test('deleting a routine says its run conversations move to Archived', async () => {
   const calls = serve([routine({ conversations: 3 }), routine({ id: 'r3', title: 'Clean up' })])
   show()
   await userEvent.click(await screen.findByRole('button', { name: 'Actions for Morning plan' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
   const dialog = await screen.findByRole('alertdialog')
-  expect(dialog).toHaveTextContent('Its 3 run conversations will be archived.')
+  expect(dialog).toHaveTextContent('Its 3 run conversations will move to Archived.')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
   await waitFor(() =>
     expect(calls).toContainEqual({ method: 'DELETE', path: '/agent/routines/r1', body: null }),
@@ -265,7 +265,7 @@ test('deleting a routine says its run conversations are archived', async () => {
   // A routine that has not run has nothing to say about it.
   await userEvent.click(screen.getByRole('button', { name: 'Actions for Clean up' }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }))
-  expect(await screen.findByRole('alertdialog')).not.toHaveTextContent('archived')
+  expect(await screen.findByRole('alertdialog')).not.toHaveTextContent(/archived/i)
 })
 
 test('turning on a once routine whose time has passed says so and offers to edit it', async () => {
