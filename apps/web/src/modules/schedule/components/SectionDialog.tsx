@@ -234,7 +234,7 @@ function TimesTable({
               </TableRow>
             ))}
             <TableRow className="hover:bg-transparent">
-              <TableCell colSpan={table.getAllLeafColumns().length} className="p-1">
+              <TableCell colSpan={table.getAllLeafColumns().length} className="p-0">
                 <ActionRow icon={Plus} onClick={onAdd}>
                   {m.schedule_section_add_time()}
                 </ActionRow>
