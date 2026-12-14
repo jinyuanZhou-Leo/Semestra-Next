@@ -627,6 +627,15 @@ test('an empty list says so, and the header button opens a new task in its place
   expect(screen.queryByText('No tasks here')).toBeNull()
 })
 
+test('a list with only finished tasks says it is empty, under the row that counts them', async () => {
+  items = [task({ id: 'd1', title: 'Done one', completed_at: stamp })]
+  renderTasksPage()
+  expect(await screen.findByRole('button', { name: /1 completed/ })).toBeTruthy()
+  const empty = await screen.findByText('No tasks here')
+  // Shown after the finished row, so that row stays where it was.
+  expect(empty.closest('[data-slot="empty"]')).toHaveClass('order-last')
+})
+
 test('the Today card shows what is due and its add button adds a task due today', async () => {
   items = [task({ id: 't1', title: 'Pay fees', due_date: '2026-01-12' })]
   const props = {

@@ -454,12 +454,9 @@ export default function TasksPage({ scope }: PageProps) {
         <AsyncBoundary query={tasks}>
           {() => (
             <>
-              {!completedView &&
-              open.length === 0 &&
-              doneTotal === 0 &&
-              newKey === null &&
-              !showPasted ? (
-                <Empty>
+              {!completedView && open.length === 0 && newKey === null && !showPasted ? (
+                // Below the finished tasks' row when there are some, so that row stays put.
+                <Empty className={doneTotal > 0 ? 'order-last' : undefined}>
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <ListChecks aria-hidden />
