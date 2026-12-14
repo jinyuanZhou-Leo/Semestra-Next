@@ -765,7 +765,7 @@ export const AgentSessionUpdateInputBodySchema = {
                 }
             ],
             title: 'Pinned',
-            description: 'Pin to the top of the list.'
+            description: 'Pin to the top of the list. An archived conversation is not pinned.'
         },
         archived: {
             anyOf: [
@@ -777,7 +777,7 @@ export const AgentSessionUpdateInputBodySchema = {
                 }
             ],
             title: 'Archived',
-            description: 'Archive or restore.'
+            description: 'Archive (which unpins) or restore.'
         },
         model: {
             anyOf: [
@@ -21624,7 +21624,7 @@ export const RoutineOutSchema = {
         conversations: {
             type: 'integer',
             title: 'Conversations',
-            description: 'Its runs\' conversations not archived: archived when it is deleted'
+            description: 'Its runs\' conversations not archived yet: what deleting it moves to Archived'
         },
         created_at: {
             type: 'string',

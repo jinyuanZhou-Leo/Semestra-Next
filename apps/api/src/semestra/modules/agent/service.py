@@ -272,6 +272,9 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
         row.pinned = inp.pinned
     if "archived" in fields and inp.archived is not None:
         row.archived_at = ctx.now if inp.archived else None
+    if row.archived_at is not None:
+        # Archived is out of the way: never pinned, so the archived list has no pinned group.
+        row.pinned = False
     if "model" in fields:
         row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()

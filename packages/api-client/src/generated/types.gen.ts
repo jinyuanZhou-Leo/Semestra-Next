@@ -453,13 +453,13 @@ export type AgentSessionUpdateInputBody = {
     /**
      * Pinned
      *
-     * Pin to the top of the list.
+     * Pin to the top of the list. An archived conversation is not pinned.
      */
     pinned?: boolean | null;
     /**
      * Archived
      *
-     * Archive or restore.
+     * Archive (which unpins) or restore.
      */
     archived?: boolean | null;
     /**
@@ -12175,7 +12175,7 @@ export type RoutineOut = {
     /**
      * Conversations
      *
-     * Its runs' conversations not archived: archived when it is deleted
+     * Its runs' conversations not archived yet: what deleting it moves to Archived
      */
     conversations: number;
     /**

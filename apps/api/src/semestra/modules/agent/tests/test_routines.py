@@ -152,22 +152,43 @@ async def test_run_now_is_the_users_own_and_keeps_the_schedule(
     assert again["next_run_at"] == routine["next_run_at"]
 
 
-async def test_deleting_a_routine_archives_its_runs_conversations(
+async def _run_now(
+    agent: Agent, model: FakeModel, run_jobs: RunJobs, routine: dict[str, Any], *answer: Any
+) -> None:
+    model.then(*answer)
+    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
+    await run_jobs()
+    await agent.app.state.agent.drain()
+
+
+async def test_a_quiet_run_is_not_archived(agent: Agent, model: FakeModel, run_jobs: RunJobs):
+    # Archived means the user archived it: a run with nothing new is only quiet in its record.
+    routine = await _routine(agent)
+    await _run_now(
+        agent, model, run_jobs, routine, call("agent.routine.quiet"), say("Nothing new.")
+    )
+    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    assert run["status"] == "quiet"
+    session = (await agent.detail(run["session_id"]))["session"]
+    assert session["archived_at"] is None
+    assert (await agent.call("GET", "/agent/sessions?archived=true"))["items"] == []
+
+
+async def test_deleting_a_routine_archives_all_its_runs_conversations_with_their_day(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
 ):
     routine = await _routine(agent)
-    for answer in ("First.", "Second."):
-        clock.advance(minutes=1)
-        model.then(say(answer))
-        await agent.call("POST", f"/agent/routines/{routine['id']}:run")
-        await run_jobs()
-        await agent.app.state.agent.drain()
+    await _run_now(agent, model, run_jobs, routine, say("First."))
+    clock.advance(days=1)
+    await _run_now(
+        agent, model, run_jobs, routine, call("agent.routine.quiet"), say("Nothing new.")
+    )
     runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
     ran = {r["session_id"] for r in runs}
     assert len(ran) == 2
     assert (await agent.call("GET", f"/agent/routines/{routine['id']}"))["conversations"] == 2
 
-    # Deleted through Sem: its card says where the conversations go.
+    # Deleted through Sem: its card says how many conversations move to Archived.
     session = await agent.session()
     model.then(
         call("search_tools", {"queries": ["agent routine delete"]}),
@@ -177,42 +198,52 @@ async def test_deleting_a_routine_archives_its_runs_conversations(
     await agent.send(session["id"], "delete my morning plan")
     [proposal] = cards(await agent.detail(session["id"]))
     assert {"field": "archived_conversations", "after": 2} in raw(proposal["preview"]["changes"])
+    assert (await agent.call("GET", "/agent/sessions?archived=true"))["items"] == []
     await agent.decide(session["id"], proposal["id"])
     assert (await agent.call("GET", "/agent/routines"))["items"] == []
 
-    # Kept, but archived: not among the conversations, and still there among the archived.
+    # Kept, but archived, the quiet one too: as many as the card said, each named with its day.
     listed = (await agent.call("GET", "/agent/sessions"))["items"]
     assert [s["id"] for s in listed] == [session["id"]]
     archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
     assert {s["id"] for s in archived} == ran
+    assert sorted(s["title"] for s in archived) == [
+        "Morning plan · Jan 15, 2026",
+        "Morning plan · Jan 16, 2026",
+    ]
 
 
-async def test_runs_past_their_90_days_archive_their_conversations(
+async def test_runs_past_their_90_days_archive_their_conversations_with_their_day(
     agent: Agent, model: FakeModel, clock: Clock, run_jobs: RunJobs
 ):
+    await agent.call("PATCH", "/me/preferences", json={"locale": "zh-CN"})
     routine = await _routine(agent)
-    model.then(say("Done."))
-    await agent.call("POST", f"/agent/routines/{routine['id']}:run")
-    await run_jobs()
-    await agent.app.state.agent.drain()
-    [run] = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
+    await _run_now(agent, model, run_jobs, routine, say("Done."))
+    clock.advance(minutes=1)
+    await _run_now(
+        agent, model, run_jobs, routine, call("agent.routine.quiet"), say("Nothing new.")
+    )
+    runs = (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"]
 
     with direct_session(
         agent.app
     ) as db:  # 91 days old; the sign-in would expire if the clock moved
         db.execute(
             update(AgentRoutineRun)
-            .where(AgentRoutineRun.id == run["id"])
+            .where(AgentRoutineRun.routine_id == routine["id"])
             .values(created_at=clock.now - timedelta(days=91))
         )
         db.commit()
     await run_periodic(agent.app.state, "agent.routines.cleanup")
 
-    # The run record is gone; its conversation does not join the list but is kept, archived.
+    # The run records are gone; their conversations do not join the list but are kept, archived,
+    # named with the day they ran in the user's language.
     assert (await agent.call("GET", f"/agent/routines/{routine['id']}/runs"))["items"] == []
     assert (await agent.call("GET", "/agent/sessions"))["items"] == []
     archived = (await agent.call("GET", "/agent/sessions?archived=true"))["items"]
-    assert [s["id"] for s in archived] == [run["session_id"]]
+    assert {s["id"] for s in archived} == {r["session_id"] for r in runs}
+    assert [s["title"] for s in archived] == ["Morning plan · 2026年1月15日"] * 2
+    assert all(s["routine"] is None for s in archived)
 
 
 async def test_a_run_has_the_skills_and_courses_its_prompt_picked(
