@@ -150,7 +150,7 @@ function RowEditor({
         placeholder={m.tasks_notes_label()}
         rows={1}
         maxLength={NOTES_MAX}
-        className="block max-h-[4lh] field-sizing-content w-full resize-none overflow-hidden bg-transparent p-0 text-sm text-muted-foreground outline-none placeholder:text-muted-foreground/70"
+        className="block field-sizing-content w-full resize-none bg-transparent p-0 text-sm text-muted-foreground outline-none placeholder:text-muted-foreground/70"
         value={notes}
         onChange={(event) => setNotes(event.target.value)}
         onKeyDown={(event) => keys(event, false)}
