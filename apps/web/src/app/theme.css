@@ -493,6 +493,19 @@
 }
 
 /*
+ * An Alert with one line of text (a title or a description, not both) has its action centred
+ * beside it; with both, the action stays in the top corner next to the title. Unlayered so it
+ * beats `AlertAction`'s own `top-2.5` utility (layered rules lose to unlayered ones).
+ */
+[data-slot='alert']:has(> [data-slot='alert-action']):not(
+    :has(> [data-slot='alert-title']):has(> [data-slot='alert-description'])
+  )
+  > [data-slot='alert-action'] {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+/*
  * Dialog and AlertDialog fade out with tw-animate's `animate-out`, whose fill mode is `none`: once
  * the exit animation ends, the backdrop (and popup) snap back to full dim and blur until Base UI
  * unmounts them, which flashes the blur whenever that unmount lands a frame or more later. Hold

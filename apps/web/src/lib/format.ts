@@ -107,14 +107,20 @@ export function formatDaysUntil(value: string | Date, now: number = Date.now()):
 
 /**
  * A calendar day: a Date, an ISO timestamp, or a date-only `YYYY-MM-DD` from the API. `short`
- * leaves out the year ("Jan 15"), for chart axes and labels within one recent range.
+ * leaves out the year ("Jan 15"), for chart axes and labels within one recent range; `weekday`
+ * adds the day of the week to a short one ("Thu, Jan 15", "1月15日周四").
  */
-export function formatDate(value: string | Date, opts: { short?: boolean } = {}): string {
+export function formatDate(
+  value: string | Date,
+  opts: { short?: boolean; weekday?: boolean } = {},
+): string {
   // `new Date('2026-01-15')` is midnight UTC, which west of Greenwich is still the 14th locally:
   // a date without a time is a calendar day and keeps its own day.
   const calendarDay = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
   return intl(Intl.DateTimeFormat, {
-    ...(opts.short ? { month: 'short', day: 'numeric' } : { dateStyle: 'medium' }),
+    ...(opts.short
+      ? { month: 'short', day: 'numeric', ...(opts.weekday ? { weekday: 'short' } : {}) }
+      : { dateStyle: 'medium' }),
     ...(calendarDay ? { timeZone: 'UTC' } : {}),
   }).format(new Date(value))
 }
