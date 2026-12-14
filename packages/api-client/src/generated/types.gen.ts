@@ -12042,9 +12042,9 @@ export type RoutineCreateInputBody = {
     /**
      * Title
      *
-     * A short name, e.g. 'Weekday morning plan'
+     * A short name, e.g. 'Weekday morning plan'; the start of the prompt when left out
      */
-    title: string;
+    title?: string | null;
     /**
      * Prompt
      *

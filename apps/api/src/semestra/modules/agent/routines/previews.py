@@ -9,6 +9,7 @@ from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
     RoutineRef,
     RoutineUpdateInput,
+    title_from,
 )
 
 
@@ -55,7 +56,8 @@ def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
     ]
     if not inp.enabled:
         changes.append({"field": "enabled", "after": False})
-    return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
+    target = inp.title or title_from(inp.prompt)
+    return {"target": target, "changes": changes, "link": _link(inp.program_id)}
 
 
 def preview_update(ctx: SyncCtx, inp: RoutineUpdateInput) -> dict[str, Any]:

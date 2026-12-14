@@ -18,6 +18,13 @@ Prompt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROMPT_MAX)
 ]
 
+def title_from(prompt: str) -> str:
+    """A routine made without a name takes the start of its prompt: the first line, as long as a
+    name can be."""
+    line = next((ln.strip() for ln in prompt.splitlines() if ln.strip()), "")
+    return line if len(line) <= TITLE_MAX else line[: TITLE_MAX - 1].rstrip() + "…"
+
+
 _PERMISSION_HELP = (
     "What its runs may do on their own: `read` only reads; `draft` also prepares imports the "
     "user reviews; `write` also changes data, never deletes; `all` may also delete. A run never "
@@ -92,7 +99,11 @@ class RoutineRunList(BaseModel):
 
 class RoutineCreateInput(BaseModel):
     program_id: str = Field(min_length=1, max_length=64, description="Program it runs in")
-    title: Title = Field(description="A short name, e.g. 'Weekday morning plan'")
+    title: Title | None = Field(
+        default=None,
+        description="A short name, e.g. 'Weekday morning plan'; the start of the prompt when left "
+        "out",
+    )
     prompt: Prompt = Field(description=_PROMPT_HELP)
     references: list[MessageReference] = Field(
         default_factory=list,

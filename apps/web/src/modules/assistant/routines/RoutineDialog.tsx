@@ -146,7 +146,8 @@ export function RoutineDialog({
         onOpenChangeComplete(isOpen)
       }}
     >
-      <DialogContent className="sm:max-w-xl">
+      {/* Anchored at the top, so the form grows downwards (the title stays) as rows come and go. */}
+      <DialogContent className="top-[5vh] max-h-[calc(95dvh-1rem)] translate-y-0 overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{routine ? m.routines_edit_title() : m.routines_new_title()}</DialogTitle>
         </DialogHeader>
@@ -216,7 +217,8 @@ function RoutineForm({
   const update = useMutation({ ...agentRoutineUpdateMutation(), onSuccess, onError })
   const pending = create.isPending || update.isPending
 
-  const titleMissing = !draft.title.trim()
+  // A new routine without a name takes the start of its prompt; a saved one keeps a name.
+  const titleMissing = !!routine && !draft.title.trim()
   const promptMissing = !prompt.text.trim()
   const promptTooLong = prompt.text.trim().length > PROMPT_MAX
   // A skill picked earlier that is no longer there: a run would fail on it.
@@ -239,7 +241,7 @@ function RoutineForm({
         ? { schedule: null, event: eventOf(draft) }
         : { schedule: scheduleOf(draft), event: null }
     const body = {
-      title: draft.title.trim(),
+      title: draft.title.trim() || undefined,
       prompt: text,
       references: value.references,
       permission: draft.permission,
@@ -269,7 +271,7 @@ function RoutineForm({
             className="w-64"
             maxLength={TITLE_MAX}
             aria-invalid={(touched && titleMissing) || undefined}
-            placeholder={m.routines_name_placeholder()}
+            placeholder={routine ? undefined : m.routines_name_placeholder()}
             value={draft.title}
             onChange={(e) => set('title', e.target.value)}
           />
@@ -437,7 +439,15 @@ function RoutineForm({
             ]}
       </SettingsGroup>
       <SettingsGroup>
-        <SettingRow label={m.routines_permission()} description={permissionHint(draft.permission)}>
+        <SettingRow
+          label={m.routines_permission()}
+          // The list says what each means; only full access is worth saying again.
+          description={
+            draft.permission === 'all' ? (
+              <span className="text-destructive">{permissionHint('all')}</span>
+            ) : undefined
+          }
+        >
           {(labelId) => (
             <ChoiceControl
               select

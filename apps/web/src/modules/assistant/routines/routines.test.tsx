@@ -286,6 +286,20 @@ test('full access is taken only once confirmed, and a new routine is created wit
   )
 })
 
+test('a new routine can be created without a name, and the server names it', async () => {
+  const calls = serve([routine()])
+  show()
+  await userEvent.click(await screen.findByRole('button', { name: 'New' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New routine' })
+  await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Tidy my to-dos')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true))
+  const body = calls.find((c) => c.method === 'POST')?.body as Record<string, unknown>
+  expect(body.prompt).toBe('Tidy my to-dos')
+  expect(body).not.toHaveProperty('title')
+  expect(within(dialog).queryByText('Required')).not.toBeInTheDocument()
+})
+
 test('a routine shows its runs, a skipped run says why, and Run now opens the new run', async () => {
   const calls = serve(
     [routine()],
