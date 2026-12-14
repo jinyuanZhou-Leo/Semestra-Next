@@ -148,7 +148,7 @@ function RowEditor({
         ref={notesRef}
         aria-label={m.tasks_notes_label()}
         placeholder={m.tasks_notes_label()}
-        rows={1}
+        rows={Math.min(Math.max(notes.split('\n').length, 1), 4)}
         maxLength={NOTES_MAX}
         className="block max-h-[4lh] field-sizing-content w-full resize-none overflow-hidden bg-transparent p-0 text-sm text-muted-foreground outline-none placeholder:text-muted-foreground/70"
         value={notes}
