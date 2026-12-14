@@ -1,9 +1,8 @@
 import type { AgentSessionOut } from '@semestra/api-client'
-import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-client/react-query'
+import { agentRoutineListOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
-import { CalendarClock, MoreHorizontal, SearchX, SquarePen } from 'lucide-react'
+import { Archive, CalendarClock, MoreHorizontal, SearchX, SquarePen } from 'lucide-react'
 import type { CSSProperties } from 'react'
-import { useState } from 'react'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
@@ -11,6 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dro
 import {
   Sidebar,
   SidebarContent,
+  SidebarFooter,
   SidebarGroup,
   SidebarGroupLabel,
   SidebarHeader,
@@ -20,17 +20,19 @@ import {
   SidebarMenuItem,
 } from '@/ui/sidebar'
 import {
+  ArchivedHeader,
   type SessionEditing,
   SessionMenuItems,
   TemporaryMark,
-  groupSessions,
   sessionTitle,
+  useConversationList,
 } from './SessionList'
 
 /**
  * The conversations in a column beside the open one on the assistant page, laid out like the
  * lists column of the tasks page: "New conversation", a search box, then the conversations,
- * pinned first and grouped by day, each with rename, pin and delete in its ⋯ menu.
+ * pinned first and grouped by day, each with rename, pin, archive and delete in its ⋯ menu.
+ * "Archived" at the bottom switches to the archived conversations.
  */
 export function SessionColumn({
   activeId,
@@ -52,12 +54,7 @@ export function SessionColumn({
   editing: SessionEditing
   className?: string
 }) {
-  const [query, setQuery] = useState('')
-  const list = useQuery({
-    ...agentSessionListOptions({ query: { query: query.trim() || undefined, limit: 100 } }),
-    placeholderData: (previous) => previous,
-  })
-  const groups = groupSessions(list.data?.items ?? [])
+  const { query, setQuery, archived, showArchived, list, groups } = useConversationList()
   const routines = useQuery(agentRoutineListOptions({ query: { program_id: programId } }))
   const unread = (routines.data?.items ?? []).some((r) => r.unread > 0)
 
@@ -92,14 +89,22 @@ export function SessionColumn({
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        {archived ? <ArchivedHeader onBack={() => showArchived(false)} /> : null}
         <SearchInput label={m.assistant_history_search()} value={query} onValueChange={setQuery} />
       </SidebarHeader>
-      <nav aria-label={m.assistant_history()} className="flex min-h-0 flex-1 flex-col">
+      <nav
+        aria-label={archived ? m.assistant_archived() : m.assistant_history()}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <SidebarContent className="gap-0">
           {list.isSuccess && groups.length === 0 ? (
             <p className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
               {query.trim() ? <SearchX aria-hidden className="size-3.5" /> : null}
-              {query.trim() ? m.assistant_history_no_match() : m.assistant_history_empty()}
+              {query.trim()
+                ? m.assistant_history_no_match()
+                : archived
+                  ? m.assistant_archived_empty()
+                  : m.assistant_history_empty()}
             </p>
           ) : null}
           {groups.map((group) => (
@@ -120,6 +125,18 @@ export function SessionColumn({
           ))}
         </SidebarContent>
       </nav>
+      {archived ? null : (
+        <SidebarFooter className="px-0 pb-0">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={() => showArchived(true)}>
+                <Archive aria-hidden className="text-muted-foreground!" />
+                <span className="truncate">{m.assistant_archived()}</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      )}
     </Sidebar>
   )
 }

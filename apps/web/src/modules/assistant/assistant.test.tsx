@@ -1992,6 +1992,36 @@ test('on the page, attaching a file to a new conversation keeps the text being t
   expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent(/^Look at this$/)
 })
 
+/** The full page, wide enough for its column of conversations. */
+function renderAssistantPage(sessionId: string | null = null) {
+  const root = createRootRoute({ component: Outlet })
+  const page = createRoute({
+    getParentRoute: () => root,
+    path: '/p/$programId/assistant/{-$sessionId}',
+    component: () => (
+      <AssistantPage
+        programId="p1"
+        sessionId={sessionId}
+        onNavigate={() => {}}
+        onRoutines={() => {}}
+      />
+    ),
+  })
+  const router = createRouter({
+    routeTree: root.addChildren([page]),
+    history: createMemoryHistory({
+      initialEntries: [sessionId ? `/p/p1/assistant/${sessionId}` : '/p/p1/assistant'],
+    }),
+  })
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <SidebarProvider>
+        <RouterProvider router={router} />
+      </SidebarProvider>
+    </QueryClientProvider>,
+  )
+}
+
 test('on the page, a routine run’s conversation belongs to the routines, not the conversations', async () => {
   srv.detail.session = session({
     title: 'Morning plan',
@@ -2003,28 +2033,72 @@ test('on the page, a routine run’s conversation belongs to the routines, not t
       HttpResponse.json({ items: [session({ id: 's2', title: 'Lab questions' })] }),
     ),
   )
-  const root = createRootRoute({ component: Outlet })
-  const page = createRoute({
-    getParentRoute: () => root,
-    path: '/p/$programId/assistant/{-$sessionId}',
-    component: () => (
-      <AssistantPage programId="p1" sessionId="s1" onNavigate={() => {}} onRoutines={() => {}} />
-    ),
-  })
-  const router = createRouter({
-    routeTree: root.addChildren([page]),
-    history: createMemoryHistory({ initialEntries: ['/p/p1/assistant/s1'] }),
-  })
-  render(
-    <QueryClientProvider client={newQueryClient()}>
-      <SidebarProvider>
-        <RouterProvider router={router} />
-      </SidebarProvider>
-    </QueryClientProvider>,
-  )
+  renderAssistantPage('s1')
   expect(await screen.findByRole('button', { name: 'Lab questions' })).toBeInTheDocument()
   expect(await screen.findByRole('heading', { name: 'Morning plan · Jan 15' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Routines' })).toHaveAttribute('aria-current', 'page')
+})
+
+/** Conversations kept by the fake server, archived or not; PATCH moves them. */
+function archiveServer(items: AgentSessionOut[]) {
+  const sessions = new Map(items.map((s) => [s.id, s]))
+  const lists: URLSearchParams[] = []
+  const patches: { id: string; body: Record<string, unknown> }[] = []
+  server.use(
+    http.get(`${API}/agent/sessions`, ({ request }) => {
+      const params = new URL(request.url).searchParams
+      lists.push(params)
+      const archived = params.get('archived') === 'true'
+      return HttpResponse.json({
+        items: [...sessions.values()].filter((s) => !!s.archived_at === archived),
+      })
+    }),
+    http.patch(`${API}/agent/sessions/:id`, async ({ params, request }) => {
+      const id = String(params.id)
+      const body = (await request.json()) as Record<string, unknown>
+      patches.push({ id, body })
+      const updated = { ...sessions.get(id)!, archived_at: body.archived ? NOW : null }
+      sessions.set(id, updated)
+      return HttpResponse.json(updated)
+    }),
+  )
+  return { lists, patches }
+}
+
+/** The page's column of conversations, or of the archived ones. */
+async function conversations(name = 'History') {
+  return within(await screen.findByRole('navigation', { name }))
+}
+
+test('a conversation archived from its menu leaves the list and is found under Archived', async () => {
+  const user = userEvent.setup()
+  const fake = archiveServer([
+    session({ id: 's2', title: 'Lab questions' }),
+    session({ id: 's3', title: 'Essay outline' }),
+  ])
+  renderAssistantPage()
+  const list = await conversations()
+  await user.click(await list.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+  await waitFor(() => expect(list.queryByRole('button', { name: 'Lab questions' })).toBeNull())
+  expect(fake.patches).toEqual([{ id: 's2', body: { archived: true } }])
+  expect(list.getByRole('button', { name: 'Essay outline' })).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Archived' }))
+  const archived = await conversations('Archived')
+  expect(await archived.findByRole('button', { name: 'Lab questions' })).toBeInTheDocument()
+  expect(archived.queryByRole('button', { name: 'Essay outline' })).toBeNull()
+  expect(fake.lists.some((params) => params.get('archived') === 'true')).toBe(true)
+
+  await user.click(archived.getByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Unarchive' }))
+  expect(await archived.findByText('No archived conversations')).toBeInTheDocument()
+  expect(fake.patches.at(-1)).toEqual({ id: 's2', body: { archived: false } })
+
+  await user.click(screen.getByRole('button', { name: 'Back to conversations' }))
+  expect(
+    await (await conversations()).findByRole('button', { name: 'Lab questions' }),
+  ).toBeInTheDocument()
 })
 
 test('files dropped in quick succession into a new conversation create it once', async () => {

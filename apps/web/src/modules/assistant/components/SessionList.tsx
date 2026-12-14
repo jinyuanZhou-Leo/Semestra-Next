@@ -8,6 +8,9 @@ import {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { differenceInCalendarDays } from 'date-fns'
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
   CalendarClock,
   MessageCircleDashed,
   MessagesSquare,
@@ -48,6 +51,7 @@ import { Input } from '@/ui/input'
 import { Item, ItemActions, ItemContent, ItemGroup } from '@/ui/item'
 import { Label } from '@/ui/label'
 import { Skeleton } from '@/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { panel } from '../store'
 
 type Group = { id: string; title: string; items: AgentSessionOut[] }
@@ -162,7 +166,7 @@ function sessionUpdated(queryClient: QueryClient, session: AgentSessionOut) {
   void invalidateOperations(queryClient, ['agentSessionList'])
 }
 
-/** The rename, pin and delete actions on conversations, with their dialogs. */
+/** The rename, pin, archive and delete actions on conversations, with their dialogs. */
 export function useSessionEditing(onDeleted?: (id: string) => void) {
   const queryClient = useQueryClient()
   const renaming = useDialogTarget<AgentSessionOut>()
@@ -205,6 +209,9 @@ export function useSessionEditing(onDeleted?: (id: string) => void) {
     rename: renaming.show,
     togglePin: (session: AgentSessionOut) =>
       update.mutate({ path: { id: session.id }, body: { pinned: !session.pinned } }),
+    /** Archived, it moves to the archived conversations; an open one stays open. */
+    toggleArchive: (session: AgentSessionOut) =>
+      update.mutate({ path: { id: session.id }, body: { archived: !session.archived_at } }),
     remove: deleting.show,
     dialogs,
   }
@@ -212,7 +219,10 @@ export function useSessionEditing(onDeleted?: (id: string) => void) {
 
 export type SessionEditing = ReturnType<typeof useSessionEditing>
 
-/** Rename, pin and delete, as items of a conversation's ⋯ menu. */
+/**
+ * Rename, pin, archive and delete, as items of a conversation's ⋯ menu. A routine's run is not
+ * among the conversations (it is opened from its routine), so it has nothing to archive from.
+ */
 export function SessionMenuItems({
   session,
   editing,
@@ -230,6 +240,12 @@ export function SessionMenuItems({
         {session.pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
         {session.pinned ? m.assistant_unpin() : m.assistant_pin()}
       </DropdownMenuItem>
+      {session.routine ? null : (
+        <DropdownMenuItem onClick={() => editing.toggleArchive(session)}>
+          {session.archived_at ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+          {session.archived_at ? m.assistant_unarchive() : m.assistant_archive()}
+        </DropdownMenuItem>
+      )}
       <DropdownMenuSeparator />
       <DropdownMenuItem variant="destructive" onClick={() => editing.remove(session)}>
         <Trash2 aria-hidden />
@@ -240,8 +256,61 @@ export function SessionMenuItems({
 }
 
 /**
- * Past conversations: search, pinned first, then grouped by day; each can be renamed, pinned
- * or deleted. Used by the panel's history menu and, on a narrow page, the page's History button.
+ * The conversations a list shows: the user's own, or the archived ones, with a title search.
+ * Switching between them starts the search over.
+ */
+export function useConversationList() {
+  const [query, setQuery] = useState('')
+  const [archived, setArchived] = useState(false)
+  const list = useQuery({
+    ...agentSessionListOptions({
+      query: { query: query.trim() || undefined, archived: archived || undefined, limit: 100 },
+    }),
+    // While a new search loads the last results stay, but not those of the other list.
+    placeholderData: (previous, previousQuery) =>
+      !!previousQuery?.queryKey[0].query?.archived === archived ? previous : undefined,
+  })
+  return {
+    query,
+    setQuery,
+    archived,
+    showArchived: (next: boolean) => {
+      setArchived(next)
+      setQuery('')
+    },
+    list,
+    groups: groupSessions(list.data?.items ?? []),
+  }
+}
+
+/** Above the archived conversations: their name, and the way back to the others. */
+export function ArchivedHeader({ onBack }: { onBack: () => void }) {
+  return (
+    <div className="flex h-8 items-center gap-1">
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.assistant_archived_back()}
+              onClick={onBack}
+            />
+          }
+        >
+          <ArrowLeft />
+        </TooltipTrigger>
+        <TooltipContent>{m.assistant_archived_back()}</TooltipContent>
+      </Tooltip>
+      <h3 className="truncate text-sm font-medium">{m.assistant_archived()}</h3>
+    </div>
+  )
+}
+
+/**
+ * Past conversations: search, pinned first, then grouped by day; each can be renamed, pinned,
+ * archived or deleted, and the archived ones are a list of their own. Used by the panel's history
+ * menu and, on a narrow page, the page's History button.
  */
 export function SessionList({
   activeId,
@@ -257,13 +326,8 @@ export function SessionList({
   onRoutines?: () => void
   className?: string
 }) {
-  const [query, setQuery] = useState('')
   const editing = useSessionEditing(onDeleted)
-  const list = useQuery({
-    ...agentSessionListOptions({ query: { query: query.trim() || undefined, limit: 100 } }),
-    placeholderData: (previous) => previous,
-  })
-  const groups = groupSessions(list.data?.items ?? [])
+  const { query, setQuery, archived, showArchived, list, groups } = useConversationList()
 
   return (
     <div className={cn('flex min-h-0 flex-col gap-2', className)}>
@@ -273,8 +337,12 @@ export function SessionList({
           {m.routines_title()}
         </Button>
       ) : null}
+      {archived ? <ArchivedHeader onBack={() => showArchived(false)} /> : null}
       <SearchInput label={m.assistant_history_search()} value={query} onValueChange={setQuery} />
-      <nav aria-label={m.assistant_history()} className="min-h-0 flex-1 space-y-3 overflow-y-auto">
+      <nav
+        aria-label={archived ? m.assistant_archived() : m.assistant_history()}
+        className="min-h-0 flex-1 space-y-3 overflow-y-auto"
+      >
         {list.isPending ? (
           <div className="space-y-2">
             <Skeleton className="h-8" />
@@ -299,9 +367,11 @@ export function SessionList({
             <Empty className="border-0 p-4">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
-                  <MessagesSquare aria-hidden />
+                  {archived ? <Archive aria-hidden /> : <MessagesSquare aria-hidden />}
                 </EmptyMedia>
-                <EmptyTitle>{m.assistant_history_empty()}</EmptyTitle>
+                <EmptyTitle>
+                  {archived ? m.assistant_archived_empty() : m.assistant_history_empty()}
+                </EmptyTitle>
               </EmptyHeader>
             </Empty>
           )
@@ -356,6 +426,17 @@ export function SessionList({
           ))
         )}
       </nav>
+      {archived ? null : (
+        <Button
+          variant="ghost"
+          size="sm"
+          className="justify-start"
+          onClick={() => showArchived(true)}
+        >
+          <Archive aria-hidden className="text-muted-foreground" />
+          {m.assistant_archived()}
+        </Button>
+      )}
       {editing.dialogs}
     </div>
   )
