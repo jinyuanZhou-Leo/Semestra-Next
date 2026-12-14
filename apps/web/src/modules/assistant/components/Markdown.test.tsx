@@ -102,6 +102,14 @@ test('code blocks and tables carry the markup the answer styles reach for', asyn
   expect(missing).toEqual([])
 })
 
+test('a table scrolls in the app scroll area, not in a native scroll box', async () => {
+  const { answer } = await show('| a | b |\n| - | - |\n| 1 | 2 |')
+  const wrapper = answer.querySelector('[data-streamdown="table-wrapper"]')!
+  const area = wrapper.querySelector('[data-slot="scroll-area"]')
+  expect(area?.querySelector('table')).not.toBeNull()
+  expect(wrapper.querySelectorAll('[class*="overflow-"]')).toHaveLength(0)
+})
+
 test('quoted words in the source card are one run of text with their formulas drawn', async () => {
   const citations = new Map([
     [

@@ -233,10 +233,10 @@ function NewTaskEditor({
         <textarea
           aria-label={m.tasks_notes_label()}
           placeholder={m.tasks_notes_label()}
-          rows={Math.min(Math.max(notes.split('\n').length, 1), 8)}
+          rows={Math.min(Math.max(notes.split('\n').length, 1), 4)}
           maxLength={NOTES_MAX}
           className={cn(
-            'block w-full resize-none bg-transparent p-0 text-muted-foreground outline-none placeholder:text-muted-foreground/70',
+            'block max-h-[4lh] field-sizing-content w-full resize-none overflow-hidden bg-transparent p-0 text-muted-foreground outline-none placeholder:text-muted-foreground/70',
             compact ? 'text-xs' : 'text-sm',
           )}
           value={notes}

@@ -19,6 +19,7 @@ import { useFileItem } from '@/modules/files/queries'
 import { unitOf, unitRange } from '@/modules/files/viewer'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { ScrollArea, ScrollBar } from '@/ui/scroll-area'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/ui/hover-card'
 import type { Citation } from '../stream'
 import { escapeCurrency } from './math-dollars'
@@ -192,6 +193,27 @@ function Image({ src, alt }: ComponentProps<'img'>) {
   )
 }
 
+/**
+ * A table scrolls sideways in a shadcn `ScrollArea` (a slim bar that overlays, as elsewhere in
+ * the app) instead of the browser's own bar. This replaces Streamdown's table wrapper, whose
+ * frame and toolbar the answer does not use (`CONTROLS.table` is off).
+ */
+function Table({ children, className }: ComponentProps<'table'>) {
+  return (
+    <div data-streamdown="table-wrapper" className="my-3">
+      <ScrollArea className="rounded-md border border-border bg-background">
+        {/* Room below the last row for the scroll bar, which overlays the content. */}
+        <div className="pb-2.5">
+          <table data-streamdown="table" className={cn('divide-y divide-border', className)}>
+            {children}
+          </table>
+        </div>
+        <ScrollBar orientation="horizontal" />
+      </ScrollArea>
+    </div>
+  )
+}
+
 // Quoted words are plain text in the card: a link inside one is not followed from there.
 const SNIPPET_COMPONENTS = {
   a: ({ children }: ComponentProps<'a'>) => <>{children}</>,
@@ -223,7 +245,7 @@ const PLUGINS = { cjk, code, math: MATH, mermaid }
 // Quoted words need no code highlighting or diagrams.
 const SNIPPET_PLUGINS = { cjk, math: MATH }
 // `Components`' string index signature rejects any typed override; `a` gets real anchor props.
-const COMPONENTS = { a: Link, img: Image } as Components
+const COMPONENTS = { a: Link, img: Image, table: Table } as Components
 // HTML in an answer shows as text, as quoted pages and files may carry it (no `raw`); links and
 // images the hardening step refuses keep their text, without an English "[blocked]" note.
 const [harden, hardenOptions] = defaultRehypePlugins.harden as [never, object]
@@ -254,7 +276,6 @@ const ANSWER = [
   '[&_[data-streamdown=code-block]]:my-3 [&_[data-streamdown=code-block]]:gap-0 [&_[data-streamdown=code-block]]:overflow-hidden [&_[data-streamdown=code-block]]:p-0',
   '[&_[data-streamdown=code-block-header]]:px-3 [&_[data-streamdown=code-block-header]]:pt-2',
   '[&_[data-streamdown=code-block-body]]:rounded-none [&_[data-streamdown=code-block-body]]:border-0 [&_[data-streamdown=code-block-body]]:bg-transparent [&_[data-streamdown=code-block-body]]:px-3 [&_[data-streamdown=code-block-body]]:py-2',
-  '[&_[data-streamdown=table-wrapper]]:my-3 [&_[data-streamdown=table-wrapper]]:gap-0 [&_[data-streamdown=table-wrapper]]:border-0 [&_[data-streamdown=table-wrapper]]:bg-transparent [&_[data-streamdown=table-wrapper]]:p-0',
   '[&_table]:w-max [&_table]:min-w-full [&_td]:px-3 [&_td]:py-1.5 [&_td]:[word-break:keep-all] [&_th]:px-3 [&_th]:py-1.5 [&_th]:[word-break:keep-all]',
 ].join(' ')
 
