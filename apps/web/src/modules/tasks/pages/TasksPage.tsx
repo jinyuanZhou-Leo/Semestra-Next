@@ -454,12 +454,14 @@ export default function TasksPage({ scope }: PageProps) {
         <AsyncBoundary query={tasks}>
           {() => (
             <>
-              {!completedView &&
-              open.length === 0 &&
-              doneTotal === 0 &&
-              newKey === null &&
-              !showPasted ? (
-                <Empty>
+              {!completedView && open.length === 0 && newKey === null && !showPasted ? (
+                // With finished tasks: collapsed, after their row (which stays put) and centred in
+                // the rest; opened, just above their list instead of far below it.
+                <Empty
+                  className={
+                    doneTotal === 0 ? undefined : doneOpen ? 'flex-none py-8' : 'order-last'
+                  }
+                >
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
                       <ListChecks aria-hidden />

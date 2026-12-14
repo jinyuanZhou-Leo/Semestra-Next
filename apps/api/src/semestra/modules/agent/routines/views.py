@@ -2,7 +2,7 @@
 
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Select, and_, case, func, select, update
+from sqlalchemy import and_, case, func, select, update
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
@@ -10,9 +10,8 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentRoutine,
     AgentRoutineRun,
-    AgentSession,
 )
-from semestra.modules.agent.routines import presets, states
+from semestra.modules.agent.routines import archiving, presets, states
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule
 from semestra.modules.agent.routines.schemas import RoutineOut, RoutineRunOut, TriggerItem
 from semestra.modules.agent.schemas import MessageReference
@@ -55,17 +54,6 @@ def answer_text(ctx: SyncCtx, session_id: str) -> str:
     return "\n\n".join(p for p in parts if p).strip()
 
 
-def listed_conversations(routine_ids: list[str]) -> Select[str]:
-    """The ids of the routines' run conversations that are not archived: archived when a routine
-    is deleted, so its runs do not flood the conversation list (M12 自动任务)."""
-    return (
-        select(AgentSession.id)
-        .join(AgentRoutineRun, AgentRoutineRun.session_id == AgentSession.id)
-        .where(AgentRoutineRun.routine_id.in_(routine_ids), AgentSession.archived_at.is_(None))
-        .distinct()
-    )
-
-
 def runs_out(ctx: SyncCtx, rows: list[AgentRoutineRun]) -> list[RoutineRunOut]:
     out: list[RoutineRunOut] = []
     for r in rows:
@@ -100,21 +88,23 @@ def routines_out(ctx: SyncCtx, rows: list[AgentRoutine]) -> list[RoutineOut]:
     conversations: dict[str, int] = {}
     last: dict[str, AgentRoutineRun] = {}
     if ids:
-        for routine_id, unread_count, listed in ctx.db.execute(
+        for routine_id, unread_count in ctx.db.execute(
             select(
                 AgentRoutineRun.routine_id,
                 func.count(case((states.unread(), AgentRoutineRun.id))),
-                func.count(
-                    func.distinct(
-                        case((AgentSession.archived_at.is_(None), AgentRoutineRun.session_id))
-                    )
-                ),
             )
-            .join(AgentSession, AgentSession.id == AgentRoutineRun.session_id)
             .where(AgentRoutineRun.routine_id.in_(ids))
             .group_by(AgentRoutineRun.routine_id)
         ).all():
-            unread[routine_id], conversations[routine_id] = unread_count, listed
+            unread[routine_id] = unread_count
+        # What deleting it moves to Archived, as its confirmation says (`archiving`).
+        moving = archiving.moving(AgentRoutineRun.routine_id.in_(ids)).subquery()
+        for routine_id, listed in ctx.db.execute(
+            select(moving.c.routine_id, func.count(func.distinct(moving.c.id))).group_by(
+                moving.c.routine_id
+            )
+        ).all():
+            conversations[routine_id] = listed
         newest = (
             select(AgentRoutineRun.routine_id, func.max(AgentRoutineRun.created_at).label("at"))
             .where(AgentRoutineRun.routine_id.in_(ids))

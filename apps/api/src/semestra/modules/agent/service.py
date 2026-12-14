@@ -268,10 +268,10 @@ def update_session(ctx: SyncCtx, inp: AgentSessionUpdateInput) -> AgentSession:
     fields = inp.model_fields_set
     if "title" in fields:
         row.title = (inp.title or "").strip() or None
-    if "pinned" in fields and inp.pinned is not None:
-        row.pinned = inp.pinned
     if "archived" in fields and inp.archived is not None:
-        row.archived_at = ctx.now if inp.archived else None
+        row.set_archived(ctx.now if inp.archived else None)
+    if "pinned" in fields and inp.pinned is not None:
+        row.set_pinned(inp.pinned)
     if "model" in fields:
         row.model = inp.model.model_dump() if inp.model else None
     ctx.db.flush()
