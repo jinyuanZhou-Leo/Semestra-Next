@@ -398,7 +398,8 @@ async def test_a_routine_without_a_name_takes_the_start_of_its_prompt(agent: Age
     )
     assert named["title"] == "Plan my day"
     long = await agent.call("POST", "/agent/routines", json={**body, "prompt": "word " * 40})
-    assert len(long["title"]) == 80 and long["title"].endswith("…")
+    assert len(long["title"]) == 80
+    assert long["title"].endswith("…")
     # A name that is given is kept.
     kept = await agent.call(
         "POST", "/agent/routines", json={**body, "title": "Mine", "prompt": "Plan my day"}

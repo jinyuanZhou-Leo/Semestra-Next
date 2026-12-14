@@ -12,7 +12,11 @@ from semestra.modules.academics.service import register_program_usage
 from semestra.modules.agent.models import AgentRoutine
 from semestra.modules.agent.routines import states, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
-from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineUpdateInput, title_from
+from semestra.modules.agent.routines.schemas import (
+    RoutineCreateInput,
+    RoutineUpdateInput,
+    title_from,
+)
 
 # At most this many routines are on across the account (owner 2026-11-30: what bounds the worst
 # cost).

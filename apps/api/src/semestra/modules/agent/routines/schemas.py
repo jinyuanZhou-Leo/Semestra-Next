@@ -18,6 +18,7 @@ Prompt = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=PROMPT_MAX)
 ]
 
+
 def title_from(prompt: str) -> str:
     """A routine made without a name takes the start of its prompt: the first line, as long as a
     name can be."""

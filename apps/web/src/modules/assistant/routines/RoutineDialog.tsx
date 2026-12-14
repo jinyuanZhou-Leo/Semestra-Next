@@ -50,7 +50,7 @@ import {
   leadLabel,
 } from './trigger'
 
-const TITLE_MAX = RoutineCreateInputBodySchema.properties.title.maxLength
+const TITLE_MAX = RoutineCreateInputBodySchema.properties.title.anyOf[0].maxLength
 const PROMPT_MAX = RoutineCreateInputBodySchema.properties.prompt.maxLength
 
 type Kind = Schedule['kind']
