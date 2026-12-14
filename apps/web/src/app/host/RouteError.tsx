@@ -17,7 +17,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
       <Alert variant="destructive" className="mx-auto max-w-xl">
         <CircleAlert aria-hidden />
         <AlertDescription>{errorMessage(error)}</AlertDescription>
-        <AlertAction>
+        <AlertAction className="top-1/2 -translate-y-1/2">
           <Button
             variant="outline"
             size="sm"

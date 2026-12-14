@@ -304,7 +304,7 @@ export function FilePicker({
       <Alert variant="destructive" className="shrink-0">
         <CircleAlert aria-hidden />
         <AlertTitle>{courseId ? m.files_picker_failed() : m.files_picker_failed_some()}</AlertTitle>
-        <AlertAction>
+        <AlertAction className="top-1/2 -translate-y-1/2">
           <Button
             size="sm"
             variant="outline"

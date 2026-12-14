@@ -526,7 +526,7 @@ function RoutineDetail({
       <Alert variant="destructive" className="mx-auto max-w-xl">
         <CircleAlert aria-hidden />
         <AlertDescription>{errorMessage(query.error)}</AlertDescription>
-        <AlertAction>
+        <AlertAction className="top-1/2 -translate-y-1/2">
           <Button variant="outline" size="sm" onClick={() => void query.refetch()}>
             {m.common_retry()}
           </Button>
