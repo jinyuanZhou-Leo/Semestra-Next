@@ -1,5 +1,74 @@
 # @semestra/web
 
+## 2.18.0
+
+### Minor Changes
+
+- d36596a: <!-- area: sem -->
+  <!-- en -->
+  Added conversation archiving.
+  <!-- zh -->
+  新增对话归档。
+
+### Patch Changes
+
+- 34ed2b8: <!-- area: sem -->
+  <!-- en -->
+  Fixed row hover corners in lists.
+  <!-- zh -->
+  修复列表行悬停时的圆角。
+- a570924: <!-- area: canvas -->
+  <!-- en -->
+  Fixed the height of the "Use the Canvas value" button.
+  <!-- zh -->
+  修复“改回 Canvas 的值”按钮的高度。
+- 9780938: <!-- area: tasks -->
+  <!-- en -->
+  Task notes show up to four lines, with no scroll bar.
+  <!-- zh -->
+  修复待办备注出现滚动条，备注最多显示四行。
+- 9780938: <!-- area: sem -->
+  <!-- en -->
+  Tables in Sem's answers scroll with the app's slim scroll bar, and the icon on a question card lines up with its text.
+  <!-- zh -->
+  优化 Sem 回答中的表格滚动条，修正提问卡片图标与文字未对齐。
+- 85fd914: <!-- area: general -->
+  <!-- en -->
+  Improved the message when a page fails to load.
+  <!-- zh -->
+  优化页面加载失败时的提示。
+- 6d16655: <!-- area: sem -->
+  <!-- en -->
+  Improved routine run history.
+  <!-- zh -->
+  优化自动任务的运行记录。
+- a150497: <!-- area: sem -->
+  <!-- en -->
+  Routine runs no longer fill the conversation list.
+  <!-- zh -->
+  优化自动任务的运行对话，不再挤进对话列表。
+- b5c5331: <!-- area: sem -->
+  <!-- en -->
+  Improved the routine dialog.
+  <!-- zh -->
+  优化自动任务对话框。
+- b55ea59: <!-- area: sem -->
+  <!-- en -->
+  Improved the Routines page.
+  <!-- zh -->
+  优化自动任务页面。
+- c31d8b8: <!-- area: sem -->
+  <!-- en -->
+  Improved the routine limit hint.
+  <!-- zh -->
+  优化自动任务的启用上限提示。
+- e41b172: <!-- area: tasks -->
+  <!-- en -->
+  A to-do list with only finished tasks now says it is empty instead of showing a blank page.
+  <!-- zh -->
+  只剩已完成待办的列表现在会显示空状态，不再是一片空白。
+- @semestra/api-client@2.18.0
+
 ## 2.17.1
 
 ### Patch Changes
