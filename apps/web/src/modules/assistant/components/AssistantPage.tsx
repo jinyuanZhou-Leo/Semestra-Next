@@ -12,7 +12,13 @@ import { programScope } from '../scope'
 import { sessionQueryOptions } from '../use-chat'
 import { Conversation } from './Conversation'
 import { SessionColumn } from './SessionColumn'
-import { SessionList, SessionMenuItems, sessionTitle, useSessionEditing } from './SessionList'
+import {
+  ArchivedMark,
+  SessionList,
+  SessionMenuItems,
+  sessionTitle,
+  useSessionEditing,
+} from './SessionList'
 
 function ToolbarButton({
   label,
@@ -58,7 +64,7 @@ export function AssistantPage({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <ShellToolbar>
-        <h1 className="flex min-w-0 font-heading text-sm font-semibold">
+        <h1 className="flex min-w-0 items-center gap-0.5 font-heading text-sm font-semibold">
           {session ? (
             <Tooltip>
               <TooltipTrigger
@@ -78,6 +84,7 @@ export function AssistantPage({
           ) : (
             <span className="truncate px-1.5">{title}</span>
           )}
+          {session?.archived_at ? <ArchivedMark /> : null}
         </h1>
         <div className="ml-auto flex shrink-0 items-center gap-0.5">
           {/* Where the page is wide enough the conversations get a column of their own instead

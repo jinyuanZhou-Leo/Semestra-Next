@@ -2101,6 +2101,26 @@ test('a conversation archived from its menu leaves the list and is found under A
   ).toBeInTheDocument()
 })
 
+test('the open conversation says it is archived until it is unarchived', async () => {
+  const user = userEvent.setup()
+  srv.detail.session = session({ title: 'Lab questions' })
+  archiveServer([session({ title: 'Lab questions' })])
+  renderAssistantPage('s1')
+  const heading = await screen.findByRole('heading', { name: 'Lab questions' })
+  expect(within(heading).queryByText('Archived')).toBeNull()
+
+  const list = await conversations()
+  await user.click(await list.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Archive' }))
+  expect(await within(heading).findByText('Archived')).toBeInTheDocument()
+
+  await user.click(screen.getByRole('button', { name: 'Archived' }))
+  const archived = await conversations('Archived')
+  await user.click(await archived.findByRole('button', { name: 'Actions for Lab questions' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Unarchive' }))
+  await waitFor(() => expect(within(heading).queryByText('Archived')).toBeNull())
+})
+
 test('files dropped in quick succession into a new conversation create it once', async () => {
   const creates: unknown[] = []
   let uploads = 0

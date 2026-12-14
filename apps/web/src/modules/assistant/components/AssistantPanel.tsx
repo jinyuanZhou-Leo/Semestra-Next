@@ -11,7 +11,7 @@ import { usePageScope } from '../scope'
 import { panel, usePanel } from '../store'
 import { sessionQueryOptions } from '../use-chat'
 import { Conversation } from './Conversation'
-import { SessionList, sessionTitle } from './SessionList'
+import { ArchivedMark, SessionList, sessionTitle } from './SessionList'
 
 function HeaderButton({
   label,
@@ -46,7 +46,10 @@ export function AssistantPanel() {
       className="flex h-full min-w-0 flex-col bg-background contain-strict"
     >
       <header className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2">
-        <h2 className="min-w-0 flex-1 truncate px-1.5 text-sm font-medium">{title}</h2>
+        <h2 className="flex min-w-0 flex-1 items-center gap-1 px-1.5 text-sm font-medium">
+          <span className="truncate">{title}</span>
+          {session?.archived_at ? <ArchivedMark /> : null}
+        </h2>
         <HeaderButton label={m.assistant_new()} onClick={() => panel.show(null)}>
           <SquarePen />
         </HeaderButton>

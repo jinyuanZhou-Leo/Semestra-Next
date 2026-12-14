@@ -86,6 +86,22 @@ export function TemporaryMark() {
   )
 }
 
+/**
+ * After the title of an archived conversation that is open: it is no longer in the list, so the
+ * title says where it is (M12 §6.1).
+ */
+export function ArchivedMark() {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span className="flex shrink-0" />}>
+        <Archive aria-hidden className="size-3.5 text-muted-foreground" />
+        <span className="sr-only">{m.assistant_archived()}</span>
+      </TooltipTrigger>
+      <TooltipContent>{m.assistant_archived()}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 /** A routine's run is named by its routine and the day it ran in the Program: "Morning plan · Dec 1". */
 export function sessionTitle(session: Pick<AgentSessionOut, 'title' | 'routine'>): string {
   const title = session.title || m.assistant_untitled()
