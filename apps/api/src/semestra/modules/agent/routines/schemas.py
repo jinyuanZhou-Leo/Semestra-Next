@@ -78,6 +78,9 @@ class RoutineOut(BaseModel):
     next_run_at: datetime | None
     last_run: RoutineRunOut | None
     unread: int = Field(description="Runs whose conversation the user has not opened")
+    conversations: int = Field(
+        description="Its runs' conversations not archived: archived when it is deleted"
+    )
     created_at: datetime
     updated_at: datetime
 

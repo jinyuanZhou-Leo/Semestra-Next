@@ -6,9 +6,5 @@ import { SettingsGroup } from './rows'
  * control is a destructive button guarded by a `ConfirmDialog` (M11 §5.1, M00 §4.8).
  */
 export function DangerZone({ children }: { children: ReactNode }) {
-  return (
-    <SettingsGroup className="gap-0 rounded-2xl border border-destructive/30">
-      {children}
-    </SettingsGroup>
-  )
+  return <SettingsGroup className="border-destructive/30">{children}</SettingsGroup>
 }

@@ -12173,6 +12173,12 @@ export type RoutineOut = {
      */
     unread: number;
     /**
+     * Conversations
+     *
+     * Its runs' conversations not archived: archived when it is deleted
+     */
+    conversations: number;
+    /**
      * Created At
      */
     created_at: string;

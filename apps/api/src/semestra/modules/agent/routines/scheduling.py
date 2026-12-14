@@ -263,5 +263,13 @@ def _get[T](ctx: SyncCtx, model: type[T], row_id: str) -> T | None:
 
 @periodic("agent.routines.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=5))
 def cleanup(ctx: SyncCtx) -> None:
-    """Runs are kept for 90 days; their conversations stay like any other."""
-    ctx.db.execute(delete(AgentRoutineRun).where(AgentRoutineRun.created_at < ctx.now - RETENTION))
+    """Runs are kept for 90 days. Their conversations are kept but archived, as when the routine
+    is deleted: once its run is gone, a conversation would otherwise join the conversation list."""
+    old = AgentRoutineRun.created_at < ctx.now - RETENTION
+    ran = select(AgentRoutineRun.session_id).where(old, AgentRoutineRun.session_id.is_not(None))
+    ctx.db.execute(
+        update(AgentSession)
+        .where(AgentSession.id.in_(ran), AgentSession.archived_at.is_(None))
+        .values(archived_at=ctx.now)
+    )
+    ctx.db.execute(delete(AgentRoutineRun).where(old))

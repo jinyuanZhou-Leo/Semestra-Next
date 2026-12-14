@@ -158,23 +158,24 @@ once you approve, along with the permissions it asks for. Changing an existing r
 same way. To simply be reminded at a
 time, a [task](/docs/tasks) with a due time is enough.
 
-Each run starts a new conversation named after the routine and the date, marked as a routine in
-the conversation list. Sem doesn't ask you questions during a run, and nothing waits for your
+Each run starts a new conversation named after the routine and the date. It's opened from the
+routine's run history, not listed with your own conversations, and **Routines** shows a dot while
+a run is unread. Sem doesn't ask you questions during a run, and nothing waits for your
 approval: changes happen or not according to the routine's permissions. A routine on a
 schedule sees the previous run's result, so you can ask it what changed since last time.
 
 A routine on an event runs a few minutes after the first event, with everything that happened in
 the meantime in one run. The run's conversation shows what it ran on, and selecting one opens it.
 When there's nothing worth telling you (an announcement that changes no dates, say), the run is
-marked **Nothing new** and doesn't notify you or appear in the conversation list. Only things that
+marked **Nothing new** and doesn't notify you or count as unread. Only things that
 happen while the routine is on count: what was already there when you turned it on, and files Sem
 or an import saved for you, don't start it. A run about new files waits until Semestra has read
 them, so Sem can see what's inside. **Due soon** also counts a to-do added or moved into that
 time after you turned the routine on.
 
-Each routine's page lists its runs,
-and **Run now** tries a routine on a schedule right away. A run on an event that was skipped,
-didn't finish or had nothing new can be run again on the same events.
+Each routine's page lists its runs; select one to open its conversation. **Run now** tries a routine on a schedule right away. A run on an event that was skipped,
+didn't finish or had nothing new can be run again on the same events. Deleting a routine keeps its runs'
+conversations, archived: they stay out of the conversation list, and Sem can still find them.
 
 - Up to 10 routines can be on at once, across all your Programs. At the limit, new routines are created turned off and the switches of those that are off can't be turned on; turn one off first.
 - A routine on an event runs at most 10 times a day; further events that day are skipped.
@@ -188,7 +189,7 @@ didn't finish or had nothing new can be run again on the same events.
 ### Notifying you
 
 When a run finishes, Sem decides whether its result is worth a notification: only when there's
-something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait in the conversation list.
+something you should know or act on soon does it send a short one, which opens the run's conversation. Other results wait, unread, in the routine's run history.
 To decide yourself, say in the prompt when to notify you and what to say, such as "notify me
 every time" or "only notify me about assignments I haven't handed in, with their due time"; Sem
 follows it. The presets include this; routines added before version 2.16 keep their old prompts, so Sem

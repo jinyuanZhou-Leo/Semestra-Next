@@ -3,13 +3,13 @@
 
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
 from semestra.modules.academics.service import register_program_usage
-from semestra.modules.agent.models import AgentRoutine
+from semestra.modules.agent.models import AgentRoutine, AgentSession
 from semestra.modules.agent.routines import states, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import RoutineCreateInput, RoutineUpdateInput
@@ -199,7 +199,14 @@ def update_routine(ctx: SyncCtx, inp: RoutineUpdateInput) -> AgentRoutine:
 
 
 def delete_routine(ctx: SyncCtx, routine_id: str) -> None:
+    """Its runs go with it; their conversations are kept but archived, so a routine that ran
+    every day does not flood the conversation list (the confirmation says how many)."""
     row = views.get_row(ctx, routine_id)
+    ctx.db.execute(
+        update(AgentSession)
+        .where(AgentSession.id.in_(views.listed_conversations([row.id])))
+        .values(archived_at=ctx.now)
+    )
     ctx.db.delete(row)
     ctx.db.flush()
     events.publish(ctx, states.UPDATED, {"routine_id": routine_id, "deleted": True})

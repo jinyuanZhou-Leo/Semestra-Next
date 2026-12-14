@@ -209,14 +209,14 @@ export default defineModule({
           ? ['agentSessionList']
           : ['agentSessionList', { _id: 'agentSessionGet', path: { id: data.session_id } }],
     ],
-    // A routine changed, ran or its run was opened (M12 自动任务); a run opens a conversation.
+    // A routine changed, ran or its run was opened (M12 自动任务). Deleted, its runs'
+    // conversations are archived (kept, among the archived conversations).
     'agent.routine.updated': [
       (data) =>
         data.deleted
           ? ['agentRoutineList', 'agentSessionList']
           : [
               'agentRoutineList',
-              'agentSessionList',
               { _id: 'agentRoutineGet', path: { id: data.routine_id } },
               { _id: 'agentRoutineRunList', path: { id: data.routine_id } },
             ],

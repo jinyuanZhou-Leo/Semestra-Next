@@ -9,6 +9,7 @@ export const assistantFieldMessages = {
   assistant_field_all_day: m.assistant_field_all_day,
   assistant_field_anchor_week: m.assistant_field_anchor_week,
   assistant_field_archived: m.assistant_field_archived,
+  assistant_field_archived_conversations: m.assistant_field_archived_conversations,
   assistant_field_assessments: m.assistant_field_assessments,
   assistant_field_bands: m.assistant_field_bands,
   assistant_field_basis: m.assistant_field_basis,

@@ -1975,7 +1975,7 @@ export const agentRoutineCreateMutation = (options?: Partial<Options<AgentRoutin
 /**
  * Delete a routine.
  *
- * The conversations of its past runs are kept.
+ * The conversations of its past runs are kept, archived.
  */
 export const agentRoutineDeleteMutation = (options?: Partial<Options<AgentRoutineDeleteData>>): UseMutationOptions<AgentRoutineDeleteResponse, AgentRoutineDeleteError, Options<AgentRoutineDeleteData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineDeleteResponse, AgentRoutineDeleteError, Options<AgentRoutineDeleteData>> = {
@@ -2095,7 +2095,8 @@ export const agentSessionListQueryKey = (options?: Options<AgentSessionListData>
 /**
  * List the user's assistant conversations.
  *
- * Newest first; pinned ones are sorted by the client.
+ * Newest first; pinned ones are sorted by the client. Not the conversations of
+ * routine runs: those are listed with the routine's runs.
  */
 export const agentSessionListOptions = (options?: Options<AgentSessionListData>) => queryOptions<AgentSessionListResponse, AgentSessionListError, AgentSessionListResponse, ReturnType<typeof agentSessionListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
