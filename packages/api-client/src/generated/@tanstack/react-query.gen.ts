@@ -1926,7 +1926,8 @@ export const agentRoutineListQueryKey = (options?: Options<AgentRoutineListData>
  *
  * Each with its schedule (in the Program's time zone) or event, whether it is on,
  * when it runs next and how its last run went. Also how many routines are on across all Programs
- * (`enabled_count`) and the most that can be (`enabled_limit`).
+ * (`enabled_count`), how many of them are in other Programs than `program_id`
+ * (`enabled_elsewhere`), and the most that can be on (`enabled_limit`).
  */
 export const agentRoutineListOptions = (options?: Options<AgentRoutineListData>) => queryOptions<AgentRoutineListResponse, AgentRoutineListError, AgentRoutineListResponse, ReturnType<typeof agentRoutineListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
@@ -1954,7 +1955,8 @@ export const agentRoutineListOptions = (options?: Options<AgentRoutineListData>)
  * message lists what happened. `permission` is what its runs may do without the user there: give
  * the least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user
  * asks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and
- * permission. At most 10 routines can be on across all Programs.
+ * permission. At most 10 routines can be on across all Programs: leave out
+ * `enabled` and a new one is created off once that many are on.
  */
 export const agentRoutineCreateMutation = (options?: Partial<Options<AgentRoutineCreateData>>): UseMutationOptions<AgentRoutineCreateResponse, AgentRoutineCreateError, Options<AgentRoutineCreateData>> => {
     const mutationOptions: UseMutationOptions<AgentRoutineCreateResponse, AgentRoutineCreateError, Options<AgentRoutineCreateData>> = {

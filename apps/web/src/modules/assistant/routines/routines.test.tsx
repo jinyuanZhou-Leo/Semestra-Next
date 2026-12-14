@@ -115,6 +115,7 @@ function serve(items: RoutineOut[], runs: RoutineRunOut[] = [], elsewhereOn = 0)
         items,
         enabled_count: items.filter((r) => r.enabled).length + elsewhereOn,
         enabled_limit: 10,
+        enabled_elsewhere: elsewhereOn,
       }),
     ),
     http.get(`${API}/agent/routine-presets`, () => HttpResponse.json({ items: PRESETS })),
@@ -202,10 +203,16 @@ test('the list shows when each routine runs and turns one off', async () => {
   )
 })
 
-test('the list says how many are on, counting those in other Programs', async () => {
+test("the list says how many are on, as all Programs' when some are in other ones", async () => {
   serve([routine()], [], 6)
   show()
-  expect(await screen.findByText('7/10 on')).toBeInTheDocument()
+  expect(await screen.findByText('7/10 on across all Programs')).toBeInTheDocument()
+})
+
+test('the list says how many are on in short when all of them are in this Program', async () => {
+  serve([routine(), routine({ id: 'r2', title: 'Other' })])
+  show()
+  expect(await screen.findByText('2/10 on')).toBeInTheDocument()
 })
 
 test('at the limit a new routine is made turned off, and one that is off cannot be turned on', async () => {
@@ -223,15 +230,18 @@ test('at the limit a new routine is made turned off, and one that is off cannot 
   await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Weekly')
   await userEvent.type(within(dialog).getByRole('textbox', { name: 'Prompt' }), 'Review')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+  // Whether it is made on is the server's to decide (off at the limit), as for Sem.
   await waitFor(() =>
     expect(calls).toContainEqual(
       expect.objectContaining({
         method: 'POST',
         path: '/agent/routines',
-        body: expect.objectContaining({ title: 'Weekly', enabled: false }),
+        body: expect.objectContaining({ title: 'Weekly' }),
       }),
     ),
   )
+  const sent = calls.find((c) => c.method === 'POST' && c.path === '/agent/routines')
+  expect(sent?.body).not.toHaveProperty('enabled')
 })
 
 test('turning on a once routine whose time has passed says so and offers to edit it', async () => {

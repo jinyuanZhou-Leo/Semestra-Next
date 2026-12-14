@@ -3,7 +3,7 @@
 from typing import Any
 
 from semestra.core.context import SyncCtx
-from semestra.modules.agent.routines import views
+from semestra.modules.agent.routines import editing, views
 from semestra.modules.agent.routines.rules import EventTrigger, Schedule, next_run
 from semestra.modules.agent.routines.schemas import (
     RoutineCreateInput,
@@ -47,14 +47,17 @@ def _trigger_change(
 
 
 def preview_create(ctx: SyncCtx, inp: RoutineCreateInput) -> dict[str, Any]:
+    enabled = editing.created_on(ctx, inp)
     changes: list[Any] = [
         _trigger_change(ctx, inp.schedule, inp.event),
-        *_next_change(ctx, inp.program_id, inp.schedule, inp.enabled),
+        *_next_change(ctx, inp.program_id, inp.schedule, enabled),
         {"field": "prompt", "after": inp.prompt},
         {"field": "permission", "after": inp.permission},
     ]
-    if not inp.enabled:
-        changes.append({"field": "enabled", "after": False})
+    if not enabled:
+        # Off because the account is at its limit, not because it was asked: the card says so.
+        reason = {"reason": "routine_limit"} if inp.enabled is None else {}
+        changes.append({"field": "enabled", "after": False, **reason})
     return {"target": inp.title, "changes": changes, "link": _link(inp.program_id)}
 
 

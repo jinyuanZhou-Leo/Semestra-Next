@@ -12080,9 +12080,9 @@ export type RoutineCreateInputBody = {
     /**
      * Enabled
      *
-     * Whether it runs
+     * Whether it runs. Leave it out to have it on while fewer than the most routines are on, and off once that many are; `true` at the limit is refused
      */
-    enabled?: boolean;
+    enabled?: boolean | null;
 };
 
 /**
@@ -12105,6 +12105,12 @@ export type RoutineList = {
      * At most this many routines can be on across all Programs
      */
     enabled_limit: number;
+    /**
+     * Enabled Elsewhere
+     *
+     * Of `enabled_count`, those in Programs other than `program_id` (0 without it)
+     */
+    enabled_elsewhere: number;
 };
 
 /**

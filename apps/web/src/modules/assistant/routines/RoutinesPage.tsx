@@ -1,4 +1,9 @@
-import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
+import type {
+  PresetOut,
+  RoutineList as Listed,
+  RoutineOut,
+  RoutineRunOut,
+} from '@semestra/api-client'
 import {
   agentRoutineDeleteMutation,
   agentRoutineGetOptions,
@@ -284,6 +289,15 @@ function OpenWhenStarted({
   return null
 }
 
+/** How many routines are on of the most: the account's, so said as all Programs' when some of
+ * them are in other Programs (the page lists this one's). */
+function enabledCountText(listed: Listed | undefined) {
+  const counts = { count: listed?.enabled_count ?? 0, limit: listed?.enabled_limit ?? 0 }
+  return listed && listed.enabled_elsewhere > 0
+    ? m.routines_enabled_count_all(counts)
+    : m.routines_enabled_count(counts)
+}
+
 /** Turns it on or off; at the account's limit one that is off says why it cannot be turned on. */
 function EnableSwitch({ routine, actions }: { routine: RoutineOut; actions: Actions }) {
   const blocked = actions.atLimit && !routine.enabled
@@ -413,12 +427,7 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
           <div className="flex items-end justify-between gap-4">
             <p className="text-sm text-muted-foreground">
               {m.routines_description()}{' '}
-              <span className="whitespace-nowrap">
-                {m.routines_enabled_count({
-                  count: list.data?.enabled_count ?? 0,
-                  limit: list.data?.enabled_limit ?? 0,
-                })}
-              </span>
+              <span className="whitespace-nowrap">{enabledCountText(list.data)}</span>
             </p>
             <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
               <Plus aria-hidden />

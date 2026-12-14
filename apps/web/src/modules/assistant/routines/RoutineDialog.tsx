@@ -216,7 +216,7 @@ function RoutineForm({
   const create = useMutation({ ...agentRoutineCreateMutation(), onSuccess, onError })
   const update = useMutation({ ...agentRoutineUpdateMutation(), onSuccess, onError })
   const pending = create.isPending || update.isPending
-  // At the account's limit a new routine is made turned off, as the form says.
+  // At the account's limit the server makes a new routine turned off; the form says so.
   const listed = useQuery(agentRoutineListOptions({ query: { program_id: programId } })).data
   const createOff = !routine && !!listed && listed.enabled_count >= listed.enabled_limit
 
@@ -250,11 +250,7 @@ function RoutineForm({
       ...trigger,
     }
     if (routine) update.mutate({ path: { id: routine.id }, body })
-    else {
-      create.mutate({
-        body: { program_id: programId, preset: preset?.id ?? null, enabled: !createOff, ...body },
-      })
-    }
+    else create.mutate({ body: { program_id: programId, preset: preset?.id ?? null, ...body } })
   }
 
   const kinds = [

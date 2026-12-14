@@ -4947,7 +4947,7 @@
           "agent"
         ],
         "summary": "Create a routine: a prompt Sem runs on its own at set times or when something happens, in a new conversation; Sem notifies the user when the result needs their attention, or as the prompt says.",
-        "description": "Use when the user wants Sem to do something later, regularly or whenever\nsomething happens that needs reading their data and thinking (a morning plan, a weekly review,\nexplaining each new grade, checking what new announcements change). Not for a plain reminder:\ncreate a to-do with a due time instead. Give `schedule` (wall-clock in the Program's time zone:\nonce, daily, weekly on chosen days, or monthly on a day) or `event` (only the kinds listed;\nother things cannot start a routine, never imitate them with a frequent schedule). The prompt\nruns without this conversation, so write it to stand on its own; for an event, the run's\nmessage lists what happened. `permission` is what its runs may do without the user there: give\nthe least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user\nasks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and\npermission. At most 10 routines can be on across all Programs.",
+        "description": "Use when the user wants Sem to do something later, regularly or whenever\nsomething happens that needs reading their data and thinking (a morning plan, a weekly review,\nexplaining each new grade, checking what new announcements change). Not for a plain reminder:\ncreate a to-do with a due time instead. Give `schedule` (wall-clock in the Program's time zone:\nonce, daily, weekly on chosen days, or monthly on a day) or `event` (only the kinds listed;\nother things cannot start a routine, never imitate them with a frequent schedule). The prompt\nruns without this conversation, so write it to stand on its own; for an event, the run's\nmessage lists what happened. `permission` is what its runs may do without the user there: give\nthe least the prompt needs (`read` to tell, `draft` to prepare imports, more only when the user\nasks for it). For a preset (agent.preset.list) pass its `preset`, title, prompt, trigger and\npermission. At most 10 routines can be on across all Programs: leave out\n`enabled` and a new one is created off once that many are on.",
         "operationId": "agentRoutineCreate",
         "security": [
           {
@@ -4995,7 +4995,7 @@
           "agent"
         ],
         "summary": "List the user's routines: prompts Sem runs on its own at set times or when something happens.",
-        "description": "Each with its schedule (in the Program's time zone) or event, whether it is on,\nwhen it runs next and how its last run went. Also how many routines are on across all Programs\n(`enabled_count`) and the most that can be (`enabled_limit`).",
+        "description": "Each with its schedule (in the Program's time zone) or event, whether it is on,\nwhen it runs next and how its last run went. Also how many routines are on across all Programs\n(`enabled_count`), how many of them are in other Programs than `program_id`\n(`enabled_elsewhere`), and the most that can be on (`enabled_limit`).",
         "operationId": "agentRoutineList",
         "security": [
           {
@@ -42820,10 +42820,16 @@
             "default": "draft"
           },
           "enabled": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Enabled",
-            "description": "Whether it runs",
-            "default": true
+            "description": "Whether it runs. Leave it out to have it on while fewer than the most routines are on, and off once that many are; `true` at the limit is refused"
           }
         },
         "type": "object",
@@ -42852,13 +42858,19 @@
             "type": "integer",
             "title": "Enabled Limit",
             "description": "At most this many routines can be on across all Programs"
+          },
+          "enabled_elsewhere": {
+            "type": "integer",
+            "title": "Enabled Elsewhere",
+            "description": "Of `enabled_count`, those in Programs other than `program_id` (0 without it)"
           }
         },
         "type": "object",
         "required": [
           "items",
           "enabled_count",
-          "enabled_limit"
+          "enabled_limit",
+          "enabled_elsewhere"
         ],
         "title": "RoutineList"
       },

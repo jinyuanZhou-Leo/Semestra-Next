@@ -91,6 +91,9 @@ class RoutineList(BaseModel):
     enabled_limit: int = Field(
         description="At most this many routines can be on across all Programs"
     )
+    enabled_elsewhere: int = Field(
+        description="Of `enabled_count`, those in Programs other than `program_id` (0 without it)"
+    )
 
 
 class RoutineRunList(BaseModel):
@@ -116,7 +119,11 @@ class RoutineCreateInput(BaseModel):
         default=None, description="The preset it is added from (agent.preset.list)"
     )
     permission: Permission = Field(default="draft", description=_PERMISSION_HELP)
-    enabled: bool = Field(default=True, description="Whether it runs")
+    enabled: bool | None = Field(
+        default=None,
+        description="Whether it runs. Leave it out to have it on while fewer than the most "
+        "routines are on, and off once that many are; `true` at the limit is refused",
+    )
 
     @model_validator(mode="after")
     def _one_trigger(self) -> RoutineCreateInput:

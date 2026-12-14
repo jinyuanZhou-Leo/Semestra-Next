@@ -21450,10 +21450,16 @@ export const RoutineCreateInputBodySchema = {
             default: 'draft'
         },
         enabled: {
-            type: 'boolean',
+            anyOf: [
+                {
+                    type: 'boolean'
+                },
+                {
+                    type: 'null'
+                }
+            ],
             title: 'Enabled',
-            description: 'Whether it runs',
-            default: true
+            description: 'Whether it runs. Leave it out to have it on while fewer than the most routines are on, and off once that many are; `true` at the limit is refused'
         }
     },
     type: 'object',
@@ -21483,13 +21489,19 @@ export const RoutineListSchema = {
             type: 'integer',
             title: 'Enabled Limit',
             description: 'At most this many routines can be on across all Programs'
+        },
+        enabled_elsewhere: {
+            type: 'integer',
+            title: 'Enabled Elsewhere',
+            description: 'Of `enabled_count`, those in Programs other than `program_id` (0 without it)'
         }
     },
     type: 'object',
     required: [
         'items',
         'enabled_count',
-        'enabled_limit'
+        'enabled_limit',
+        'enabled_elsewhere'
     ],
     title: 'RoutineList'
 } as const;
