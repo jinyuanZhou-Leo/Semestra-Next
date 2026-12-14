@@ -41,6 +41,7 @@ import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
 import { AiRequired, useAiGate } from '@/components/AiRequired'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
+import { RetryAlert } from '@/components/RetryAlert'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -521,6 +522,16 @@ function RoutineDetail({
   const names = useCourseNames(programId)
   const routine = query.data
 
+  if (query.isError && toApiError(query.error).status !== 404) {
+    // The server failed, which says nothing about whether the routine exists.
+    return (
+      <RetryAlert
+        error={query.error}
+        className="mx-auto max-w-xl"
+        onRetry={() => void query.refetch()}
+      />
+    )
+  }
   if (query.isError) {
     return (
       <Empty>

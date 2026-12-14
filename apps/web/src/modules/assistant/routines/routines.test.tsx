@@ -483,6 +483,27 @@ test('a skill no longer available fails the run, and the routine is not saved wi
   expect(calls.filter((c) => c.method === 'PATCH')).toEqual([])
 })
 
+test('a server error on a routine is not reported as the routine being gone, and can be retried', async () => {
+  serve([routine()])
+  let failing = true
+  server.use(
+    http.get(`${API}/agent/routines/r1`, () =>
+      failing
+        ? HttpResponse.json(
+            { error: { code: 'unknown', params: {}, request_id: 'r' } },
+            { status: 500 },
+          )
+        : HttpResponse.json(routine()),
+    ),
+  )
+  show('r1')
+  expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong')
+  expect(screen.queryByText('This routine no longer exists')).not.toBeInTheDocument()
+  failing = false
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByRole('heading', { name: 'Morning plan' })).toBeInTheDocument()
+})
+
 test('rows of the routine and run lists are tinted edge to edge inside a clipping frame', async () => {
   serve([routine()], [run()])
   show('r1')
