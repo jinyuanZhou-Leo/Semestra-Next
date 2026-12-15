@@ -152,15 +152,17 @@ export async function dropKeptQueries(
 
 /**
  * What `keepValue` stored under `name`, for state that is not one query (the UI state, read in
- * batches). Undefined when nothing is kept, it is too old, or an older version wrote it.
+ * batches). Undefined when nothing is kept, it is too old, or an older version wrote it, and
+ * outside the signed-in layout (the store not loading).
  */
 export async function readKeptValue<T>(name: string): Promise<T | undefined> {
-  const loaded = await loadKeptQueries()
+  if (!loading) return undefined
+  const loaded = await loading
   return loaded?.readKeptValue<T>(name)
 }
 
-/** Keeps `value` under `name` for the next visit (`readKeptValue`). */
+/** Keeps `value` under `name` for the next visit (`readKeptValue`), in the signed-in layout. */
 export function keepValue(name: string, value: unknown): void {
   if (store) store.keepValue(name, value)
-  else void loadKeptQueries().then((loaded) => loaded?.keepValue(name, value))
+  else void loading?.then((loaded) => loaded?.keepValue(name, value))
 }
