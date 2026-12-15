@@ -211,6 +211,8 @@ export default defineModule({
   // The to-do lists and their counts: shown at once when opened again, then read again (`app/kept-queries.ts`).
   keptQueries: {
     operations: ['tasksItemQuery', 'tasksItemCount', 'tasksListList'],
+    // Due today, overdue and what those count.
+    sameDay: ['tasksItemQuery', 'tasksItemCount'],
   },
   realtimeInvalidations: Object.fromEntries([
     ...TASK_EVENTS.map((event) => [event, TASK_QUERIES]),

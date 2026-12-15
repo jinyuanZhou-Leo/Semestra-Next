@@ -6,6 +6,7 @@ import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { CommandCenter } from '@/app/commands'
 import { PREFERENCES_STALE, PreferencesSync, applyFormatPreferences } from '@/app/preferences'
 import { useRealtime } from '@/app/realtime'
+import { loadKeptQueries } from '@/app/kept-queries'
 import { loadRegistry } from '@/app/load-registry'
 import { InstalledPluginsProvider, useOverlays } from '@/app/registry'
 import { SettingsDialog } from '@/app/settings/SettingsDialog'
@@ -19,6 +20,9 @@ export const Route = createFileRoute('/_authed')({
   // or route code starts, so waiting here put the pages' code and data a round trip behind it.
   // A signed-out user's requests fail, and the loader sends them to sign in.
   beforeLoad: ({ context, preload }) => {
+    // What was shown last time (`keptQueries`): the reads below wait for it to load, not for the
+    // server, when they have a kept copy.
+    void loadKeptQueries()
     // The module registry: the pages below and this layout wait for it in their loaders.
     const registry = loadRegistry()
     // Not awaited: pages that read UI state wait for it themselves (see `useUiPref`). Not on a

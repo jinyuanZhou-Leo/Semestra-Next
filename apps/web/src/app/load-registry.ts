@@ -15,9 +15,10 @@ let loading: Promise<Registry> | undefined
 export function loadRegistry(): Promise<Registry> {
   loading ??= import('./registry').then(
     (registry) => {
+      const kept = registry.keptQueries()
       keepQueries(
-        registry.keptQueries().flatMap((kept) => kept.operations),
-        { complete: true },
+        kept.flatMap(({ operations }) => operations),
+        { sameDay: kept.flatMap(({ sameDay = [] }) => sameDay), complete: true },
       )
       return registry
     },

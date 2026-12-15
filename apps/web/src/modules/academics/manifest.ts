@@ -223,6 +223,8 @@ export default defineModule({
       'academicsCourseList',
       'academicsCourseGet',
     ],
+    // The current term and its week.
+    sameDay: ['academicsTermList', 'academicsTermGet', 'academicsTermGetWeeks'],
   },
   realtimeInvalidations: Object.fromEntries(EVENTS.map((event) => [event, ACADEMICS_QUERIES])),
 })

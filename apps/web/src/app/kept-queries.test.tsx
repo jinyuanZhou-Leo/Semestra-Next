@@ -4,9 +4,15 @@ import { useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
-import { claimKeptQueries, forgetKeptQueries, keepQueries, watchKeptQueries } from './kept-queries'
+import {
+  claimKeptQueries,
+  forgetKeptQueries,
+  installKeptQueries,
+  keepQueries,
+  loadKeptQueries,
+} from './kept-queries'
 import { prefetchUiPrefs, useUiPref } from './ui-pref'
 
 beforeAll(() => server.listen())
@@ -40,12 +46,16 @@ function serve(answer: { code: string } | ReturnType<typeof apiError> | 'held') 
   return { release }
 }
 
-/** One opening of the app: a fresh cache over the same browser storage, owned by `userId`. */
-function visit(userId: string) {
+/**
+ * One opening of the app: a fresh cache over the same browser storage, then the server says
+ * `userId` is signed in (`claimed`: already known before anything renders, as after signing in).
+ */
+async function visit(userId: string, { claimed = false } = {}) {
   const queryClient = newQueryClient()
-  keepQueries(['academicsCourseGet'])
-  watchKeptQueries(queryClient)
-  claimKeptQueries(userId, queryClient)
+  installKeptQueries(queryClient, ['academicsCourseGet'])
+  void loadKeptQueries()
+  const claim = claimKeptQueries(userId, queryClient)
+  if (claimed) await claim
   return renderWithQuery(<Course />, queryClient)
 }
 
@@ -57,13 +67,13 @@ async function stored(): Promise<number> {
 describe('reads kept between visits', () => {
   it('shows what was read last time before the server answers, then the new answer', async () => {
     serve({ code: 'Algebra' })
-    const first = visit('u1')
+    const first = await visit('u1')
     await screen.findByText('Algebra')
     await waitFor(async () => expect(await stored()).toBe(1))
     first.unmount()
 
     const { release } = serve('held')
-    visit('u1')
+    await visit('u1')
     expect(await screen.findByText('Algebra')).toBeInTheDocument()
     release()
     expect(await screen.findByText('Algebra 2')).toBeInTheDocument()
@@ -71,7 +81,7 @@ describe('reads kept between visits', () => {
 
   it('keeps a change written into the cache without a fetch', async () => {
     serve({ code: 'Algebra' })
-    const first = visit('u1')
+    const first = await visit('u1')
     await screen.findByText('Algebra')
     const key = academicsCourseGetOptions({ path: { course_id: COURSE } }).queryKey
     first.queryClient.setQueryData(key, { code: 'Renamed' } as never)
@@ -80,35 +90,67 @@ describe('reads kept between visits', () => {
     first.unmount()
 
     serve('held')
-    visit('u1')
+    await visit('u1')
     expect(await screen.findByText('Renamed')).toBeInTheDocument()
   })
 
   it('reads again what another account kept, and keeps none of it', async () => {
     serve({ code: 'Algebra' })
-    const first = visit('u1')
+    const first = await visit('u1')
     await screen.findByText('Algebra')
     await waitFor(async () => expect(await stored()).toBe(1))
     first.unmount()
 
     // Another account signed in on this browser: nothing of the first one's is shown.
     const { release } = serve('held')
-    visit('u2')
+    await visit('u2', { claimed: true })
+    expect(screen.getByText('loading')).toBeInTheDocument()
     await waitFor(async () => expect(await stored()).toBe(0))
     expect(screen.getByText('loading')).toBeInTheDocument()
     release()
     expect(await screen.findByText('Algebra 2')).toBeInTheDocument()
   })
 
+  it('shows a read of today only on the day it was read', async () => {
+    keepQueries([], { sameDay: ['academicsCourseGet'] })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 14, 9, 0))
+      serve({ code: 'Algebra' })
+      const first = await visit('u1')
+      await screen.findByText('Algebra')
+      await waitFor(async () => expect(await stored()).toBe(1))
+      first.unmount()
+
+      // Later the same day: shown.
+      vi.setSystemTime(new Date(2026, 11, 14, 23, 50))
+      serve('held')
+      const second = await visit('u1')
+      expect(await screen.findByText('Algebra')).toBeInTheDocument()
+      second.unmount()
+
+      // The next morning: yesterday's answer is not shown, and goes.
+      vi.setSystemTime(new Date(2026, 11, 15, 7, 0))
+      const { release } = serve('held')
+      await visit('u1')
+      await waitFor(async () => expect(await stored()).toBe(0))
+      expect(screen.getByText('loading')).toBeInTheDocument()
+      release()
+      expect(await screen.findByText('Algebra 2')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('drops a kept copy that the server no longer has (deleted elsewhere)', async () => {
     serve({ code: 'Algebra' })
-    const first = visit('u1')
+    const first = await visit('u1')
     await screen.findByText('Algebra')
     await waitFor(async () => expect(await stored()).toBe(1))
     first.unmount()
 
     serve(apiError('academics.course_not_found', 404))
-    visit('u1')
+    await visit('u1')
     expect(await screen.findByText('failed')).toBeInTheDocument()
     expect(await stored()).toBe(0)
   })
@@ -135,8 +177,9 @@ function serveUiState(items: Record<string, unknown>, { held = false } = {}) {
 /** One opening of the app, as the signed-in layout starts it. */
 function open(userId: string) {
   const queryClient = newQueryClient()
-  watchKeptQueries(queryClient)
-  claimKeptQueries(userId, queryClient)
+  installKeptQueries(queryClient, [])
+  void loadKeptQueries()
+  void claimKeptQueries(userId, queryClient)
   void prefetchUiPrefs(queryClient, ['tasks.'])
   return renderWithQuery(<Sort />, queryClient)
 }
@@ -146,7 +189,29 @@ async function keptUiState(): Promise<boolean> {
   return all.some((key) => String(key).includes('ui-state'))
 }
 
+function Seen() {
+  const [seen, , loaded] = useUiPref('tasks.seen', false, { confirmed: true })
+  return <p>{loaded ? `seen ${String(seen)}` : 'waiting'}</p>
+}
+
 describe('UI state kept between visits', () => {
+  it('counts as loaded for what acts once only after the server answered', async () => {
+    serveUiState({ 'tasks.sort': 'due' })
+    const first = open('u1')
+    await screen.findByText('due')
+    await waitFor(async () => expect(await keptUiState()).toBe(true))
+    first.unmount()
+
+    // Seen on another device meanwhile; the kept copy does not have it.
+    const { release } = serveUiState({ 'tasks.sort': 'due', 'tasks.seen': true }, { held: true })
+    const { queryClient } = open('u1')
+    renderWithQuery(<Seen />, queryClient)
+    expect(await screen.findByText('due')).toBeInTheDocument()
+    expect(screen.getByText('waiting')).toBeInTheDocument()
+    release()
+    expect(await screen.findByText('seen true')).toBeInTheDocument()
+  })
+
   it('shows the last answer before the server answers, then follows the answer', async () => {
     serveUiState({ 'tasks.sort': 'due' })
     const first = open('u1')

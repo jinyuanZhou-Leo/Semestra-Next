@@ -60,7 +60,7 @@ const vendorGroups = [
   {
     name: 'vendor-core',
     test: nodeModules(
-      '@tanstack[\\\\/](?:router-core|history|react-router|query-core|react-query|query-persist-client-core|store|react-store)|idb-keyval|sonner|semver|class-variance-authority|clsx',
+      '@tanstack[\\\\/](?:router-core|history|react-router|query-core|react-query|store|react-store)|sonner|semver|class-variance-authority|clsx',
     ),
   },
   // Base UI's positioning engine and shared utilities: every popup and the sign-in page use them.

@@ -1,6 +1,5 @@
 import type { UserOut } from '@semestra/api-client'
 import {
-  accountProfileGetQueryKey,
   authConfigOptions,
   authEmailStartMutation,
   authEmailVerifyMutation,
@@ -28,6 +27,7 @@ import {
 import { Input } from '@/ui/input'
 import { CodeStep } from './CodeStep'
 import { EmailField } from './EmailField'
+import { signedIn } from '../sign-in'
 import { GoogleSignInButton } from './GoogleSignInButton'
 import { usePasskeySignIn } from './usePasskeySignIn'
 import { weakPasswordError } from './weak-password'
@@ -74,8 +74,7 @@ export function LoginFlow({ onSignedIn, initialEmail = '', compact = false }: Pr
 
   const finish = (user: UserOut | null | undefined) => {
     if (!user) return
-    queryClient.setQueryData(accountProfileGetQueryKey(), user)
-    onSignedIn(user)
+    void signedIn(queryClient, user).then(() => onSignedIn(user))
   }
 
   const start = useMutation(authEmailStartMutation())

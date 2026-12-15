@@ -76,6 +76,12 @@ export const builtInModules: readonly ModuleManifest[] = [
 ]
 
 /**
+ * Longest a page switch waits for its cards' code, as the settings dialog does for a group
+ * (`READY_TIMEOUT_MS`): one slow card then shows its skeleton rather than holding up the page.
+ */
+export const CARDS_WAIT_MS = 1000
+
+/**
  * Loads a page's code and its sidebar navigation before it renders, from a route loader (which
  * also runs when a link to the page is hovered); see `preloadable`. The router waits for it, so
  * the previous page stays on screen instead of a blank one. Meanwhile the page's data starts
@@ -83,8 +89,8 @@ export const builtInModules: readonly ModuleManifest[] = [
  * (`CardContribution.prefetch`) of the cards in it. The page waits for its cards' code when the
  * layout is known by the time the page's code is (kept from the last visit, or cached), so a page
  * shown from kept reads appears whole instead of with card skeletons (which React keeps on screen
- * for at least 300 ms); a layout still loading does not hold up the switch (a card still loading
- * shows its own skeleton).
+ * for at least 300 ms); a layout still loading does not hold up the switch, nor do cards slower
+ * than `CARDS_WAIT_MS` (a card still loading shows its own skeleton).
  * Only installed modules count, so cards of plugins the account has not installed stay out.
  */
 export function preloadPage(
@@ -136,7 +142,14 @@ export function preloadPage(
   ])
   return Promise.all([
     code,
-    known.then((wait) => (wait ? Promise.all(boards.map((board) => board.cards)) : undefined)),
+    known.then((wait) =>
+      wait
+        ? Promise.race([
+            Promise.all(boards.map((board) => board.cards)),
+            new Promise((resolve) => setTimeout(resolve, CARDS_WAIT_MS)),
+          ])
+        : undefined,
+    ),
   ]).then(() => undefined)
 }
 

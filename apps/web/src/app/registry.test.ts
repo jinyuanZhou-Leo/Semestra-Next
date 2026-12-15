@@ -2,7 +2,13 @@ import { lazy } from 'react'
 import { expect, test, vi } from 'vitest'
 import { layoutsBoardGetOptions, pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { QueryClient } from '@tanstack/react-query'
-import { builtInModules, installedModules, preloadPage, preloadProgramRoute } from './registry'
+import {
+  CARDS_WAIT_MS,
+  builtInModules,
+  installedModules,
+  preloadPage,
+  preloadProgramRoute,
+} from './registry'
 import { PHONE_QUERY } from './mobile/phone'
 import { preloadable } from './extensions'
 import type { ModuleManifest } from './extensions'
@@ -130,6 +136,28 @@ test('preloadPage waits for the code of the cards on a board it already knows', 
   await page
   expect(notShown).not.toHaveBeenCalled()
   expect(away).not.toHaveBeenCalled()
+})
+
+test('preloadPage waits for the cards of a known board for CARDS_WAIT_MS at most', async () => {
+  vi.useFakeTimers()
+  try {
+    const pending = () => new Promise<never>(() => {})
+    const shown = vi.fn<() => Promise<never>>(pending)
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(TERM_BOARD, { cards: [{ card_id: 'term-card' }] } as never)
+
+    let done = false
+    void preloadPage(TERM, 'overview', queryClient, {
+      modules: boardPage({ shown, notShown: pending, away: pending }),
+    }).then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(CARDS_WAIT_MS - 1)
+    expect(shown).toHaveBeenCalledTimes(1)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('preloadPage does not wait for a board whose layout is still loading', async () => {
