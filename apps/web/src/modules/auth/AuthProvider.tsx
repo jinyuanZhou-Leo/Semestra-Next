@@ -27,8 +27,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Reads kept in the browser belong to one account: another one signing in here drops them first.
   const userId = user?.id
   useEffect(() => {
-    if (userId) claimKeptQueries(userId)
-  }, [userId])
+    if (userId) claimKeptQueries(userId, queryClient)
+  }, [userId, queryClient])
 
   // The React Compiler memoizes this; no manual useMemo.
   const value: AuthState = {

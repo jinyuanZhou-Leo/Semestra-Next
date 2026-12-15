@@ -4,7 +4,7 @@ import {
   settingsPreferenceGetQueryKey,
   settingsPreferenceUpdateMutation,
 } from '@semestra/api-client/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect } from 'react'
 import { toastError } from '@/lib/errors'
 import { getFormatPreferences, setFormatPreferences } from '@/lib/format'
@@ -17,6 +17,25 @@ export const PREFERENCES_STALE = 5 * 60_000
 /** The signed-in user's preferences (M11 §2); undefined while loading. */
 export function usePreferences() {
   return useQuery({ ...settingsPreferenceGetOptions(), staleTime: PREFERENCES_STALE })
+}
+
+/**
+ * Waits for the preferences and applies the clock format and week start, for the signed-in
+ * layout's loader: pages then render with them the first time, instead of rendering with the
+ * defaults and re-mounting when `PreferencesSync` applies them (a page shown from kept reads would
+ * lose its running requests). The session check waits as long anyway, and kept preferences answer
+ * at once. A failed read leaves it to `PreferencesSync`.
+ */
+export async function applyFormatPreferences(queryClient: QueryClient): Promise<void> {
+  try {
+    const data = await queryClient.ensureQueryData({
+      ...settingsPreferenceGetOptions(),
+      staleTime: PREFERENCES_STALE,
+    })
+    setFormatPreferences({ timeFormat: data.time_format, weekStart: data.week_start })
+  } catch {
+    // The layout shows the error of its own reads; the defaults stand until then.
+  }
 }
 
 /** The preferences a patch may change; `locale` and `active_program_id` also accept null. */

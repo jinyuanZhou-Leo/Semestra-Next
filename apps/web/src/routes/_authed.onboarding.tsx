@@ -25,7 +25,7 @@ export const Route = createFileRoute('/_authed/onboarding')({
   },
   // The Program step shows fields other modules contribute; their code loads on demand.
   loader: async ({ context }) => {
-    const { installedModules } = await loadRegistry(context.queryClient)
+    const { installedModules } = await loadRegistry()
     return preloadExtensions(installedModules(context.queryClient), PROGRAM_SETUP_FIELDS)
   },
   component: Onboarding,

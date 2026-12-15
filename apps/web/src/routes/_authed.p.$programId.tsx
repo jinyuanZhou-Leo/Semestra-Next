@@ -42,7 +42,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     ).catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
-    const { installedModules } = await loadRegistry(queryClient)
+    const { installedModules } = await loadRegistry()
     return Promise.all([
       preload(AppShell),
       // The pages inside it (the child routes render these).

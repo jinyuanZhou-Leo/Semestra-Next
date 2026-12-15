@@ -212,5 +212,17 @@ export default defineModule({
     },
   ],
   uiPrefPrefixes: ['academics.', 'onboarding.'],
+  // Programs, terms and courses: what every page opens on: shown at once when opened again, then read again (`app/kept-queries.ts`).
+  keptQueries: {
+    operations: [
+      'academicsProgramList',
+      'academicsProgramGet',
+      'academicsTermList',
+      'academicsTermGet',
+      'academicsTermGetWeeks',
+      'academicsCourseList',
+      'academicsCourseGet',
+    ],
+  },
   realtimeInvalidations: Object.fromEntries(EVENTS.map((event) => [event, ACADEMICS_QUERIES])),
 })

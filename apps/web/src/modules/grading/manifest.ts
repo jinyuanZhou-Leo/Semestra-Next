@@ -208,6 +208,10 @@ export default defineModule({
     ] satisfies TaskDetailSection[],
   },
   uiPrefPrefixes: ['grading.'],
+  // Gradebooks, a term's summary and the grading scale: shown at once when opened again, then read again (`app/kept-queries.ts`).
+  keptQueries: {
+    operations: ['gradingGradebookGet', 'gradingSummaryTerm', 'gradingScaleGet'],
+  },
   realtimeInvalidations: {
     ...Object.fromEntries(GRADING_EVENTS.map((event) => [event, GRADING_QUERIES])),
     // Whether unfinished courses count in term grades is a Program setting.

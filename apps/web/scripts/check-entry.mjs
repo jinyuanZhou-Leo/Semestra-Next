@@ -24,11 +24,15 @@ const packages = new Set([
   '@base-ui/react',
   '@date-fns/tz',
   '@semestra/api-client',
+  // Kept reads and UI state (`app/kept-queries.ts`): `main.tsx` loads them before any page.
+  '@tanstack/query-persist-client-core',
   '@tanstack/react-query',
   '@tanstack/react-router',
   'class-variance-authority',
   'cn',
   'date-fns',
+  // See '@tanstack/query-persist-client-core'.
+  'idb-keyval',
   'lucide-react',
   'react',
   'react-hotkeys-hook',

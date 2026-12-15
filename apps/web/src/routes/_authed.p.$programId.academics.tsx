@@ -34,7 +34,7 @@ export const Route = createFileRoute('/_authed/p/$programId/academics')({
     }
   },
   loader: async ({ context, params, preload }) =>
-    (await loadRegistry(context.queryClient)).preloadProgramRoute(
+    (await loadRegistry()).preloadProgramRoute(
       params.programId,
       'academics',
       TermsAndCoursesPage,

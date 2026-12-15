@@ -1,4 +1,3 @@
-import type { QueryClient } from '@tanstack/react-query'
 import { keepQueries } from './kept-queries'
 
 type Registry = typeof import('./registry')
@@ -13,12 +12,12 @@ let loading: Promise<Registry> | undefined
  * The first load also keeps the reads the manifests name (`keptQueries`), before any of them runs.
  * A failed load is tried again next time; a chunk missing after a deploy reloads the page once.
  */
-export function loadRegistry(queryClient: QueryClient): Promise<Registry> {
+export function loadRegistry(): Promise<Registry> {
   loading ??= import('./registry').then(
     (registry) => {
       keepQueries(
-        queryClient,
         registry.keptQueries().flatMap((kept) => kept.operations),
+        { complete: true },
       )
       return registry
     },
