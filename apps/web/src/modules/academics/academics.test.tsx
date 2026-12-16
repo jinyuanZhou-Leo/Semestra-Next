@@ -9,9 +9,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 import { defineModule, type ModuleManifest } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
 import { PHONE_QUERY } from '@/app/mobile/phone'
+import { COALESCE_MS } from '@/app/realtime'
 import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
+import { FakeEventSource } from '@/test-event-source'
 import { API, newQueryClient, server, user } from '@/test-utils'
 import academics from './manifest'
 import { closeNewTerm, openNewTerm as openNewTermDialog } from './new-term'
@@ -937,6 +939,43 @@ test('new term dates that overlap another term are saved only after asking', asy
       expect.objectContaining({ start_date: '2025-12-01', end_date: '2026-04-30' }),
     ]),
   )
+})
+
+test('renaming a term writes the answer and refetches only the term list, through its echo', async () => {
+  server.use(
+    // As the API: the change's event, naming the request (`origin`) and what changed, comes
+    // before its answer.
+    http.patch(`${API}/terms/t2`, async ({ request }) => {
+      const body = (await request.json()) as { name: string }
+      world.terms[1] = { ...world.terms[1]!, name: body.name }
+      FakeEventSource.last().emit({
+        type: 'academics.term.updated',
+        data: { term_id: 't2', program_id: 'p1', fields: ['name'] },
+        origin: request.headers.get('X-Request-ID') ?? undefined,
+      })
+      return HttpResponse.json(world.terms[1])
+    }),
+  )
+  const { queryClient } = mount('/p/p1?settings=term/general')
+  const dialog = await settingsAt('Winter 2026')
+  const name = await within(dialog).findByRole('textbox', { name: 'Name' })
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  const gets: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === 'GET') gets.push(new URL(request.url).pathname)
+  }
+  server.events.on('request:start', listen)
+  try {
+    fireEvent.change(name, { target: { value: 'Spring 2026' } })
+    fireEvent.blur(name)
+    await waitFor(() => expect(gets).toContain('/programs/p1/terms'))
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    await act(() => new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2)))
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
+  expect(gets).toEqual(['/programs/p1/terms'])
+  expect(world.terms[1]?.name).toBe('Spring 2026')
 })
 
 test("search finds a setting of the page's course from the account settings, and names where it is", async () => {

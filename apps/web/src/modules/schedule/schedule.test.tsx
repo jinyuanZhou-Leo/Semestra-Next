@@ -7,6 +7,7 @@ import { http, HttpResponse } from 'msw'
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { ModuleManifest } from '@/app/extensions'
+import { COALESCE_MS } from '@/app/realtime'
 import { ModuleRegistry } from '@/app/registry'
 import { PHONE_QUERY } from '@/app/mobile/phone'
 import academics from '@/modules/academics/manifest'
@@ -15,6 +16,7 @@ import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import tasks from '@/modules/tasks/manifest'
 import { routeTree } from '@/routeTree.gen'
+import { FakeEventSource } from '@/test-event-source'
 import { API, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import TodayCard from './cards/TodayCard'
 import { TodaySubtitle } from './components/TodaySubtitle'
@@ -536,6 +538,36 @@ test('"whole section" moves the meeting itself; closing the question puts the cl
     within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }),
   )
   expect(revert).toHaveBeenCalled()
+})
+
+test('moving a class on the calendar refetches the calendar through its echo, and not the class types', async () => {
+  server.use(
+    // As the API: the change's events, naming the request (`origin`), come before its answer.
+    http.patch(`${API}/meetings/:id`, ({ request }) => {
+      const origin = request.headers.get('X-Request-ID') ?? undefined
+      for (const [type, data] of [
+        ['schedule.section.updated', { course_id: 'c1', section_ids: ['s1'], program_id: 'p1' }],
+        ['calendar.changed', { program_id: 'p1' }],
+      ] as const)
+        FakeEventSource.last().emit({ type, data, origin })
+      return HttpResponse.json(meeting)
+    }),
+  )
+  await openCalendar()
+  const gets: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === 'GET') gets.push(new URL(request.url).pathname)
+  }
+  server.events.on('request:start', listen)
+  try {
+    dropLecture()
+    await userEvent.click(await screen.findByRole('button', { name: 'Whole section' }))
+    await waitFor(() => expect(gets).toContain('/programs/p1/calendar'))
+    await act(() => new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2)))
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
+  expect(gets.filter((path) => path !== '/programs/p1/calendar')).toEqual([])
 })
 
 test('hiding a course in the filters hides its classes and is remembered per term', async () => {

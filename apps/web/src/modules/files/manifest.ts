@@ -1,4 +1,4 @@
-import type { FilesItemList, ItemOut, PendingOrganizeList, PinnedFiles } from '@semestra/api-client'
+import type { ItemOut, PendingOrganizeList } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { FileClock, FileSearch, FileText, FolderOpen, Star } from 'lucide-react'
 import {
@@ -11,7 +11,7 @@ import {
 } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { organizeLink } from './organizing'
-import { prefetchFilesPage, prefetchRecentFiles } from './queries'
+import { prefetchFilesPage, prefetchRecentFiles, putItem } from './queries'
 
 const PAGES = ['filesDocumentRead', 'filesDocumentOutline'] as const
 
@@ -44,6 +44,20 @@ const ofItem =
     typeof data.item_id === 'string'
       ? operations.map((_id) => ({ _id, path: { item_id: data.item_id } }))
       : [...operations]
+
+/**
+ * `targets`, for a `files.item.updated` that changed one of `fields`: the event lists what it
+ * changed, and has no list for a change that may touch anything (its source's new version).
+ */
+const ifChanged =
+  (fields: readonly string[], ...targets: InvalidationTarget[]) =>
+  (data: Data, queryClient: QueryClient): (QueryKeyPrefix | QueryMatch)[] =>
+    !Array.isArray(data.fields) ||
+    fields.some((field) => (data.fields as unknown[]).includes(field))
+      ? targets.flatMap((target) =>
+          typeof target === 'function' ? target(data, queryClient) : [target],
+        )
+      : []
 
 /**
  * What each event can change, narrowed by its payload to one course's list and one file's
@@ -81,17 +95,20 @@ const INVALIDATIONS = {
   ],
   'files.organization.updated': ['filesOrganizationGet', 'filesOrganizationList'],
   'files.item.created': [courseList, 'filesItemSearch', 'filesUsageGet', 'filesDocumentSearch'],
-  // Keeping or removing a local copy changes the storage used.
+  // A local copy kept or let go changes the storage used; a name or a place, what organizing
+  // shows. A rename or pin changes neither.
   'files.item.updated': [
     courseList,
+    'filesItemListPinned',
     'filesItemSearch',
     ofItem(['filesItemGet']),
-    'filesUsageGet',
     'filesDocumentSearch',
-    ...ORGANIZE,
+    ifChanged(['stored', 'size_bytes'], 'filesUsageGet'),
+    ifChanged(['display_name', 'folder_id'], ...ORGANIZE),
   ],
   'files.item.deleted': [
     courseLists,
+    'filesItemListPinned',
     'filesItemSearch',
     ofItems(['filesItemGet', ...PAGES]),
     'filesUsageGet',
@@ -122,39 +139,13 @@ const INVALIDATIONS = {
   ],
 } satisfies Record<string, readonly InvalidationTarget[]>
 
-/** Whether `item` is at least as new as `cached` (a list fetched after the event is kept). */
-const newer = (item: ItemOut, cached: ItemOut) =>
-  Date.parse(item.updated_at) >= Date.parse(cached.updated_at)
-
-/** `item` in place of the cached row with its id, in lists that have an older one. */
-function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
-  return (list: L | undefined) =>
-    list?.items.some((row) => row.id === item.id && newer(item, row))
-      ? { ...list, items: list.items.map((row) => (row.id === item.id ? item : row)) }
-      : list
-}
-
 /**
  * Reading a file started or ended (`files.document.status`): the event carries the file's row,
- * written into its course's list, the pinned files and the file's own query, so the processing
- * state changes in place with no request. A list that does not have the file yet is left to the
- * refetch of `files.item.created`, and a row changed after the event (`updated_at`) is kept.
+ * written into its course's list, the pinned files and the file's own query (`putItem`), so the
+ * processing state changes in place with no request. A list that does not have the file yet is
+ * left to the refetch of `files.item.created`, and a row changed after the event is kept.
  */
-const putStatus: RealtimeUpdate = (data, queryClient) => {
-  const item = data.item as ItemOut
-  queryClient.setQueriesData<FilesItemList>(
-    { queryKey: [{ _id: 'filesItemList', path: { course_id: item.course_id } }] },
-    replaceIn(item),
-  )
-  queryClient.setQueriesData<PinnedFiles>(
-    { queryKey: [{ _id: 'filesItemListPinned' }] },
-    replaceIn(item),
-  )
-  queryClient.setQueriesData<ItemOut>(
-    { queryKey: [{ _id: 'filesItemGet', path: { item_id: item.id } }] },
-    (cached) => (cached && newer(item, cached) ? item : cached),
-  )
-}
+const putStatus: RealtimeUpdate = (data, queryClient) => putItem(queryClient, data.item as ItemOut)
 
 /**
  * M07 文件与文档管线: course files and links, previews, and the document pipeline that makes them

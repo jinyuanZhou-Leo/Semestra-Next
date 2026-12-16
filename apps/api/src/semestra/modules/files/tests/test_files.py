@@ -158,6 +158,29 @@ async def test_an_upload_is_its_tabs_and_the_users_own_files_are_no_sources(fx: 
     assert [e["data"]["sourced"] for e in about] == [False] * 4
 
 
+async def test_an_update_names_the_fields_it_changed(fx: Fx):
+    """`files.item.updated` lists what changed (`fields`, as `ItemOut` fields), so a rename or
+    pin refetches no storage use, organizing or source counts (M00 §4.7); a field sent with the
+    value it has is no change."""
+    item = await fx.upload("a.txt", b"a")
+    folder = await fx.call("POST", f"/courses/{fx.course_id}/folders", json={"name": "Week 1"})
+    sent: list[dict[str, object]] = [
+        {"display_name": "b.txt"},
+        {"pinned": True},
+        {"display_name": "b.txt", "pinned": False, "folder_id": folder["id"]},
+    ]
+    with collect_events(fx.app, fx.user.id) as pushed:
+        for body in sent:
+            await fx.call("PATCH", f"/files/{item['id']}", json=body)
+        await fx.call("POST", f"/files/{item['id']}:reprocess")
+    assert [e["data"]["fields"] for e in pushed if e["type"] == "files.item.updated"] == [
+        ["display_name"],
+        ["pinned"],
+        ["folder_id", "pinned"],
+        ["doc_error_code", "doc_status", "job_id", "mime_type"],
+    ]
+
+
 async def test_cancelling_a_queued_file_marks_it_failed(fx: Fx):
     item = await fx.upload("notes.docx", make_docx([("Normal", "Recursion basics")]))
     assert item["doc_status"] == "pending"

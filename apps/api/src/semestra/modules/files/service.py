@@ -5,7 +5,7 @@ Folders are in `folders`, listing and name search in `listing`, uploads and link
 several entries at once (the file page's selection) in `entries`, the storage used in `quota`."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, Literal
 
 from sqlalchemy import delete, func, select
@@ -462,19 +462,31 @@ def items_created(ctx: SyncCtx, course_id: str, rows: Sequence[FilesItem], **ext
     )
 
 
-def item_updated(ctx: SyncCtx, row: FilesItem, *, sourced: bool | None = None) -> None:
-    """`files.item.updated` for one file. `sourced` says whether a source keeps it (or kept it
-    until this change: `sources.detach_from_source` passes True), so a module counting a source's
-    files (M09's materials) refetches for those only, not for the user's own (M00 §4.7)."""
-    events.publish(
-        ctx,
-        "files.item.updated",
-        {
-            "item_id": row.id,
-            "course_id": row.course_id,
-            "sourced": row.source_kind is not None if sourced is None else sourced,
-        },
-    )
+# What the user's own edits and a new read change (`files.item.updated`'s `fields`).
+READ_FIELDS = ("doc_status", "doc_error_code", "job_id")
+
+
+def item_updated(
+    ctx: SyncCtx,
+    row: FilesItem,
+    *,
+    fields: Collection[str] | None,
+    sourced: bool | None = None,
+) -> None:
+    """`files.item.updated` for one file. `fields` names what changed, as `ItemOut` fields, so a
+    page refetches only what they show (a rename or pin does not change the storage used, M00
+    §4.7); None for a change that may touch anything (its source's new version, its copy), and
+    the event then has no `fields`. `sourced` says whether a source keeps it (or kept it until
+    this change: `sources.detach_from_source` passes True), so a module counting a source's files
+    (M09's materials) refetches for those only, not for the user's own."""
+    data: dict[str, Any] = {
+        "item_id": row.id,
+        "course_id": row.course_id,
+        "sourced": row.source_kind is not None if sourced is None else sourced,
+    }
+    if fields is not None:
+        data["fields"] = sorted(fields)
+    events.publish(ctx, "files.item.updated", data)
 
 
 def course_usage(ctx: SyncCtx, course_ids: list[str]) -> dict[str, int]:

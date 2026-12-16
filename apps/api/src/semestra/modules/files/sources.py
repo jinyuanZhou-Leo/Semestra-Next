@@ -231,7 +231,7 @@ def update_remote_file(
     if status != "unsupported":
         service.request_reads(ctx, [row], "source")
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=None)  # its source's new version: anything may change
 
 
 # --- the local copy -------------------------------------------------------------------------
@@ -318,8 +318,9 @@ def _store(ctx: SyncCtx, row: FilesItem) -> None:
 
 
 def _updated(ctx: SyncCtx, row: FilesItem) -> None:
+    """Its copy or its source's version changed: what it opens as, its size and type may too."""
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=None)
 
 
 def _get_item(ctx: SyncCtx, item_id: str) -> FilesItem | None:
@@ -645,7 +646,7 @@ def retry_synced(ctx: SyncCtx, row: FilesItem) -> None:
     """Reads a file from its source again after the source failed (or was never read); the
     source's sync decides when (M09 retries once its platform answers again)."""
     service.request_reads(ctx, [row], "source")
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=service.READ_FIELDS)
 
 
 def _due_again(ctx: SyncCtx, mime: str | None, document: FilesDocument) -> bool:
@@ -678,7 +679,7 @@ def rename_synced(ctx: SyncCtx, row: FilesItem, name: str) -> None:
     row.display_name = row.original_name = service.name_from_source(name, "file")
     row.updated_at = ctx.now
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=("display_name", "original_name"))
 
 
 def note_source_modified(row: FilesItem, modified_at: datetime | None) -> None:
@@ -703,7 +704,8 @@ def detach_from_source(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
         if row.doc_status in ("pending", "processing") and service.process_key(row) != before:
             # Its read was queued under the source's version: queued again under its own.
             service.request_reads(ctx, [row], "source")
-        service.item_updated(ctx, row, sourced=True)  # no longer the source's: counts change
+        # No longer the source's: counts change, and so does nearly everything it shows.
+        service.item_updated(ctx, row, fields=None, sourced=True)
 
 
 def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, version: str) -> None:
@@ -714,7 +716,7 @@ def update_link(ctx: SyncCtx, row: FilesItem, *, url: str, name: str | None, ver
         row.display_name = service.name_from_source(name, urlsplit(clean).hostname or clean)
     row.updated_at = ctx.now
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=("url", "display_name") if name is not None else ("url",))
 
 
 # --- where items belong ---------------------------------------------------------------------

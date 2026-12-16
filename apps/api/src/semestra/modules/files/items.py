@@ -5,6 +5,7 @@ import re
 from collections.abc import AsyncIterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import anyio
@@ -382,16 +383,20 @@ def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ItemOut:
     check_item_update(ctx, inp)
     sent = inp.model_fields_set
     row = service.get_item(ctx, inp.item_id)
+    values: dict[str, Any] = {}
     if "display_name" in sent and inp.display_name is not None:
-        row.display_name = service.clean_name(inp.display_name)
+        values["display_name"] = service.clean_name(inp.display_name)
     if "folder_id" in sent:
         folders.check_in_course(ctx, row.course_id, inp.folder_id)
-        row.folder_id = inp.folder_id
+        values["folder_id"] = inp.folder_id
     if "pinned" in sent and inp.pinned is not None:
-        row.pinned = inp.pinned
+        values["pinned"] = inp.pinned
+    changed = [field for field, value in values.items() if getattr(row, field) != value]
+    for field in changed:
+        setattr(row, field, values[field])
     row.updated_at = ctx.now
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=changed)
     return service.item_out(ctx, row)
 
 
@@ -402,7 +407,7 @@ def _begin_reprocess(ctx: SyncCtx, item_id: str) -> tuple[FilesItem, ItemOut | N
     if not row.storage_key:
         # Read from its source when the job runs, which also tells what it is.
         service.request_reads(ctx, [row], "user")
-        service.item_updated(ctx, row)
+        service.item_updated(ctx, row, fields=service.READ_FIELDS)
         return row, service.item_out(ctx, row)
     return row, None
 
@@ -415,7 +420,7 @@ def _finish_reprocess(ctx: SyncCtx, row: FilesItem, detected: Detected) -> ItemO
         service.request_reads(ctx, [row], "user")
     row.updated_at = ctx.now
     ctx.db.flush()
-    service.item_updated(ctx, row)
+    service.item_updated(ctx, row, fields=(*service.READ_FIELDS, "mime_type"))
     return service.item_out(ctx, row)
 
 
