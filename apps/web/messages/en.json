@@ -2180,7 +2180,6 @@
   "files_info_folder": "Folder",
   "files_info_items": "Items",
   "files_all_files": "All files",
-  "files_citation_missing": "File not found",
   "files_create": "Create",
   "files_delete_title": "Delete {name}?",
   "files_delete_item_description": "The file is deleted. This can't be undone.",

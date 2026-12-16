@@ -30,7 +30,7 @@ import { useDialogTarget } from '@/lib/dialog-target'
 import { PAGE_HEADING, PAGE_TOOLBAR } from '@/lib/page'
 import { cn } from '@/lib/utils'
 import { termPath } from '@/modules/academics/paths'
-import { useCourses } from '@/modules/academics/queries'
+import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/collapsible'
@@ -55,7 +55,7 @@ import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskLi
 import { newTaskPlace } from '../new-task'
 import { preloadTasksDialogs, TaskDetail } from '../on-demand'
 import {
-  useProgramTimezone,
+  deviceTimeZone,
   useProgramToday,
   useTaskCounts,
   useTaskLists,
@@ -144,7 +144,7 @@ export default function TasksPage({ scope }: PageProps) {
     { sort: 'created', completed: 'only', limit: doneOpen ? doneLimit : 1 },
     doneReady && !completedView,
   )
-  const timezone = useProgramTimezone(programId)
+  const timezone = useProgramTimezone(programId) ?? deviceTimeZone()
   const today = useProgramToday(programId)
   const listRef = useRef<HTMLElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)

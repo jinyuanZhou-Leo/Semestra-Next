@@ -9,6 +9,7 @@ import {
   lmsAssignmentTargetsOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
+import { operationIdOf } from '@/app/api'
 
 /** The assignment as the details show it. */
 export type Assignment = AssignmentDetail['assignment']
@@ -48,9 +49,8 @@ function listed(
 ): AssignmentDetail | undefined {
   const lists = queryClient.getQueriesData<{ items: AssignmentOut[] }>({
     predicate: ({ queryKey }) => {
-      const key = queryKey[0] as { _id?: string; path?: { course_id?: string } } | undefined
-      // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-      return key?._id === 'lmsAssignmentList' && key.path?.course_id === courseId
+      const path = (queryKey[0] as { path?: { course_id?: string } } | undefined)?.path
+      return operationIdOf(queryKey) === 'lmsAssignmentList' && path?.course_id === courseId
     },
   })
   for (const [, list] of lists) {

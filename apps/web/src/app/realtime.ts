@@ -16,6 +16,7 @@ import type {
   RealtimeContribution,
   RealtimeUpdate,
 } from './extensions'
+import { operationIdOf } from './api'
 import { HOST_REALTIME } from './host/realtime'
 import { dropKeptQueries } from './kept-queries'
 import { answeredAt, readSince, shows, trackFetches, whenAnswered } from './own-requests'
@@ -34,11 +35,6 @@ import { keptQueries, useModules } from './registry'
  */
 
 type Message = { type: string; data: unknown; origin?: string }
-
-function operationId(queryKey: readonly unknown[]): unknown {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return (queryKey[0] as { _id?: unknown } | undefined)?._id
-}
 
 /** Events arriving this close together are applied with one refetch per query. */
 export const COALESCE_MS = 50
@@ -65,7 +61,7 @@ function targetsOf(
 
 function matches(query: Query, target: QueryKeyPrefix | QueryMatch): boolean {
   return typeof target === 'string'
-    ? operationId(query.queryKey) === target
+    ? operationIdOf(query.queryKey) === target
     : partialMatchKey(query.queryKey, [target])
 }
 

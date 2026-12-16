@@ -2,6 +2,7 @@ import type { ProcessingFile } from '@semestra/api-client'
 import { filesItemReprocess } from '@semestra/api-client'
 import {
   filesProcessingCancelAllMutation,
+  filesProcessingListOptions,
   filesProcessingListQueryKey,
   filesProcessingSummaryQueryKey,
   filesProcessingRetryMutation,
@@ -22,7 +23,7 @@ import { Spinner } from '@/ui/spinner'
 import { fileIcon } from '../kinds'
 import { filePath } from '../location'
 import { useSeenFailures } from '@/app/host/status-lifecycle'
-import { processingOptions, shownFiles } from '../processing-line'
+import { shownFiles } from '../processing-line'
 
 /** The part of the panel a row is listed in. */
 type Section = 'failed' | 'running' | 'queued' | 'done'
@@ -43,7 +44,7 @@ const SECTION_OF: Record<string, Section> = {
  */
 export default function ProcessingPanel({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient()
-  const list = useQuery(processingOptions()).data
+  const list = useQuery(filesProcessingListOptions()).data
   const seen = useSeenFailures()
   const [stopping, setStopping] = useState(false)
   const [retrying, setRetrying] = useState<readonly string[]>([])

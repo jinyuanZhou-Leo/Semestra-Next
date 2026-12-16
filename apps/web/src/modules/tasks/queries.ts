@@ -6,7 +6,8 @@ import {
   tasksListListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery } from '@tanstack/react-query'
-import { courseListOptions, useProgram } from '@/modules/academics/queries'
+import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
+import { courseListOptions, useProgramTimezone } from '@/modules/academics/queries'
 import { useTodayIn } from '@/modules/schedule/time'
 import { type ModuleManifest, type Scope, preload, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
@@ -192,19 +193,14 @@ export function prefetchTodayTasks(scope: Scope, queryClient: QueryClient) {
   void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
 }
 
-type KeyHead = { _id?: unknown; query?: Record<string, unknown> } | undefined
-
-function operationId(queryKey: readonly unknown[]): string {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return String((queryKey[0] as KeyHead)?._id ?? '')
-}
+type KeyHead = { query?: Record<string, unknown> } | undefined
 
 /** Reading the task-list query keys the generated client builds. */
 export const taskQueryKeys = {
-  isItemQuery: (queryKey: readonly unknown[]) => operationId(queryKey) === 'tasksItemQuery',
+  isItemQuery: (queryKey: readonly unknown[]) => operationIdOf(queryKey) === 'tasksItemQuery',
   /** Lists and counts: the reads that carry `next_change_in`. */
   watchesDue: (queryKey: readonly unknown[]) =>
-    ['tasksItemQuery', 'tasksItemCount'].includes(operationId(queryKey)),
+    ['tasksItemQuery', 'tasksItemCount'].includes(operationIdOf(queryKey)),
   params: (queryKey: readonly unknown[]) =>
     ((queryKey[0] as KeyHead)?.query ?? {}) as {
       view?: string
@@ -215,9 +211,7 @@ export const taskQueryKeys = {
 
 /** Refetch everything the tasks module shows, after a change made from this tab. */
 export function invalidateTasks(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({
-    predicate: (query) => operationId(query.queryKey).startsWith('tasks'),
-  })
+  return invalidateOperationPrefixes(queryClient, ['tasks'])
 }
 
 export type { Task }
@@ -259,18 +253,14 @@ export function useTaskSettingsState(programId: string): {
   return { settings: { ...DEFAULT_TASK_SETTINGS, ...values }, loaded: !query.isPending }
 }
 
-function deviceTimeZone(): string {
+/** This device's time zone: what the tasks module reads dates in until the Program has loaded. */
+export function deviceTimeZone(): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
-/** The Program's time zone, which the backend counts today and overdue in. */
-export function useProgramTimezone(programId: string): string {
-  return useProgram(programId).data?.timezone ?? deviceTimeZone()
-}
-
-/** Today's date in the Program's time zone. */
+/** Today's date in the Program's time zone (the day the backend counts overdue by). */
 export function useProgramToday(programId: string): string {
-  return useTodayIn(useProgramTimezone(programId))
+  return useTodayIn(useProgramTimezone(programId) ?? deviceTimeZone())
 }
 
 /**

@@ -8,6 +8,7 @@ import {
   gradingSummaryTermOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
+import { invalidateOperationPrefixes } from '@/app/api'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
 import { courseListOptions } from '@/modules/academics/queries'
@@ -141,21 +142,13 @@ export function useScalePresets() {
   return useQuery({ ...gradingScaleListPresetsOptions(), staleTime: Infinity })
 }
 
-function operationId(queryKey: readonly unknown[]): string {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return String((queryKey[0] as { _id?: unknown } | undefined)?._id ?? '')
-}
-
 /**
  * Refetch everything the grading module shows, after a change made from this tab. A refetch
  * already running is kept rather than restarted, so quick edits in a row do not cancel each
  * other's reads.
  */
 export function invalidateGrading(queryClient: QueryClient) {
-  return queryClient.invalidateQueries(
-    { predicate: (query) => operationId(query.queryKey).startsWith('grading') },
-    { cancelRefetch: false },
-  )
+  return invalidateOperationPrefixes(queryClient, ['grading'], { cancelRefetch: false })
 }
 
 /** `prefetch` of the grading settings sections (M11 §5.2). */

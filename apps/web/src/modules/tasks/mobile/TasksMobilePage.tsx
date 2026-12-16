@@ -4,7 +4,7 @@ import type { PageProps } from '@/app/extensions'
 import { MobilePage } from '@/app/mobile/MobilePage'
 import { useUiPref } from '@/app/ui-pref'
 import { m } from '@/paraglide/messages'
-import { useCourses } from '@/modules/academics/queries'
+import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { Button } from '@/ui/button'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
@@ -12,7 +12,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { useTaskActions } from '../actions'
 import { newTaskPlace } from '../new-task'
 import {
-  useProgramTimezone,
+  deviceTimeZone,
   useProgramToday,
   useTaskLists,
   useTaskSettings,
@@ -44,7 +44,7 @@ export default function TasksMobilePage({ scope }: PageProps) {
         : parsed
   // Not with the default list first: wait for the remembered one.
   const tasks = useTasks({ programId }, selection, { sort: 'due', completed: 'hide' }, keyLoaded)
-  const timezone = useProgramTimezone(programId)
+  const timezone = useProgramTimezone(programId) ?? deviceTimeZone()
   const today = useProgramToday(programId)
   const { actions } = useTaskActions()
   const items = tasks.data?.items

@@ -1,5 +1,6 @@
 import type { JobOut, JobPage } from '@semestra/api-client'
 import type { Query, QueryClient } from '@tanstack/react-query'
+import { operationIdOf } from '@/app/api'
 import type { QueryKeyPrefix, QueryMatch, RealtimeContribution } from '@/app/extensions'
 import { omitKey } from '@/lib/omit'
 
@@ -19,21 +20,16 @@ type JobProgressEvent = Pick<
   listed?: boolean
 }
 
-type KeyHead = { _id?: unknown; path?: { job_id?: unknown } }
+type KeyHead = { path?: { job_id?: unknown } }
 
 function keyHead(query: Query): KeyHead {
   return (query.queryKey[0] as KeyHead | undefined) ?? {}
 }
 
-function operationId(query: Query): unknown {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return keyHead(query)._id
-}
-
-const isList = (query: Query) => operationId(query) === 'coreJobList'
+const isList = (query: Query) => operationIdOf(query.queryKey) === 'coreJobList'
 
 const isJob = (id: string) => (query: Query) =>
-  operationId(query) === 'coreJobGet' && keyHead(query).path?.job_id === id
+  operationIdOf(query.queryKey) === 'coreJobGet' && keyHead(query).path?.job_id === id
 
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled'])
 

@@ -2,21 +2,21 @@ import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
-import { useCourses } from '@/modules/academics/queries'
+import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { useTaskActions } from '../actions'
 import { CompactTasks } from '../components/CompactTasks'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { NewTaskRow } from '../on-demand'
-import { useProgramTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
+import { deviceTimeZone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
 
 /** Tasks due today and overdue ones; the header's add button adds one due today (M05 §5.3). */
 export default function TodayCard({ scope, instanceId }: CardProps) {
   const termId = scope.kind === 'term' ? scope.termId : undefined
   const tasks = useTodayTasks(scope.programId, termId).data?.items
   const { actions } = useTaskActions()
-  const timezone = useProgramTimezone(scope.programId)
+  const timezone = useProgramTimezone(scope.programId) ?? deviceTimeZone()
   const today = useProgramToday(scope.programId)
   const settings = useTaskSettings(scope.programId)
   const openKey = useNewTaskOpen(instanceId)

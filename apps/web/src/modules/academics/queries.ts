@@ -8,6 +8,7 @@ import {
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
+import { invalidateOperationPrefixes } from '@/app/api'
 import { type ModuleManifest, type Scope, preload } from '@/app/extensions'
 import {
   COURSE_COLUMNS,
@@ -27,6 +28,15 @@ export function useProgram(programId: string | undefined) {
     ...academicsProgramGetOptions({ path: { program_id: programId ?? '' } }),
     enabled: programId !== undefined,
   })
+}
+
+/**
+ * The Program's time zone (M02), which calendar times are shown in and the backend counts "today"
+ * in; undefined until the Program has loaded. A caller that needs a zone before then falls back
+ * itself (the tasks module to this device's).
+ */
+export function useProgramTimezone(programId: string | undefined): string | undefined {
+  return useProgram(programId).data?.timezone
 }
 
 export function useTerms(programId: string) {
@@ -66,16 +76,9 @@ export function useCourse(courseId: string, { enabled = true } = {}) {
   })
 }
 
-function operationId(queryKey: readonly unknown[]): string {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return String((queryKey[0] as { _id?: unknown } | undefined)?._id ?? '')
-}
-
 /** Refetch everything the academics module shows, after a change made from this tab. */
 export function invalidateAcademics(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({
-    predicate: (query) => operationId(query.queryKey).startsWith('academics'),
-  })
+  return invalidateOperationPrefixes(queryClient, ['academics'])
 }
 
 /** Courses of one term in the order of the term's list (the server already sorted them). */

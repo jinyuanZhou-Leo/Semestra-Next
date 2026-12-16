@@ -17,10 +17,6 @@ const ACTIVE = new Set(['pending', 'running'])
 
 export const isActive = (file: ProcessingFile) => ACTIVE.has(file.job.status)
 
-export function processingOptions() {
-  return filesProcessingListOptions()
-}
-
 /**
  * What the line and its panel show: the files still to read; the files of the current round that
  * failed or were stopped, and earlier failures not seen yet; and the files of the round that were
@@ -62,7 +58,7 @@ export function useProcessingLine(): StatusItem | null {
     label: m.files_processing_title(),
     Panel: ProcessingPanel,
     // The line reads the summary; the panel's files are fetched as the pointer reaches the line.
-    prefetch: (queryClient: QueryClient) => queryClient.prefetchQuery(processingOptions()),
+    prefetch: (queryClient: QueryClient) => queryClient.prefetchQuery(filesProcessingListOptions()),
     // What the panel lists as failed or stopped is seen once it closes.
     failures: failed.map((failure) => failure.job_id),
   }

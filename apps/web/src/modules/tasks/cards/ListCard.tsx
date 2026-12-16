@@ -2,14 +2,14 @@ import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
-import { useCourses } from '@/modules/academics/queries'
+import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { useTaskActions } from '../actions'
 import { CompactTasks } from '../components/CompactTasks'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { NewTaskRow } from '../on-demand'
-import { useProgramTimezone, useProgramToday, useTaskSettings, useTasks } from '../queries'
+import { deviceTimeZone, useProgramToday, useTaskSettings, useTasks } from '../queries'
 import { parseSelection } from '../types'
 import type { ListCardSettings } from './schema'
 
@@ -21,7 +21,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
   const selection = parseSelection(settings.source)
   const tasks = useTasks(taskScope, selection, { sort: 'manual', completed: 'hide' })
   const { actions } = useTaskActions()
-  const timezone = useProgramTimezone(scope.programId)
+  const timezone = useProgramTimezone(scope.programId) ?? deviceTimeZone()
   const today = useProgramToday(scope.programId)
   const taskSettings = useTaskSettings(scope.programId)
   const openKey = useNewTaskOpen(instanceId)

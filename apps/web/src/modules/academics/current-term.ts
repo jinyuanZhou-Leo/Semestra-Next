@@ -2,7 +2,7 @@ import type { Term } from '@semestra/api-client'
 import { useUiPref } from '@/app/ui-pref'
 import { todayDay } from '@/lib/day'
 import { useTodayIn } from '@/modules/schedule/time'
-import { useProgram, useTerms } from './queries'
+import { useProgramTimezone, useTerms } from './queries'
 
 /** UI state `academics.current_term.<programId>`: a term id the user chose, null for "by date". */
 export const CURRENT_TERM_KEY = 'academics.current_term'
@@ -65,7 +65,7 @@ export function useCurrentTerm(programId: string) {
   const terms = termsQuery.data?.items
   // Today where the Program is, as the server's `is_current` is worked out (until it is known,
   // the browser's day).
-  const timezone = useProgram(programId || undefined).data?.timezone
+  const timezone = useProgramTimezone(programId || undefined)
   const today = useTodayIn(timezone) || todayDay()
   const [chosenId, setChosenId] = useUiPref<string | null>(CURRENT_TERM_KEY, null, {
     scope: programId,

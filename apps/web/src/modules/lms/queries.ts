@@ -11,6 +11,7 @@ import {
   lmsMaterialCountLeftOptions,
 } from '@semestra/api-client/react-query'
 import { partialMatchKey, type Query, type QueryClient } from '@tanstack/react-query'
+import { invalidateOperations, operationIdOf } from '@/app/api'
 import type { OperationId, QueryMatch, Scope } from '@/app/extensions'
 
 /**
@@ -77,23 +78,17 @@ export const LMS_KEPT_QUERIES: OperationId[] = [
   'lmsFolderGet',
 ]
 
-/** hey-api's query key: `_id` is the operation, `path` its path parameters. */
-function keyOf(query: Query) {
-  return query.queryKey[0] as { _id?: unknown; path?: { course_id?: unknown } } | undefined
-}
-
-function idOf(query: Query) {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  const id = keyOf(query)?._id
-  return typeof id === 'string' ? id : null
+/** hey-api's query key: `path` holds the path parameters. */
+function pathOf(query: Query) {
+  return (query.queryKey[0] as { path?: { course_id?: unknown } } | undefined)?.path
 }
 
 /** One course's platform reads, and the term card that lists its announcements. */
 export function isCourseContent(courseId: string) {
   return (query: Query) => {
-    const id = idOf(query)
-    if (id === null || !(LMS_CONTENT_QUERIES as string[]).includes(id)) return false
-    return id === 'lmsTermAnnouncementList' || keyOf(query)?.path?.course_id === courseId
+    const id = operationIdOf(query.queryKey)
+    if (!(LMS_CONTENT_QUERIES as string[]).includes(id)) return false
+    return id === 'lmsTermAnnouncementList' || pathOf(query)?.course_id === courseId
   }
 }
 
@@ -169,12 +164,7 @@ export function invalidateTargets(queryClient: QueryClient, targets: readonly Qu
  * linked through it reads with.
  */
 export function invalidateLms(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({
-    predicate: (query) => {
-      const id = idOf(query)
-      return id !== null && (LMS_QUERIES as string[]).includes(id)
-    },
-  })
+  return invalidateOperations(queryClient, LMS_QUERIES)
 }
 
 const bindingOf = (scope: Scope | undefined, queryClient: QueryClient) =>
