@@ -12,11 +12,9 @@ const OVERSCAN = 12
  */
 export function VirtualBody({
   count,
-  scrollerOf,
   renderRow,
 }: {
   count: number
-  scrollerOf: { current: HTMLElement | null }
   renderRow: (index: number, measure: (node: Element | null) => void) => ReactNode
 }) {
   const body = useRef<HTMLTableSectionElement>(null)
@@ -27,11 +25,12 @@ export function VirtualBody({
   const virtualizer = useVirtualizer({
     count,
     overscan: OVERSCAN,
-    // The nearest scroller above the table's frame (the table's own container only scrolls sideways).
+    // The nearest scroller above the table's container, which only scrolls sideways (its
+    // overflow-y computes to `auto`, so starting from the body would take it for the column).
     ...columnScrolling({
       list: body,
       scroller,
-      scrollFrom: scrollerOf,
+      scrollFrom: () => body.current?.closest('[data-slot=table-container]') ?? null,
       estimate: () => ROW_HEIGHT,
     }),
   })

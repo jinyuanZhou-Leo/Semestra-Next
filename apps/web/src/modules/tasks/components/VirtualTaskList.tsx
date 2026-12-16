@@ -1,7 +1,7 @@
 import type { Task } from '@semestra/api-client'
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { columnScrolling, listOffset } from '@/lib/scroll'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { type ReactNode, useEffect, useRef } from 'react'
+import { columnScrolling, keepingRows, listOffset, useFocusedRow } from '@/lib/scroll'
 import { TaskListPresence } from './presence'
 
 /** Row heights before they are measured: a title alone, or a title over a line of details. */
@@ -54,10 +54,11 @@ export function VirtualTaskList({
 }) {
   const listRef = useRef<HTMLUListElement>(null)
   const scrollerRef = useRef<Element | null>(null)
-  const [focusedId, setFocusedId] = useState<string | null>(null)
-  const kept = [keepId, focusedId]
-    .map((id) => (id ? tasks.findIndex((task) => task.id === id) : -1))
-    .filter((index) => index >= 0)
+  // The row holding focus (its menu, the editor) stays rendered while scrolled away.
+  const focusedId = useFocusedRow(listRef, 'data-task-id')
+  const kept = [keepId, focusedId].map((id) =>
+    id ? tasks.findIndex((task) => task.id === id) : -1,
+  )
 
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
@@ -71,11 +72,7 @@ export function VirtualTaskList({
       scroller: scrollerRef,
       estimate: (index) => estimate(tasks[index]),
     }),
-    rangeExtractor: (range) => {
-      const indexes = new Set(defaultRangeExtractor(range))
-      for (const index of kept) indexes.add(index)
-      return [...indexes].sort((a, b) => a - b)
-    },
+    rangeExtractor: keepingRows(kept),
   })
 
   useEffect(() => {
@@ -96,25 +93,6 @@ export function VirtualTaskList({
     // Only a new request scrolls; the list changing under the selection does not.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollTo])
-
-  // The row holding focus (its menu, the editor) stays rendered while scrolled away.
-  useEffect(() => {
-    const list = listRef.current
-    if (!list) return
-    const onFocusIn = (event: FocusEvent) => {
-      const target = event.target instanceof Element ? event.target : null
-      setFocusedId(target?.closest<HTMLElement>('[data-task-id]')?.dataset.taskId ?? null)
-    }
-    const onFocusOut = (event: FocusEvent) => {
-      if (!list.contains(event.relatedTarget as Node | null)) setFocusedId(null)
-    }
-    list.addEventListener('focusin', onFocusIn)
-    list.addEventListener('focusout', onFocusOut)
-    return () => {
-      list.removeEventListener('focusin', onFocusIn)
-      list.removeEventListener('focusout', onFocusOut)
-    }
-  }, [])
 
   // Which tasks are new since the list last showed, so only a task added (not one scrolled to,
   // nor a whole other list) opens in place, and only a task that left the list closes up.

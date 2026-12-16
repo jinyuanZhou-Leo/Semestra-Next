@@ -1,7 +1,7 @@
-import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
-import { type ReactNode, useRef, useState } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { type ReactNode, useRef } from 'react'
 import { LIST_FRAME, LIST_SEPARATOR } from '@/lib/list-row'
-import { columnScrolling } from '@/lib/scroll'
+import { columnScrolling, keepingRows, useFocusedRow } from '@/lib/scroll'
 import { ItemGroup, ItemSeparator } from '@/ui/item'
 import type { NameMatch } from '../search-names'
 
@@ -24,7 +24,7 @@ export function MatchList<T extends { id: string }>({
 }) {
   const list = useRef<HTMLDivElement>(null)
   const scroller = useRef<Element | null>(null)
-  const [focusedId, setFocusedId] = useState<string | null>(null)
+  const focusedId = useFocusedRow(list, 'data-match-id')
   const focused = focusedId ? matches.findIndex((match) => match.entry.id === focusedId) : -1
   // The React Compiler leaves this component uncompiled: the virtualizer is one mutable object
   // that re-renders it on scroll, and cached reads from it would go stale.
@@ -34,12 +34,7 @@ export function MatchList<T extends { id: string }>({
     getItemKey: (index) => matches[index]?.entry.id ?? index,
     overscan: OVERSCAN,
     ...columnScrolling({ list, scroller, estimate: () => ROW_HEIGHT }),
-    rangeExtractor: (range) => {
-      const indexes = defaultRangeExtractor(range)
-      return focused < 0 || indexes.includes(focused)
-        ? indexes
-        : [...indexes, focused].sort((a, b) => a - b)
-    },
+    rangeExtractor: keepingRows([focused]),
   })
   const items = virtualizer.getVirtualItems()
   const last = items.at(-1)
@@ -51,13 +46,6 @@ export function MatchList<T extends { id: string }>({
         paddingTop: items[0]?.start ?? 0,
         paddingBottom: last ? virtualizer.getTotalSize() - last.end : 0,
       }}
-      onFocus={(event) => {
-        const row = event.target.closest<HTMLElement>('[data-index]')
-        setFocusedId(matches[Number(row?.dataset.index)]?.entry.id ?? null)
-      }}
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) setFocusedId(null)
-      }}
     >
       {items.flatMap((item, i) => {
         const match = matches[item.index]
@@ -66,7 +54,12 @@ export function MatchList<T extends { id: string }>({
         const previous = items[i - 1]
         const gap = previous ? item.start - previous.end : 0
         const row = (
-          <div key={item.key} ref={virtualizer.measureElement} data-index={item.index}>
+          <div
+            key={item.key}
+            ref={virtualizer.measureElement}
+            data-index={item.index}
+            data-match-id={match.entry.id}
+          >
             {item.index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
             {children(match)}
           </div>
