@@ -20,6 +20,7 @@ const allowed = [
   // TanStack Virtual's virtualizer is a mutable object; the compiler skips it on purpose.
   ['modules/tasks/components/VirtualTaskList.tsx', 'Use of incompatible library'],
   ['modules/files/components/VirtualBody.tsx', 'Use of incompatible library'],
+  ['modules/files/components/MatchList.tsx', 'Use of incompatible library'],
   ['modules/files/components/PdfViewer.tsx', 'Use of incompatible library'],
   ['modules/files/components/DocumentText.tsx', 'Use of incompatible library'],
   ['modules/files/components/PdfThumbnails.tsx', 'Use of incompatible library'],

@@ -1,9 +1,7 @@
 import type { FilesItemList, FolderOut, ItemOut } from '@semestra/api-client'
 import { type SortingState, useTable } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, LayoutGrid, List } from 'lucide-react'
-import { use } from 'react'
 import { useUiPref } from '@/app/ui-pref'
-import { RowSelectionContext } from '@/components/row-selection'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -19,7 +17,7 @@ import {
 } from '@/ui/dropdown-menu'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { type Target, compareNames, freshFolders, targetKey } from '../folders'
+import { compareNames, freshFolders } from '../folders'
 import { BrowserContext, type BrowserHandlers } from './browser'
 import { FileGrid } from './FileGrid'
 import { FileTable, columns, features } from './FileTable'
@@ -114,7 +112,8 @@ export function ViewToggle() {
  *
  * It picks the folder's entries from the course's whole list itself: they then stay the same
  * arrays from one render to the next, and so do the table's rows, which lets a row skip
- * rendering when only another row's checkbox or drop state changed. Filtered by the page, they
+ * rendering when the page renders again for something else (another row's drop state, an
+ * upload's progress). Filtered by the page, they
  * would be new each time (the page hands them on to its selection hook, so the compiler cannot
  * keep them).
  */
@@ -163,11 +162,6 @@ function Entries({
   dropOver: string | null
   fresh: ReadonlySet<string>
 }) {
-  // The page provides the selection: its toolbar acts on it too.
-  const selection = use(RowSelectionContext)
-  if (!selection) throw new Error('FileBrowser renders inside RowSelectionContext')
-  const selected = (target: Target) => selection.has(targetKey(target))
-  const selecting = selection.ids.length > 0
   const [sorting, setSorting] = useFileSort()
   const table = useTable({
     features,
@@ -188,8 +182,6 @@ function Entries({
       <FileGrid
         folders={sortedFolders}
         items={rows.map((row) => row.original)}
-        isSelected={selected}
-        selecting={selecting}
         dropOver={dropOver}
         fresh={fresh}
       />
@@ -200,7 +192,6 @@ function Entries({
       table={table}
       rows={rows}
       folders={sortedFolders}
-      isSelected={selected}
       dropOver={dropOver}
       fresh={fresh}
     />

@@ -1,12 +1,6 @@
-import {
-  elementScroll,
-  measureElement,
-  observeElementOffset,
-  observeElementRect,
-  useVirtualizer,
-} from '@tanstack/react-virtual'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useRef } from 'react'
-import { listOffset, scrollParent } from '@/lib/scroll'
+import { columnScrolling } from '@/lib/scroll'
 import { TableBody } from '@/ui/table'
 
 const ROW_HEIGHT = 45
@@ -18,11 +12,9 @@ const OVERSCAN = 12
  */
 export function VirtualBody({
   count,
-  scrollerOf,
   renderRow,
 }: {
   count: number
-  scrollerOf: { current: HTMLElement | null }
   renderRow: (index: number, measure: (node: Element | null) => void) => ReactNode
 }) {
   const body = useRef<HTMLTableSectionElement>(null)
@@ -32,28 +24,15 @@ export function VirtualBody({
   // oxlint-disable-next-line react/incompatible-library -- see above
   const virtualizer = useVirtualizer({
     count,
-    estimateSize: () => ROW_HEIGHT,
     overscan: OVERSCAN,
-    // A row with no layout (hidden, or in tests) keeps its estimate instead of collapsing to 0.
-    measureElement: (element, entry, instance) =>
-      measureElement(element, entry, instance) || ROW_HEIGHT,
-    useFlushSync: false,
-    getScrollElement: () => {
-      // The nearest scroller above the table's frame (the table's own container only scrolls sideways).
-      if (!scroller.current) scroller.current = scrollParent(scrollerOf.current)
-      return scroller.current
-    },
-    // A scroller with no height yet (or no layout at all, as in tests) counts as the window's.
-    observeElementRect: (instance, onChange) =>
-      observeElementRect(instance, (rect) =>
-        onChange(rect.height > 0 ? rect : { width: rect.width, height: window.innerHeight }),
-      ),
-    observeElementOffset: (instance, onChange) =>
-      observeElementOffset(instance, (offset, isScrolling) =>
-        onChange(offset - listOffset(body.current, instance.scrollElement), isScrolling),
-      ),
-    scrollToFn: (offset, options, instance) =>
-      elementScroll(offset + listOffset(body.current, instance.scrollElement), options, instance),
+    // The nearest scroller above the table's container, which only scrolls sideways (its
+    // overflow-y computes to `auto`, so starting from the body would take it for the column).
+    ...columnScrolling({
+      list: body,
+      scroller,
+      scrollFrom: () => body.current?.closest('[data-slot=table-container]') ?? null,
+      estimate: () => ROW_HEIGHT,
+    }),
   })
   const items = virtualizer.getVirtualItems()
   const before = items[0]?.start ?? 0

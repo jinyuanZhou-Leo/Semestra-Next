@@ -1,17 +1,22 @@
-import type { ImportSessionDetail } from '@semestra/api-client'
+import type { AssignmentOut, ImportSessionDetail } from '@semestra/api-client'
 import { lmsAssignmentListOptions, lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, ClipboardList, Link2 } from 'lucide-react'
-import { useId, useState } from 'react'
+import { memo, useId, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { AiAction } from '@/components/AiAction'
+import {
+  RowSelectionContext,
+  SelectCheckbox,
+  useRowSelection,
+  useSelectedCount,
+} from '@/components/row-selection'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
 import { FooterError } from '@/modules/imports/components/FooterError'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Checkbox } from '@/ui/checkbox'
 import { DialogFooter } from '@/ui/dialog'
 import {
   Empty,
@@ -80,13 +85,20 @@ function AssignmentList({
   onStarted: (session: ImportSessionDetail) => void
 }) {
   const id = useId()
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState<string | null>(null)
   const assignments = useQuery(lmsAssignmentListOptions({ path: { course_id: courseId } }))
   const provider = useProviderName(providerKind) ?? providerKind
+  // The ticks are a store the rows read (`row-selection`): ticking one renders that row, not
+  // the list.
+  const selection = useRowSelection(
+    (assignments.data?.items ?? [])
+      .filter((a) => a.import_action != null)
+      .map((a) => a.external_id),
+  )
 
   const start = () => {
+    const picked = selection.selected()
     setStarting(true)
     setStartError(null)
     // Ones already to-dos go into the gradebook; the rest are imported.
@@ -97,8 +109,8 @@ function AssignmentList({
     )
     startAssignmentImport(
       courseId,
-      [...picked].filter((x) => !asTasks.has(x)),
-      [...picked].filter((x) => asTasks.has(x)),
+      picked.filter((x) => !asTasks.has(x)),
+      picked.filter((x) => asTasks.has(x)),
     )
       .then(startedSession)
       .then(onStarted, (error: unknown) => {
@@ -108,7 +120,7 @@ function AssignmentList({
   }
 
   return (
-    <>
+    <RowSelectionContext value={selection}>
       <div className="min-h-0 flex-1 overflow-y-auto">
         <AsyncBoundary
           query={assignments}
@@ -126,67 +138,83 @@ function AssignmentList({
         >
           {(data) => (
             <ul>
-              {data.items.map((a) => {
-                const box = `${id}-${a.external_id}`
-                // A to-do can still go into the gradebook (it keeps the to-do).
-                const imported = a.import_action == null
-                const detail = [
-                  a.group_name,
-                  a.due_at ? formatDateTime(a.due_at) : m.lms_no_due_date(),
-                  a.points != null ? m.lms_points({ points: a.points }) : null,
-                ].filter(Boolean)
-                return (
-                  <li key={a.external_id}>
-                    <Field
-                      orientation="horizontal"
-                      data-disabled={imported || undefined}
-                      className="rounded-xl px-2 py-1.5 hover:bg-muted/50"
-                    >
-                      <Checkbox
-                        id={box}
-                        disabled={imported}
-                        checked={picked.has(a.external_id)}
-                        onCheckedChange={(on) =>
-                          setPicked((current) => {
-                            const next = new Set(current)
-                            if (on) next.add(a.external_id)
-                            else next.delete(a.external_id)
-                            return next
-                          })
-                        }
-                      />
-                      <FieldLabel htmlFor={box} className="min-w-0 flex-1 font-normal">
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate">{a.name}</span>
-                          <span className="block truncate text-xs text-muted-foreground">
-                            {detail.join(' · ')}
-                          </span>
-                        </span>
-                        {a.import_action !== 'import' ? (
-                          <span className="shrink-0 text-xs text-muted-foreground">
-                            {imported ? m.lms_imported() : m.lms_in_tasks()}
-                          </span>
-                        ) : null}
-                      </FieldLabel>
-                    </Field>
-                  </li>
-                )
-              })}
+              {data.items.map((a) => (
+                <AssignmentOption
+                  key={a.external_id}
+                  assignment={a}
+                  box={`${id}-${a.external_id}`}
+                />
+              ))}
             </ul>
           )}
         </AsyncBoundary>
       </div>
       <DialogFooter className="items-center">
         {startError ? <FooterError text={startError} /> : null}
-        <AiAction
-          state={starting ? 'running' : startError ? 'error' : 'idle'}
-          label={m.lms_import_count({ count: picked.size })}
-          icon={ArrowRight}
-          disabled={picked.size === 0}
-          className="w-60"
-          onClick={start}
-        />
+        <StartButton state={starting ? 'running' : startError ? 'error' : 'idle'} onClick={start} />
       </DialogFooter>
-    </>
+    </RowSelectionContext>
+  )
+}
+
+/** One assignment: its box, name and what it is (due, points); one imported has no box to tick. */
+const AssignmentOption = memo(function AssignmentOption({
+  assignment: a,
+  box,
+}: {
+  assignment: AssignmentOut
+  box: string
+}) {
+  // A to-do can still go into the gradebook (it keeps the to-do).
+  const imported = a.import_action == null
+  const detail = [
+    a.group_name,
+    a.due_at ? formatDateTime(a.due_at) : m.lms_no_due_date(),
+    a.points != null ? m.lms_points({ points: a.points }) : null,
+  ].filter(Boolean)
+  return (
+    <li>
+      <Field
+        orientation="horizontal"
+        data-disabled={imported || undefined}
+        className="rounded-xl px-2 py-1.5 hover:bg-muted/50"
+      >
+        <SelectCheckbox id={box} ids={[a.external_id]} disabled={imported} />
+        <FieldLabel htmlFor={box} className="min-w-0 flex-1 font-normal">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate">{a.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">
+              {detail.join(' · ')}
+            </span>
+          </span>
+          {a.import_action !== 'import' ? (
+            <span className="shrink-0 text-xs text-muted-foreground">
+              {imported ? m.lms_imported() : m.lms_in_tasks()}
+            </span>
+          ) : null}
+        </FieldLabel>
+      </Field>
+    </li>
+  )
+})
+
+/** "Import N": the one part of the picker that follows how many are ticked. */
+function StartButton({
+  state,
+  onClick,
+}: {
+  state: 'running' | 'error' | 'idle'
+  onClick: () => void
+}) {
+  const count = useSelectedCount()
+  return (
+    <AiAction
+      state={state}
+      label={m.lms_import_count({ count })}
+      icon={ArrowRight}
+      disabled={count === 0}
+      className="w-60"
+      onClick={onClick}
+    />
   )
 }

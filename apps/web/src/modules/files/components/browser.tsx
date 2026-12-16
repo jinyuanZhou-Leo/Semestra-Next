@@ -25,9 +25,9 @@ export type BrowserHandlers = {
 
 /**
  * What the cells do, read from this context: cells live at module level, or `FlexRender` would
- * remount them on every render. The checkboxes read `RowSelectionContext` instead, and each row
- * is a memoized component given whether it is selected, so checking one renders that row again
- * and the checkboxes, not every cell of every row.
+ * remount them on every render. Whether a row is checked is not here: the checkboxes and each
+ * row (a memoized component) read it from the page's selection, so checking one renders that row
+ * again, not every cell of every row.
  */
 export const BrowserContext = createContext<BrowserHandlers | null>(null)
 

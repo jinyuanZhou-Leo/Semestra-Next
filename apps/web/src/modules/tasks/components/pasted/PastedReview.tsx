@@ -82,7 +82,7 @@ export function Review({ session, anchor, compact, onClose, ...shared }: BlockPr
             {section.items.map((item) => (
               <ReviewRow
                 key={item.id}
-                session={session}
+                status={session.status}
                 item={item}
                 checkbox={<DecideBox session={session} item={item} />}
                 checking={expanded === item.id}
@@ -167,7 +167,7 @@ function DecideBox({ session, item }: { session: ImportSessionDetail; item: Impo
   const update = useUpdate(item)
   return (
     <ItemCheckbox
-      session={session}
+      status={session.status}
       item={item}
       onCheckedChange={(accept) => update({ decision: accept ? 'accept' : 'reject' })}
     />
