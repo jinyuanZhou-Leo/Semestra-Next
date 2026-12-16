@@ -84,7 +84,9 @@ export default defineModule({
   the pointer or focus comes to what opens it, and render it only once it is open (for example
   `{editing.target ? <Suspense fallback={null}><EditDialog … /></Suspense> : null}` with
   `useDialogTarget`). `entry:check` walks the static imports from every page and card and fails on
-  a file named `*Dialog.tsx` (other than `ConfirmDialog`).
+  a file named `*Dialog.tsx` (other than `ConfirmDialog` and a confirmation that only fills one in).
+  In tests a click that mounts it before its code is there shows it once the code arrives: wait for
+  it with `findBy*`.
 - A settings section with its own `component` that reads data declares
   `prefetch: (scope, queryClient) => queryClient.ensureQueryData(...)` with the same query options
   the section uses. The settings dialog keeps the previous group on screen until the new group's

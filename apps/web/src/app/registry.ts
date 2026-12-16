@@ -44,7 +44,7 @@ import type {
   SettingsSectionContribution,
   StatusItemContribution,
 } from './extensions'
-import { preload } from './extensions'
+import { pageComponent, preload } from './extensions'
 import { boardOptions, boardRef } from './board/queries'
 import { navOptions } from './host/nav-options'
 
@@ -105,7 +105,11 @@ export function preloadPage(
     /** From the loader's context: a hovered link rather than a navigation. */
     preload?: boolean
     modules?: readonly ModuleManifest[]
-    /** The address's search params, passed on to the page's prefetch. */
+    /**
+     * The address's search params, passed on to the page's prefetch. Route loaders run as the
+     * page is entered, not when only its search changes, so this serves an address opened
+     * directly (`?file=`, `?task=`); in the app the opener preloads on hover instead.
+     */
     search?: Record<string, unknown>
   } = {},
 ): Promise<void> {
@@ -123,7 +127,7 @@ export function preloadPage(
         if (onPhone(page, scope)) parts.push(page.mobile?.component)
         continue
       }
-      parts.push(typeof page.component === 'function' ? page.component : page.component[scope.kind])
+      parts.push(pageComponent(page, scope.kind))
       page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
       if (page.board)
         boards.push(preloadBoardCards(scope, page.board, queryClient, modules, hovered))

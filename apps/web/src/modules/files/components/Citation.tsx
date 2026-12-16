@@ -33,7 +33,6 @@ export function Citation({ id, terms }: { id: string; terms?: readonly string[] 
         <FileText aria-hidden />
         <span className="truncate">{name}</span>
         <span className="text-muted-foreground tabular-nums">
-          {/* "p. 3", or the file's own unit ("slide 3", "part 3") once the file is known. */}
           {unitRange(item.data ? unitOf(item.data) : 'page', parsed.from, parsed.to)}
         </span>
       </Button>

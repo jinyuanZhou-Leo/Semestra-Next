@@ -10,7 +10,8 @@ import {
   X,
 } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, Suspense, useState } from 'react'
-import { preload, preloadableNamed } from '@/app/extensions'
+import { preload } from '@/app/extensions'
+import { EditForm } from '../on-demand'
 import { isEditable } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -35,9 +36,6 @@ import {
   proposalChanges,
 } from './ProposalCard'
 import { summarize, useCardTitles } from './Receipts'
-
-// The fields of a proposal open only from its Edit button: they load as it is hovered or focused.
-const EditForm = preloadableNamed(() => import('./EditForm'), 'EditForm')
 
 type Option = { label: string; description?: string }
 type Question = { question: string; options: Option[]; recommended?: number | null }

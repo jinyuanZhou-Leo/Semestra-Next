@@ -94,15 +94,22 @@ const failures = []
 const DYNAMIC = /import\(\s*['"]([^'"]+)['"]\s*\)/g
 
 /**
- * Walks the static imports from `roots`, failing on what `blocked` names (a pattern and what it
- * is part of) and on the packages `blockedPackages` names; it does not go into files in `loaded`
+ * Walks the static imports from `roots`, failing on what `blocked` names (a pattern, or a
+ * function of the file's name and path, and what it is part of) and on the packages `blockedPackages` names; it does not go into files in `loaded`
  * (the first load, checked already). With `firstLoad`, the packages and shadcn components are checked against the lists
  * above too. `follow(file, code)` names more files to walk from a file reached (as on-demand
  * roots of their own).
  */
 async function walk(
   roots,
-  { blocked, blockedPackages = [], firstLoad = false, follow = () => [], loaded = new Set() },
+  {
+    blocked,
+    blockedPackages = [],
+    firstLoad = false,
+    follow = () => [],
+    loaded = new Set(),
+    skip = [],
+  },
 ) {
   /** Each file reached, with the file that imported it first. */
   const parents = new Map()
@@ -114,10 +121,13 @@ async function walk(
   const queue = roots.map((root) => [root, null])
   while (queue.length > 0) {
     const [file, parent] = queue.shift()
-    if (parents.has(file) || loaded.has(file)) continue
+    if (parents.has(file) || loaded.has(file) || skip.some((pattern) => pattern.test(rel(file))))
+      continue
     parents.set(file, parent)
     const name = rel(file)
-    const part = blocked.find(([pattern]) => pattern.test(name))
+    const part = blocked.find(([pattern]) =>
+      typeof pattern === 'function' ? pattern(name, file) : pattern.test(name),
+    )
     if (part) {
       failures.push(`${name} is part of ${part[1]}:\n      ${chain(file)}`)
       continue
@@ -209,11 +219,24 @@ const routeFiles = await walk(routeRoots, { blocked: routesBlocked })
 // stays out of what pages and cards import statically: it loads with `preloadable()`, the opener
 // preloads it on hover or focus, and it mounts the first time it is needed (CLAUDE.md). Otherwise
 // every visit to the page downloads it before the page can show. The roots are each page, card
-// and Sem panel a manifest names (`pages`, `cards`, `assistant`), Sem's own routes, and Sem's
-// answer renderer (loaded with the first answer, and while idle).
+// and Sem panel a manifest names (`pages`, `cards`, `assistant`), the Program's own routes (Sem,
+// terms and courses, onboarding) and what they load, and Sem's answer renderer (loaded with the
+// first answer, and while idle).
+const OVERLAY = /from\s*['"]@\/ui\/(dialog|alert-dialog|sheet|drawer|popover)['"]/
+const CONFIRM = /from\s*['"]@\/components\/ConfirmDialog['"]/
+/**
+ * A confirmation: `ConfirmDialog`, or a dialog that only fills one in (`DeleteTermDialog`,
+ * `SignOutDialog`). It is a few lines on top of what nearly every page has already, so it may
+ * come with the page.
+ */
+function confirmation(name, file) {
+  if (name === 'components/ConfirmDialog.tsx') return true
+  const text = readFileSync(file, 'utf8')
+  return CONFIRM.test(text) && !OVERLAY.test(text)
+}
 const clickOnly = [
-  // A dialog opens on a click. A confirmation is a few lines and comes with nearly every page.
-  [/^(?!components\/ConfirmDialog\.tsx$).*Dialogs?\.tsx$/, 'a dialog'],
+  // A dialog opens on a click.
+  [(name, file) => /Dialogs?\.tsx$/.test(name) && !confirmation(name, file), 'a dialog'],
   [/^modules\/plugin-canvas-tab\/views\/FilePreview\.tsx$/, "the Canvas tab's file preview"],
   [/^modules\/assistant\/components\/EditForm\.tsx$/, "the fields of Sem's proposed change"],
   [
@@ -260,9 +283,15 @@ for (const entry of readdirSync(path.join(src, 'modules'), { withFileTypes: true
     viewRoots.push(...manifestImports(file, text, key))
   }
 }
+// The Program's routes other than its layout (the desktop shell) and settings, with what they
+// load on demand (the terms and courses page).
 for (const name of readdirSync(path.join(src, 'routes'))) {
-  if (/^_authed\.p\.\$programId\.assistant\..*\.tsx$/.test(name)) {
-    viewRoots.push(path.join(src, 'routes', name))
+  if (/^_authed\.(onboarding|p\.\$programId\..+)\.tsx$/.test(name) && !/\.settings\./.test(name)) {
+    const file = path.join(src, 'routes', name)
+    viewRoots.push(file)
+    for (const [, spec] of readFileSync(file, 'utf8').matchAll(DYNAMIC)) {
+      viewRoots.push(resolve(file, spec))
+    }
   }
 }
 viewRoots.push(path.join(src, 'modules/assistant/components/Response.tsx'))
@@ -273,6 +302,9 @@ for (const root of new Set(viewRoots.filter(Boolean))) {
     blocked: clickOnly.filter(([, , shownBy]) => !shownBy?.test(name)),
     blockedPackages: clickOnlyPackages,
     loaded: firstLoad,
+    // The desktop shell around the page (the terms and courses page renders it itself) is
+    // downloaded once for every page, not with this one.
+    skip: [/^modules\/academics\/shell\//, /^app\/host\//],
   })
   for (const file of reached) views.add(file)
 }

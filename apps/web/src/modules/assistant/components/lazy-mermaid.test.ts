@@ -29,3 +29,20 @@ test('Mermaid loads with the first diagram, and the official plugin draws it wit
   await instance.render('d2', 'graph LR; A-->B')
   expect(getMermaid).toHaveBeenLastCalledWith({ theme: 'neutral' })
 })
+
+test('a failed load is tried again by the next diagram', async () => {
+  vi.resetModules()
+  let attempts = 0
+  vi.doMock('@streamdown/mermaid', () => {
+    attempts += 1
+    if (attempts === 1) throw new Error('network')
+    return { mermaid: { getMermaid } }
+  })
+  const { mermaid: fresh } = await import('./lazy-mermaid')
+  const instance = fresh.getMermaid()
+  await expect(instance.render('d1', 'graph TD; A-->B')).rejects.toThrow('error when mocking')
+  expect(await instance.render('d2', 'graph TD; A-->B')).toEqual({
+    svg: '<svg id="d2">graph TD; A-->B</svg>',
+  })
+  expect(attempts).toBe(2)
+})

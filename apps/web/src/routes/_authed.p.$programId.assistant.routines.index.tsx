@@ -2,7 +2,7 @@ import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
 import { Suspense, useState } from 'react'
 import { preload } from '@/app/extensions'
-import { RoutineDialog } from '@/modules/assistant/routines/on-demand'
+import { RoutineDialog } from '@/modules/assistant/on-demand'
 import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
 import { presetsOptions } from '@/modules/assistant/routines/queries'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
