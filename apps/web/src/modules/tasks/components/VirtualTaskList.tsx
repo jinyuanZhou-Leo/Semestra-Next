@@ -1,14 +1,7 @@
 import type { Task } from '@semestra/api-client'
-import {
-  defaultRangeExtractor,
-  elementScroll,
-  measureElement,
-  observeElementOffset,
-  observeElementRect,
-  useVirtualizer,
-} from '@tanstack/react-virtual'
+import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { listOffset, scrollParent } from '@/lib/scroll'
+import { columnScrolling, listOffset } from '@/lib/scroll'
 import { TaskListPresence } from './presence'
 
 /** Row heights before they are measured: a title alone, or a title over a line of details. */
@@ -72,33 +65,12 @@ export function VirtualTaskList({
   const virtualizer = useVirtualizer({
     count: tasks.length,
     getItemKey: (index) => tasks[index]?.id ?? index,
-    estimateSize: (index) => estimate(tasks[index]),
     overscan: OVERSCAN,
-    // A row with no layout (hidden, or in tests) keeps its estimate instead of collapsing to 0.
-    measureElement: (element, entry, instance) =>
-      measureElement(element, entry, instance) ||
-      estimate(tasks[Number(element.getAttribute('data-index'))]),
-    // Scrolling re-renders in the next frame, not synchronously inside the scroll event.
-    useFlushSync: false,
-    getScrollElement: () => {
-      if (!scrollerRef.current) scrollerRef.current = scrollParent(listRef.current)
-      return scrollerRef.current
-    },
-    // A scroller with no height yet (or no layout at all, as in tests) counts as the window's.
-    observeElementRect: (instance, onChange) =>
-      observeElementRect(instance, (rect) =>
-        onChange(rect.height > 0 ? rect : { width: rect.width, height: window.innerHeight }),
-      ),
-    observeElementOffset: (instance, onChange) =>
-      observeElementOffset(instance, (offset, isScrolling) =>
-        onChange(offset - listOffset(listRef.current, instance.scrollElement), isScrolling),
-      ),
-    scrollToFn: (offset, options, instance) =>
-      elementScroll(
-        offset + listOffset(listRef.current, instance.scrollElement),
-        options,
-        instance,
-      ),
+    ...columnScrolling({
+      list: listRef,
+      scroller: scrollerRef,
+      estimate: (index) => estimate(tasks[index]),
+    }),
     rangeExtractor: (range) => {
       const indexes = new Set(defaultRangeExtractor(range))
       for (const index of kept) indexes.add(index)

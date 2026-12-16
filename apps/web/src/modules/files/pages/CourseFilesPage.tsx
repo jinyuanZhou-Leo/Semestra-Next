@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -154,7 +154,10 @@ export function CourseFiles({
   }
   const trailIds = trail.map((crumb) => crumb.id)
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
-  const searching = search.trim().length > 0
+  // Name matches and the results view follow the text a moment behind the box (React's deferred
+  // render): typing stays responsive however many files match, with no wait added once it stops.
+  const needle = useDeferredValue(search.trim())
+  const searching = needle.length > 0
   if (!searching && picked !== null) setPicked(null)
   // This folder (or on a term page this course) and everything the page holds.
   const narrow: SearchScope = folder ? 'folder' : 'course'
@@ -211,7 +214,6 @@ export function CourseFiles({
   const download = downloadTarget(courseId, selected)
   const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
 
-  const needle = search.trim()
   const names =
     searchScope === 'term' && term
       ? matchNames(needle, term.files.loaded)
@@ -377,7 +379,7 @@ export function CourseFiles({
             />
             {searching ? (
               <p className="truncate text-sm text-muted-foreground">
-                {m.files_search_results_for({ query: search.trim() })}
+                {m.files_search_results_for({ query: needle })}
               </p>
             ) : (
               <Breadcrumb>
