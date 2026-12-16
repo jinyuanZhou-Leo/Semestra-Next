@@ -10,7 +10,7 @@ import {
   tableFeatures,
 } from '@tanstack/react-table'
 import { Folder } from 'lucide-react'
-import { memo, useRef } from 'react'
+import { memo } from 'react'
 import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
@@ -254,10 +254,9 @@ export function FileTable({
   dropOver: string | null
   fresh: ReadonlySet<string>
 }) {
-  const wrapper = useRef<HTMLDivElement>(null)
   return (
     // The table scrolls sideways inside `Table`'s own container; this only draws the frame.
-    <div ref={wrapper} className="overflow-hidden rounded-2xl border">
+    <div className="overflow-hidden rounded-2xl border">
       <Table className="min-w-2xl table-fixed">
         <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((group) => (
@@ -290,7 +289,6 @@ export function FileTable({
         {rows.length >= VIRTUAL_FROM ? (
           <VirtualBody
             count={rows.length}
-            scrollerOf={wrapper}
             renderRow={(index, measure) => {
               const row = rows[index]
               return row ? <FileRow key={row.id} row={row} measure={measure} index={index} /> : null

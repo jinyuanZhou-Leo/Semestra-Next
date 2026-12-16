@@ -1074,6 +1074,42 @@ test('a long file list renders only the rows near the screen', async () => {
   expect(shown).toBeLessThan(100)
 })
 
+test('a search matching hundreds of file names renders only the rows near the screen', async () => {
+  items = Array.from({ length: 300 }, (_, n) =>
+    item({ id: `f${n}`, display_name: `week-${String(n).padStart(3, '0')}.pdf` }),
+  )
+  mount()
+  await userEvent.type(await screen.findByRole('searchbox'), 'week')
+  const names = (await screen.findByRole('heading', { name: /^Files\s*\d/ })).closest('section')!
+  expect(within(names).getByRole('heading')).toHaveTextContent('300')
+  const shown = within(names).getAllByRole('button', { name: /^week-\d+\.pdf/ }).length
+  expect(shown).toBeGreaterThan(5)
+  expect(shown).toBeLessThan(100)
+})
+
+test('the focused name match stays rendered when the page scrolls away from it', async () => {
+  items = Array.from({ length: 300 }, (_, n) =>
+    item({ id: `f${n}`, display_name: `week-${String(n).padStart(3, '0')}.pdf` }),
+  )
+  mount()
+  await userEvent.type(await screen.findByRole('searchbox'), 'week')
+  const first = await screen.findByRole('button', { name: /^week-000\.pdf/ })
+  act(() => first.focus())
+
+  // jsdom has no layout: scroll the page by hand, the list moving up with it.
+  const scroller = document.scrollingElement ?? document.documentElement
+  const list = first.closest('[role="list"]')!
+  const offset = 250 * 70
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => offset })
+  list.getBoundingClientRect = () => ({ top: -offset }) as DOMRect
+  act(() => scroller.dispatchEvent(new Event('scroll')))
+  expect(await screen.findByRole('button', { name: /^week-250\.pdf/ })).toBeInTheDocument()
+  expect(first).toHaveFocus()
+  // The rows in between are not rendered for it.
+  expect(screen.queryByRole('button', { name: /^week-100\.pdf/ })).toBeNull()
+  Reflect.deleteProperty(scroller, 'scrollTop')
+})
+
 function makeFolder(id: string, name: string, parent_id: string | null = null): FolderOut {
   return {
     item_count: 0,
