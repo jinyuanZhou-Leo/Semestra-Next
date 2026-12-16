@@ -116,7 +116,9 @@ CLAIM_TRIES = 3
 RETENTION = timedelta(days=7)
 JOB_PROGRESS = "core.job.progress"
 JOB_FINISHED = "core.job.finished"
-events.declare(JOB_PROGRESS, JOB_FINISHED)
+events.declare(JOB_PROGRESS)
+# For subscribers such as notifications (M18); a page sees the end in the job's progress event.
+events.declare(JOB_FINISHED, browser=False)
 PROGRESS_THROTTLE_SECONDS = 0.25
 _monotonic = time.monotonic  # patched in tests
 
