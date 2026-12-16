@@ -663,7 +663,8 @@ export type InvalidationTarget =
  * What an SSE event that carries the new values does to the cache: it writes them into the
  * cached queries (`setQueriesData`) instead of fetching them again, e.g. a job's progress or a
  * file's processing status. Runs after the event's invalidation targets were worked out, so a
- * target function still sees the cache as it was before the event.
+ * target function still sees the cache as it was before the event. An updater that returns the
+ * data it was given (the event names a row the list does not have) writes nothing.
  */
 export type RealtimeUpdate = (
   data: Readonly<Record<string, unknown>>,

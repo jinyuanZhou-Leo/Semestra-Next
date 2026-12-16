@@ -15,6 +15,12 @@ seen: list[tuple[str, str | None, dict[str, object]]] = []
 
 
 events.declare("test.thing.happened")
+events.declare("test.thing.noted", browser=False)
+
+
+@events.subscribe("test.thing.noted")
+async def _note(ctx: Ctx, event: Event) -> None:
+    seen.append((ctx.actor, ctx.user.email if ctx.user else None, event.data))
 
 
 @events.subscribe("test.thing.happened")
@@ -44,6 +50,25 @@ async def test_events_are_dispatched_after_commit_to_subscribers_and_sse(
     assert seen == [("system", user.email, {"n": 1})]  # the failing subscriber did not stop it
     assert mine == [{"type": "test.thing.happened", "data": {"n": 1}}]
     assert theirs == []
+
+
+async def test_an_event_no_page_reads_is_not_pushed_to_the_browser(
+    app: FastAPI, make_user: MakeUser
+):
+    seen.clear()
+    user = await make_user()
+    with collect_events(app, user.id) as pushed:
+        async with system_ctx(app.state, user.id) as ctx:
+            events.publish(ctx, "test.thing.noted", {"n": 1})
+            events.publish(ctx, "test.thing.happened", {"n": 2})
+            await ctx.commit()
+        await run_after_commit(ctx)
+        await drain(app.state)
+    assert seen == [("system", user.email, {"n": 1}), ("system", user.email, {"n": 2})]
+    assert [m["type"] for m in pushed] == ["test.thing.happened"]
+    # Nor listed for the web app (`events.json`), whose tests want each pushed one handled.
+    assert "test.thing.happened" in events.declared()
+    assert "test.thing.noted" not in events.declared()
 
 
 async def test_slow_listener_gets_a_resync_instead_of_a_backlog():

@@ -32,7 +32,11 @@ def _cleanup(ctx: SyncCtx) -> None:
     cleanup(ctx)
 
 
-events.declare(*(f"imports.session.{status}" for status in get_args(SessionStatus)))
+events.declare(
+    *(f"imports.session.{status}" for status in get_args(SessionStatus) if status != "committing")
+)
+# A commit always goes on to `imports.session.committed`, which is what pages refetch on.
+events.declare("imports.session.committing", browser=False)
 
 
 def register(app: FastAPI) -> None:

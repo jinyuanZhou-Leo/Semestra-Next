@@ -56,8 +56,10 @@ codes:
 
 `GET /events/stream` is a server-sent events stream. Each message is
 `{"type": "<module>.<event>", "data": {…}}` for something that changed in the signed-in user's
-data; `core.resync` means "refetch everything". It accepts a session cookie or an access token,
-not an API token, and is not part of the OpenAPI schema.
+data; `core.resync` means "refetch everything". Events only the server acts on (such as
+`core.job.finished`) are not sent: a job's end comes in its `core.job.progress` message. The
+stream accepts a session cookie or an access token, not an API token, and is not part of the
+OpenAPI schema.
 
 ## Background jobs
 

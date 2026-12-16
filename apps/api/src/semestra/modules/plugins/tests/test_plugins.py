@@ -1,6 +1,7 @@
 """Plugin catalog, installation and capability gating (M10 §3, §4, §7)."""
 
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -87,12 +88,23 @@ async def test_core_modules_cannot_be_removed_and_unknown_is_not_found(
     assert r.status_code == 404
 
 
-async def test_purge_publishes_purge_event(app: FastAPI, client: AsyncClient, user: UserHandle):
-    with collect_events(app, user.id) as seen:
-        r = await client.delete("/plugins/notes/installation", params={"purge_data": True})
-        assert r.status_code == 200
-    assert [e["type"] for e in seen] == ["plugins.uninstalled", "plugins.purged"]
-    assert seen[1]["data"] == {"plugin_id": "notes"}
+async def test_purge_publishes_purge_event(
+    app: FastAPI, client: AsyncClient, user: UserHandle, monkeypatch: pytest.MonkeyPatch
+):
+    dispatched: list[Event] = []
+    dispatch = events.dispatch
+
+    async def recording(state: Any, event: Event) -> None:
+        dispatched.append(event)
+        await dispatch(state, event)
+
+    monkeypatch.setattr(events, "dispatch", recording)
+    r = await client.delete("/plugins/notes/installation", params={"purge_data": True})
+    assert r.status_code == 200
+    assert [(e.type, e.data) for e in dispatched] == [
+        ("plugins.uninstalled", {"plugin_id": "notes"}),
+        ("plugins.purged", {"plugin_id": "notes"}),
+    ]
 
 
 async def test_a_failing_purge_keeps_the_plugin_installed(

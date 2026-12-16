@@ -8,7 +8,7 @@ import { builtInModules, keptQueries } from './registry'
 
 /**
  * What the app refreshes over SSE is written in one place per module (`realtimeInvalidations`,
- * `realtimeUpdates`, `keptQueries.dropOn`), against the events the API declares
+ * `realtimeUpdates`, `keptQueries.dropOn`), against the events the API pushes
  * (`packages/api-client/events.json`, from `events.declare`). These tests keep the two sides
  * together, so a new event or a new read cannot be forgotten (M00 §4.7).
  */
@@ -27,18 +27,6 @@ const READS = new Set(
     (ops) => (ops.get?.operationId ? [camel(ops.get.operationId)] : []),
   ),
 )
-
-/**
- * Events no page shows anything of: what the server does on them is enough. Each says why; a new
- * event goes either into a module's `realtimeInvalidations` / `realtimeUpdates` or here.
- */
-const NOTHING_TO_REFRESH: Record<string, string> = {
-  'agent.proposals.created': 'the conversation streams its cards itself',
-  'agent.routine.finished': 'a run also sends agent.routine.updated, which refetches',
-  'core.job.finished': 'core.job.progress carries the same end of the job',
-  'imports.session.committing': 'a commit always goes on to imports.session.committed',
-  'plugins.purged': 'plugins.uninstalled refetches what the plugin showed',
-}
 
 /**
  * Reads whose data no event changes, or that refetch on their own terms; each says why. A new
@@ -92,15 +80,16 @@ test('every event a module reacts to is one the API declares', () => {
   expect([...unknown, ...dropOn]).toEqual([])
 })
 
-test('every event the API declares refreshes something, or says why it need not', () => {
-  const reacted = new Set(contributions().flatMap(handled))
-  const missing = [...EVENTS].filter((type) => !reacted.has(type) && !(type in NOTHING_TO_REFRESH))
-  expect(missing).toEqual([])
-  // An entry for an event that is handled after all, or no longer exists, goes.
-  const stale = Object.keys(NOTHING_TO_REFRESH).filter(
-    (type) => reacted.has(type) || !EVENTS.has(type),
-  )
-  expect(stale).toEqual([])
+/**
+ * The API pushes only events some page reads: one that only the server's subscribers act on is
+ * declared `browser=False` (`events.declare`), with the reason beside it, and is not sent.
+ */
+test('every event the API pushes refreshes something', () => {
+  const reacted = new Set([
+    ...contributions().flatMap(handled),
+    ...keptQueries(builtInModules).flatMap((kept) => Object.keys(kept.dropOn ?? {})),
+  ])
+  expect([...EVENTS].filter((type) => !reacted.has(type))).toEqual([])
 })
 
 /** The operation ids a function's code names. */
