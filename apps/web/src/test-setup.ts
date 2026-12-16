@@ -1,3 +1,5 @@
+// First: React DOM looks for this hook when it loads.
+import './test-render-count'
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
 import { vi } from 'vitest'

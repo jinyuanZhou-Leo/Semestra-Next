@@ -1,9 +1,9 @@
-import type { ImportSessionDetail } from '@semestra/api-client'
+import type { CategoryWeights, ImportSessionDetail } from '@semestra/api-client'
 import type { ImportItem } from '../types'
 import { importsItemDecideManyMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronsUpDown, CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
-import { createContext, Fragment, use } from 'react'
+import { createContext, Fragment, memo, use } from 'react'
 import { toastError } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
@@ -26,7 +26,7 @@ import { useTargetCategories } from '../categories'
 import { courseRef, issueText, itemTitle } from '../labels'
 import { storeSession, useItemUpdate } from '../queries'
 import { CHIP, UNSURE_CHIP } from './Evidence'
-import { ISSUE_CHIP, isEditable, Marked, ReviewRow } from './ReviewRow'
+import { ISSUE_CHIP, isEditable, Marked, ReviewRow, type SessionStatus } from './ReviewRow'
 
 /** Where a course's items are listed, in this order (M08 §6.2). */
 type Section = 'course' | 'grades' | 'meetings' | 'events' | 'tasks'
@@ -190,7 +190,7 @@ function AcceptBox({ item }: { item: ImportItem }) {
         aria-label={m.imports_group_accept({ group: itemTitle(item) })}
         checked={accepted === family.length}
         indeterminate={accepted > 0 && accepted < family.length}
-        disabled={!isEditable(session, item) || done || busy}
+        disabled={!isEditable(session.status, item) || done || busy}
         onCheckedChange={(on) => decideMany(family, on)}
         onClick={(event) => event.stopPropagation()}
       />
@@ -200,7 +200,7 @@ function AcceptBox({ item }: { item: ImportItem }) {
     <Checkbox
       aria-label={m.imports_accept_item({ item: itemTitle(item) })}
       checked={item.decision === 'accept'}
-      disabled={!isEditable(session, item) || done || busy}
+      disabled={!isEditable(session.status, item) || done || busy}
       onCheckedChange={(on) => decide(item, on)}
       onClick={(event) => event.stopPropagation()}
     />
@@ -346,7 +346,7 @@ function ResultSlot({ item }: { item: ImportItem }) {
   // moving between the gradebook and the to-dos alone is in the opened item.
   const movable = item.type === 'assessment' || item.type === 'task'
   const target = movable ? bindable(item) : null
-  if (movable && isEditable(session, item) && (target || duplicate.length > 0)) {
+  if (movable && isEditable(session.status, item) && (target || duplicate.length > 0)) {
     return (
       <AssessmentDestination item={item} target={target} exists={!target && duplicate.length > 0} />
     )
@@ -367,7 +367,8 @@ function CategoryDestination({ item }: { item: ImportItem }) {
   const key = (item.type === 'category' && item.data.key) || ''
   const into = categories.find((c) => c.key === key)
   const label = into ? m.imports_dest_into({ category: into.name }) : m.imports_dest_category()
-  if (item.result || !isEditable(session, item)) return <span className="truncate">{label}</span>
+  if (item.result || !isEditable(session.status, item))
+    return <span className="truncate">{label}</span>
   return (
     <DestinationMenu
       label={label}
@@ -421,6 +422,41 @@ function WeightTotal({
 }
 
 /**
+ * One item's row. Memoized on the item (the cache keeps an unchanged item the same object when
+ * the session comes back) and plain values: deciding one item renders that row, and the boxes and
+ * menus that read the review's state, not every row's chips.
+ */
+const ItemRow = memo(function ItemRow({
+  status,
+  item,
+  categoryTotal,
+  indented,
+  checking,
+  onExpandedChange,
+}: {
+  status: SessionStatus
+  item: ImportItem
+  categoryTotal: CategoryWeights | undefined
+  indented: boolean
+  checking: boolean
+  onExpandedChange: (id: string | null) => void
+}) {
+  return (
+    <ReviewRow
+      status={status}
+      item={item}
+      categoryTotal={categoryTotal}
+      checkbox={<AcceptBox item={item} />}
+      aside={<ResultSlot item={item} />}
+      indented={indented}
+      checking={checking}
+      onChecked={() => onExpandedChange(null)}
+      retype
+    />
+  )
+})
+
+/**
  * The review of an import session (M08 §6.2): by course, each course's items in sections (course
  * info, grades, class times, events, to-dos), each item a row like a task with its values as
  * chips. A problem is marked on the value it concerns, a value read uncertainly opens the words
@@ -453,6 +489,10 @@ export function ImportReview({
   )
   const open = session.status === 'ready'
   const busy = update.isPending || bulk.isPending
+  // Categories whose assessments here add up to another weight, said on their weight.
+  const categoryTotals = new Map(
+    (session.summary.category_weights ?? []).filter((c) => !c.ok).map((c) => [c.item_id, c]),
+  )
 
   const state: ReviewState = {
     session,
@@ -526,16 +566,14 @@ export function ImportReview({
                     ) : null}
                   </div>
                   {items.map((item) => (
-                    <ReviewRow
+                    <ItemRow
                       key={item.id}
-                      session={session}
+                      status={session.status}
                       item={item}
-                      checkbox={<AcceptBox item={item} />}
-                      aside={<ResultSlot item={item} />}
+                      categoryTotal={categoryTotals.get(item.id)}
                       indented={nested.has(item.id)}
                       checking={expanded === item.id}
-                      onChecked={() => setExpanded(null)}
-                      retype
+                      onExpandedChange={setExpanded}
                     />
                   ))}
                 </div>

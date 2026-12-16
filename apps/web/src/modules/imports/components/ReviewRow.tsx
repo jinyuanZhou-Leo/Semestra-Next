@@ -1,4 +1,4 @@
-import type { ImportSessionDetail, Issue } from '@semestra/api-client'
+import type { CategoryWeights, ImportSessionDetail, Issue } from '@semestra/api-client'
 import type { ImportItem } from '../types'
 import {
   CalendarDays,
@@ -40,15 +40,18 @@ import { CHIP, UNSURE_CHIP } from './Evidence'
 import { PatchEditor, useFieldSave } from './ItemEditor'
 import { ValuePopover } from './ValuePopover'
 
+/** Where the session is: what a row needs of it (not the session, which every change replaces). */
+export type SessionStatus = ImportSessionDetail['status']
+
 /** Items of an open session can be edited; after a commit only the ones that failed. */
-export function isEditable(session: ImportSessionDetail, item: ImportItem): boolean {
-  if (session.status === 'ready') return true
-  return session.status === 'committed' && Boolean(item.result?.error_code)
+export function isEditable(status: SessionStatus, item: ImportItem): boolean {
+  if (status === 'ready') return true
+  return status === 'committed' && Boolean(item.result?.error_code)
 }
 
 /** What each of a row's values gets: whether it opens first ("N to check"), and its closing. */
 type SpotProps = {
-  session: ImportSessionDetail
+  status: SessionStatus
   item: ImportItem
   opened: boolean
   onChecked?: () => void
@@ -121,16 +124,20 @@ function isBound(item: ImportItem): boolean {
  * One value under a row's title; clicking it opens its words and fields (the one way to check
  * and change it). An issue tints it red, a value read uncertainly yellow, an empty one is dashed.
  */
-function Chip({ session, item, chip, opened, onChecked }: SpotProps & { chip: ValueChip }) {
+function Chip({
+  status,
+  item,
+  chip,
+  opened,
+  onChecked,
+  categoryTotal,
+}: SpotProps & { chip: ValueChip; categoryTotal?: CategoryWeights }) {
   const Icon = CHIP_ICONS[chip.kind]
   const issues = issuesOn(item, chip.kind)
   const unsure = item.decision === 'accept' && !item.result ? unsureFields(item, chip.fields) : []
   // A category whose assessments here add up to something else: often only part of it is
   // imported (M08 §6.2), so this is said on hover, not an issue.
-  const short =
-    item.type === 'category' && chip.kind === 'weight'
-      ? session.summary.category_weights?.find((c) => c.item_id === item.id && !c.ok)
-      : undefined
+  const short = item.type === 'category' && chip.kind === 'weight' ? categoryTotal : undefined
   const label = (
     <>
       {issues.length > 0 ? (
@@ -149,7 +156,7 @@ function Chip({ session, item, chip, opened, onChecked }: SpotProps & { chip: Va
     unsure.length > 0 && UNSURE_CHIP,
     issues.length > 0 && 'border-transparent bg-destructive/10 text-destructive',
   )
-  const editable = isEditable(session, item) && !isBound(item)
+  const editable = isEditable(status, item) && !isBound(item)
   const chipEl =
     chip.fields.length === 0 || !editable ? (
       <span className={className}>{label}</span>
@@ -277,10 +284,10 @@ const NAME_INPUT =
   'w-full min-w-0 rounded-lg border-transparent bg-transparent shadow-none group-hover/row:border-border focus-visible:bg-background dark:bg-transparent dark:focus-visible:bg-input/30'
 
 /** The item's name, edited in place (a course's code and title side by side). */
-function Name({ session, item }: { session: ImportSessionDetail; item: ImportItem }) {
+function Name({ status, item }: { status: SessionStatus; item: ImportItem }) {
   const fields = nameFields(item)
   const issues = nameIssues(item)
-  if (fields.length === 0 || !isEditable(session, item)) {
+  if (fields.length === 0 || !isEditable(status, item)) {
     return (
       <span
         className={cn(
@@ -365,7 +372,7 @@ function NameInput({
  * Beside the name, only when it needs a look: its issues (red) or the words it was read from
  * with "Looks right" (yellow). The name itself is edited in place.
  */
-function NameMark({ session, item, opened, onChecked }: SpotProps) {
+function NameMark({ status, item, opened, onChecked }: SpotProps) {
   const names = nameFields(item)
   const issues = nameIssues(item)
   const unsure = unsureOf(item, names)
@@ -376,7 +383,7 @@ function NameMark({ session, item, opened, onChecked }: SpotProps) {
       item={item}
       fields={[]}
       also={names}
-      editable={isEditable(session, item)}
+      editable={isEditable(status, item)}
       issues={issues}
       opened={opened}
       onOpenChange={(next) => {
@@ -401,11 +408,11 @@ function NameMark({ session, item, opened, onChecked }: SpotProps) {
 }
 
 /** After the chips: what else an item has (an assessment's "Import to", a class's type). */
-function More({ session, item, opened, onChecked, retype }: SpotProps & { retype: boolean }) {
+function More({ status, item, opened, onChecked, retype }: SpotProps & { retype: boolean }) {
   const fields = moreFields(item)
   const destination =
     retype && !isBound(item) && (item.type === 'assessment' || item.type === 'task')
-  const editable = isEditable(session, item)
+  const editable = isEditable(status, item)
   if (!editable || (fields.length === 0 && !destination)) return null
   const unsure = unsureOf(item, fields)
   return (
@@ -443,8 +450,8 @@ function More({ session, item, opened, onChecked, retype }: SpotProps & { retype
 }
 
 /** A change's old → new, which opens its words and what of it to keep. */
-function ChangeLine({ session, item, opened, onChecked }: SpotProps) {
-  const editable = isEditable(session, item)
+function ChangeLine({ status, item, opened, onChecked }: SpotProps) {
+  const editable = isEditable(status, item)
   const patch = item.type.endsWith('_patch')
   return (
     <ValuePopover
@@ -473,12 +480,12 @@ function ChangeLine({ session, item, opened, onChecked }: SpotProps) {
 /** The gradebook's assessment of the same title an item from a source can be bound to (M09). */
 /** A row's box: whether the item is imported. */
 export function ItemCheckbox({
-  session,
+  status,
   item,
   disabled,
   onCheckedChange,
 }: {
-  session: ImportSessionDetail
+  status: SessionStatus
   item: ImportItem
   disabled?: boolean
   onCheckedChange: (accept: boolean) => void
@@ -488,7 +495,7 @@ export function ItemCheckbox({
     <Checkbox
       aria-label={m.imports_accept_item({ item: itemTitle(item) })}
       checked={item.decision === 'accept'}
-      disabled={!isEditable(session, item) || done || disabled}
+      disabled={!isEditable(status, item) || done || disabled}
       onCheckedChange={onCheckedChange}
     />
   )
@@ -499,10 +506,14 @@ export function ItemCheckbox({
  * place), then its values as chips (or, for a change, old → new), and on the right where it goes
  * when that is a choice. Each value opens where it is checked and changed. The import dialog and
  * text pasted into the to-do list (M05 §5.1) both list items with it.
+ *
+ * Its props are the item and plain values (no session, which every change replaces), so a list
+ * that memoizes its rows renders only the row whose item changed.
  */
 export function ReviewRow({
-  session,
+  status,
   item,
+  categoryTotal,
   checkbox,
   aside,
   indented = false,
@@ -510,8 +521,10 @@ export function ReviewRow({
   onChecked,
   retype = false,
 }: {
-  session: ImportSessionDetail
+  status: SessionStatus
   item: ImportItem
+  /** A category whose assessments here add up to another weight (`summary.category_weights`). */
+  categoryTotal?: CategoryWeights
   /** Its box: `ItemCheckbox`, or one deciding a whole family. */
   checkbox: ReactNode
   /** Where it goes, when that is a choice. */
@@ -529,7 +542,7 @@ export function ReviewRow({
   const change = isChange(item)
   const chips = change ? [] : itemChips(item)
   const flagged = checking ? firstFlagged(item) : undefined
-  const spot = (at: Spot) => ({ session, item, opened: flagged === at, onChecked })
+  const spot = (at: Spot) => ({ status, item, opened: flagged === at, onChecked })
   return (
     <div
       data-import-item={item.id}
@@ -541,7 +554,7 @@ export function ReviewRow({
       <span className="flex h-7 items-center">{checkbox}</span>
       <div className={cn('min-w-0 flex-1 space-y-1', !accepted && 'opacity-55')}>
         <div className="flex min-w-0 items-center gap-2">
-          <Name session={session} item={item} />
+          <Name status={status} item={item} />
           {change ? null : <NameMark {...spot('name')} />}
           <CancelledMark item={item} />
         </div>
@@ -549,7 +562,12 @@ export function ReviewRow({
         {chips.length > 0 ? (
           <div className="flex flex-wrap items-center gap-1.5">
             {chips.map((chip) => (
-              <Chip key={chip.kind} {...spot(chip.kind)} chip={chip} />
+              <Chip
+                key={chip.kind}
+                {...spot(chip.kind)}
+                chip={chip}
+                categoryTotal={categoryTotal}
+              />
             ))}
             <More {...spot('more')} retype={retype} />
           </div>

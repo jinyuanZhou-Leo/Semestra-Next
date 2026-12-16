@@ -37,7 +37,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { RowSelectionContext, useRowSelection } from '@/components/row-selection'
+import { RowSelectionContext, useRowSelection, useSelectedIds } from '@/components/row-selection'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -197,19 +197,15 @@ export function CourseFiles({
     ...childFolders.map((f): Target => ({ type: 'folder', folder: f })),
     ...childItems.map((i): Target => ({ type: 'item', item: i })),
   ]
-  const selection = useRowSelection(shown.map(targetKey))
+  // Search results take the list's place, so while searching no row is on screen to act on.
   // Selection belongs to the folder shown: opening another one (or going back) starts over.
-  const [selectedIn, setSelectedIn] = useState(currentId)
-  if (selectedIn !== currentId) {
-    setSelectedIn(currentId)
-    selection.clear()
-  }
-  const checked = new Set(selection.ids)
-  const selected = shown.filter((t) => checked.has(targetKey(t)))
+  const selection = useRowSelection(searching ? [] : shown.map(targetKey), currentId)
   const clearSelection = selection.clear
-  const selecting = selected.length > 0 && !searching
-  const download = downloadTarget(courseId, selected)
-  const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
+  /** The checked entries, read when a drag or an action starts: the page does not follow them. */
+  const selected = () => {
+    const checked = new Set(selection.selected())
+    return shown.filter((t) => checked.has(targetKey(t)))
+  }
 
   const needle = search.trim()
   const names =
@@ -235,45 +231,22 @@ export function CourseFiles({
         <div className="relative flex flex-col gap-3">
           <div className={PAGE_TOOLBAR}>
             <SelectionToolbar
-              count={selecting ? selected.length : 0}
-              countLabel={m.common_selected_count({ count: selected.length })}
+              countLabel={(count) => m.common_selected_count({ count })}
               label={m.files_batch_actions()}
-              onClear={clearSelection}
               actions={
                 <>
-                  {download?.archive ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={archive.isPending}
-                      onClick={() => archive.mutate(download)}
-                    >
-                      {archive.isPending ? <Spinner /> : <Download aria-hidden />}
-                      {m.files_download()}
-                    </Button>
-                  ) : download ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      nativeButton={false}
-                      // oxlint-disable-next-line jsx-a11y/anchor-has-content -- the content arrives through `props`
-                      render={(props) => <a {...props} href={download.url} download />}
-                    >
-                      <Download aria-hidden />
-                      {m.files_download()}
-                    </Button>
-                  ) : null}
+                  <DownloadSelected courseId={courseId} shown={shown} />
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => action.show({ kind: 'move', targets: selected })}
+                    onClick={() => action.show({ kind: 'move', targets: selected() })}
                   >
                     {m.files_move_to()}
                   </Button>
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={() => action.show({ kind: 'delete', targets: selected })}
+                    onClick={() => action.show({ kind: 'delete', targets: selected() })}
                   >
                     {m.common_delete()}
                   </Button>
@@ -536,6 +509,45 @@ export function CourseFiles({
         </div>
       </FileDragArea>
     </RowSelectionContext>
+  )
+}
+
+/**
+ * "Download" for the checked entries: one file is a link, more (or a folder) an archive. It reads
+ * the checked rows itself, so the page does not render again when one is checked.
+ */
+function DownloadSelected({ courseId, shown }: { courseId: string; shown: readonly Target[] }) {
+  const ids = useSelectedIds()
+  const download = downloadTarget(
+    courseId,
+    shown.filter((t) => ids.includes(targetKey(t))),
+  )
+  const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
+  if (download?.archive) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={archive.isPending}
+        onClick={() => archive.mutate(download)}
+      >
+        {archive.isPending ? <Spinner /> : <Download aria-hidden />}
+        {m.files_download()}
+      </Button>
+    )
+  }
+  if (!download) return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      nativeButton={false}
+      // oxlint-disable-next-line jsx-a11y/anchor-has-content -- the content arrives through `props`
+      render={(props) => <a {...props} href={download.url} download />}
+    >
+      <Download aria-hidden />
+      {m.files_download()}
+    </Button>
   )
 }
 
