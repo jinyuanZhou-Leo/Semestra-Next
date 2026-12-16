@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
@@ -854,7 +855,15 @@ test("the gradebook's assignment picker offers what the server says each can sti
     'true',
   )
   expect(screen.getByRole('checkbox', { name: /Reading/ })).not.toHaveAttribute('aria-disabled')
-  await userEvent.click(screen.getByRole('checkbox', { name: /Lab 1/ }))
+  await whenIdle()
+  // Ticking one renders its box and the button that counts them, not the list or the other options.
+  const renders = await countRenders(() =>
+    userEvent.click(screen.getByRole('checkbox', { name: /Lab 1/ })),
+  )
+  expect(renders.get('AssignmentPicker')).toBe(0)
+  expect(renders.get('AssignmentOption')).toBe(0)
+  expect(renders.get('SelectCheckbox')).toBe(1)
+  expect(renders.get('StartButton')).toBe(1)
   await userEvent.click(screen.getByRole('checkbox', { name: /Reading/ }))
   await userEvent.click(screen.getByRole('button', { name: 'Import 2' }))
   await waitFor(() => expect(onStarted).toHaveBeenCalled())

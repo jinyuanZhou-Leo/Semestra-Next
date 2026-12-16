@@ -445,6 +445,7 @@ def capability(
 
 def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any]]:
     assert cap.http is not None
+    is_read = cap.http.method == "GET"
     path_names = set(re.findall(r"{(\w+)}", cap.http.path))
     fields = cap.input_model.model_fields
     unknown = path_names - set(fields)
@@ -507,6 +508,7 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             # Keep explicit nulls: for PATCH-style inputs "set to null" differs from "absent".
             raw.update({k: getattr(body, k) for k in body.model_fields_set})
         ctx.origin_request = ctx.request_id
+        ctx.reading = is_read
         out = await reg.invoke(ctx, cap.name, raw, "http")
         await ctx.commit()
         await run_after_commit(ctx)

@@ -101,6 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        max_age=7200,  # the most Chrome keeps a preflight answer; fewer repeats for the hosted app
     )
 
     app.add_middleware(RequestId)  # outermost: the upload limits use its id
