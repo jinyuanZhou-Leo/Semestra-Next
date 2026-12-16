@@ -22,7 +22,7 @@ export const Route = createFileRoute('/_authed/p/$programId/academics')({
     return search.tab === 'courses' ? { term: ALL_COURSES } : {}
   },
   // …and the address loses the `tab` it no longer means anything by.
-  beforeLoad: ({ location, params, search }) => {
+  beforeLoad: ({ context, location, params, search, preload, cause }) => {
     if ('tab' in location.search) {
       const { term } = search
       throw redirect({
@@ -32,14 +32,23 @@ export const Route = createFileRoute('/_authed/p/$programId/academics')({
         replace: true,
       })
     }
+    // The page's data (see `prefetchPage`), not when only `?term=` changes.
+    if (cause === 'stay') return
+    loadRegistry()
+      .then(({ prefetchProgramRoute }) =>
+        prefetchProgramRoute(params.programId, 'academics', context.queryClient, {
+          preload,
+          prefetch: prefetchTermsAndCourses,
+        }),
+      )
+      .catch(() => undefined) // the loader reports it
   },
-  loader: async ({ context, params, preload }) =>
+  loader: async ({ context, params }) =>
     (await loadRegistry()).preloadProgramRoute(
       params.programId,
       'academics',
       TermsAndCoursesPage,
       context.queryClient,
-      { preload, prefetch: prefetchTermsAndCourses },
     ),
   component: TermsAndCourses,
 })
