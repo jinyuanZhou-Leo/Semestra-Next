@@ -798,7 +798,13 @@ test('on a phone a Program opens in the phone shell, without the desktop sidebar
   await userEvent.click(screen.getByRole('button', { name: 'Open Lists' }))
   expect(await screen.findByText('Lists on a phone')).toBeInTheDocument()
 
-  // Sem is the tab after the pages, and goes back to the conversation last open.
+  // Sem is the tab after the pages, and goes back to the conversation last open. (Its route
+  // reads the conversation on the way; this stand-in page does not show it.)
+  server.use(
+    http.get(`${API}/agent/sessions/:id`, () =>
+      HttpResponse.json({ error: { code: 'common.not_found', params: {} } }, { status: 404 }),
+    ),
+  )
   await act(() => router.navigate({ href: '/p/p1/assistant/s1' }))
   expect(await screen.findByText('Sem on a phone: s1')).toBeInTheDocument()
   await userEvent.click(within(tabs).getByRole('link', { name: 'Lists' }))
