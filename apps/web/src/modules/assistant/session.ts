@@ -37,20 +37,31 @@ export function prepareSession(queryClient: QueryClient, sessionId: string) {
 }
 
 const INTENT_MS = 50 // as the router's `defaultPreloadDelay`
-let intent: ReturnType<typeof setTimeout> | undefined
+/** The one conversation about to be prepared: one pointer and one focus point at one at a time. */
+let intent: { sessionId: string; timer: ReturnType<typeof setTimeout> } | undefined
 
 /**
  * Pointing at (or focusing) a conversation in a list: prepares it after a moment, so moving the
  * pointer across the list does not fetch every conversation it passes. Spread on the entry.
+ *
+ * Every list of conversations shares one pending intent: pointing at another replaces it, and
+ * leaving (or blurring) an entry cancels only that entry's, so the keyboard leaving A does not
+ * cancel the pointer resting on B. Tabbing through a list prepares each entry it rests on for
+ * longer than the delay.
  */
 export function prepareOnIntent(queryClient: QueryClient, sessionId: string) {
   const start = () => {
-    clearTimeout(intent)
-    intent = setTimeout(
-      () => void prepareSession(queryClient, sessionId).catch(() => {}),
-      INTENT_MS,
-    )
+    clearTimeout(intent?.timer)
+    const timer = setTimeout(() => {
+      intent = undefined
+      void prepareSession(queryClient, sessionId).catch(() => {})
+    }, INTENT_MS)
+    intent = { sessionId, timer }
   }
-  const cancel = () => clearTimeout(intent)
+  const cancel = () => {
+    if (intent?.sessionId !== sessionId) return
+    clearTimeout(intent.timer)
+    intent = undefined
+  }
   return { onPointerEnter: start, onFocus: start, onPointerLeave: cancel, onBlur: cancel }
 }

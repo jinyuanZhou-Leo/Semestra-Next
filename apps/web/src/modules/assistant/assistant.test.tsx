@@ -2609,8 +2609,8 @@ test('a streamed chunk renders the answer being written, not the rest of the con
   })
   expect(renders.get('AssistantMessage')).toBe(1)
   // Nor what is around it: the page's title reads the conversation, not its messages.
-  const others = ['UserMessage', 'Composer', 'PendingDock', 'AssistantPage', 'SessionColumn']
-  expect(others.filter((name) => renders.has(name))).toEqual([])
+  const others = ['UserMessage', 'Composer', 'AssistantPage', 'SessionColumn']
+  expect(others.map((name) => [name, renders.get(name)])).toEqual(others.map((name) => [name, 0]))
   stream.end()
 })
 
@@ -2646,6 +2646,44 @@ test('opening a conversation fetches its messages with the page, before the page
   expect(shownWhenAsked).toEqual([false])
 })
 
+test('opening another conversation on the page switches to it at once, its messages loading', async () => {
+  srv.detail.messages = longConversation(1)
+  srv.detail.session = session({ title: 'Lab questions' })
+  server.use(
+    http.get(`${API}/account/me`, () => HttpResponse.json(signedIn)),
+    http.get(`${API}/plugins/catalog`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/layouts/nav/:kind`, () =>
+      HttpResponse.json({ scope_type: 'program', order: [], hidden: [] }),
+    ),
+    http.get(`${API}/agent/sessions`, () =>
+      HttpResponse.json({
+        items: [srv.detail.session, session({ id: 's2', title: 'Essay plan' })],
+      }),
+    ),
+    // The other conversation does not come during the test.
+    http.get(`${API}/agent/sessions/s2`, () => new Promise<never>(() => {})),
+  )
+  const queryClient = newQueryClient()
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: ['/p/p1/assistant/s1'] }),
+  })
+  render(
+    <ModuleRegistry value={[auth, settings, academics, manifest]}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ModuleRegistry>,
+  )
+  expect(await screen.findByText('Answer 0')).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Essay plan' }))
+  // Not left on the last conversation until the other one comes.
+  await waitFor(() => expect(screen.queryByText('Answer 0')).not.toBeInTheDocument())
+  expect(screen.getByRole('region', { name: 'Conversation' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Essay plan' })).toHaveAttribute('aria-current', 'true')
+})
+
 test('pointing at a conversation in the history fetches it before it is opened', async () => {
   srv.detail.session = session({ title: 'Lab questions' })
   const asked: string[] = []
@@ -2669,43 +2707,85 @@ test('pointing at a conversation in the history fetches it before it is opened',
   await waitFor(() => expect(asked).toEqual(['s1']))
 })
 
-test('a long conversation opens with its latest messages and renders earlier ones near the top', async () => {
-  // Watches whether the top is near, as a browser would say once scrolled there.
-  const near: (() => void)[] = []
+test('the keyboard leaving one conversation does not cancel pointing at another', async () => {
+  srv.detail.session = session({ title: 'Lab questions' })
+  const asked: string[] = []
+  server.use(
+    http.get(`${API}/agent/sessions`, () =>
+      HttpResponse.json({
+        items: [srv.detail.session, session({ id: 's2', title: 'Essay plan' })],
+      }),
+    ),
+    http.get(`${API}/agent/sessions/:id`, ({ params }) => {
+      asked.push(params.id as string)
+      return HttpResponse.json(srv.detail)
+    }),
+  )
+  renderAssistantPage()
+  const focused = await screen.findByRole('button', { name: 'Lab questions' })
+  fireEvent.focus(focused)
+  fireEvent.pointerEnter(screen.getByRole('button', { name: 'Essay plan' }))
+  fireEvent.blur(focused)
+  await waitFor(() => expect(asked).toEqual(['s2']))
+})
+
+/**
+ * Stands in for the browser's IntersectionObserver for the messages of a conversation:
+ * `near()` says the watched message came within reach, as it would once scrolled there.
+ */
+function watchMessages() {
+  type Watch = { target: Element; callback: IntersectionObserverCallback }
+  const watched = new Set<Watch>()
   vi.stubGlobal(
     'IntersectionObserver',
     class {
+      private readonly mine: Watch[] = []
       constructor(private readonly callback: IntersectionObserverCallback) {}
       observe(target: Element) {
-        if (!target.hasAttribute('data-earlier-messages')) return
-        near.push(() =>
-          act(() =>
-            this.callback(
-              [{ isIntersecting: true, target } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver,
-            ),
-          ),
-        )
+        if (!target.hasAttribute('data-message-id')) return
+        const watch = { target, callback: this.callback }
+        this.mine.push(watch)
+        watched.add(watch)
       }
       unobserve() {}
-      disconnect() {}
+      disconnect() {
+        for (const watch of this.mine) watched.delete(watch)
+      }
       takeRecords() {
         return []
       }
     },
   )
+  return {
+    watched: () => [...watched].map((w) => w.target.getAttribute('data-message-id')),
+    near: () =>
+      act(() => {
+        for (const { target, callback } of watched)
+          callback(
+            [{ isIntersecting: true, target } as IntersectionObserverEntry],
+            {} as IntersectionObserver,
+          )
+      }),
+  }
+}
+
+test('a long conversation opens with its latest messages and renders earlier ones near the top', async () => {
+  const top = watchMessages()
   srv.detail.messages = longConversation(25)
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const shown = () => document.querySelectorAll('[data-slot=message-scroller-item]').length
   expect(await screen.findByText('Answer 24')).toBeInTheDocument()
   expect(shown()).toBe(20)
   expect(screen.queryByText('Question 14')).not.toBeInTheDocument()
-  near.at(-1)?.()
+  // It watches the first message shown.
+  await waitFor(() => expect(top.watched()).toEqual(['u15']))
+  top.near()
   expect(await screen.findByText('Question 5')).toBeInTheDocument()
   expect(shown()).toBe(40)
-  near.at(-1)?.()
+  await waitFor(() => expect(top.watched()).toEqual(['u5']))
+  top.near()
   expect(await screen.findByText('Question 0')).toBeInTheDocument()
   expect(shown()).toBe(50)
   // Everything is there: nothing is left to watch for.
-  expect(document.querySelector('[data-earlier-messages]')).toBeNull()
+  await waitFor(() => expect(top.watched()).toEqual([]))
 })

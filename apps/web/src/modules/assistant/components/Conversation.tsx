@@ -39,6 +39,7 @@ import {
 } from 'lucide-react'
 import {
   type ComponentProps,
+  type RefObject,
   Suspense,
   memo,
   useEffect,
@@ -170,7 +171,12 @@ function CopyAction({ text }: { text: string }) {
 const hoverActions =
   'opacity-0 transition-opacity group-hover/message:opacity-100 group-focus-within/message:opacity-100'
 
-function UserMessage({
+/**
+ * A user's message. Rows are `memo`: their props are the item from the transcript (kept as is
+ * while nothing in it changes, `buildItems`), plain values and the shared actions, so while an
+ * answer streams only that answer renders again.
+ */
+const UserMessage = memo(function UserMessage({
   item,
   programId,
   scope,
@@ -354,12 +360,13 @@ function UserMessage({
       </MessageContent>
     </Message>
   )
-}
+})
 
 const sameReferences = (a: readonly MessageReference[], b: readonly MessageReference[]) =>
   a.length === b.length && a.every((r, i) => r.kind === b[i]?.kind && r.id === b[i]?.id)
 
-function AssistantMessage({
+/** One of Sem's answers; `memo`, like `UserMessage`. */
+const AssistantMessage = memo(function AssistantMessage({
   item,
   citations,
   active,
@@ -421,11 +428,11 @@ function AssistantMessage({
       </MessageContent>
     </Message>
   )
-}
+})
 
 /**
  * What can be done to a message, by its id. One set serves every row, so a row whose own props
- * did not change skips rendering while another answer streams (`MessageRow`).
+ * did not change skips rendering while another answer streams (`UserMessage`).
  */
 type MessageActions = {
   /** Resolves false when the edit could not be sent. */
@@ -434,81 +441,6 @@ type MessageActions = {
   retry: (id: string) => void
   resume: () => void
 }
-
-/**
- * One item of the transcript. Its props are the item from the transcript (kept as is while
- * nothing in it changes, `buildItems`), plain values and the shared actions: while an answer
- * streams, only that answer renders again. Values that are the same for every row come from the
- * conversation unchanged (`citations`, `attachments`).
- */
-const MessageRow = memo(function MessageRow({
-  item,
-  dimmed,
-  programId,
-  scope,
-  attachments,
-  citations,
-  showReasoning,
-  canEdit,
-  replacesLater,
-  latest,
-  active,
-  regenerable,
-  retryable,
-  paused,
-  actions,
-}: {
-  item: ViewItem
-  /** Being compacted. */
-  dimmed: boolean
-  programId: string | undefined
-  scope: AgentScope | null
-  attachments: readonly AgentAttachmentOut[]
-  citations: ReturnType<typeof citationsOf>
-  showReasoning: boolean
-  /** The rest are a user's message's and an answer's own; false for the other kind. */
-  canEdit: boolean
-  replacesLater: boolean
-  latest: boolean
-  active: boolean
-  regenerable: boolean
-  retryable: boolean
-  paused: boolean
-  actions: MessageActions
-}) {
-  return (
-    <MessageScrollerItem
-      messageId={item.id}
-      className={cn('transition-opacity duration-300', dimmed && 'opacity-40')}
-    >
-      {item.kind === 'compacted' ? (
-        <CompactedDivider summary={item.summary} />
-      ) : item.kind === 'user' ? (
-        <UserMessage
-          item={item}
-          programId={programId}
-          scope={scope}
-          attachments={attachments}
-          canEdit={canEdit}
-          replacesLater={replacesLater}
-          onEdit={actions.edit}
-        />
-      ) : (
-        <AssistantMessage
-          item={item}
-          citations={citations}
-          active={active}
-          showReasoning={showReasoning}
-          latest={latest}
-          regenerable={regenerable}
-          retryable={retryable}
-          paused={paused}
-          actions={actions}
-        />
-      )}
-    </MessageScrollerItem>
-  )
-})
 
 /**
  * At the end of an answer that was cut short, so it does not read as complete: stopped by the
@@ -617,27 +549,37 @@ function ScrollToEndOnSend({ sent }: { sent: number }) {
 }
 
 /**
- * Above the messages while earlier ones are not rendered: coming within a screen of the top
- * renders the next ones, and the scroller keeps the view where it was as they are added above.
- * Remounted (`key`) after each, so it looks again whether the top is still near.
+ * While earlier messages are not rendered: once the first one shown comes within a screen of the
+ * top, renders the ones before it, and the scroller keeps the view where it was as they are added
+ * above. Remounted (`key`) after each, so it looks again whether the top is still near.
+ *
+ * Rendered with the messages, inside their `Suspense`: it watches only once they are on the page.
+ * A watcher beside them would see the top near while the short loading state shows (the renderer
+ * still loading) and render every message before the first one is shown.
  */
-function EarlierMessages({ onReach }: { onReach: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
+function EarlierMessages({
+  viewport,
+  onReach,
+}: {
+  viewport: RefObject<HTMLDivElement | null>
+  onReach: () => void
+}) {
   const reach = useEffectEvent(onReach)
   useEffect(() => {
-    const element = ref.current
-    const viewport = element?.parentElement
-    if (!element || !viewport) return
+    const root = viewport.current
+    // The first message shown (`MessageScrollerItem`).
+    const first = root?.querySelector('[data-message-id]')
+    if (!root || !first) return
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) reach()
       },
-      { root: viewport, rootMargin: '100% 0px 0px 0px' },
+      { root, rootMargin: '100% 0px 0px 0px' },
     )
-    observer.observe(element)
+    observer.observe(first)
     return () => observer.disconnect()
-  }, [])
-  return <div ref={ref} aria-hidden data-earlier-messages="" />
+  }, [viewport])
+  return null
 }
 
 /** The line shown between sending and the first word of the answer. */
@@ -818,6 +760,7 @@ export function Conversation({
   // to them (`EarlierMessages`), so opening it is not one long render of every message. Counted
   // from the start, so answers added below do not push the first shown ones out.
   const [earlier, setEarlier] = useState<{ of: string; hidden: number } | null>(null)
+  const viewport = useRef<HTMLDivElement>(null)
   const loadedId = detail?.session.id ?? null
   const hidden = Math.min(
     earlier !== null && earlier.of === loadedId ? earlier.hidden : Number.MAX_SAFE_INTEGER,
@@ -831,7 +774,7 @@ export function Conversation({
   const paused = detail && !chat.generating ? pausedReason(detail) : null
   const canCompact = detail?.compactable ?? false
 
-  // One set for every message (see `MessageRow`).
+  // One set for every message (see `UserMessage`).
   const actions: MessageActions = {
     edit: (id, text, references) => {
       setSent((n) => n + 1)
@@ -1063,16 +1006,7 @@ export function Conversation({
       <MessageScrollerProvider autoScroll defaultScrollPosition="end">
         <ScrollToEndOnSend sent={sent} />
         <MessageScroller className="min-h-0 flex-1">
-          <MessageScrollerViewport aria-label={m.assistant_messages_label()}>
-            {hidden > 0 && !chat.loading ? (
-              <EarlierMessages
-                key={hidden}
-                onReach={() =>
-                  loadedId !== null &&
-                  setEarlier({ of: loadedId, hidden: Math.max(0, hidden - FIRST_SHOWN) })
-                }
-              />
-            ) : null}
+          <MessageScrollerViewport ref={viewport} aria-label={m.assistant_messages_label()}>
             <MessageScrollerContent className={cn('gap-6 px-4 py-4', contentClassName)}>
               {/* At the top, once the earliest messages are shown: the first element stays a message
                   while earlier ones are added above it, which keeps the view where it was. */}
@@ -1116,30 +1050,52 @@ export function Conversation({
               ) : (
                 // Answers wait for their renderer together (see `Markdown`).
                 <Suspense fallback={<ConversationSkeleton />}>
+                  {hidden > 0 ? (
+                    <EarlierMessages
+                      key={hidden}
+                      viewport={viewport}
+                      onReach={() =>
+                        loadedId !== null &&
+                        setEarlier({ of: loadedId, hidden: Math.max(0, hidden - FIRST_SHOWN) })
+                      }
+                    />
+                  ) : null}
                   <ChipCourses value={courses}>
                     {items.slice(hidden).flatMap((item) => [
-                      <MessageRow
+                      <MessageScrollerItem
                         key={item.id}
-                        item={item}
-                        dimmed={compacted.has(item.id)}
-                        programId={programId}
-                        scope={scope}
-                        attachments={attachmentsSent}
-                        citations={citations}
-                        showReasoning={showReasoning}
-                        canEdit={
-                          item.kind === 'user' &&
-                          !chat.generating &&
-                          !item.id.startsWith('pending-')
-                        }
-                        replacesLater={item.kind === 'user' && item !== items.at(-1)}
-                        latest={item === lastAssistant}
-                        active={item === lastAssistant && chat.generating}
-                        regenerable={regenerateId === item.id}
-                        retryable={retryLast && item === lastAssistant}
-                        paused={paused !== null && item === lastAssistant}
-                        actions={actions}
-                      />,
+                        messageId={item.id}
+                        className={cn(
+                          'transition-opacity duration-300',
+                          compacted.has(item.id) && 'opacity-40',
+                        )}
+                      >
+                        {item.kind === 'compacted' ? (
+                          <CompactedDivider summary={item.summary} />
+                        ) : item.kind === 'user' ? (
+                          <UserMessage
+                            item={item}
+                            programId={programId}
+                            scope={scope}
+                            attachments={attachmentsSent}
+                            canEdit={!chat.generating && !item.id.startsWith('pending-')}
+                            replacesLater={item !== items.at(-1)}
+                            onEdit={actions.edit}
+                          />
+                        ) : (
+                          <AssistantMessage
+                            item={item}
+                            citations={citations}
+                            active={item === lastAssistant && chat.generating}
+                            showReasoning={showReasoning}
+                            latest={item === lastAssistant}
+                            regenerable={regenerateId === item.id}
+                            retryable={retryLast && item === lastAssistant}
+                            paused={paused !== null && item === lastAssistant}
+                            actions={actions}
+                          />
+                        )}
+                      </MessageScrollerItem>,
                       // Below what is being compacted; one flat list keeps the keys on one level.
                       ...(item.id === lastCompacted
                         ? [
