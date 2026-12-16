@@ -3,7 +3,6 @@ import {
   filesItemDropCopyMutation,
   filesItemKeepCopyMutation,
   filesItemReprocessMutation,
-  filesItemUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -31,22 +30,14 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { useUpdateItem } from '../actions'
 import { contentUrl, invalidateFiles } from '../queries'
 import { useHandlers } from './browser'
 import { useItemActions } from './ItemActions'
 import { copyLabel } from './Origin'
 
-function usePinToggle() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    ...filesItemUpdateMutation(),
-    onError: toastError,
-    onSuccess: (saved) => invalidateFiles(queryClient, saved.course_id),
-  })
-}
-
 export function PinButton({ item }: { item: ItemOut }) {
-  const toggle = usePinToggle()
+  const toggle = useUpdateItem()
   const label = item.pinned ? m.files_unpin() : m.files_pin()
   return (
     <Tooltip>
@@ -59,7 +50,10 @@ export function PinButton({ item }: { item: ItemOut }) {
             aria-pressed={item.pinned}
             disabled={toggle.isPending}
             onClick={() =>
-              toggle.mutate({ path: { item_id: item.id }, body: { pinned: !item.pinned } })
+              toggle.mutate(
+                { path: { item_id: item.id }, body: { pinned: !item.pinned } },
+                { onError: toastError },
+              )
             }
           />
         }

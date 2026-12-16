@@ -480,14 +480,28 @@ export default defineModule({
     ],
     // A course's materials changed: how many are kept locally or read online (what unlinking it
     // would do to them), and what turning them off left. Only files a source keeps (or kept until
-    // this change) count, so the user's own files (`sourced: false`) change neither.
+    // this change) count, so the user's own files (`sourced: false`) change neither; nor does an
+    // update whose `fields` (what it changed) leave where the file is kept as it was: a rename,
+    // a pin, a new read. An update without `fields` may have changed anything.
     ...Object.fromEntries(
       ['files.item.created', 'files.item.updated', 'files.item.deleted'].map((event) => [
         event,
         [
           // A delete names every course it took files from (`course_ids`).
-          (data: { course_id?: unknown; course_ids?: unknown; sourced?: unknown }) => {
+          (data: {
+            course_id?: unknown
+            course_ids?: unknown
+            sourced?: unknown
+            fields?: unknown
+          }) => {
             if (data.sourced === false) return []
+            if (
+              Array.isArray(data.fields) &&
+              !['stored', 'local_copy', 'source_kind'].some((field) =>
+                (data.fields as unknown[]).includes(field),
+              )
+            )
+              return []
             const courses = typeof data.course_id === 'string' ? [data.course_id] : data.course_ids
             return [
               ...(Array.isArray(courses)

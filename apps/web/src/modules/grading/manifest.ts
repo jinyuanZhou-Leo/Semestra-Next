@@ -41,7 +41,6 @@ const GRADING_EVENTS = [
   'grading.scale.updated',
   // What a grade is counted against changes with the structure of the Program.
   'academics.program.updated',
-  'academics.term.updated',
   'academics.term.deleted',
   'academics.course.created',
   'academics.course.updated',
@@ -218,6 +217,15 @@ export default defineModule({
   },
   realtimeInvalidations: {
     ...Object.fromEntries(GRADING_EVENTS.map((event) => [event, GRADING_QUERIES])),
+    // A term's dates order a course's terms (where a year course's grade counts) and say which
+    // courses are finished; its name shows in the Program's GPA by term, its breaks in no grade.
+    'academics.term.updated': [
+      (data) => {
+        const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
+        if (fields.includes('start_date') || fields.includes('end_date')) return GRADING_QUERIES
+        return fields.includes('name') ? ['gradingSummaryProgram'] : []
+      },
+    ],
     // Whether unfinished courses count in term grades is a Program setting.
     'settings.values.updated': [
       (data) => (data.namespace === 'grading' ? ['gradingSummaryTerm'] : []),
