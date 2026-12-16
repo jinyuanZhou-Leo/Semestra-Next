@@ -728,6 +728,7 @@ test('the Read button shows the upload and the extraction, then opens the review
 test('stopping during the upload shows no error and never creates the session', async () => {
   const create = vi.fn<() => void>()
   server.use(
+    courses(),
     ...upload(5_000),
     http.post(`${API}/programs/p1/imports`, () => {
       create()
@@ -749,6 +750,7 @@ test('stopping while reading discards the session and returns to the start', asy
   const discarded = vi.fn<() => void>()
   let status: 'extracting' | 'discarded' = 'extracting'
   server.use(
+    courses(),
     ...upload(),
     http.post(`${API}/programs/p1/imports`, () =>
       HttpResponse.json(session({ status: 'extracting', job_id: 'j1', items: [] })),

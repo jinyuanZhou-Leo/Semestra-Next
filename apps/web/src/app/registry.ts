@@ -81,19 +81,24 @@ export const builtInModules: readonly ModuleManifest[] = [
  */
 export const CARDS_WAIT_MS = 1000
 
+/** The page contributions shown at `pageId` in `scope`; none on a phone, which loads its own. */
+function pagesAt(scope: Scope, pageId: string, modules: readonly ModuleManifest[]) {
+  return modules
+    .flatMap((module) => module.pages ?? [])
+    .filter((page) => page.id === pageId && page.scopes.includes(scope.kind))
+}
+
 /**
- * Loads a page's code and its sidebar navigation before it renders, from a route loader (which
- * also runs when a link to the page is hovered); see `preloadable`. The router waits for it, so
- * the previous page stays on screen instead of a blank one. Meanwhile the page's data starts
- * (`PageContribution.prefetch`), and so does its board: the saved layout, then the code and data
- * (`CardContribution.prefetch`) of the cards in it. The page waits for its cards' code when the
- * layout is known by the time the page's code is (kept from the last visit, or cached), so a page
- * shown from kept reads appears whole instead of with card skeletons (which React keeps on screen
- * for at least 300 ms); a layout still loading does not hold up the switch, nor do cards slower
- * than `CARDS_WAIT_MS` (a card still loading shows its own skeleton).
- * Only installed modules count, so cards of plugins the account has not installed stay out.
+ * Starts a page's data, from its route's `beforeLoad` (not awaited): the scope's navigation, the
+ * page's own data (`PageContribution.prefetch`) and, on a navigation, the data of the cards on
+ * its board (`CardContribution.prefetch`). Not from the loader: a navigation to a link whose
+ * hover preload is still loading takes that preload's loader as its own (TanStack Router shares
+ * a running loader between preload and navigation), so a loader would only ever see the hover's
+ * `preload: true` and leave out what a navigation starts. Every navigation and every preload run
+ * their own `beforeLoad` with their own `preload` flag. A phone shows its own page, which has no
+ * prefetch (M17).
  */
-export function preloadPage(
+export function prefetchPage(
   scope: Scope,
   pageId: string,
   queryClient: QueryClient,
@@ -102,32 +107,63 @@ export function preloadPage(
     modules = installedModules(queryClient),
     search,
   }: {
-    /** From the loader's context: a hovered link rather than a navigation. */
+    /** From the route's context: a hovered link rather than a navigation. */
     preload?: boolean
     modules?: readonly ModuleManifest[]
     /** The address's search params, passed on to the page's prefetch. */
     search?: Record<string, unknown>
   } = {},
-): Promise<void> {
-  const parts: unknown[] = []
-  const boards: BoardPreload[] = []
+): void {
   // The scope's page tabs (or the Program's sidebar) render with the page. Only when not cached:
   // this runs on every hover, and the Program's sidebar stays mounted, kept fresh by realtime
   // events.
   queryClient.ensureQueryData(navOptions(scope.kind)).catch(() => undefined)
-  for (const module of modules) {
-    for (const page of module.pages ?? []) {
-      if (page.id !== pageId || !page.scopes.includes(scope.kind)) continue
-      // A phone shows a page's phone version, or nothing to load (M17).
-      if (isPhone()) {
-        if (onPhone(page, scope)) parts.push(page.mobile?.component)
-        continue
-      }
-      parts.push(page.component)
-      page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
-      if (page.board)
-        boards.push(preloadBoardCards(scope, page.board, queryClient, modules, hovered))
+  if (isPhone()) return
+  for (const page of pagesAt(scope, pageId, modules)) {
+    page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
+    if (page.board && !hovered) {
+      const ref = boardRef(scope, page.board === 'today' ? 'today' : undefined)
+      queryClient
+        .ensureQueryData(boardOptions(ref))
+        .then((board) => {
+          const shown = new Set(board.cards.map((card) => card.card_id))
+          for (const card of modules.flatMap((module) => module.cards ?? [])) {
+            if (shown.has(card.id) && card.scopes.includes(ref.scope_type))
+              card.prefetch?.(scope, queryClient, { modules })
+          }
+        })
+        .catch(() => undefined) // the board shows the error itself once it renders
     }
+  }
+}
+
+/**
+ * Loads a page's code before it renders, from its route's loader (which also runs when a link to
+ * the page is hovered); see `preloadable`. The router waits for it, so the previous page stays on
+ * screen instead of a blank one. The page's data starts in `beforeLoad` (`prefetchPage`). A page
+ * with a board also loads the saved layout, then the code of the cards in it; it waits for them
+ * when the layout is known by the time the page's code is (kept from the last visit, or cached),
+ * so a page shown from kept reads appears whole instead of with card skeletons (which React keeps
+ * on screen for at least 300 ms); a layout still loading does not hold up the switch, nor do cards
+ * slower than `CARDS_WAIT_MS` (a card still loading shows its own skeleton).
+ * Only installed modules count, so cards of plugins the account has not installed stay out.
+ */
+export function preloadPage(
+  scope: Scope,
+  pageId: string,
+  queryClient: QueryClient,
+  { modules = installedModules(queryClient) }: { modules?: readonly ModuleManifest[] } = {},
+): Promise<void> {
+  const parts: unknown[] = []
+  const boards: BoardPreload[] = []
+  for (const page of pagesAt(scope, pageId, modules)) {
+    // A phone shows a page's phone version, or nothing to load (M17).
+    if (isPhone()) {
+      if (onPhone(page, scope)) parts.push(page.mobile?.component)
+      continue
+    }
+    parts.push(page.component)
+    if (page.board) boards.push(preloadBoardCards(scope, page.board, queryClient, modules))
   }
   // A Program address that is a route of its own on the desktop, on a phone (M17 `mobileTabs`).
   if (isPhone() && scope.kind === 'program') {
@@ -154,31 +190,38 @@ export function preloadPage(
 }
 
 /**
- * The loader of a Program address that is a route of its own (`/p/<program>/<id>`, e.g. "Terms &
- * courses"): its `desktop` component on a computer, the module's `mobileTabs` entry on a phone
- * (M17), so neither shows a placeholder first and a phone does not download the desktop page.
- * `prefetch` is the desktop page's, with the same signature as `PageContribution.prefetch`; a
- * phone's comes from its tab's page contribution.
+ * The `beforeLoad` half of a Program address that is a route of its own (`/p/<program>/<id>`,
+ * e.g. "Terms & courses"), like `prefetchPage`: `prefetch` is the desktop page's, with the same
+ * signature as `PageContribution.prefetch`; a phone's comes from its tab's page contribution.
+ */
+export function prefetchProgramRoute(
+  programId: string,
+  id: string,
+  queryClient: QueryClient,
+  options: { preload?: boolean; prefetch?: PageContribution['prefetch'] } = {},
+  modules = installedModules(queryClient),
+): void {
+  const scope: Scope = { kind: 'program', programId }
+  if (isPhone()) {
+    prefetchPage(scope, id, queryClient, { preload: options.preload, modules })
+    return
+  }
+  options.prefetch?.(scope, queryClient, { preload: options.preload ?? false, modules })
+}
+
+/**
+ * The loader of a Program address that is a route of its own: its `desktop` component on a
+ * computer, the module's `mobileTabs` entry on a phone (M17), so neither shows a placeholder
+ * first and a phone does not download the desktop page. Its data: `prefetchProgramRoute`.
  */
 export function preloadProgramRoute(
   programId: string,
   id: string,
   desktop: unknown,
   queryClient: QueryClient,
-  options: { preload?: boolean; prefetch?: PageContribution['prefetch'] } = {},
   modules = installedModules(queryClient),
 ): Promise<void> {
-  if (isPhone()) {
-    return preloadPage({ kind: 'program', programId }, id, queryClient, {
-      preload: options.preload,
-      modules,
-    })
-  }
-  // The page's data starts with its code, like a page contribution's `prefetch`.
-  options.prefetch?.({ kind: 'program', programId }, queryClient, {
-    preload: options.preload ?? false,
-    modules,
-  })
+  if (isPhone()) return preloadPage({ kind: 'program', programId }, id, queryClient, { modules })
   return preload(desktop)
 }
 
@@ -190,7 +233,6 @@ function preloadBoardCards(
   board: 'scope' | 'today',
   queryClient: QueryClient,
   modules: readonly ModuleManifest[],
-  hovered: boolean,
 ): BoardPreload {
   const ref = boardRef(scope, board === 'today' ? 'today' : undefined)
   const layout = queryClient.ensureQueryData(boardOptions(ref))
@@ -204,7 +246,6 @@ function preloadBoardCards(
           preload(card.component),
           loadCardSettings(card).catch(() => undefined),
         )
-        if (!hovered) card.prefetch?.(scope, queryClient, { modules })
       }
     }
     return Promise.all(loads)

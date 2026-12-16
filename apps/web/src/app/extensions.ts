@@ -165,8 +165,9 @@ export type PageContribution = {
     tab?: { order: number }
   }
   /**
-   * Starts the page's main data along with its code, from the route loader (also on hover), so
-   * the page's own queries find it in the cache instead of waiting for the page to mount. Use
+   * Starts the page's main data along with its code, from the route (`prefetchPage`, also on
+   * hover), so the page's own queries find it in the cache instead of waiting for the page to
+   * mount. Use
    * `queryClient.prefetchQuery` (it never throws): the page still loads and reports its data.
    * `preload` is true for a hovered link, which may never be followed: keep that part cheap.
    * `modules` are the modules in use (core and installed plugins), for data that depends on what

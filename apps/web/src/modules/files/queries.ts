@@ -13,7 +13,7 @@ import type { Target } from './folders'
 const PAGE_SIZE = 500
 
 /** Every file and folder of a course, following the list's pages. */
-async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise<FilesItemList> {
+async function fetchCourseFiles(courseId: string): Promise<FilesItemList> {
   const items: FilesItemList['items'] = []
   let folders: FilesItemList['folders'] = []
   let cursor: string | null = null
@@ -22,7 +22,6 @@ async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise
     const { data }: { data: FilesItemList } = await filesItemList({
       path: { course_id: courseId },
       query: { recursive: true, limit: PAGE_SIZE, sort: 'name', cursor },
-      signal,
       throwOnError: true,
     })
     folders = data.folders
@@ -39,7 +38,7 @@ async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise
 export function courseFilesOptions(courseId: string) {
   return queryOptions({
     queryKey: filesItemListQueryKey({ path: { course_id: courseId }, query: { recursive: true } }),
-    queryFn: ({ signal }) => fetchCourseFiles(courseId, signal),
+    queryFn: () => fetchCourseFiles(courseId),
   })
 }
 

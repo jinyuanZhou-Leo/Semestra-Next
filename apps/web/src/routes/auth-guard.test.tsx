@@ -59,24 +59,35 @@ const noPrograms = () => [
   http.get(`${API}/lms/providers`, () => HttpResponse.json({ items: [] })),
 ]
 
+/**
+ * Onboarding has shown and its reads have answered. A read still going when the test ends is not
+ * stopped by unmounting (`forQueryFn`), so it would reach the next test's handlers.
+ */
+async function onboardingShown(router: ReturnType<typeof mount>) {
+  await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
+  await screen.findByTestId('signed-in-as')
+  await waitFor(() => expect(router.options.context.queryClient.isFetching()).toBe(0))
+}
+
 test('signed-in users reach the protected page', async () => {
   server.use(signedIn, healthy, noGoogle, ...noPrograms())
   const router = mount('/')
   expect(await screen.findByTestId('signed-in-as')).toHaveAccessibleName('Signed in as Ada')
-  expect(router.state.location.pathname).toBe('/onboarding')
+  await onboardingShown(router)
 })
 
 test('visiting /login while signed in goes straight to the redirect target', async () => {
   server.use(signedIn, healthy, noGoogle, ...noPrograms())
   const router = mount('/login?redirect=%2Fonboarding%3Fsettings%3Daccount')
-  await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
+  await onboardingShown(router)
   expect(router.state.location.search).toEqual({ settings: 'account' })
 })
 
 test('an off-site redirect target is ignored', async () => {
   server.use(signedIn, healthy, noGoogle, ...noPrograms())
   const router = mount('/login?redirect=https%3A%2F%2Fevil.example')
-  await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
+  await onboardingShown(router)
+  expect(router.state.location.search).toEqual({})
 })
 
 test('/login/reset renders the reset form, not the sign-in form', async () => {

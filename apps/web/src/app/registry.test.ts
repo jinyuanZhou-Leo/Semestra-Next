@@ -6,6 +6,8 @@ import {
   CARDS_WAIT_MS,
   builtInModules,
   installedModules,
+  prefetchPage,
+  prefetchProgramRoute,
   preloadPage,
   preloadProgramRoute,
 } from './registry'
@@ -173,7 +175,8 @@ test('preloadPage does not wait for a board whose layout is still loading', asyn
   expect(shown).not.toHaveBeenCalled()
 })
 
-test("preloadPage starts the page's data with its code", () => {
+test("prefetchPage starts the page's data, and on a navigation its cards' data", async () => {
+  const pending = () => new Promise<never>(() => {})
   const prefetch = vi.fn<(scope: unknown, queryClient: QueryClient, options: unknown) => void>()
   const modules = [
     {
@@ -194,8 +197,21 @@ test("preloadPage starts the page's data with its code", () => {
   ] as unknown as ModuleManifest[]
   const queryClient = new QueryClient()
 
-  void preloadPage(COURSE, 'files', queryClient, { modules })
+  prefetchPage(COURSE, 'files', queryClient, { modules })
   expect(prefetch).toHaveBeenCalledWith(COURSE, queryClient, { preload: false, modules })
+
+  // A board page: its cards' data starts once the layout is known, except for a hovered link.
+  const cardData = vi.fn<() => void>()
+  const board = boardPage({ shown: pending, notShown: pending, away: pending })
+  const cards = board[0]!.cards!.map((card) => ({ ...card, prefetch: cardData }))
+  const withData = [{ ...board[0]!, cards }] as unknown as ModuleManifest[]
+  queryClient.setQueryData(TERM_BOARD, { cards: [{ card_id: 'term-card' }] } as never)
+  prefetchPage(TERM, 'overview', queryClient, { modules: withData, preload: true })
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(cardData).not.toHaveBeenCalled()
+  prefetchPage(TERM, 'overview', queryClient, { modules: withData })
+  await vi.waitFor(() => expect(cardData).toHaveBeenCalledTimes(1))
+  expect(cardData).toHaveBeenCalledWith(TERM, queryClient, { modules: withData })
 })
 
 test('installedModules leaves out plugins the account has not installed', () => {
@@ -262,18 +278,18 @@ test('a route of its own loads its desktop page on a computer and only its phone
     },
   ] as unknown as ModuleManifest[]
   const page = preloadable(desktop)
-  void preloadProgramRoute('p1', 'academics', page, new QueryClient(), {}, modules)
+  void preloadProgramRoute('p1', 'academics', page, new QueryClient(), modules)
   expect(desktop).toHaveBeenCalledTimes(1)
   expect(phone).not.toHaveBeenCalled()
 
-  // The desktop page's data starts with its code.
+  // The desktop page's data.
   const prefetch = vi.fn<() => void>()
   const queryClient = new QueryClient()
-  void preloadProgramRoute('p1', 'academics', page, queryClient, { prefetch }, modules)
+  prefetchProgramRoute('p1', 'academics', queryClient, { prefetch }, modules)
   expect(prefetch).toHaveBeenCalledWith(PROGRAM, queryClient, { preload: false, modules })
 
   vi.stubGlobal('window', { matchMedia: (query: string) => ({ matches: query === PHONE_QUERY }) })
-  void preloadProgramRoute('p1', 'academics', preloadable(desktop), new QueryClient(), {}, modules)
+  void preloadProgramRoute('p1', 'academics', preloadable(desktop), new QueryClient(), modules)
   expect(phone).toHaveBeenCalledTimes(1)
   expect(desktop).toHaveBeenCalledTimes(1)
   vi.unstubAllGlobals()
