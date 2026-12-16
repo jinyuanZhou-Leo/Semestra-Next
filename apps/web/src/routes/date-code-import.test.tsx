@@ -23,7 +23,9 @@ vi.doMock('@/modules/academics/viewing-term', () => {
 vi.doMock('@/modules/academics/start-page', () => {
   throw new Error('offline')
 })
-vi.mock('@/app/reload-once', () => ({ reloadOnceIfMissing: vi.fn(() => false) }))
+vi.mock('@/app/reload-once', () => ({
+  reloadOnceIfMissing: vi.fn<(error: unknown) => boolean>(() => false),
+}))
 
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
@@ -80,6 +82,7 @@ test('a start-page chunk gone after a deploy reloads the page, the route waiting
 })
 
 test('any other failure to load the start page is the route error it was', async () => {
-  await expect(startPage()).rejects.toThrow()
+  // (Vitest's error for the failed mock, with the failure as its cause.)
+  await expect(startPage()).rejects.toMatchObject({ cause: new Error('offline') })
   expect(reloadOnceIfMissing).toHaveBeenCalledOnce()
 })
