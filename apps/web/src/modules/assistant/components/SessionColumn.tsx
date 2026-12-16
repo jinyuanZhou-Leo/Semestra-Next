@@ -1,6 +1,6 @@
 import type { AgentSessionOut } from '@semestra/api-client'
 import { agentRoutineListOptions } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Archive, CalendarClock, MoreHorizontal, SearchX, SquarePen } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { cn } from '@/lib/utils'
@@ -19,6 +19,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/ui/sidebar'
+import { prepareOnIntent } from '../session'
 import {
   ArchivedHeader,
   type SessionEditing,
@@ -152,12 +153,14 @@ function SessionEntry({
   onSelect: () => void
   editing: SessionEditing
 }) {
+  const queryClient = useQueryClient()
   const title = sessionTitle(session)
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
         isActive={active}
         aria-current={active ? 'true' : undefined}
+        {...prepareOnIntent(queryClient, session.id)}
         onClick={onSelect}
       >
         <span className="min-w-0 flex-1 truncate text-left">

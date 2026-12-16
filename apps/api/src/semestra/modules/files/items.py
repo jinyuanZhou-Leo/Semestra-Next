@@ -392,11 +392,12 @@ def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ItemOut:
     if "pinned" in sent and inp.pinned is not None:
         values["pinned"] = inp.pinned
     changed = [field for field, value in values.items() if getattr(row, field) != value]
-    for field in changed:
-        setattr(row, field, values[field])
-    row.updated_at = ctx.now
-    ctx.db.flush()
-    service.item_updated(ctx, row, fields=changed)
+    if changed:
+        for field in changed:
+            setattr(row, field, values[field])
+        row.updated_at = ctx.now
+        ctx.db.flush()
+        service.item_updated(ctx, row, fields=changed)
     return service.item_out(ctx, row)
 
 

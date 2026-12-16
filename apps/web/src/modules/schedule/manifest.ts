@@ -61,8 +61,9 @@ const SCHEDULE_EVENTS: Record<string, readonly QueryKeyPrefix[]> = {
 }
 
 /**
- * Academics changes that move or remove calendar items (course colors, terms, deletions); a new
- * term takes the to-dos without a course due in its dates (M05 §3).
+ * Academics changes that move or remove calendar items (course colors, terms, deletions) and the
+ * sections' clashes, whose shared dates follow the terms; a new term takes the to-dos without a
+ * course due in its dates (M05 §3).
  */
 const ACADEMICS_EVENTS = [
   'academics.program.updated',
@@ -74,15 +75,15 @@ const ACADEMICS_EVENTS = [
 ] as const
 
 /**
- * A term's dates and breaks move its classes; its name shows only on the today page (`fields`,
- * M00 §4.7).
+ * A term's dates and breaks move its classes and the dates two sections share (their clashes);
+ * its name shows only on the today page (`fields`, M00 §4.7).
  */
 const termUpdated = (data: Readonly<Record<string, unknown>>): QueryKeyPrefix[] => {
   const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
   const has = (...names: string[]) => names.some((name) => fields.includes(name))
   return [
     ...(has('start_date', 'end_date', 'breaks', 'count_break_weeks')
-      ? [...CALENDAR_QUERIES, 'scheduleSectionList' as const, 'scheduleSectionListForTerm' as const]
+      ? [...CALENDAR_QUERIES, ...SECTION_QUERIES]
       : []),
     ...(has('name') ? ['calendarTodayGet' as const] : []),
   ]
@@ -249,10 +250,7 @@ export default defineModule({
   realtimeInvalidations: Object.fromEntries([
     ['calendar.changed', CALENDAR_QUERIES],
     ...Object.entries(SCHEDULE_EVENTS),
-    ...ACADEMICS_EVENTS.map((event) => [
-      event,
-      [...CALENDAR_QUERIES, 'scheduleSectionList', 'scheduleSectionListForTerm'],
-    ]),
+    ...ACADEMICS_EVENTS.map((event) => [event, [...CALENDAR_QUERIES, ...SECTION_QUERIES]]),
     ['academics.term.updated', [termUpdated]],
     ['schedule.feed.created', ['scheduleFeedGet']],
     ['schedule.feed.updated', ['scheduleFeedGet']],

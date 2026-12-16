@@ -2,7 +2,8 @@ import type { Assessment, AssessmentCategory, CourseResult } from '@semestra/api
 import { gradingCourseResultUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Calculator, Flag, MoreHorizontal, X } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense } from 'react'
+import { useDialogTarget } from '@/lib/dialog-target'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
@@ -26,7 +27,7 @@ import { type AssessmentFilter, FILTERS, filterLabel } from '../filter'
 import { invalidateGrading } from '../queries'
 import { AddMenu } from './AddMenu'
 import { PlanBar } from './GradeTableCard'
-import { OfficialGradeDialog } from './OfficialGradeDialog'
+import { OfficialGradeDialog } from '../on-demand'
 import { BatchActions } from './BatchActions'
 
 /**
@@ -50,10 +51,9 @@ export function GradebookToolbar({
   onGroupedChange,
   onAdd,
   categories,
-  selected,
+  assessments,
   onBatchWeight,
   onBatchDelete,
-  onClearSelection,
 }: {
   programId: string
   result: CourseResult
@@ -73,11 +73,9 @@ export function GradebookToolbar({
   onGroupedChange: (grouped: boolean) => void
   onAdd: () => void
   categories: readonly AssessmentCategory[]
-  /** The checked assessments on screen. */
-  selected: readonly Assessment[]
-  onBatchWeight: () => void
-  onBatchDelete: () => void
-  onClearSelection: () => void
+  assessments: readonly Assessment[]
+  onBatchWeight: (selected: readonly Assessment[]) => void
+  onBatchDelete: (selected: readonly Assessment[]) => void
 }) {
   if (planning) {
     return (
@@ -104,14 +102,12 @@ export function GradebookToolbar({
     <div className={PAGE_TOOLBAR}>
       <SelectionToolbar
         className="mr-auto"
-        count={selected.length}
-        countLabel={m.common_selected_count({ count: selected.length })}
+        countLabel={(count) => m.common_selected_count({ count })}
         label={m.grading_batch_actions()}
-        onClear={onClearSelection}
         actions={
           <BatchActions
             courseId={result.course_id}
-            selected={selected}
+            assessments={assessments}
             categories={categories}
             onWeight={onBatchWeight}
             onDelete={onBatchDelete}
@@ -164,7 +160,7 @@ function MoreMenu({
   onGroupedChange: (grouped: boolean) => void
 }) {
   const queryClient = useQueryClient()
-  const [official, setOfficial] = useState(false)
+  const official = useDialogTarget<true>()
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
@@ -217,7 +213,7 @@ function MoreMenu({
             </DropdownMenuCheckboxItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setOfficial(true)}>
+          <DropdownMenuItem onClick={() => official.show(true)}>
             <Flag aria-hidden />
             {passFail
               ? hasOfficial
@@ -238,7 +234,11 @@ function MoreMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <OfficialGradeDialog result={result} open={official} onOpenChange={setOfficial} />
+      {official.target ? (
+        <Suspense fallback={null}>
+          <OfficialGradeDialog result={result} {...official.props} />
+        </Suspense>
+      ) : null}
     </>
   )
 }

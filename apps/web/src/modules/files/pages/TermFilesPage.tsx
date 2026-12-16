@@ -9,8 +9,8 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import { BookOpen, Folder, Upload } from 'lucide-react'
-import { createContext, use, useEffect, useState } from 'react'
-import type { PageProps } from '@/app/extensions'
+import { createContext, Suspense, use, useDeferredValue, useEffect, useState } from 'react'
+import { type PageProps, preload } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -29,7 +29,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useExternalLink } from '@/components/ExternalLink'
 import { ViewToggle } from '../components/FileBrowser'
-import { PreviewDialog } from '../components/PreviewDialog'
+import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
 import { type Uploads, useUploads } from '../components/Uploads'
 import { UsageBar } from '../components/UsageBar'
@@ -334,7 +334,8 @@ function CourseFolders({
   useEffect(() => {
     if (fileGone) location.go({ file: null }, { replace: true })
   }, [fileGone, location])
-  const needle = search.trim()
+  // Name matches follow the text a moment behind the box, as on a course's files page.
+  const needle = useDeferredValue(search.trim())
   const searching = needle.length > 0
   const names = matchNames(needle, term.files.loaded)
   const open = (item: ItemOut) => {
@@ -353,7 +354,12 @@ function CourseFolders({
   }
 
   return (
-    <div className="relative flex flex-col gap-3">
+    <div
+      className="relative flex flex-col gap-3"
+      // Nearly every move over the page heads for a file: the preview loads before the click.
+      onPointerEnter={() => void preload(PreviewDialog)}
+      onFocus={() => void preload(PreviewDialog)}
+    >
       <div className={PAGE_TOOLBAR}>
         <SearchInput
           className={PAGE_SEARCH}
@@ -388,7 +394,7 @@ function CourseFolders({
         <FilesNavBar up={null} onNavigate={() => setSearch('')} />
         {searching ? (
           <p className="truncate text-sm text-muted-foreground">
-            {m.files_search_results_for({ query: search.trim() })}
+            {m.files_search_results_for({ query: needle })}
           </p>
         ) : (
           <Breadcrumb>
@@ -443,7 +449,11 @@ function CourseFolders({
       ) : null}
 
       {link.dialog}
-      <PreviewDialog target={preview.target} {...preview.props} />
+      {preview.target ? (
+        <Suspense fallback={null}>
+          <PreviewDialog target={preview.target} {...preview.props} />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

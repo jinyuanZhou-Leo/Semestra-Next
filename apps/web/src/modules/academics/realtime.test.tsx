@@ -21,6 +21,8 @@ const KEYS: Record<string, QueryKey> = {
   calendar: [{ _id: 'calendarOccurrenceList', path: { program_id: 'p1' } }],
   sections: [{ _id: 'scheduleSectionListForTerm', path: { term_id: 't1' } }],
   grades: [{ _id: 'gradingSummaryTerm', path: { term_id: 't1' } }],
+  gpaByTerm: [{ _id: 'gradingSummaryProgram', path: { program_id: 'p1' } }],
+  clashes: [{ _id: 'scheduleConflictList', path: { term_id: 't1' } }],
   tasks: [{ _id: 'tasksItemQuery', path: { program_id: 'p1' } }],
 }
 
@@ -43,11 +45,11 @@ function refetchedFor(fields: string[]) {
   return Object.keys(KEYS).filter((name) => queryClient.getQueryState(KEYS[name]!)?.isInvalidated)
 }
 
-test("a term's name refetches only the term and the today page, which show it", () => {
-  expect(refetchedFor(['name'])).toEqual(['terms', 'term', 'today'])
+test("a term's name refetches only the term, the today page and the GPA by term, which show it", () => {
+  expect(refetchedFor(['name'])).toEqual(['terms', 'term', 'today', 'gpaByTerm'])
 })
 
-test("a term's breaks renumber its weeks and move its classes, and no grade or task", () => {
+test("a term's breaks renumber its weeks and move its classes and clashes, and no grade or task", () => {
   expect(refetchedFor(['breaks'])).toEqual([
     'terms',
     'term',
@@ -55,6 +57,7 @@ test("a term's breaks renumber its weeks and move its classes, and no grade or t
     'today',
     'calendar',
     'sections',
+    'clashes',
   ])
 })
 

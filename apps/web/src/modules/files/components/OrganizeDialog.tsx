@@ -1,12 +1,9 @@
-import type { FilesItemList, OrganizeState, PlannedMove } from '@semestra/api-client'
+import type { FilesItemList, PlannedMove } from '@semestra/api-client'
 import {
   filesOrganizationApplyMutation,
   filesOrganizationDiscardMutation,
-  filesOrganizationGetOptions,
-  filesOrganizationGetQueryKey,
-  filesOrganizationStartMutation,
 } from '@semestra/api-client/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Folder, FolderInput, FolderSync } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { UsageLimitNotice, useAiGate, useAiProblem } from '@/components/AiRequired'
@@ -14,7 +11,6 @@ import { JobProgress } from '@/components/JobProgress'
 import { useElementHeight } from '@/hooks/use-element-size'
 import { useJob } from '@/hooks/use-job'
 import { toastError } from '@/lib/errors'
-import type { FilesLocation } from '../location'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
@@ -34,57 +30,7 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { invalidateFiles } from '../queries'
 import { FileIcon } from './FileIcon'
-
-/**
- * The course's organizing (M07 §8), as the server keeps it: its job while it reads or when it
- * failed, then the plan until the user applies or discards it.
- */
-export function useOrganizeState(courseId: string) {
-  return useQuery(filesOrganizationGetOptions({ path: { course_id: courseId } }))
-}
-
-/** Starts (or starts again) the course's organizing; the job shows at once. */
-export function useOrganizeStart(courseId: string) {
-  const queryClient = useQueryClient()
-  const start = useMutation({
-    ...filesOrganizationStartMutation(),
-    onError: toastError,
-    onSuccess: (job) => {
-      queryClient.setQueryData<OrganizeState>(
-        filesOrganizationGetQueryKey({ path: { course_id: courseId } }),
-        { job, plan: null },
-      )
-      void queryClient.invalidateQueries({ queryKey: [{ _id: 'coreJobList' }] })
-    },
-  })
-  return {
-    starting: start.isPending,
-    start: () => start.mutate({ path: { course_id: courseId } }),
-  }
-}
-
-/**
- * Whether the toolbar button opens what is there instead of starting: a reading, a failure not
- * yet seen, or a plan with files still to move. A plan with nothing left reads again.
- */
-export function organizeWaits(state: OrganizeState | undefined) {
-  return Boolean(state?.job || (state?.plan && state.plan.moves.length > 0))
-}
-
-/**
- * Whether the dialog is open: by the toolbar button, or by a link (`?organize=true`, the status
- * bar's way back), which leaves the URL once the dialog closes.
- */
-export function useOrganizeOpen(location: FilesLocation) {
-  const [open, setOpen] = useState(false)
-  return {
-    open: open || location.organize,
-    setOpen: (next: boolean) => {
-      setOpen(next)
-      if (!next && location.organize) location.go({ organize: false }, { replace: true })
-    },
-  }
-}
+import { useOrganizeStart, useOrganizeState } from '../organizing'
 
 /** Follows its content's height, so switching from reading to the review doesn't jump. */
 function Resizing({ children }: { children: ReactNode }) {

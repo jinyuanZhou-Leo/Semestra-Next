@@ -1,4 +1,9 @@
-import type { ItemOut, PendingOrganizeList } from '@semestra/api-client'
+import type {
+  ItemOut,
+  OrganizeState,
+  PendingOrganizeList,
+  ProcessingSummary,
+} from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { FileClock, FileSearch, FileText, FolderOpen, Star } from 'lucide-react'
 import {
@@ -67,32 +72,70 @@ const ifChanged =
  */
 /**
  * A plan leaves out the files moved or deleted since, and names the folders they would go in;
- * the list of organizing under way counts the files each plan would still move. That list stays
- * mounted (the status line reads it) and is nearly always empty, so a change to files refetches
- * it only while it lists some organizing: a sync adding hundreds of files does not refetch it for
- * each. A new plan comes with its own event.
+ * the list of organizing under way counts the files each plan would still move. Both are nearly
+ * always empty (the list stays mounted: the status line reads it), and an empty one stays empty
+ * until organizing starts, which comes with its own event (`files.organization.updated`). So a
+ * change to files refetches only the ones that show some organizing, or have nothing yet: a sync
+ * adding hundreds of files does not refetch them for each. A course's plan is only about its own
+ * files, so a change in another course (`course_id`, or a delete's `course_ids`) leaves it be.
+ * Reading a file changes neither.
  */
-const ORGANIZE = [
-  'filesOrganizationGet',
-  (_data: Data, queryClient: QueryClient): QueryKeyPrefix[] =>
+function organizing(data: Data, queryClient: QueryClient): QueryMatch[] {
+  const courses = Array.isArray(data.course_ids)
+    ? (data.course_ids as unknown[])
+    : typeof data.course_id === 'string'
+      ? [data.course_id]
+      : undefined
+  const shown = <T>(_id: QueryKeyPrefix, shows: (data: T) => boolean, ofCourse = false) =>
     queryClient
-      .getQueriesData<PendingOrganizeList>({ queryKey: [{ _id: 'filesOrganizationList' }] })
-      .some(([, list]) => list === undefined || list.items.length > 0)
-      ? ['filesOrganizationList']
-      : [],
-] as const
+      .getQueriesData<T>({ queryKey: [{ _id }] })
+      .filter(
+        ([key, value]) =>
+          (!ofCourse ||
+            courses === undefined ||
+            courses.includes((key[0] as { path?: { course_id?: unknown } }).path?.course_id)) &&
+          (value === undefined || shows(value)),
+      )
+      .map(([key]) => key[0] as QueryMatch)
+  return [
+    ...shown<OrganizeState>(
+      'filesOrganizationGet',
+      (state) => state.job !== null || state.plan !== null,
+      true,
+    ),
+    // The Program's list of plans under way: any course's change may change what it counts.
+    ...shown<PendingOrganizeList>('filesOrganizationList', (list) => list.items.length > 0),
+  ]
+}
 
 const PROCESS_KINDS = new Set(['files.process', 'files.process_synced'])
 
+/**
+ * The files being read (the line's summary, the panel's list) change when one is queued, starts
+ * or ends; progress within a file comes through the job's own query (`useJob`). A file starting
+ * changes the summary only from "all waiting" to "reading": while it shows files being read, the
+ * next one starting changes nothing in it (a sync starts hundreds). One being fetched may have
+ * been read before the file started, so it is fetched again too.
+ */
+function processing(data: Data, queryClient: QueryClient): QueryKeyPrefix[] {
+  if (!PROCESS_KINDS.has(data.kind as string)) return []
+  if (data.status !== 'running') return ['filesProcessingSummary', 'filesProcessingList']
+  if (data.progress !== 0) return []
+  const summaryChanges = queryClient
+    .getQueryCache()
+    .findAll({ queryKey: [{ _id: 'filesProcessingSummary' }] })
+    .some(
+      ({ state }) =>
+        (state.data as ProcessingSummary | undefined)?.waiting !== false ||
+        state.fetchStatus === 'fetching',
+    )
+  return summaryChanges
+    ? ['filesProcessingSummary', 'filesProcessingList']
+    : ['filesProcessingList']
+}
+
 const INVALIDATIONS = {
-  // The files being read (the line's summary, the panel's list) change when one is queued,
-  // starts or ends; progress within a file comes through the job's own query (`useJob`).
-  'core.job.progress': [
-    (data: Readonly<Record<string, unknown>>) =>
-      PROCESS_KINDS.has(data.kind as string) && (data.status !== 'running' || data.progress === 0)
-        ? ['filesProcessingSummary', 'filesProcessingList']
-        : [],
-  ],
+  'core.job.progress': [processing],
   'files.organization.updated': ['filesOrganizationGet', 'filesOrganizationList'],
   'files.item.created': [courseList, 'filesItemSearch', 'filesUsageGet', 'filesDocumentSearch'],
   // A local copy kept or let go changes the storage used; a name or a place, what organizing
@@ -104,7 +147,7 @@ const INVALIDATIONS = {
     ofItem(['filesItemGet']),
     'filesDocumentSearch',
     ifChanged(['stored', 'size_bytes'], 'filesUsageGet'),
-    ifChanged(['display_name', 'folder_id'], ...ORGANIZE),
+    ifChanged(['display_name', 'folder_id'], organizing),
   ],
   'files.item.deleted': [
     courseLists,
@@ -113,16 +156,16 @@ const INVALIDATIONS = {
     ofItems(['filesItemGet', ...PAGES]),
     'filesUsageGet',
     'filesDocumentSearch',
-    ...ORGANIZE,
+    organizing,
   ],
   // The file's row comes with `files.document.status`; only what was read from it is new.
-  'files.document.ready': [ofItem(PAGES), 'filesDocumentSearch', ...ORGANIZE],
+  'files.document.ready': [ofItem(PAGES), 'filesDocumentSearch'],
   'files.document.failed': ['filesDocumentSearch'],
   'files.folder.created': [courseList],
-  'files.folder.updated': [courseList, ...ORGANIZE],
+  'files.folder.updated': [courseList, organizing],
   'files.folder.deleted': [
     courseList,
-    ...ORGANIZE,
+    organizing,
     'filesItemSearch',
     'filesItemGet',
     'filesUsageGet',

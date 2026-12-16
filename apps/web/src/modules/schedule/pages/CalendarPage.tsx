@@ -10,7 +10,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Download, ChevronDown, ListFilter, Plus } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { type PageProps, preload } from '@/app/extensions'
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -33,12 +33,18 @@ import {
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/ui/sheet'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { CalendarGrid, midWeek } from '../components/CalendarGrid'
-import { DragChoiceDialog } from '../components/DragChoiceDialog'
-import { EventDialog, type EventSlot } from '../components/EventDialog'
-import { SHARE_KINDS, ShareDialog, type ShareKind } from '../components/ExportDialog'
+import type { EventSlot } from '../components/EventDialog'
+import { SHARE_KINDS, type ShareKind } from '../share'
 import { FilterPanel } from '../components/FilterPanel'
-import { MeetingDialog } from '../components/MeetingDialog'
-import { MoveDialog, type MoveTarget } from '../components/MoveDialog'
+import type { MoveTarget } from '../components/MoveDialog'
+import {
+  DragChoiceDialog,
+  EventDialog,
+  MeetingDialog,
+  MoveDialog,
+  preloadCalendarDialogs,
+  ShareDialog,
+} from '../on-demand'
 import { type DetailsAnchor, OccurrenceDetails } from '../components/OccurrenceDetails'
 import { TimetableView } from '../components/TimetableView'
 import {
@@ -384,7 +390,13 @@ function TermCalendar({
   )
 
   return (
-    <div className="flex gap-6">
+    <div
+      className="flex gap-6"
+      // Its dialogs open from the calendar and the toolbar: they load as the pointer or focus
+      // comes here.
+      onPointerEnter={preloadCalendarDialogs}
+      onFocus={preloadCalendarDialogs}
+    >
       <aside className={cn(PAGE_SIDE, 'hidden @page-lg/main:block')}>{filterPanel}</aside>
       <div className="min-w-0 flex-1 space-y-3">
         <div className={PAGE_TOOLBAR}>
@@ -615,57 +627,71 @@ function TermCalendar({
         )}
       </div>
 
-      {move.target ? <MoveDialog target={move.target} {...move.props} /> : null}
+      {move.target ? (
+        <Suspense fallback={null}>
+          <MoveDialog target={move.target} {...move.props} />
+        </Suspense>
+      ) : null}
       {meetingEdit.target && editingCourse ? (
-        <MeetingDialog
-          key={meetingEdit.target.meeting.id}
-          section={meetingEdit.target.section}
-          meeting={meetingEdit.target.meeting}
-          {...meetingEdit.props}
-        />
+        <Suspense fallback={null}>
+          <MeetingDialog
+            key={meetingEdit.target.meeting.id}
+            section={meetingEdit.target.section}
+            meeting={meetingEdit.target.meeting}
+            {...meetingEdit.props}
+          />
+        </Suspense>
       ) : null}
       {eventEdit.target ? (
-        <EventDialog
-          programId={programId}
-          timezone={timezone}
-          termId={term.id}
-          event={eventEdit.target.event}
-          slot={eventEdit.target.slot}
-          creators={sources}
-          {...eventEdit.props}
-        />
+        <Suspense fallback={null}>
+          <EventDialog
+            programId={programId}
+            timezone={timezone}
+            termId={term.id}
+            event={eventEdit.target.event}
+            slot={eventEdit.target.slot}
+            creators={sources}
+            {...eventEdit.props}
+          />
+        </Suspense>
       ) : null}
-      <DragChoiceDialog
-        open={drag.open}
-        onOpenChangeComplete={drag.props.onOpenChangeComplete}
-        allowAll={drag.target?.occurrence.status !== 'moved'}
-        pending={upsertException.isPending || updateMeeting.isPending}
-        onOnlyThis={() => void dragOnlyThis()}
-        onAll={() => void dragAll()}
-        onCancel={() => {
-          drag.target?.revert()
-          drag.close()
-        }}
-      />
+      {drag.target ? (
+        <Suspense fallback={null}>
+          <DragChoiceDialog
+            open={drag.open}
+            onOpenChangeComplete={drag.props.onOpenChangeComplete}
+            allowAll={drag.target?.occurrence.status !== 'moved'}
+            pending={upsertException.isPending || updateMeeting.isPending}
+            onOnlyThis={() => void dragOnlyThis()}
+            onAll={() => void dragAll()}
+            onCancel={() => {
+              drag.target?.revert()
+              drag.close()
+            }}
+          />
+        </Suspense>
+      ) : null}
       {share.target ? (
-        <ShareDialog
-          kind={share.target}
-          onKindChange={share.show}
-          programId={programId}
-          termId={term.id}
-          termName={term.name}
-          timezone={timezone}
-          weeks={weeks}
-          currentWeekStart={anchor}
-          courses={courses}
-          times={times}
-          timesPending={termSections.isPending}
-          sources={sources}
-          defaultSources={wanted}
-          hidden={hidden}
-          settings={settings}
-          {...share.props}
-        />
+        <Suspense fallback={null}>
+          <ShareDialog
+            kind={share.target}
+            onKindChange={share.show}
+            programId={programId}
+            termId={term.id}
+            termName={term.name}
+            timezone={timezone}
+            weeks={weeks}
+            currentWeekStart={anchor}
+            courses={courses}
+            times={times}
+            timesPending={termSections.isPending}
+            sources={sources}
+            defaultSources={wanted}
+            hidden={hidden}
+            settings={settings}
+            {...share.props}
+          />
+        </Suspense>
       ) : null}
     </div>
   )

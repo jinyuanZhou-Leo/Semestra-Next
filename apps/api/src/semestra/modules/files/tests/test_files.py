@@ -24,7 +24,7 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
-from semestra.testing import MakeUser, collect_events, direct_session, network_wait
+from semestra.testing import Clock, MakeUser, collect_events, direct_session, network_wait
 
 
 async def storage_keys(fx: Fx) -> list[str]:
@@ -179,6 +179,18 @@ async def test_an_update_names_the_fields_it_changed(fx: Fx):
         ["folder_id", "pinned"],
         ["doc_error_code", "doc_status", "job_id", "mime_type"],
     ]
+
+
+async def test_an_update_that_changes_nothing_writes_nothing(fx: Fx, clock: Clock):
+    """Sending a file the values it has is no change: it keeps its time and sends no event."""
+    item = await fx.upload("a.txt", b"a")
+    clock.advance(hours=1)
+    with collect_events(fx.app, fx.user.id) as pushed:
+        out = await fx.call(
+            "PATCH", f"/files/{item['id']}", json={"display_name": "a.txt", "pinned": False}
+        )
+    assert out["updated_at"] == item["updated_at"]
+    assert [e for e in pushed if e["type"] == "files.item.updated"] == []
 
 
 async def test_cancelling_a_queued_file_marks_it_failed(fx: Fx):

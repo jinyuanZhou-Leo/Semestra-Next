@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { History, Maximize2, SquarePen, X } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
@@ -9,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePageScope } from '../scope'
 import { panel, usePanel } from '../store'
-import { sessionQueryOptions } from '../use-chat'
+import { useSessionInfo } from '../session'
 import { Conversation } from './Conversation'
 import { ArchivedMark, SessionList, sessionTitle } from './SessionList'
 
@@ -37,7 +36,7 @@ export function AssistantPanel() {
   const router = useRouter()
   const [historyOpen, setHistoryOpen] = useState(false)
   const pageScope = usePageScope(ctx.scope)
-  const session = useQuery(sessionQueryOptions(state.sessionId)).data?.session
+  const session = useSessionInfo(state.sessionId).data
   const title = session ? sessionTitle(session) : m.assistant_name()
 
   return (

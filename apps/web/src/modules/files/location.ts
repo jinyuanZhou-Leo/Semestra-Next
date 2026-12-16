@@ -2,7 +2,7 @@ import type { ItemOut } from '@semestra/api-client'
 import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
 import { coursePath } from '@/modules/academics/paths'
-import type { PreviewTarget } from './components/PreviewDialog'
+import type { PreviewTarget } from './preview'
 
 /**
  * Where a files page is, kept in its URL so that back, forward and reload return there and other

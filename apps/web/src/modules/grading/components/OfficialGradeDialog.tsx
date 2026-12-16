@@ -27,13 +27,15 @@ export function OfficialGradeDialog({
   result,
   open,
   onOpenChange,
+  onOpenChangeComplete,
 }: {
   result: CourseResult
   open: boolean
   onOpenChange: (open: boolean) => void
+  onOpenChangeComplete?: (open: boolean) => void
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange} onOpenChangeComplete={onOpenChangeComplete}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
           <DialogTitle>

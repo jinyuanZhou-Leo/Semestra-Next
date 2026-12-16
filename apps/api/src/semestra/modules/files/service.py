@@ -478,7 +478,10 @@ def item_updated(
     §4.7); None for a change that may touch anything (its source's new version, its copy), and
     the event then has no `fields`. `sourced` says whether a source keeps it (or kept it until
     this change: `sources.detach_from_source` passes True), so a module counting a source's files
-    (M09's materials) refetches for those only, not for the user's own."""
+    (M09's materials) refetches for those only, not for the user's own. Timestamps
+    (`updated_at`, `modified_at`) are never listed: they change with any edit. Keeping or
+    letting go of a copy passes None."""
+    assert fields is None or set(fields) <= ItemOut.model_fields.keys(), fields
     data: dict[str, Any] = {
         "item_id": row.id,
         "course_id": row.course_id,

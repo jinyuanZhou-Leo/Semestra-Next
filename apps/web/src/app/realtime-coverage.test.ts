@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { QueryClient } from '@tanstack/react-query'
+import { type Query, QueryClient, type QueryFilters, type QueryKey } from '@tanstack/react-query'
 import { expect, test } from 'vitest'
 import type { InvalidationTarget, RealtimeContribution, RealtimeUpdate } from './extensions'
 import { HOST_REALTIME } from './host/realtime'
@@ -8,7 +8,7 @@ import { builtInModules, keptQueries } from './registry'
 
 /**
  * What the app refreshes over SSE is written in one place per module (`realtimeInvalidations`,
- * `realtimeUpdates`, `keptQueries.dropOn`), against the events the API declares
+ * `realtimeUpdates`, `keptQueries.dropOn`), against the events the API pushes
  * (`packages/api-client/events.json`, from `events.declare`). These tests keep the two sides
  * together, so a new event or a new read cannot be forgotten (M00 §4.7).
  */
@@ -27,18 +27,6 @@ const READS = new Set(
     (ops) => (ops.get?.operationId ? [camel(ops.get.operationId)] : []),
   ),
 )
-
-/**
- * Events no page shows anything of: what the server does on them is enough. Each says why; a new
- * event goes either into a module's `realtimeInvalidations` / `realtimeUpdates` or here.
- */
-const NOTHING_TO_REFRESH: Record<string, string> = {
-  'agent.proposals.created': 'the conversation streams its cards itself',
-  'agent.routine.finished': 'a run also sends agent.routine.updated, which refetches',
-  'core.job.finished': 'core.job.progress carries the same end of the job',
-  'imports.session.committing': 'a commit always goes on to imports.session.committed',
-  'plugins.purged': 'plugins.uninstalled refetches what the plugin showed',
-}
 
 /**
  * Reads whose data no event changes, or that refetch on their own terms; each says why. A new
@@ -92,15 +80,16 @@ test('every event a module reacts to is one the API declares', () => {
   expect([...unknown, ...dropOn]).toEqual([])
 })
 
-test('every event the API declares refreshes something, or says why it need not', () => {
-  const reacted = new Set(contributions().flatMap(handled))
-  const missing = [...EVENTS].filter((type) => !reacted.has(type) && !(type in NOTHING_TO_REFRESH))
-  expect(missing).toEqual([])
-  // An entry for an event that is handled after all, or no longer exists, goes.
-  const stale = Object.keys(NOTHING_TO_REFRESH).filter(
-    (type) => reacted.has(type) || !EVENTS.has(type),
-  )
-  expect(stale).toEqual([])
+/**
+ * The API pushes only events some page reads: one that only the server's subscribers act on is
+ * declared `browser=False` (`events.declare`), with the reason beside it, and is not sent.
+ */
+test('every event the API pushes refreshes something', () => {
+  const reacted = new Set([
+    ...contributions().flatMap(handled),
+    ...keptQueries(builtInModules).flatMap((kept) => Object.keys(kept.dropOn ?? {})),
+  ])
+  expect([...EVENTS].filter((type) => !reacted.has(type))).toEqual([])
 })
 
 /** The operation ids a function's code names. */
@@ -165,4 +154,67 @@ test('every read the app makes is refreshed by some event, or says why it need n
   expect(missing).toEqual([])
   const stale = Object.keys(NOT_EVENT_DRIVEN).filter((id) => refreshed.has(id) || !used.has(id))
   expect(stale).toEqual([])
+})
+
+/**
+ * For each `realtimeUpdates` entry: an event, and cached queries the entry looks at but must
+ * leave as they were (a list without the event's row, a row newer than the event's snapshot).
+ */
+const UNCHANGED: Record<string, { data: Record<string, unknown>; cached: [QueryKey, unknown][] }> =
+  {
+    'core.job.progress': {
+      data: { job_id: 'j1', kind: 'files.process', listed: false, status: 'running', progress: 40 },
+      cached: [[[{ _id: 'coreJobList' }], { items: [{ id: 'j2' }], next_cursor: null }]],
+    },
+    'files.document.status': {
+      data: { item: { id: 'f1', course_id: 'c1', updated_at: '2026-12-01T00:00:00Z' } },
+      cached: [
+        [[{ _id: 'filesItemList', path: { course_id: 'c1' } }], { items: [{ id: 'f2' }] }],
+        [[{ _id: 'filesItemListPinned' }], { items: [] }],
+        [
+          [{ _id: 'filesItemGet', path: { item_id: 'f1' } }],
+          { id: 'f1', course_id: 'c1', updated_at: '2026-12-02T00:00:00Z' },
+        ],
+      ],
+    },
+  }
+
+/**
+ * An updater returns `undefined` for a query it does not change: TanStack writes anything else,
+ * and the same data written back counts as a new answer, so a query an earlier event made stale
+ * would look freshly fetched and never be refetched (M00 §4.7).
+ */
+test('every realtime update leaves a query it does not change untouched', () => {
+  const updates = contributions().flatMap((module) => Object.entries(module.realtimeUpdates ?? {}))
+  expect(updates.map(([type]) => type).toSorted()).toEqual(Object.keys(UNCHANGED).toSorted())
+  for (const [type, update] of updates) {
+    const { data, cached } = UNCHANGED[type] ?? { data: {}, cached: [] }
+    const queryClient = new QueryClient()
+    for (const [key, value] of cached) queryClient.setQueryData(key, value)
+    void queryClient.invalidateQueries()
+    const before = cached.map(([key]) => queryClient.getQueryState(key))
+    const looked = new Set<Query>()
+    const look = (filters: QueryFilters) => {
+      for (const query of queryClient.getQueryCache().findAll(filters)) looked.add(query)
+    }
+    const setQueriesData = queryClient.setQueriesData.bind(queryClient)
+    const setQueryData = queryClient.setQueryData.bind(queryClient)
+    queryClient.setQueriesData = ((filters: QueryFilters, ...rest: [never, never?]) => {
+      look(filters)
+      return setQueriesData(filters, ...rest)
+    }) as typeof queryClient.setQueriesData
+    queryClient.setQueryData = ((queryKey: QueryKey, ...rest: [never, never?]) => {
+      look({ queryKey, exact: true })
+      return setQueryData(queryKey, ...rest)
+    }) as typeof queryClient.setQueryData
+
+    update(data, queryClient)
+    for (const [index, [key]] of cached.entries()) {
+      const query = queryClient.getQueryCache().find({ queryKey: key, exact: true })
+      expect(query && looked.has(query), `${type} looks at ${JSON.stringify(key)}`).toBe(true)
+      expect(queryClient.getQueryState(key), `${type} leaves ${JSON.stringify(key)}`).toBe(
+        before[index],
+      )
+    }
+  }
 })

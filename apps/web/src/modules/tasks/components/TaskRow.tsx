@@ -241,7 +241,7 @@ type Props = {
   /** The Program's today (`useProgramToday`), for "Today"/"Tomorrow" labels. */
   today: string
   selected: boolean
-  // The callbacks take the task's id, so one function serves every row and a row whose own
+  // The callbacks take the task (or its id), so one function serves every row and a row whose own
   // props are unchanged is skipped when the list re-renders (`memo`).
   onSelect: (taskId: string) => void
   /** Set while the row is open for editing in place; only one row is open at a time. */
@@ -251,7 +251,7 @@ type Props = {
   /** Opens the task's details dialog. */
   onEdit: (taskId: string) => void
   /** Asks to delete the task. */
-  onDelete: (taskId: string) => void
+  onDelete: (task: Task) => void
   actions: TaskActions
   /** Set while the list can be reordered by dragging. */
   sortable?: Sortable
@@ -422,7 +422,7 @@ export const TaskRow = memo(function TaskRow({
         <RowMenu
           task={task}
           onEdit={() => onEdit(task.id)}
-          onDelete={() => onDelete(task.id)}
+          onDelete={() => onDelete(task)}
           actions={actions}
         />
         {sortable?.handle}

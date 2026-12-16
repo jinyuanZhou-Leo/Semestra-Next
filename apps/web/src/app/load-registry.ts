@@ -1,4 +1,5 @@
 import { keepQueries } from './kept-queries'
+import { reloadOnceIfMissing } from './reload-once'
 
 type Registry = typeof import('./registry')
 
@@ -30,17 +31,4 @@ export function loadRegistry(): Promise<Registry> {
     },
   )
   return loading
-}
-
-/** After a deploy the old chunk names are gone: reload once to get the new ones. */
-function reloadOnceIfMissing(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : ''
-  const missing =
-    /^(Failed to fetch|error loading) dynamically imported module|^Importing a module script failed/
-  if (!missing.test(message) || typeof sessionStorage === 'undefined') return false
-  const key = `semestra:reloaded-for:${message}`
-  if (sessionStorage.getItem(key)) return false
-  sessionStorage.setItem(key, '1')
-  window.location.reload()
-  return true
 }

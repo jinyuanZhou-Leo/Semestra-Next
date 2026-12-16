@@ -73,7 +73,11 @@ export default defineModule({
       scopes: ['course', 'term'],
       title: m.grading_nav_grades,
       icon: NotebookPen,
-      component: preloadable(() => import('./pages/GradesPage')),
+      // The two scopes' pages share little code: a term's page does not download the gradebook.
+      component: {
+        course: preloadable(() => import('./pages/CourseGradesPage')),
+        term: preloadable(() => import('./pages/TermGradesPage')),
+      },
       prefetch: prefetchGradesPage,
       mobile: { component: preloadable(() => import('./mobile/CourseGradesMobile')) },
       order: 20,
@@ -214,13 +218,13 @@ export default defineModule({
   realtimeInvalidations: {
     ...Object.fromEntries(GRADING_EVENTS.map((event) => [event, GRADING_QUERIES])),
     // A term's dates order a course's terms (where a year course's grade counts) and say which
-    // courses are finished; its name and breaks show in no grade.
+    // courses are finished; its name shows in the Program's GPA by term, its breaks in no grade.
     'academics.term.updated': [
-      (data) =>
-        Array.isArray(data.fields) &&
-        data.fields.some((field) => field === 'start_date' || field === 'end_date')
-          ? GRADING_QUERIES
-          : [],
+      (data) => {
+        const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
+        if (fields.includes('start_date') || fields.includes('end_date')) return GRADING_QUERIES
+        return fields.includes('name') ? ['gradingSummaryProgram'] : []
+      },
     ],
     // Whether unfinished courses count in term grades is a Program setting.
     'settings.values.updated': [

@@ -49,8 +49,8 @@ export function FileDragArea({
 }: {
   courseId: string
   folders: readonly FolderOut[]
-  /** The selected entries, in the order shown. */
-  selected: readonly Target[]
+  /** The selected entries, in the order shown, read when a drag starts. */
+  selected: () => readonly Target[]
   onMoved: () => void
   children: ReactNode
 }) {
@@ -71,7 +71,8 @@ export function FileDragArea({
     const target = active.data.current?.target as Target | undefined
     if (!target) return
     const key = targetKey(target)
-    setDragged(selected.some((t) => targetKey(t) === key) ? [...selected] : [target])
+    const picked = selected()
+    setDragged(picked.some((t) => targetKey(t) === key) ? [...picked] : [target])
   }
   const end = ({ over: dropped }: DragEndEvent) => {
     const data = dropped?.data.current as DropData | undefined
