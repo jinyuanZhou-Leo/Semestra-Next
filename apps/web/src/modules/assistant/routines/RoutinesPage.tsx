@@ -38,9 +38,10 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react'
-import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
+import { type ReactNode, Suspense, useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations, toApiError } from '@/app/api'
+import { preload } from '@/app/extensions'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
 import { RowMenu } from '@/app/settings/SettingsTable'
 import { AiRequired, useAiGate } from '@/components/AiRequired'
@@ -83,7 +84,7 @@ import { capabilityTitle } from '../labels'
 import { permissionLabel } from './permission'
 import { segments } from '../prompt'
 import { presetsOptions, routineSaved } from './queries'
-import { RoutineDialog } from './RoutineDialog'
+import { RoutineDialog } from './on-demand'
 import { wallTime } from './schedule'
 import { triggerItemText } from './TriggerChips'
 import { presetTriggerText, triggerCount, triggerText } from './trigger'
@@ -139,7 +140,13 @@ export function RoutinesPage({
           onNew={() => navigate.session(null)}
           editing={editing}
         />
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-8">
+        <div
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-8"
+          // A routine's dialog opens from the list, the presets and a routine's menu: it loads as
+          // the pointer or focus comes here.
+          onPointerEnter={() => void preload(RoutineDialog)}
+          onFocus={() => void preload(RoutineDialog)}
+        >
           {routineId ? (
             <RoutineDetail programId={programId} routineId={routineId} navigate={navigate} />
           ) : (
@@ -201,13 +208,17 @@ function useRoutineActions(
   const dialogs = (
     <>
       {started ? <OpenWhenStarted {...started} onOpen={on.started} /> : null}
-      <RoutineDialog
-        programId={programId}
-        routine={edit.target?.routine ?? null}
-        preset={edit.target?.preset ?? null}
-        onSaved={(saved) => !edit.target?.routine && on.created?.(saved)}
-        {...edit.props}
-      />
+      {edit.target ? (
+        <Suspense fallback={null}>
+          <RoutineDialog
+            programId={programId}
+            routine={edit.target.routine}
+            preset={edit.target.preset}
+            onSaved={(saved) => !edit.target?.routine && on.created?.(saved)}
+            {...edit.props}
+          />
+        </Suspense>
+      ) : null}
       <ConfirmDialog
         {...deleting.props}
         title={m.routines_delete_title()}

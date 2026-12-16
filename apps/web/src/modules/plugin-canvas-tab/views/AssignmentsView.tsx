@@ -23,7 +23,7 @@ import {
 } from 'lucide-react'
 import { createContext, Fragment, memo, use, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
-import { RowMenu } from '@/app/settings'
+import { RowMenu } from '@/app/settings/SettingsTable'
 import { HistoryLink } from '@/components/HistoryLink'
 import {
   RowSelectionContext,

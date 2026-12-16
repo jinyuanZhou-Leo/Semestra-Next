@@ -33,7 +33,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { CanvasBoundary } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
-import { FileActions } from './FilePreview'
+import { FileActions } from './FileActions'
 import { ViewHeader } from '@/modules/lms/content/LmsContent'
 import { viewQueries } from '../queries'
 

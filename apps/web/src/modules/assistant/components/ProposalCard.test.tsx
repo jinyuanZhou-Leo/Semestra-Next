@@ -2,7 +2,8 @@ import type { AgentCallOut } from '@semestra/api-client'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test } from 'vitest'
-import { EditForm, ProposalChanges } from './ProposalCard'
+import { EditForm } from './EditForm'
+import { ProposalChanges } from './ProposalCard'
 
 function proposal(
   preview: Record<string, unknown>,

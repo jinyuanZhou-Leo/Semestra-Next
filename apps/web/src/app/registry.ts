@@ -123,7 +123,7 @@ export function preloadPage(
         if (onPhone(page, scope)) parts.push(page.mobile?.component)
         continue
       }
-      parts.push(page.component)
+      parts.push(typeof page.component === 'function' ? page.component : page.component[scope.kind])
       page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
       if (page.board)
         boards.push(preloadBoardCards(scope, page.board, queryClient, modules, hovered))

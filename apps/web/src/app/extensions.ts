@@ -148,7 +148,11 @@ export type PageContribution = {
   scopes: readonly ScopeKind[]
   title: Message
   icon: LucideIcon
-  component: Lazy<PageProps>
+  /**
+   * The page, or one component per scope when the scopes' pages share little code (a term's
+   * grades and a course's gradebook), so a scope's page downloads only its own.
+   */
+  component: Lazy<PageProps> | Partial<Record<ScopeKind, Lazy<PageProps>>>
   /** A line for the page header under the title (Program pages; term and course pages keep their own). */
   headerSubtitle?: ComponentType<PageProps>
   /** The board the page shows, if any (the scope's own or Today's), so its cards load with it. */

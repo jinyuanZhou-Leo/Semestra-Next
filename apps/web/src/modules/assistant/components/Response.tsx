@@ -1,20 +1,20 @@
 import { cjk } from '@streamdown/cjk'
 import { code } from '@streamdown/code'
 import { createMathPlugin } from '@streamdown/math'
-import { mermaid } from '@streamdown/mermaid'
 import { useRouter } from '@tanstack/react-router'
 import 'katex/dist/katex.min.css'
 import { type ComponentProps, createContext, type ReactNode, Suspense, useContext } from 'react'
 import {
   type Components,
   defaultRehypePlugins,
+  Streamdown,
   type StreamdownProps,
   type StreamdownTranslations,
 } from 'streamdown'
-import { MessageResponse } from '@/components/ai-elements/message'
-import { preload, preloadableNamed } from '@/app/extensions'
+import { preload } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { useCitationOpen } from '@/modules/files/citation-open'
+import { PreviewDialog } from '@/modules/files/preview'
 import { useFileItem } from '@/modules/files/queries'
 import { unitOf, unitRange } from '@/modules/files/viewer'
 import { m } from '@/paraglide/messages'
@@ -22,19 +22,13 @@ import { Button } from '@/ui/button'
 import { ScrollArea, ScrollBar } from '@/ui/scroll-area'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/ui/hover-card'
 import type { Citation } from '../stream'
+import { mermaid } from './lazy-mermaid'
 import { escapeCurrency } from './math-dollars'
 import { CITE_HREF, linkCitations, type MarkdownProps } from './Markdown'
 
 function citationTitle(citation: Citation): string {
   return citation.title ?? citation.name ?? m.assistant_citation_untitled()
 }
-
-// Opening a source's file is a click away from the sentence: the preview loads on the first hover
-// or click and mounts once it is needed.
-const PreviewDialog = preloadableNamed(
-  () => import('@/modules/files/components/PreviewDialog'),
-  'PreviewDialog',
-)
 
 /**
  * A quoted source in the sentence (AI Elements "Inline Citation"): its title and words on hover.
@@ -115,8 +109,11 @@ function CitedPages({ itemId, from, to }: { itemId: string; from: number; to: nu
  */
 function Snippet({ text }: { text: string }) {
   return (
-    <MessageResponse
-      className="line-clamp-4 text-xs leading-normal text-muted-foreground [&_.katex-display]:inline [&_.katex-display]:m-0"
+    <Streamdown
+      className={cn(
+        RESPONSE,
+        'line-clamp-4 text-xs leading-normal text-muted-foreground [&_.katex-display]:inline [&_.katex-display]:m-0',
+      )}
       plugins={SNIPPET_PLUGINS}
       controls={false}
       linkSafety={LINK_SAFETY}
@@ -125,7 +122,7 @@ function Snippet({ text }: { text: string }) {
       unwrapDisallowed
     >
       {escapeCurrency(text)}
-    </MessageResponse>
+    </Streamdown>
   )
 }
 
@@ -261,6 +258,9 @@ const CONTROLS = {
   mermaid: { copy: true, download: false, fullscreen: false, panZoom: false },
   image: false,
 }
+// What AI Elements' `MessageResponse` gives Streamdown: no space above the first block or below
+// the last.
+const RESPONSE = 'size-full [&>*:first-child]:mt-0 [&>*:last-child]:mb-0'
 // Headings stay at the answer's size and differ by weight and spacing, as in other assistants.
 // Code blocks and tables draw one frame each (Streamdown nests a second one inside), and a table
 // keeps each cell on its words, scrolling sideways in a narrow panel instead of breaking "2 小时".
@@ -321,12 +321,16 @@ function translations(): Partial<StreamdownTranslations> {
   }
 }
 
-/** The answer rendered by AI Elements' `MessageResponse`; `Markdown` loads it on demand. */
+/**
+ * The answer rendered by Streamdown, as AI Elements' `MessageResponse` does (its classes are the
+ * first ones here); not through it, as it puts Mermaid in this code (`lazy-mermaid.ts`).
+ * `Markdown` loads it on demand.
+ */
 export default function Response({ text, citations, streaming, className }: MarkdownProps) {
   return (
     <Citations value={citations}>
-      <MessageResponse
-        className={cn(ANSWER, className)}
+      <Streamdown
+        className={cn(RESPONSE, ANSWER, className)}
         components={COMPONENTS}
         plugins={PLUGINS}
         rehypePlugins={REHYPE_PLUGINS}
@@ -337,7 +341,7 @@ export default function Response({ text, citations, streaming, className }: Mark
         isAnimating={streaming}
       >
         {linkCitations(escapeCurrency(text), citations)}
-      </MessageResponse>
+      </Streamdown>
     </Citations>
   )
 }

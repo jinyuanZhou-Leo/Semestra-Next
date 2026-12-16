@@ -1,7 +1,9 @@
-import { domToPng } from 'modern-screenshot'
-
-/** PNG of a rendered node at twice its size, on its own background color (M04 §5.4). */
+/**
+ * PNG of a rendered node at twice its size, on its own background color (M04 §5.4). The renderer
+ * loads with the first picture, like the PDF writer below: the dialog's other ways need neither.
+ */
 export async function renderPng(node: HTMLElement): Promise<string> {
+  const { domToPng } = await import('modern-screenshot')
   return domToPng(node, {
     scale: 2,
     backgroundColor: getComputedStyle(node).backgroundColor || undefined,

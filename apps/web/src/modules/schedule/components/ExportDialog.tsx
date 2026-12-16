@@ -1,17 +1,11 @@
 import type { Course, Occurrence, TermWeek } from '@semestra/api-client'
 import { calendarOccurrenceListOptions } from '@semestra/api-client/react-query'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  CalendarArrowDown,
-  GraduationCap,
-  Image as ImageIcon,
-  Link2,
-  type LucideIcon,
-} from 'lucide-react'
+import { GraduationCap, Link2 } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { CalendarSourceContribution } from '@/app/extensions'
-import { SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
+import { SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings/rows'
 import { ChoiceControl } from '@/app/settings/choice'
 import { downloadFile, saveFile } from '@/lib/api-extras'
 import { toastError } from '@/lib/errors'
@@ -38,6 +32,7 @@ import {
 import { ScrollArea } from '@/ui/scroll-area'
 import { Switch } from '@/ui/switch'
 import { pngsToPdf, renderPng } from '../export'
+import { type ShareKind } from '../share'
 import { weekLabel } from '../labels'
 import { weekGridItems } from '../occurrence'
 import type { CalendarSettings } from '../queries'
@@ -51,9 +46,6 @@ import { dayDate, dayInWeek, plusDays } from '@/lib/day'
 
 /** The widest range the calendar answers in one request (the API's `MAX_RANGE_DAYS`). */
 const MAX_RANGE_DAYS = 120
-
-/** What leaves the calendar: a picture, a one-off .ics file, or a subscription link. */
-export type ShareKind = 'image' | 'ics' | 'feed'
 
 type Format = 'png' | 'pdf'
 type Range = 'week' | 'weeks' | 'term' | 'template'
@@ -81,32 +73,6 @@ export type ShareProps = {
   hidden: HiddenNow
   settings: CalendarSettings
 }
-
-export const SHARE_KINDS: readonly {
-  kind: ShareKind
-  icon: LucideIcon
-  label: () => string
-  description: () => string
-}[] = [
-  {
-    kind: 'image',
-    icon: ImageIcon,
-    label: () => m.schedule_share_image(),
-    description: () => m.schedule_share_image_description(),
-  },
-  {
-    kind: 'ics',
-    icon: CalendarArrowDown,
-    label: () => m.schedule_share_ics(),
-    description: () => m.schedule_share_ics_description(),
-  },
-  {
-    kind: 'feed',
-    icon: Link2,
-    label: () => m.schedule_share_feed(),
-    description: () => m.schedule_share_feed_description(),
-  },
-]
 
 const TITLES: Record<ShareKind, () => string> = {
   image: () => m.schedule_export_image_title(),

@@ -23,7 +23,8 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
     )
   }
   const page = entry?.status === 'available' ? entry.page : undefined
-  if (!page) {
+  const Page = typeof page?.component === 'function' ? page.component : page?.component[scope.kind]
+  if (!Page) {
     return (
       <Empty>
         <EmptyHeader>
@@ -36,7 +37,6 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
       </Empty>
     )
   }
-  const Page = page.component
   return (
     <>
       <PageFileDrop scope={scope} pageId={pageId} />

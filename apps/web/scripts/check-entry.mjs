@@ -11,6 +11,9 @@
 //   - import the constant or small function from a file of its own, not from a component's file
 //     or a barrel (`@/app/settings` → `@/app/settings/rows`).
 // When something does belong in the first load, add it to a list below and say why.
+//
+// It also walks from every page and card, failing when they reach what only a click shows (a
+// dialog, a file's preview, Mermaid): see `clickOnly` below.
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { transform } from 'oxc-transform-react'
@@ -92,11 +95,15 @@ const DYNAMIC = /import\(\s*['"]([^'"]+)['"]\s*\)/g
 
 /**
  * Walks the static imports from `roots`, failing on what `blocked` names (a pattern and what it
- * is part of). With `firstLoad`, the packages and shadcn components are checked against the lists
+ * is part of) and on the packages `blockedPackages` names; it does not go into files in `loaded`
+ * (the first load, checked already). With `firstLoad`, the packages and shadcn components are checked against the lists
  * above too. `follow(file, code)` names more files to walk from a file reached (as on-demand
  * roots of their own).
  */
-async function walk(roots, { blocked, firstLoad = false, follow = () => [] }) {
+async function walk(
+  roots,
+  { blocked, blockedPackages = [], firstLoad = false, follow = () => [], loaded = new Set() },
+) {
   /** Each file reached, with the file that imported it first. */
   const parents = new Map()
   const chain = (file) => {
@@ -107,7 +114,7 @@ async function walk(roots, { blocked, firstLoad = false, follow = () => [] }) {
   const queue = roots.map((root) => [root, null])
   while (queue.length > 0) {
     const [file, parent] = queue.shift()
-    if (parents.has(file)) continue
+    if (parents.has(file) || loaded.has(file)) continue
     parents.set(file, parent)
     const name = rel(file)
     const part = blocked.find(([pattern]) => pattern.test(name))
@@ -132,6 +139,11 @@ async function walk(roots, { blocked, firstLoad = false, follow = () => [] }) {
         else failures.push(`${name} imports ${spec}, which was not found`)
         continue
       }
+      const shut = blockedPackages.find(([pattern]) => pattern.test(spec))
+      if (shut) {
+        failures.push(`${spec} is ${shut[1]}:\n      ${chain(file)}`)
+        continue
+      }
       if (!firstLoad) continue
       const pkg = spec
         .split('/')
@@ -145,10 +157,10 @@ async function walk(roots, { blocked, firstLoad = false, follow = () => [] }) {
       }
     }
   }
-  return parents.size
+  return new Set(parents.keys())
 }
 
-const reached = await walk([path.join(src, entry)], { blocked: onDemand, firstLoad: true })
+const firstLoad = await walk([path.join(src, entry)], { blocked: onDemand, firstLoad: true })
 
 // Status lines (`statusItems`) load with the signed-in shell, and a line's panel as soon as the
 // line shows (an LMS sync line shows whenever the Program is bound): neither may bring a settings
@@ -193,17 +205,91 @@ const routeRoots = readdirSync(path.join(src, 'routes'))
   .map((name) => path.join(src, 'routes', name))
 const routeFiles = await walk(routeRoots, { blocked: routesBlocked })
 
+// What only a click shows (a dialog, a file's preview, a card's new row, a diagram in an answer)
+// stays out of what pages and cards import statically: it loads with `preloadable()`, the opener
+// preloads it on hover or focus, and it mounts the first time it is needed (CLAUDE.md). Otherwise
+// every visit to the page downloads it before the page can show. The roots are each page, card
+// and Sem panel a manifest names (`pages`, `cards`, `assistant`), Sem's own routes, and Sem's
+// answer renderer (loaded with the first answer, and while idle).
+const clickOnly = [
+  // A dialog opens on a click. A confirmation is a few lines and comes with nearly every page.
+  [/^(?!components\/ConfirmDialog\.tsx$).*Dialogs?\.tsx$/, 'a dialog'],
+  [/^modules\/plugin-canvas-tab\/views\/FilePreview\.tsx$/, "the Canvas tab's file preview"],
+  [/^modules\/assistant\/components\/EditForm\.tsx$/, "the fields of Sem's proposed change"],
+  [
+    /^modules\/tasks\/components\/NewTaskRow\.tsx$/,
+    "a card's new task row",
+    // The To-do page shows its new row at once.
+    /^modules\/tasks\/pages\/TasksPage\.tsx$/,
+  ],
+]
+const clickOnlyPackages = [
+  [
+    /^(mermaid|@streamdown\/mermaid)(\/|$)/,
+    'Mermaid, for diagrams in answers (`assistant/components/lazy-mermaid.ts`)',
+  ],
+  [/^modern-screenshot(\/|$)/, "the calendar's picture export"],
+]
+
+/** The `import()`s in the top-level `key: [...]` or `key: {...}` of a manifest. */
+function manifestImports(file, text, key) {
+  const start = text.search(new RegExp(`\\n  ${key}: [[{]`))
+  if (start < 0) return []
+  const open = text.indexOf(text[text.indexOf(':', start) + 2], start)
+  const close = { '[': ']', '{': '}' }[text[open]]
+  let depth = 0
+  for (let at = open; at < text.length; at++) {
+    if (text[at] === text[open]) depth++
+    else if (text[at] === close && --depth === 0) {
+      return [...text.slice(open, at).matchAll(DYNAMIC)].map(([, spec]) => {
+        const to = resolve(file, spec)
+        if (!to) failures.push(`${rel(file)} loads ${spec}, which was not found`)
+        return to
+      })
+    }
+  }
+  return []
+}
+
+const viewRoots = []
+for (const entry of readdirSync(path.join(src, 'modules'), { withFileTypes: true })) {
+  const file = path.join(src, 'modules', entry.name, 'manifest.ts')
+  if (!entry.isDirectory() || !existsSync(file)) continue
+  const text = readFileSync(file, 'utf8')
+  for (const key of ['pages', 'cards', 'assistant']) {
+    viewRoots.push(...manifestImports(file, text, key))
+  }
+}
+for (const name of readdirSync(path.join(src, 'routes'))) {
+  if (/^_authed\.p\.\$programId\.assistant\..*\.tsx$/.test(name)) {
+    viewRoots.push(path.join(src, 'routes', name))
+  }
+}
+viewRoots.push(path.join(src, 'modules/assistant/components/Response.tsx'))
+const views = new Set()
+for (const root of new Set(viewRoots.filter(Boolean))) {
+  const name = rel(root)
+  const reached = await walk([root], {
+    blocked: clickOnly.filter(([, , shownBy]) => !shownBy?.test(name)),
+    blockedPackages: clickOnlyPackages,
+    loaded: firstLoad,
+  })
+  for (const file of reached) views.add(file)
+}
+
 if (failures.length > 0) {
   console.error(
     `The module manifests pull code into the first load, or the status lines into theirs, ` +
-      `that should load on demand (or the Program routes pull in the desktop shell) ` +
+      `that should load on demand (or the Program routes pull in the desktop shell, or a page ` +
+      `or card what only a click shows) ` +
       `(${failures.length}). Load it with preloadable(), or import the constant from a file of ` +
       `its own; see the top of scripts/check-entry.mjs.\n\n  ${failures.join('\n\n  ')}`,
   )
   process.exit(1)
 }
 console.log(
-  `First load: ${reached} files reached from the module manifests, none on-demand. ` +
-    `Status lines and their panels: ${lines} files, none from settings or pages. ` +
-    `Program routes: ${routeFiles} files, none from the desktop shell.`,
+  `First load: ${firstLoad.size} files reached from the module manifests, none on-demand. ` +
+    `Status lines and their panels: ${lines.size} files, none from settings or pages. ` +
+    `Program routes: ${routeFiles.size} files, none from the desktop shell. ` +
+    `Pages and cards: ${views.size} files, none shown only by a click.`,
 )

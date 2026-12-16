@@ -2,7 +2,8 @@ import type { Assessment, AssessmentCategory, CourseResult } from '@semestra/api
 import { gradingCourseResultUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Calculator, Flag, MoreHorizontal, X } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense } from 'react'
+import { useDialogTarget } from '@/lib/dialog-target'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
@@ -26,7 +27,7 @@ import { type AssessmentFilter, FILTERS, filterLabel } from '../filter'
 import { invalidateGrading } from '../queries'
 import { AddMenu } from './AddMenu'
 import { PlanBar } from './GradeTableCard'
-import { OfficialGradeDialog } from './OfficialGradeDialog'
+import { OfficialGradeDialog } from '../on-demand'
 import { BatchActions } from './BatchActions'
 
 /**
@@ -164,7 +165,7 @@ function MoreMenu({
   onGroupedChange: (grouped: boolean) => void
 }) {
   const queryClient = useQueryClient()
-  const [official, setOfficial] = useState(false)
+  const official = useDialogTarget<true>()
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
@@ -217,7 +218,7 @@ function MoreMenu({
             </DropdownMenuCheckboxItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => setOfficial(true)}>
+          <DropdownMenuItem onClick={() => official.show(true)}>
             <Flag aria-hidden />
             {passFail
               ? hasOfficial
@@ -238,7 +239,11 @@ function MoreMenu({
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
-      <OfficialGradeDialog result={result} open={official} onOpenChange={setOfficial} />
+      {official.target ? (
+        <Suspense fallback={null}>
+          <OfficialGradeDialog result={result} {...official.props} />
+        </Suspense>
+      ) : null}
     </>
   )
 }

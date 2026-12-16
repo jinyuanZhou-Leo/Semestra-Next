@@ -20,7 +20,7 @@ import {
 import { Skeleton } from '@/ui/skeleton'
 import { matchParts, type SnippetPart, snippetParts } from '../highlight'
 import type { NameMatch } from '../search-names'
-import { pageRangeLabel } from './Citation'
+import { unitRange } from '../viewer'
 import { FileIcon } from './FileIcon'
 
 /** Content search over a Program's files (M07 §3.2); the scope narrows it (to one file in the preview). */
@@ -266,7 +266,7 @@ export function SearchResults({
                     <ItemTitle className="w-full">
                       <span className="truncate">{hit.display_name}</span>
                       <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-                        {pageRangeLabel(hit.page_from, hit.page_to)}
+                        {unitRange('page', hit.page_from, hit.page_to)}
                       </span>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-2">

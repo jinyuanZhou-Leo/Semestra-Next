@@ -829,9 +829,12 @@ test('in a group, one change can be edited and another left out before approving
   srv.reply = () => sse([])
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Add a task · 2 items')
-  await userEvent.click(
-    within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement,
-  )
+  const edit = within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement
+  // The fields load on demand, from hovering the button. A render that suspends inside the
+  // synchronous act() of a click is not resumed in tests, so they are there before it.
+  await userEvent.hover(edit)
+  await act(() => import('./components/EditForm'))
+  await userEvent.click(edit)
   const title = within(card).getByRole('textbox', { name: 'Title' })
   await userEvent.clear(title)
   await userEvent.type(title, 'Read ch. 1 again')

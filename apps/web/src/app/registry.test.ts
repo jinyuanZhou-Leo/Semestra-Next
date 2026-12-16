@@ -27,7 +27,12 @@ test('every lazy page, card, settings section and calendar form of a built-in mo
   }
   const plain = builtInModules.flatMap((module) => [
     ...(module.pages ?? []).flatMap((page) =>
-      [page.component, page.mobile?.component]
+      [
+        ...(typeof page.component === 'function'
+          ? [page.component]
+          : Object.values(page.component)),
+        page.mobile?.component,
+      ]
         .filter((part) => part !== undefined && !canPreload(part))
         .map(() => `${module.id}:${page.id}`),
     ),
@@ -81,6 +86,31 @@ test('preloadPage loads the code of the page with that id in that scope only', (
   expect(other).not.toHaveBeenCalled()
   preloadPage(COURSE, 'plain', queryClient, { modules })
   expect(other).not.toHaveBeenCalled()
+})
+
+test("a page with a component per scope loads only that scope's", () => {
+  type Load = () => Promise<never>
+  const course = vi.fn<Load>(() => new Promise<never>(() => {}))
+  const term = vi.fn<Load>(() => new Promise<never>(() => {}))
+  const modules = [
+    {
+      id: 'demo',
+      pages: [
+        {
+          id: 'grades',
+          scopes: ['course', 'term'],
+          title: () => 'grades',
+          icon: (() => null) as never,
+          component: { course: preloadable(course), term: preloadable(term) },
+          order: 1,
+        },
+      ],
+    },
+  ] as unknown as ModuleManifest[]
+
+  preloadPage(TERM, 'grades', new QueryClient(), { modules })
+  expect(term).toHaveBeenCalledTimes(1)
+  expect(course).not.toHaveBeenCalled()
 })
 
 function boardPage(cards: Record<'shown' | 'notShown' | 'away', () => Promise<never>>) {

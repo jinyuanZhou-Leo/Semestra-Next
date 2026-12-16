@@ -9,7 +9,8 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, Suspense, useState } from 'react'
+import { preload, preloadableNamed } from '@/app/extensions'
 import { isEditable } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -28,13 +29,15 @@ import { INPUT_FRAME, SmoothHeight, Swap } from './motion'
 import {
   type Conflict,
   ConflictList,
-  EditForm,
   FRAMED_LIST,
   ProposalChanges,
   editableFields,
   proposalChanges,
 } from './ProposalCard'
 import { summarize, useCardTitles } from './Receipts'
+
+// The fields of a proposal open only from its Edit button: they load as it is hovered or focused.
+const EditForm = preloadableNamed(() => import('./EditForm'), 'EditForm')
 
 type Option = { label: string; description?: string }
 type Question = { question: string; options: Option[]; recommended?: number | null }
@@ -337,6 +340,7 @@ function GroupRows({
                     label={m.assistant_proposal_edit_one()}
                     disabled={disabled}
                     onClick={() => onEdit(proposal.id)}
+                    onPrepare={() => void preload(EditForm)}
                   >
                     <PencilLine />
                   </RowAction>
@@ -361,11 +365,14 @@ function RowAction({
   label,
   disabled,
   onClick,
+  onPrepare,
   children,
 }: {
   label: string
   disabled: boolean
   onClick: () => void
+  /** Starts loading what the click opens, on hover or focus. */
+  onPrepare?: () => void
   children: ReactNode
 }) {
   return (
@@ -378,6 +385,8 @@ function RowAction({
             aria-label={label}
             disabled={disabled}
             onClick={onClick}
+            onPointerEnter={onPrepare}
+            onFocus={onPrepare}
           />
         }
       >
@@ -477,25 +486,27 @@ function ConfirmPanel({
     >
       {edited ? (
         <div className="px-4 pt-2 pb-3">
-          <EditForm
-            key={edited.id}
-            proposal={edited}
-            initial={choices.edits[edited.id]}
-            submitLabel={single ? undefined : m.common_save()}
-            disabled={disabled}
-            onCancel={() => setEditing(null)}
-            onSubmit={(args) => {
-              if (single) {
-                onDecide([{ proposalId: edited.id, decision: 'edit', args, remember, keep }])
-                return
-              }
-              setChoices((current) => ({
-                ...current,
-                edits: { ...current.edits, [edited.id]: args },
-              }))
-              setEditing(null)
-            }}
-          />
+          <Suspense fallback={null}>
+            <EditForm
+              key={edited.id}
+              proposal={edited}
+              initial={choices.edits[edited.id]}
+              submitLabel={single ? undefined : m.common_save()}
+              disabled={disabled}
+              onCancel={() => setEditing(null)}
+              onSubmit={(args) => {
+                if (single) {
+                  onDecide([{ proposalId: edited.id, decision: 'edit', args, remember, keep }])
+                  return
+                }
+                setChoices((current) => ({
+                  ...current,
+                  edits: { ...current.edits, [edited.id]: args },
+                }))
+                setEditing(null)
+              }}
+            />
+          </Suspense>
         </div>
       ) : (
         <>
@@ -551,6 +562,8 @@ function ConfirmPanel({
                   size="sm"
                   disabled={disabled}
                   onClick={() => setEditing(proposal.id)}
+                  onPointerEnter={() => void preload(EditForm)}
+                  onFocus={() => void preload(EditForm)}
                 >
                   {m.assistant_proposal_edit()}
                 </Button>
