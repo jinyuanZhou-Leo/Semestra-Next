@@ -103,6 +103,12 @@ function keptRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, q
 }
 
 /**
+ * How long a route loader waits for what this browser kept (`localQueryData`, `localUiPref`) at
+ * most: IndexedDB usually answers in tens of ms, but can be slow or never answer (Safari).
+ */
+export const LOCAL_WAIT_MS = 1000
+
+/**
  * What this browser already has for a read, without waiting for the server: the cache's data, or
  * the copy kept from the last visit once the store has restored it (IndexedDB: tens of ms);
  * undefined when it has neither (a first visit). Starts the read like `ensureQueryData`, whose

@@ -4,15 +4,14 @@ import {
   academicsCourseListOptions,
   lmsCourseLinkListOptions,
 } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
-import { prefetchSidebarTerm } from '@/modules/academics/viewing-term'
-import { announcementLinksQuery } from '@/modules/lms/announcements'
+import { Route as ProgramRoute } from '@/routes/_authed.p.$programId'
 import {
   claimKeptQueries,
   forgetKeptQueries,
@@ -214,16 +213,22 @@ describe("the Program's sidebar, opened again", () => {
   /** What the app keeps: the host's reads and the modules' (`keptQueries`). */
   const KEPT = [...HOST_KEPT_QUERIES, ...keptQueries().flatMap(({ operations }) => operations)]
 
-  /** One opening of the app, as the signed-in layout starts it, and the Program loader's wait. */
-  function openProgram() {
+  /** One opening of the app, as the signed-in layout starts it, and the Program route's loader. */
+  function openProgram(pathname = '/p/p1/today') {
     const queryClient = newQueryClient()
     installKeptQueries(queryClient, KEPT)
     void loadKeptQueries()
     void claimKeptQueries('u1', queryClient)
     void prefetchUiPrefs(queryClient, ['academics.'])
-    const shown = prefetchSidebarTerm(queryClient, 'p1', {
-      pathname: '/p/p1/today',
-      pages: (scope) => Promise.resolve([announcementLinksQuery(scope)!]),
+    const loader = ProgramRoute.options.loader as unknown as (context: {
+      context: { queryClient: QueryClient }
+      params: { programId: string }
+      location: { pathname: string; search: object }
+    }) => Promise<unknown>
+    const shown = loader({
+      context: { queryClient },
+      params: { programId: 'p1' },
+      location: { pathname, search: {} },
     })
     return { queryClient, shown }
   }
@@ -247,6 +252,9 @@ describe("the Program's sidebar, opened again", () => {
     server.use(
       ...academicsHandlers(defaultWorld()),
       http.get(`${API}/programs/:id/lms-links`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API}/layouts/nav/:kind`, ({ params }) =>
+        HttpResponse.json({ scope_type: params.kind, order: [], hidden: [] }),
+      ),
     )
   }
 
@@ -280,6 +288,29 @@ describe("the Program's sidebar, opened again", () => {
     const { courses, links } = sidebarData(again.queryClient)
     expect(courses).toMatchObject({ items: [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] })
     expect(links).toEqual({ items: [] })
+    release()
+    await waitFor(() => expect(again.queryClient.isFetching()).toBe(0))
+  })
+
+  it("has a course's tabs too, opened at the course", async () => {
+    serveProgram()
+    const first = openProgram('/p/p1/c/c1/overview')
+    await first.shown
+    await waitFor(async () => {
+      const all = (await keys(createStore('semestra-kept-queries', 'queries'))).map(String)
+      expect(all.some((key) => key.includes('academicsCourseGet'))).toBe(true)
+      // The Program's links without a term: what the course's tabs (announcements) read.
+      expect(all.filter((key) => key.includes('lmsCourseLinkList'))).toHaveLength(2)
+    })
+
+    const { release } = holdServer()
+    const again = openProgram('/p/p1/c/c1/overview')
+    await again.shown
+    expect(
+      again.queryClient.getQueryData(
+        lmsCourseLinkListOptions({ path: { program_id: 'p1' } }).queryKey,
+      ),
+    ).toEqual({ items: [] })
     release()
     await waitFor(() => expect(again.queryClient.isFetching()).toBe(0))
   })

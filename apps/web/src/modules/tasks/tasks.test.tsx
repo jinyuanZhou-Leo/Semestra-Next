@@ -252,8 +252,6 @@ test("the entry prefetch asks for what the page's rows show, so nothing in them 
     )
     expect(await screen.findByText('Read chapter 3')).toBeTruthy()
     await waitFor(() => expect(queryClient.isFetching()).toBe(0))
-    // The course tags (the Program's courses) and the links to the platform were asked for with
-    // the list; only the finished section, which waits for the settings, comes after.
     // The course tags (the Program's courses), the links to the platform and the settings were
     // asked for with the list, not by the rows once they showed.
     const rowReads = (request: string) => /\/courses\?|\/lms\/|\/me\/settings\/tasks/.test(request)

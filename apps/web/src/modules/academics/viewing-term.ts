@@ -184,9 +184,10 @@ type Read = NonNullable<ReturnType<NonNullable<PageContribution['availabilityQue
 /**
  * Starts what the sidebar lists for the term it shows (`viewedTerm`) from the Program's route
  * loader, instead of after the shell has rendered: the term's courses, and `pages(scope)`, the
- * reads that decide which of the term's pages show. Resolves once what this browser kept of it
- * from the last visit is in the cache, never waiting for the server (`localQueryData`): the loader
- * waits for that much, so the shell opened again shows its sidebar whole, not in steps.
+ * reads that decide which of the term's pages show; on a course's address also `pages` of the
+ * course, which decide its tabs. Resolves once what this browser kept of it from the last visit
+ * is in the cache, never waiting for the server (`localQueryData`): the loader waits for that
+ * much, so the shell opened again shows its sidebar and tabs whole, not in steps.
  */
 export async function prefetchSidebarTerm(
   queryClient: QueryClient,
@@ -211,6 +212,15 @@ export async function prefetchSidebarTerm(
         queryClient.ensureQueryData(read).catch(() => undefined)
     })
     .catch(() => undefined)
+  const courseId = COURSE_IN_PATH.exec(pathname)?.[1]
+  const course = courseId
+    ? pages({ kind: 'course', programId, courseId }).then((tabs) =>
+        Promise.all(tabs.map((read) => localQueryData(queryClient, read))),
+      )
+    : undefined
   const kept = await localViewedTerm(queryClient, programId, pathname, fromTerm)
-  if (kept) await Promise.all((await reads(kept)).map((read) => localQueryData(queryClient, read)))
+  await Promise.all([
+    course,
+    kept && Promise.all((await reads(kept)).map((read) => localQueryData(queryClient, read))),
+  ])
 }
