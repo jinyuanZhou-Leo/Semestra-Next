@@ -22,7 +22,13 @@ import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
-import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
+import { API, newQueryClient, renderWithRouter, server, user as signedIn } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
+import { ModuleRegistry } from '@/app/registry'
+import academics from '@/modules/academics/manifest'
+import auth from '@/modules/auth/manifest'
+import settings from '@/modules/settings/manifest'
+import { routeTree } from '@/routeTree.gen'
 import { SidebarProvider } from '@/ui/sidebar'
 import { AssistantPage } from './components/AssistantPage'
 import { Conversation } from './components/Conversation'
@@ -44,7 +50,10 @@ beforeAll(async () => {
   // `findBy*`'s wait while the conversation still shows its loading state.
   await preloadMarkdown()
 })
-afterEach(() => server.resetHandlers())
+afterEach(() => {
+  server.resetHandlers()
+  vi.unstubAllGlobals()
+})
 afterAll(() => server.close())
 
 const NOW = '2026-10-19T12:00:00Z'
@@ -2550,4 +2559,153 @@ test('opening a routine run that is unread marks it read', async () => {
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   expect(await screen.findByText('Three classes today.')).toBeInTheDocument()
   await waitFor(() => expect(seen).toEqual(['s1:seen']))
+})
+
+/** A turn's event stream the test writes to, one event at a time; `end()` closes it. */
+function liveStream() {
+  const encoder = new TextEncoder()
+  let controller!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      controller = c
+    },
+  })
+  return {
+    response: () =>
+      new Response(body, { headers: { 'Content-Type': 'text/event-stream' } }) as Response,
+    push: ([name, data]: Wire) =>
+      controller.enqueue(encoder.encode(`event: ${name}\r\ndata: ${JSON.stringify(data)}\r\n\r\n`)),
+    end: () => controller.close(),
+  }
+}
+
+/** A conversation of `turns` questions and answers; the last question is still being answered. */
+function longConversation(turns: number) {
+  const messages = Array.from({ length: turns }, (_, i) => [
+    msg(`u${i}`, 'user', [{ type: 'text', text: `Question ${i}` }]),
+    msg(`a${i}`, 'assistant', [{ type: 'text', text: `Answer ${i}` }]),
+  ]).flat()
+  return messages
+}
+
+test('a streamed chunk renders the answer being written, not the rest of the conversation', async () => {
+  srv.detail.generating = true
+  srv.detail.messages = [
+    ...longConversation(5),
+    msg('u5', 'user', [{ type: 'text', text: 'One more' }]),
+  ]
+  const stream = liveStream()
+  server.use(http.get(`${API}/agent/sessions/s1/events`, () => stream.response()))
+  renderAssistantPage('s1')
+  stream.push(['start', { after: 'u5' }])
+  stream.push(['message_start', { message_id: 'a5' }])
+  stream.push(['text_delta', { message_id: 'a5', text: 'Partly' }])
+  await screen.findByText('Partly')
+  await whenIdle()
+  const renders = await countRenders(async () => {
+    stream.push(['text_delta', { message_id: 'a5', text: ' written' }])
+    await screen.findByText('Partly written')
+    await whenIdle()
+  })
+  expect(renders.get('AssistantMessage')).toBe(1)
+  // Nor what is around it: the page's title reads the conversation, not its messages.
+  const others = ['UserMessage', 'Composer', 'PendingDock', 'AssistantPage', 'SessionColumn']
+  expect(others.filter((name) => renders.has(name))).toEqual([])
+  stream.end()
+})
+
+test('opening a conversation fetches its messages with the page, before the page renders', async () => {
+  srv.detail.messages = longConversation(1)
+  const shownWhenAsked: boolean[] = []
+  server.use(
+    // The signed-in shell around the page.
+    http.get(`${API}/account/me`, () => HttpResponse.json(signedIn)),
+    http.get(`${API}/plugins/catalog`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/layouts/nav/:kind`, () =>
+      HttpResponse.json({ scope_type: 'program', order: [], hidden: [] }),
+    ),
+    http.get(`${API}/agent/sessions/s1`, () => {
+      shownWhenAsked.push(screen.queryByRole('region', { name: 'Conversation' }) !== null)
+      return HttpResponse.json(srv.detail)
+    }),
+  )
+  const queryClient = newQueryClient()
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: ['/p/p1/assistant/s1'] }),
+  })
+  render(
+    <ModuleRegistry value={[auth, settings, academics, manifest]}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ModuleRegistry>,
+  )
+  expect(await screen.findByText('Answer 0')).toBeInTheDocument()
+  expect(shownWhenAsked).toEqual([false])
+})
+
+test('pointing at a conversation in the history fetches it before it is opened', async () => {
+  srv.detail.session = session({ title: 'Lab questions' })
+  const asked: string[] = []
+  server.use(
+    http.get(`${API}/agent/sessions`, () =>
+      HttpResponse.json({
+        items: [srv.detail.session, session({ id: 's2', title: 'Essay plan' })],
+      }),
+    ),
+    http.get(`${API}/agent/sessions/:id`, ({ params }) => {
+      asked.push(params.id as string)
+      return HttpResponse.json(srv.detail)
+    }),
+  )
+  renderAssistantPage()
+  // Passing over one on the way elsewhere fetches nothing.
+  const passed = await screen.findByRole('button', { name: 'Essay plan' })
+  fireEvent.pointerEnter(passed)
+  fireEvent.pointerLeave(passed)
+  await userEvent.hover(screen.getByRole('button', { name: 'Lab questions' }))
+  await waitFor(() => expect(asked).toEqual(['s1']))
+})
+
+test('a long conversation opens with its latest messages and renders earlier ones near the top', async () => {
+  // Watches whether the top is near, as a browser would say once scrolled there.
+  const near: (() => void)[] = []
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        if (!target.hasAttribute('data-earlier-messages')) return
+        near.push(() =>
+          act(() =>
+            this.callback(
+              [{ isIntersecting: true, target } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          ),
+        )
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return []
+      }
+    },
+  )
+  srv.detail.messages = longConversation(25)
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const shown = () => document.querySelectorAll('[data-slot=message-scroller-item]').length
+  expect(await screen.findByText('Answer 24')).toBeInTheDocument()
+  expect(shown()).toBe(20)
+  expect(screen.queryByText('Question 14')).not.toBeInTheDocument()
+  near.at(-1)?.()
+  expect(await screen.findByText('Question 5')).toBeInTheDocument()
+  expect(shown()).toBe(40)
+  near.at(-1)?.()
+  expect(await screen.findByText('Question 0')).toBeInTheDocument()
+  expect(shown()).toBe(50)
+  // Everything is there: nothing is left to watch for.
+  expect(document.querySelector('[data-earlier-messages]')).toBeNull()
 })

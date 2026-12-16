@@ -37,7 +37,15 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { type ComponentProps, Suspense, useEffect, useEffectEvent, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  Suspense,
+  memo,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -128,6 +136,10 @@ function samePrompt(a: PromptValue, b: PromptValue): boolean {
   return a.text.trim() === b.text.trim() && refs(a) === refs(b) && a.compact === b.compact
 }
 const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
+/** A long conversation opens with this many items; scrolling up renders more, as many again. */
+const FIRST_SHOWN = 20
+const NO_CITATIONS: ReturnType<typeof citationsOf> = new Map()
+const NO_ATTACHMENTS: readonly AgentAttachmentOut[] = []
 
 /**
  * One look for every action under a message, the user's and Sem's: the same button size, the same
@@ -162,7 +174,7 @@ function UserMessage({
   item,
   programId,
   scope,
-  savedFiles,
+  attachments,
   canEdit,
   replacesLater,
   onEdit,
@@ -171,13 +183,13 @@ function UserMessage({
   programId: string | undefined
   /** Where the conversation works: the courses its attachments can be saved to. */
   scope: AgentScope | null
-  /** Course file each attachment was saved as, by attachment id. */
-  savedFiles: ReadonlyMap<string, string>
+  /** The conversation's attachments: the course file each was saved as. */
+  attachments: readonly AgentAttachmentOut[]
   canEdit: boolean
   /** Messages follow it: sending the edit replaces them, which the editor says. */
   replacesLater: boolean
   /** Resolves false when the edit could not be sent; the editor stays open. */
-  onEdit: (text: string, references: MessageReference[]) => Promise<boolean>
+  onEdit: MessageActions['edit']
 }) {
   // What the editor starts with while editing; the editor reports `draft` as it changes.
   const [opened, setOpened] = useState<JSONContent | null>(null)
@@ -205,7 +217,7 @@ function UserMessage({
     const reopen = promptDoc(sent.text, sent.references)
     // Closes at once: the transcript already shows the edit while the answer streams.
     setOpened(null)
-    if (!(await onEdit(sent.text, sent.references))) {
+    if (!(await onEdit(item.id, sent.text, sent.references))) {
       setDraft(sent)
       setOpened(reopen)
     }
@@ -259,7 +271,7 @@ function UserMessage({
                   attachmentId={att.id}
                   name={att.name}
                   scope={scope}
-                  fileItemId={savedFiles.get(att.id) ?? null}
+                  fileItemId={attachments.find((a) => a.id === att.id)?.file_item_id ?? null}
                 />
               </Attachment>
             ))}
@@ -352,22 +364,28 @@ function AssistantMessage({
   citations,
   active,
   showReasoning,
-  footer,
   latest,
-  onRetry,
+  regenerable,
+  retryable,
+  paused,
+  actions,
 }: {
   item: Extract<ViewItem, { kind: 'assistant' }>
   citations: ReturnType<typeof citationsOf>
   /** This answer is being written now. */
   active: boolean
   showReasoning: boolean
-  /** Copy and regenerate under the answer; `null` while there is nothing to act on. */
-  footer: React.ReactNode
   /** The latest answer shows its actions without hovering. */
   latest: boolean
-  /** Answers again after an error cut this answer short; null when that is not possible. */
-  onRetry: (() => void) | null
+  /** It can be answered again in its place. */
+  regenerable: boolean
+  /** An error cut it short and it can be answered again: offered where it says so. */
+  retryable: boolean
+  /** It paused after a loop and can go on. */
+  paused: boolean
+  actions: MessageActions
 }) {
+  const onRetry = retryable ? () => actions.retry(item.id) : null
   return (
     <Message>
       <MessageContent className="gap-3">
@@ -383,15 +401,114 @@ function AssistantMessage({
         {item.interrupted && !active ? (
           <InterruptedNote interrupted={item.interrupted} onRetry={onRetry} />
         ) : null}
-        {footer ? (
+        {item.answer || regenerable || paused ? (
           <MessageFooter className={cn('-mt-1 gap-0.5 px-0', latest ? null : hoverActions)}>
-            {footer}
+            {/* Kept in the layout while the answer streams, so nothing jumps. */}
+            <div className={cn('flex gap-0.5', active && 'invisible')}>
+              {item.answer ? <CopyAction text={item.answer} /> : null}
+              {regenerable && !retryable ? (
+                <MessageAction
+                  label={m.assistant_regenerate()}
+                  onClick={() => actions.regenerate(item.id)}
+                >
+                  <RotateCcw />
+                </MessageAction>
+              ) : null}
+              {paused ? <PausedNotice onContinue={actions.resume} /> : null}
+            </div>
           </MessageFooter>
         ) : null}
       </MessageContent>
     </Message>
   )
 }
+
+/**
+ * What can be done to a message, by its id. One set serves every row, so a row whose own props
+ * did not change skips rendering while another answer streams (`MessageRow`).
+ */
+type MessageActions = {
+  /** Resolves false when the edit could not be sent. */
+  edit: (id: string, text: string, references: MessageReference[]) => Promise<boolean>
+  regenerate: (id: string) => void
+  retry: (id: string) => void
+  resume: () => void
+}
+
+/**
+ * One item of the transcript. Its props are the item from the transcript (kept as is while
+ * nothing in it changes, `buildItems`), plain values and the shared actions: while an answer
+ * streams, only that answer renders again. Values that are the same for every row come from the
+ * conversation unchanged (`citations`, `attachments`).
+ */
+const MessageRow = memo(function MessageRow({
+  item,
+  dimmed,
+  programId,
+  scope,
+  attachments,
+  citations,
+  showReasoning,
+  canEdit,
+  replacesLater,
+  latest,
+  active,
+  regenerable,
+  retryable,
+  paused,
+  actions,
+}: {
+  item: ViewItem
+  /** Being compacted. */
+  dimmed: boolean
+  programId: string | undefined
+  scope: AgentScope | null
+  attachments: readonly AgentAttachmentOut[]
+  citations: ReturnType<typeof citationsOf>
+  showReasoning: boolean
+  /** The rest are a user's message's and an answer's own; false for the other kind. */
+  canEdit: boolean
+  replacesLater: boolean
+  latest: boolean
+  active: boolean
+  regenerable: boolean
+  retryable: boolean
+  paused: boolean
+  actions: MessageActions
+}) {
+  return (
+    <MessageScrollerItem
+      messageId={item.id}
+      className={cn('transition-opacity duration-300', dimmed && 'opacity-40')}
+    >
+      {item.kind === 'compacted' ? (
+        <CompactedDivider summary={item.summary} />
+      ) : item.kind === 'user' ? (
+        <UserMessage
+          item={item}
+          programId={programId}
+          scope={scope}
+          attachments={attachments}
+          canEdit={canEdit}
+          replacesLater={replacesLater}
+          onEdit={actions.edit}
+        />
+      ) : (
+        <AssistantMessage
+          item={item}
+          citations={citations}
+          active={active}
+          showReasoning={showReasoning}
+          latest={latest}
+          regenerable={regenerable}
+          retryable={retryable}
+          paused={paused}
+          actions={actions}
+        />
+      )}
+    </MessageScrollerItem>
+  )
+})
 
 /**
  * At the end of an answer that was cut short, so it does not read as complete: stopped by the
@@ -497,6 +614,30 @@ function ScrollToEndOnSend({ sent }: { sent: number }) {
     if (sent > 0) toEnd()
   }, [sent])
   return null
+}
+
+/**
+ * Above the messages while earlier ones are not rendered: coming within a screen of the top
+ * renders the next ones, and the scroller keeps the view where it was as they are added above.
+ * Remounted (`key`) after each, so it looks again whether the top is still near.
+ */
+function EarlierMessages({ onReach }: { onReach: () => void }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const reach = useEffectEvent(onReach)
+  useEffect(() => {
+    const element = ref.current
+    const viewport = element?.parentElement
+    if (!element || !viewport) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) reach()
+      },
+      { root: viewport, rootMargin: '100% 0px 0px 0px' },
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
+  return <div ref={ref} aria-hidden data-earlier-messages="" />
 }
 
 /** The line shown between sending and the first word of the answer. */
@@ -618,6 +759,11 @@ export function Conversation({
     conversationDrafts.created(newKey, id)
     onCreated(id)
   })
+  // Its actions are called by name, not as methods of `chat`, which is new on every render: a
+  // callback that called `chat.send` would be new on every render too, and so would the rows and
+  // the input it is given to (the compiler keeps a callback only while what it uses is the same).
+  const { send, edit, regenerate, retry, resume, decide, ensureSession, stop } = chat
+  const compactTurns = chat.compact
   const draftKey = sessionId ?? newKey
   const [draft] = useState(() => conversationDrafts.get(draftKey))
   const showReasoning = useShowReasoning()
@@ -666,10 +812,18 @@ export function Conversation({
   useEffect(() => {
     if (unseen) markSeen({ path: { id: unseen } })
   }, [unseen, markSeen])
-  const citations = detail ? citationsOf(detail) : new Map()
-  const savedFiles = new Map(
-    (detail?.attachments ?? []).flatMap((a) => (a.file_item_id ? [[a.id, a.file_item_id]] : [])),
+  const citations = detail ? citationsOf(detail) : NO_CITATIONS
+  const attachmentsSent = detail?.attachments ?? NO_ATTACHMENTS
+  // A long conversation opens with its latest items; earlier ones render as the user scrolls up
+  // to them (`EarlierMessages`), so opening it is not one long render of every message. Counted
+  // from the start, so answers added below do not push the first shown ones out.
+  const [earlier, setEarlier] = useState<{ of: string; hidden: number } | null>(null)
+  const loadedId = detail?.session.id ?? null
+  const hidden = Math.min(
+    earlier !== null && earlier.of === loadedId ? earlier.hidden : Number.MAX_SAFE_INTEGER,
+    Math.max(0, items.length - FIRST_SHOWN),
   )
+  if (loadedId !== null && earlier?.of !== loadedId) setEarlier({ of: loadedId, hidden })
   const hasWaiting = (detail?.calls ?? []).some((c) => c.card && c.status === 'pending')
   // Not while cards wait for an answer: they belong to the answer it would replace.
   const regenerateId =
@@ -677,9 +831,26 @@ export function Conversation({
   const paused = detail && !chat.generating ? pausedReason(detail) : null
   const canCompact = detail?.compactable ?? false
 
+  // One set for every message (see `MessageRow`).
+  const actions: MessageActions = {
+    edit: (id, text, references) => {
+      setSent((n) => n + 1)
+      return edit(id, text, references)
+    },
+    regenerate: (id) => void regenerate(id),
+    retry: (id) => {
+      setSent((n) => n + 1)
+      void retry(id, regenerateId === id)
+    },
+    resume: () => {
+      setSent((n) => n + 1)
+      void resume()
+    },
+  }
+
   async function compact(focus: string): Promise<boolean> {
     setSent((n) => n + 1)
-    const result = await chat.compact(focus)
+    const result = await compactTurns(focus)
     if (result === 'skipped') toast(m.assistant_compact_nothing())
     return result !== 'failed'
   }
@@ -688,7 +859,7 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void chat.send({ text: question.text, scope: newScope, temporary, model })
+    void send({ text: question.text, scope: newScope, temporary, model })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
@@ -729,7 +900,7 @@ export function Conversation({
     setAttachments((current) => [...current, ...pending])
     let id: string
     try {
-      id = await chat.ensureSession(newScope, temporary, model)
+      id = await ensureSession(newScope, temporary, model)
     } catch (err) {
       const message = errorMessage(err)
       setAttachments((current) =>
@@ -793,7 +964,7 @@ export function Conversation({
   async function submit(input: ComposerSubmit): Promise<boolean> {
     const ready = attachments.filter((a) => a.id !== null)
     setSent((n) => n + 1)
-    const ok = await chat.send({
+    const ok = await send({
       text: input.text,
       references: input.references,
       attachmentIds: ready.map((a) => a.id as string),
@@ -840,11 +1011,6 @@ export function Conversation({
     lastAssistant.interrupted?.by === 'error' &&
     items.at(-1) === lastAssistant &&
     !chat.generating
-      ? () => {
-          setSent((n) => n + 1)
-          void chat.retry(lastAssistant.id, regenerateId === lastAssistant.id)
-        }
-      : null
   // What Sem waits on takes the input's place until it is answered; a card leaves as soon as it
   // is decided, and comes back if sending the decision fails.
   const waiting = (detail?.calls ?? [])
@@ -898,8 +1064,19 @@ export function Conversation({
         <ScrollToEndOnSend sent={sent} />
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport aria-label={m.assistant_messages_label()}>
+            {hidden > 0 && !chat.loading ? (
+              <EarlierMessages
+                key={hidden}
+                onReach={() =>
+                  loadedId !== null &&
+                  setEarlier({ of: loadedId, hidden: Math.max(0, hidden - FIRST_SHOWN) })
+                }
+              />
+            ) : null}
             <MessageScrollerContent className={cn('gap-6 px-4 py-4', contentClassName)}>
-              {sessionId && temporary && !chat.loading ? (
+              {/* At the top, once the earliest messages are shown: the first element stays a message
+                  while earlier ones are added above it, which keeps the view where it was. */}
+              {sessionId && temporary && !chat.loading && hidden === 0 ? (
                 <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground">
                   <MessageCircleDashed aria-hidden className="size-3.5" />
                   {m.assistant_temporary_chat()} · {m.assistant_temporary_chat_hint()}
@@ -940,73 +1117,29 @@ export function Conversation({
                 // Answers wait for their renderer together (see `Markdown`).
                 <Suspense fallback={<ConversationSkeleton />}>
                   <ChipCourses value={courses}>
-                    {items.flatMap((item) => [
-                      <MessageScrollerItem
+                    {items.slice(hidden).flatMap((item) => [
+                      <MessageRow
                         key={item.id}
-                        messageId={item.id}
-                        className={cn(
-                          'transition-opacity duration-300',
-                          compacted.has(item.id) && 'opacity-40',
-                        )}
-                      >
-                        {item.kind === 'compacted' ? (
-                          <CompactedDivider summary={item.summary} />
-                        ) : item.kind === 'user' ? (
-                          <UserMessage
-                            item={item}
-                            programId={programId}
-                            scope={scope}
-                            savedFiles={savedFiles}
-                            canEdit={!chat.generating && !item.id.startsWith('pending-')}
-                            replacesLater={item !== items.at(-1)}
-                            onEdit={(text, references) => {
-                              setSent((n) => n + 1)
-                              return chat.edit(item.id, text, references)
-                            }}
-                          />
-                        ) : (
-                          <AssistantMessage
-                            item={item}
-                            citations={citations}
-                            active={item === lastAssistant && chat.generating}
-                            showReasoning={showReasoning}
-                            latest={item === lastAssistant}
-                            onRetry={retryLast && item === lastAssistant ? retryLast : null}
-                            footer={
-                              item.answer ||
-                              regenerateId === item.id ||
-                              (paused && item === lastAssistant) ? (
-                                // Kept in the layout while the answer streams, so nothing jumps.
-                                <div
-                                  className={cn(
-                                    'flex gap-0.5',
-                                    item === lastAssistant && chat.generating && 'invisible',
-                                  )}
-                                >
-                                  {item.answer ? <CopyAction text={item.answer} /> : null}
-                                  {regenerateId === item.id &&
-                                  !(retryLast && item === lastAssistant) ? (
-                                    <MessageAction
-                                      label={m.assistant_regenerate()}
-                                      onClick={() => void chat.regenerate(item.id)}
-                                    >
-                                      <RotateCcw />
-                                    </MessageAction>
-                                  ) : null}
-                                  {paused && item === lastAssistant ? (
-                                    <PausedNotice
-                                      onContinue={() => {
-                                        setSent((n) => n + 1)
-                                        void chat.resume()
-                                      }}
-                                    />
-                                  ) : null}
-                                </div>
-                              ) : null
-                            }
-                          />
-                        )}
-                      </MessageScrollerItem>,
+                        item={item}
+                        dimmed={compacted.has(item.id)}
+                        programId={programId}
+                        scope={scope}
+                        attachments={attachmentsSent}
+                        citations={citations}
+                        showReasoning={showReasoning}
+                        canEdit={
+                          item.kind === 'user' &&
+                          !chat.generating &&
+                          !item.id.startsWith('pending-')
+                        }
+                        replacesLater={item.kind === 'user' && item !== items.at(-1)}
+                        latest={item === lastAssistant}
+                        active={item === lastAssistant && chat.generating}
+                        regenerable={regenerateId === item.id}
+                        retryable={retryLast && item === lastAssistant}
+                        paused={paused !== null && item === lastAssistant}
+                        actions={actions}
+                      />,
                       // Below what is being compacted; one flat list keeps the keys on one level.
                       ...(item.id === lastCompacted
                         ? [
@@ -1058,7 +1191,7 @@ export function Conversation({
                 const ids = decisions.map((d) => d.proposalId)
                 setDecided((current) => new Set([...current, ...ids]))
                 setSent((n) => n + 1)
-                void chat.decide(decisions).then((ok) => {
+                void decide(decisions).then((ok) => {
                   if (ok) return
                   setDecided((current) => new Set([...current].filter((id) => !ids.includes(id))))
                 })
@@ -1076,7 +1209,7 @@ export function Conversation({
               onFiles={(files) => void addFiles(files)}
               onRemoveAttachment={removeAttachment}
               onSubmit={submit}
-              onStop={() => void chat.stop()}
+              onStop={() => void stop()}
               model={model}
               onModel={(next) => void changeModel(next)}
               focusInput={focusInput}
@@ -1101,7 +1234,7 @@ export function Conversation({
                 composer.current?.clear()
               }
               setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: newScope, temporary, model })
+              void send({ ...prompt, scope: newScope, temporary, model })
             }}
           />
         ) : !chat.loading && items.length === 0 && scope ? (
@@ -1111,7 +1244,7 @@ export function Conversation({
             disabled={chat.generating || !canSend}
             onPick={(prompt) => {
               setSent((n) => n + 1)
-              void chat.send({ ...prompt, scope: newScope, temporary, model })
+              void send({ ...prompt, scope: newScope, temporary, model })
             }}
           />
         ) : null}

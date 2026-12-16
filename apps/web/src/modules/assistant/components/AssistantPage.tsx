@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { History, MoreHorizontal, SquarePen } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
@@ -9,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePageConversation } from '../page-conversation'
 import { programScope } from '../scope'
-import { sessionQueryOptions } from '../use-chat'
+import { useSessionInfo } from '../session'
 import { Conversation } from './Conversation'
 import { SessionColumn } from './SessionColumn'
 import {
@@ -57,7 +56,7 @@ export function AssistantPage({
 }) {
   const conversation = usePageConversation(sessionId)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const session = useQuery(sessionQueryOptions(sessionId)).data?.session
+  const session = useSessionInfo(sessionId).data
   const editing = useSessionEditing((id) => id === sessionId && onNavigate(null))
   const title = session ? sessionTitle(session) : m.assistant_name()
 

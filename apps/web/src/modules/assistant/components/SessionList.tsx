@@ -53,6 +53,7 @@ import { Item, ItemActions, ItemContent, ItemGroup } from '@/ui/item'
 import { Label } from '@/ui/label'
 import { Skeleton } from '@/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
+import { prepareOnIntent } from '../session'
 import { panel } from '../store'
 
 type Group = { id: string; title: string; items: AgentSessionOut[] }
@@ -346,6 +347,7 @@ export function SessionList({
   onRoutines?: () => void
   className?: string
 }) {
+  const queryClient = useQueryClient()
   const editing = useSessionEditing(onDeleted)
   const { query, setQuery, archived, showArchived, list, groups } = useConversationList()
 
@@ -412,6 +414,7 @@ export function SessionList({
                         type="button"
                         aria-current={session.id === activeId ? 'true' : undefined}
                         className="truncate rounded-lg px-2 py-1.5 text-left text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+                        {...prepareOnIntent(queryClient, session.id)}
                         onClick={() => onSelect(session.id)}
                       >
                         {session.temporary ? <TemporaryMark /> : null}
