@@ -12,7 +12,7 @@ import { SidebarProvider } from '@/ui/sidebar'
 import type { Scope, StatusItem, StatusRank } from '../extensions'
 import { useRealtime } from '../realtime'
 import { ModuleRegistry, useExtensions } from '../registry'
-import { CardGrid } from './CardGrid'
+import { Board } from '../board/Board'
 import { StatusBar } from './StatusBar'
 import { useSeenFailures } from './status-lifecycle'
 import { ScopeNav } from './ScopeNav'
@@ -167,7 +167,7 @@ test('cards render on the grid with their data', async () => {
       }),
     ),
   )
-  withTemplate(<CardGrid scope={scope} />)
+  withTemplate(<Board scope={scope} board="scope" />)
   expect(await screen.findByText('Storage')).toBeInTheDocument()
   expect(await screen.findByTestId('storage-usage')).toHaveTextContent('1 kB of 50 MB used')
 })

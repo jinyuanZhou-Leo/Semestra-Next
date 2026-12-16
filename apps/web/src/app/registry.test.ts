@@ -28,9 +28,9 @@ test('every lazy page (in each of its scopes), card, settings section and calend
     if (card.settings) cardSettings.set(card.id, (await card.settings()).default.component)
   }
   const plain = builtInModules.flatMap((module) => [
-    // A page with a component per scope has one for each of its scopes.
+    // A page with a component per scope has one for each of its scopes; a board page has none.
     ...(module.pages ?? []).flatMap((page) =>
-      page.scopes
+      (page.board ? [] : page.scopes)
         .filter((scope) => !canPreload(pageComponent(page, scope)))
         .map((scope) => `${module.id}:${page.id}:${scope}`),
     ),

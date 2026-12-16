@@ -51,7 +51,7 @@ apps/api/src/semestra/modules/plugins_builtin/<id_with_underscores>/   backend, 
 export default defineModule({
   id: 'hello-note', kind: 'plugin',
   name: m.hello_name, description: m.hello_description, icon: NotebookPen,
-  pages: [{ id, scopes, title, icon, component: preloadable(...), order: 1000 }],
+  pages: [{ id, scopes, title, icon, component: preloadable(...), order: 1000 }],   // a page that is only a card board writes board: 'scope' (or 'today') instead of component
   cards: [{
     id: 'hello.note', scopes: ['program','term','course','today'],
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
@@ -134,9 +134,13 @@ export default defineModule({
     the same size.
   - No status badges; put a "new" button in `headerActions`. The empty state then shows only an
     icon and a title, without a second button.
-- Change settings with `useCardSettings(instanceId, settings, delayMs)`: it applies locally at
-  once, saves after the delay, rolls back on failure and reports a `status`. The counter uses
-  300 ms, the sticky note 800 ms.
+- Change settings with `useCardSettings(instanceId, settings, { delayMs })` from `@/app/board`:
+  `update(patch)` shows the change at once in `value` and saves the whole settings object
+  `delayMs` after the last change (right away without it); a change still waiting is sent when
+  the card unmounts or the page is hidden. A failed save rolls back what it carried and sets
+  `status` to `error`; `hasUnsaved()` says whether changes are not saved yet (the sticky note uses
+  it to hold off a change made elsewhere). The counter uses 300 ms, the sticky note 800 ms. Do not
+  keep your own copy of the settings or queue your own saves: the hook already does both.
 - Do not draw your own card frame or add your own padding; spacing inside the frame is the
   host's.
 - While the card's main data is `undefined`, return `<CardSkeleton />` (`@/app/board`) instead of

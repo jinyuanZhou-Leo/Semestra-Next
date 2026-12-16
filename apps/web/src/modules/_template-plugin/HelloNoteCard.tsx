@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import type { CardProps } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { Textarea } from '@/ui/textarea'
-import { useCardSettings } from '../plugin-kit/useCardSettings'
+import { useCardSettings } from '@/app/board'
 import type { HelloNoteCardSettings } from './schema'
 
 /**
@@ -17,7 +17,7 @@ export default function HelloNoteCard({
   settings,
 }: CardProps<HelloNoteCardSettings>) {
   // `update` changes the text at once and saves it after a short delay.
-  const { value, update } = useCardSettings(instanceId, settings, 800)
+  const { value, update } = useCardSettings(instanceId, settings, { delayMs: 800 })
   // Plugin configuration set on the settings page; courses can override it (see the backend).
   const config = useQuery(settingsValueGetOptions({ path: { namespace: 'plugin.hello-note' } }))
   const showCount = config.data?.values.show_count !== false

@@ -283,6 +283,8 @@ for (const entry of readdirSync(path.join(src, 'modules'), { withFileTypes: true
     viewRoots.push(...manifestImports(file, text, key))
   }
 }
+// The card board, which the host renders for the pages that are one (`PageContribution.board`).
+viewRoots.push(path.join(src, 'app/board/Board.tsx'))
 // The Program's routes other than its layout (the desktop shell) and settings, with what they
 // load on demand (the terms and courses page).
 for (const name of readdirSync(path.join(src, 'routes'))) {

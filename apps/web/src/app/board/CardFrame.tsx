@@ -340,7 +340,7 @@ export function CardDialog({
   onRemove: () => void
   onDraftSettings: (settings: Record<string, unknown>) => void
 }) {
-  const { save } = useCardSettings<Record<string, unknown>>(card.id)
+  const { save } = useCardSettings(card.id, card.settings)
   const title = contribution.title()
 
   const submitSettings = async (value: unknown) => {
