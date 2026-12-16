@@ -26,7 +26,9 @@ Open <http://localhost:8000>. Sign-in codes are in `docker compose logs -f semes
 
 Set `SEMESTRA_PUBLIC_URL=http://<machine-ip>:8000` in `.env`, then `docker compose up -d`.
 
-### On a server with a domain (bundled Caddy, automatic HTTPS)
+### On a server with a domain (bundled Caddy, automatic HTTPS) — recommended
+
+Pages load noticeably faster over HTTPS (HTTP/2) than over plain `http://`, where the browser only sends a few requests at a time.
 
 Point the domain at the server and open ports 80 and 443. In `.env`:
 
@@ -79,7 +81,9 @@ docker compose up -d
 
 在 `.env` 里设置 `SEMESTRA_PUBLIC_URL=http://<机器 IP>:8000`，再运行 `docker compose up -d`。
 
-### 有域名的服务器（内置 Caddy，自动 HTTPS）
+### 有域名的服务器（内置 Caddy，自动 HTTPS）——推荐
+
+用 HTTPS（HTTP/2）页面加载明显比普通 `http://` 快，后者浏览器一次只发出几个请求。
 
 把域名指向服务器，开放 80 和 443 端口。在 `.env` 里：
 

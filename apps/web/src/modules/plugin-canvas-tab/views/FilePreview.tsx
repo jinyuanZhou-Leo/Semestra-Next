@@ -104,11 +104,10 @@ function TextPreview({ fileId }: { fileId: string }) {
 function contentCheckOptions(courseId: string, fileId: string) {
   return {
     queryKey: ['canvas-tab', 'content-check', courseId, fileId],
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    queryFn: async () => {
       await lmsFileContent({
         path: { course_id: courseId, file_id: fileId },
         query: { check: true },
-        signal,
         throwOnError: true,
       })
       return true

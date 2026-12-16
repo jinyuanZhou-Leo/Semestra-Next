@@ -7,11 +7,10 @@ export const CHUNK = 30
 export function chunkOptions(itemId: string, chunk: number) {
   return {
     queryKey: ['files', 'document-text', itemId, chunk],
-    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    queryFn: async () => {
       const { data } = await filesDocumentRead({
         path: { item_id: itemId },
         query: { page_from: chunk * CHUNK + 1, page_to: (chunk + 1) * CHUNK },
-        signal,
         throwOnError: true,
       })
       return data

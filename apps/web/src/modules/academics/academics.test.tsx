@@ -419,6 +419,33 @@ test('Cmd/Ctrl+↓ opens the next course of the term and keeps the page', async 
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/c/c2'))
 })
 
+// Review 2026-12-16 (V1 §6): the course a switch opened started loading only once the arrow was
+// pressed, at least one round trip behind.
+test('holding Cmd/Ctrl preloads the courses next to this one, and each switch the next ones', async () => {
+  const boards: string[] = []
+  server.use(
+    http.get(`${API}/layouts/boards/course/:id`, ({ params }) => {
+      boards.push(String(params.id))
+      return undefined // answered by the handler of every board
+    }),
+  )
+  const { router } = mount('/p/p1/c/c1?fromTerm=t2')
+  await screen.findByRole('link', { name: /MAT188H1/ })
+  await waitFor(() => expect(boards).toEqual(['c1']))
+
+  // The term's order is c1, c2, c3: c1 has only c2 next to it.
+  fireEvent.keyDown(document.body, { key: 'Control', code: 'ControlLeft', ctrlKey: true })
+  await waitFor(() => expect(boards).toEqual(['c1', 'c2']))
+  // A held key repeats its keydown; that preloads nothing more.
+  fireEvent.keyDown(document.body, { key: 'Control', ctrlKey: true, repeat: true })
+
+  // Still held, ↓ opens c2 and preloads c3 for the next ↓.
+  fireEvent.keyDown(document.body, { key: 'ArrowDown', code: 'ArrowDown', ctrlKey: true })
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/c/c2'))
+  await waitFor(() => expect(boards).toContain('c3'))
+  expect(boards.filter((id) => id === 'c2')).toEqual(['c2'])
+})
+
 test('course links in the sidebar keep the open tab unless the preference is off', async () => {
   mount('/p/p1/c/c3/notes?fromTerm=t2')
   // The link names the tab once each course's pages are known, after the link itself shows.

@@ -177,9 +177,11 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // above the budget (356 kB before the vendor groups; 362 kB with passkey sign-in; 364 kB once the
 // status lines loaded on demand; 370 kB as the app grew, until the shared icons of the signed-in
 // pages, about 9 kB, left the sign-in page at 363 kB; 274 kB once the module registry loaded only
-// when signed in). CI's web job builds every PR, so a change that crosses it fails there, not on
-// the release. Raise it on purpose, with the reason in the commit, not to get a build through.
-const LOGIN_BUDGET_KB = 280
+// when signed in; 281 kB with the query defaults' signal that aborts only on removal from the
+// cache, `forQueryFn`, about 0.3 kB on top of 279.9: every query goes through it, the sign-in
+// page's too). CI's web job builds every PR, so a change that crosses it fails there, not on the
+// release. Raise it on purpose, with the reason in the commit, not to get a build through.
+const LOGIN_BUDGET_KB = 281
 
 /** How the entry or the login route imports a module statically, for an error message. */
 function importChain(id: string, info: (id: string) => Rolldown.ModuleInfo | null): string {

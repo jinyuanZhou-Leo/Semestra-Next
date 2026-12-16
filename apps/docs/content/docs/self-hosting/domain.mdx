@@ -3,6 +3,10 @@ title: Server with a domain
 description: A public server with HTTPS from the bundled Caddy. No other web server needed.
 ---
 
+This is the recommended setup for a server: besides encrypting traffic, it makes pages load faster.
+Over plain `http://` the browser opens only a few connections at a time, and one is always busy
+with live updates, so the app's requests wait in line. Over HTTPS (HTTP/2) they all go at once.
+
 Use this when nothing else on the server listens on ports 80 and 443. If it already runs a web
 server, follow [Behind your own reverse proxy](./reverse-proxy.mdx) instead.
 

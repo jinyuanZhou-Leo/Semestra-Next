@@ -3,6 +3,11 @@ title: Behind your own reverse proxy
 description: The server already runs nginx, Caddy or Traefik. Semestra listens on 127.0.0.1:8000 and your proxy handles HTTPS.
 ---
 
+Make sure your proxy serves HTTP/2: without it pages load slower, because the browser sends the
+app's requests a few at a time. Caddy and Traefik do this by default over HTTPS; the nginx example
+below turns it on (nginx needs the `http_v2` module, which the official and distribution packages
+include).
+
 <Steps>
 <Step>
 
@@ -40,6 +45,7 @@ nginx:
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;  # nginx 1.25.1 or newer. On older versions write `listen 443 ssl http2;` instead
     server_name semestra.example.com;
     # ssl_certificate ... as for your other sites
 
