@@ -5,7 +5,16 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import type { ModuleManifest } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
 import { PHONE_QUERY } from '@/app/mobile/phone'
@@ -910,7 +919,31 @@ const labReport = {
   updated_at: '2026-01-01T00:00:00Z',
 }
 
+/**
+ * jsdom lays nothing out, so Embla would see every slide at 0 and never move: each slide of the
+ * strip is given the strip's width, side by side.
+ */
+function layOutCarousel() {
+  const slot = (el: HTMLElement) => el.dataset.slot ?? el.parentElement?.dataset.slot
+  const width = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    return slot(this)?.startsWith('carousel') ? 320 : 0
+  })
+  const left = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    if (this.dataset.slot !== 'carousel-item') return 0
+    return [...this.parentElement!.children].indexOf(this) * 320
+  })
+  onTestFinished(() => {
+    width.mockRestore()
+    left.mockRestore()
+  })
+}
+
 test('on a phone the week strip opens another day, and "Today" comes back', async () => {
+  layOutCarousel()
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: query === PHONE_QUERY,
     media: query,
@@ -966,4 +999,32 @@ test('on a phone the week strip opens another day, and "Today" comes back', asyn
   await userEvent.click(screen.getByRole('button', { name: 'Today' }))
   expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument()
   expect(router.state.location.search).toEqual({})
+  // Only the weeks around the shown one are slides, however far it browses.
+  const slides = () => document.querySelectorAll('[data-slot=carousel-item]').length
+  expect(slides()).toBeLessThanOrEqual(5)
+  const shows = (week: string) =>
+    waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: new RegExp(`${week},`) }).closest('[inert]'),
+      ).toBeNull(),
+    )
+  // Five weeks on goes once round the five slides, past the seam where the last wraps to the
+  // first; one back crosses it the other way.
+  for (const week of ['January 18', 'January 25', 'February 1', 'February 8', 'February 15']) {
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    await shows(week)
+  }
+  await userEvent.click(screen.getByRole('button', { name: 'Previous week' }))
+  await shows('February 8')
+  await userEvent.click(screen.getByRole('button', { name: /February 10/ }))
+  expect(await screen.findByRole('heading', { name: 'February 10' })).toBeInTheDocument()
+  expect(slides()).toBeLessThanOrEqual(5)
+  // A day further away than the slides, from the address, brings its week.
+  await act(() => router.navigate({ href: '/p/p1/today?date=2026-06-02' }))
+  expect(await screen.findByRole('heading', { name: 'June 2' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /June 3/ }).closest('[inert]')).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Today' }))
+  expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: /January 13/ }).closest('[inert]')).toBeNull()
+  expect(slides()).toBeLessThanOrEqual(5)
 })
