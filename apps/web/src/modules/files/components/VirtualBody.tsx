@@ -39,8 +39,14 @@ export function VirtualBody({
       measureElement(element, entry, instance) || ROW_HEIGHT,
     useFlushSync: false,
     getScrollElement: () => {
-      // The nearest scroller above the table's frame (the table's own container only scrolls sideways).
-      if (!scroller.current) scroller.current = scrollParent(scrollerOf.current)
+      // The nearest scroller above the table's frame (the table's own container only scrolls
+      // sideways). On the first commit the frame's ref is not set yet when this body's effects
+      // run (a parent's refs come after its children's effects); the body's own element is, and
+      // its table's container sits in the frame. Without it the rows would only appear once
+      // something else rendered the table again.
+      const frame =
+        scrollerOf.current ?? body.current?.closest('[data-slot=table-container]') ?? null
+      if (!scroller.current) scroller.current = scrollParent(frame)
       return scroller.current
     },
     // A scroller with no height yet (or no layout at all, as in tests) counts as the window's.

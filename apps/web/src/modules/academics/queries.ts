@@ -196,20 +196,22 @@ export function useColumnData(
   columns: readonly CourseColumn[],
   programId: string,
 ): { data: ReadonlyMap<string, unknown>; pending: ReadonlySet<string> } {
-  const results = useQueries({
+  // `combine` runs again only when a result (or the list of columns) changes, so the table that
+  // reads the map gets the same one back while nothing changed.
+  return useQueries({
     queries: columns.map((column) =>
       column.query
         ? column.query(programId)
         : { queryKey: ['academics', 'column-without-data', column.id], enabled: false },
     ),
+    combine: (results) => ({
+      data: new Map(columns.map((column, i) => [column.id, results[i]?.data])),
+      // A column without a query has nothing to wait for (its disabled query stays pending).
+      pending: new Set(
+        columns.filter((column, i) => column.query && results[i]?.isPending).map((c) => c.id),
+      ),
+    }),
   })
-  return {
-    data: new Map(columns.map((column, i) => [column.id, results[i]?.data])),
-    // A column without a query has nothing to wait for (its disabled query stays pending).
-    pending: new Set(
-      columns.filter((column, i) => column.query && results[i]?.isPending).map((c) => c.id),
-    ),
-  }
 }
 
 /**

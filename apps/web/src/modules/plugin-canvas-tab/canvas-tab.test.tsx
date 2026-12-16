@@ -15,6 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 import type { Scope } from '@/app/extensions'
 import { ModuleRegistry, usePageStatuses } from '@/app/registry'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import CanvasCoursePage from './CanvasCoursePage'
 import canvasTab from './manifest'
 import { homeView, navEntries, resolveLocation } from './navigation'
@@ -557,6 +558,21 @@ test('ticked assignments open the import review', async () => {
   expect(openImport).toHaveBeenCalledWith(
     expect.objectContaining({ programId: 'p1', source: 'session', sessionId: 's1' }),
   )
+})
+
+test('ticking an assignment renders its row, not the table', async () => {
+  server.use(...assignmentHandlers(vi.fn()))
+  renderPage('/?tab=assignments')
+  await screen.findByRole('checkbox', { name: 'Select Lab 1' })
+  await whenIdle()
+  const renders = await countRenders(() =>
+    userEvent.click(screen.getByRole('checkbox', { name: 'Select Lab 1' })),
+  )
+  expect(screen.getByText('1 selected')).toBeInTheDocument()
+  expect(renders.get('AssignmentTable')).toBeUndefined()
+  expect(renders.get('AssignmentRow')).toBe(1)
+  // Its own box, its group's and the header's.
+  expect(renders.get('SelectCheckbox')).toBe(3)
 })
 
 test('each assignment shows the state and due state the server gives it', async () => {

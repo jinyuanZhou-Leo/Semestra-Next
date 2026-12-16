@@ -249,7 +249,7 @@ export default function TasksPage({ scope }: PageProps) {
     onStartEdit: startEditing,
     onStopEdit: stopEditing,
     onEdit: editDetails,
-    onDelete: () => deleting.show(task),
+    onDelete: deleting.show,
     actions,
     hideCourse,
   })

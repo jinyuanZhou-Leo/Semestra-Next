@@ -29,6 +29,7 @@ import {
   RowSelectionContext,
   SelectAllCheckbox,
   SelectCheckbox,
+  useRowSelected,
   useRowSelection,
 } from '@/components/row-selection'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -234,17 +235,12 @@ const STICKY_END_CELL =
   'sticky right-0 bg-background shadow-[-1px_0_0_var(--color-border)] [tr:hover:not([data-state=selected])>&]:bg-[color-mix(in_srgb,var(--color-muted)_50%,var(--color-background))] [tr[data-state=selected]>&]:bg-muted'
 
 /**
- * One course's row. Memoized: checking a row renders that row again and the checkboxes (they read
- * `RowSelectionContext`), not every cell of every course, which made checking rows stutter.
+ * One course's row. Memoized, and it reads whether it is checked itself: checking a row renders
+ * that row and its checkbox again (and the header's and the toolbar's count), not the table.
  */
-const CourseRow = memo(function CourseRow({
-  row,
-  selected,
-}: {
-  row: Row<typeof features, Course>
-  selected: boolean
-}) {
+const CourseRow = memo(function CourseRow({ row }: { row: Row<typeof features, Course> }) {
   const { openCourse, columnClass } = useTableState()
+  const selected = useRowSelected(row.id)
   return (
     <TableRow
       data-state={selected ? 'selected' : undefined}
@@ -307,9 +303,17 @@ export function CoursesTable({
   const [search, setSearch] = useState('')
   /** The chosen option of each column's filter dropdown, by column id. */
   const [columnFilters, setColumnFilters] = useState<Readonly<Record<string, string>>>({})
-  const [deleting, setDeleting] = useState(false)
+  // The rows a batch delete was asked for, kept while its dialog fades out.
+  const deleting = useDialogTarget<readonly string[]>()
   const deletingCourse = useDialogTarget<Course>()
   const [busy, setBusy] = useState(false)
+  const update = useMutation({ ...academicsCourseUpdateMutation() })
+  const remove = useMutation({ ...academicsCourseDeleteMutation() })
+
+  // Hooks first, then what is worked out from their values: the React Compiler keeps a value
+  // from one render to the next only when no hook call comes between where it is made and where
+  // a function it is handed to could still change it, and the table needs `visible` and
+  // `columns` to stay the same objects (or every row is built and rendered again).
 
   const inScope = lockTerm ? courses.filter((c) => termId && c.term_ids.includes(termId)) : courses
   const termName = (id: string) => terms.find((t) => t.id === id)?.name ?? ''
@@ -343,8 +347,6 @@ export function CoursesTable({
       return !option || option.test(course, group.data)
     })
   })
-  const selection = useRowSelection(visible.map((c) => c.id))
-  const selectedVisible = selection.ids
   // A column that would be all "—" in this term (GPA before anything is finished) is left out.
   const decidesItsPlace = (ext: CourseColumn) => lockTerm && ext.hasValue !== undefined
   // Until such a column's data is here, whether it shows is unknown: wait rather than add it late.
@@ -449,6 +451,7 @@ export function CoursesTable({
     }),
   ])
 
+  const selection = useRowSelection(visible.map((c) => c.id))
   const table = useTable({
     features,
     columns,
@@ -459,16 +462,15 @@ export function CoursesTable({
       setSorting(typeof updater === 'function' ? updater(sorting) : updater),
   })
 
-  const update = useMutation({ ...academicsCourseUpdateMutation() })
-  const remove = useMutation({ ...academicsCourseDeleteMutation() })
-  const runBatch = async (action: (id: string) => Promise<unknown>) => {
+  // The checked rows are read when an action runs: the table does not render on every check.
+  const runBatch = async (ids: readonly string[], action: (id: string) => Promise<unknown>) => {
     setBusy(true)
-    await runInOrder(selectedVisible, action).catch(toastError)
+    await runInOrder(ids, action).catch(toastError)
     setBusy(false)
     await invalidateAcademics(queryClient)
   }
   const setGpa = (include: boolean) =>
-    runBatch((id) =>
+    runBatch(selection.ids.get(), (id) =>
       update.mutateAsync({ path: { course_id: id }, body: { include_in_gpa: include } }),
     )
 
@@ -493,16 +495,14 @@ export function CoursesTable({
       <RowSelectionContext value={selection}>
         <div className="space-y-3">
           <SelectionToolbar
-            count={selectedVisible.length}
-            countLabel={m.academics_selected_count({ count: selectedVisible.length })}
+            countLabel={(count) => m.academics_selected_count({ count })}
             label={m.academics_batch_actions()}
-            onClear={selection.clear}
             actions={
               <>
                 <CreditsPopover
                   disabled={busy}
                   onApply={(credits) =>
-                    runBatch((id) =>
+                    runBatch(selection.ids.get(), (id) =>
                       update.mutateAsync({ path: { course_id: id }, body: { credits } }),
                     )
                   }
@@ -527,7 +527,7 @@ export function CoursesTable({
                   size="sm"
                   variant="destructive"
                   disabled={busy}
-                  onClick={() => setDeleting(true)}
+                  onClick={() => deleting.show(selection.ids.get())}
                 >
                   {m.academics_batch_delete()}
                 </Button>
@@ -540,25 +540,14 @@ export function CoursesTable({
               value={search}
               onValueChange={setSearch}
             />
-            <div className="flex flex-wrap items-center gap-2">
-              <FilterSelect
-                label={m.academics_filter_subject()}
-                value={subjectFilter}
-                onChange={setSubjectFilter}
-                options={subjects.map((s) => ({ value: s, label: s }))}
-                allLabel={m.academics_filter_all_subjects()}
-              />
-              {filterGroups.map((group) => (
-                <FilterSelect
-                  key={group.id}
-                  label={group.label}
-                  value={columnFilters[group.id] ?? ALL}
-                  onChange={(next) => setColumnFilters({ ...columnFilters, [group.id]: next })}
-                  options={group.options.map((f) => ({ value: f.id, label: f.label(group.data) }))}
-                  allLabel={m.academics_filter_any_column({ column: group.label })}
-                />
-              ))}
-            </div>
+            <Filters
+              subjects={subjects}
+              subject={subjectFilter}
+              onSubjectChange={setSubjectFilter}
+              groups={filterGroups}
+              chosen={columnFilters}
+              onChosenChange={setColumnFilters}
+            />
           </SelectionToolbar>
 
           {/*
@@ -591,7 +580,7 @@ export function CoursesTable({
               </TableHeader>
               <TableBody>
                 {table.getRowModel().rows.map((row) => (
-                  <CourseRow key={row.id} row={row} selected={selection.has(row.original.id)} />
+                  <CourseRow key={row.id} row={row} />
                 ))}
               </TableBody>
             </Table>
@@ -623,15 +612,16 @@ export function CoursesTable({
             <DeleteCourseDialog course={deletingCourse.target} {...deletingCourse.props} />
           ) : null}
           <ConfirmDialog
-            open={deleting}
-            onOpenChange={setDeleting}
-            title={m.academics_batch_delete_title({ count: selectedVisible.length })}
+            {...deleting.props}
+            title={m.academics_batch_delete_title({ count: deleting.target?.length ?? 0 })}
             description={`${m.academics_course_delete_description()} ${m.academics_cannot_undo()}`}
             confirmLabel={m.academics_batch_delete()}
             pending={busy}
             onConfirm={() =>
-              void runBatch((id) => remove.mutateAsync({ path: { course_id: id } })).then(() => {
-                setDeleting(false)
+              void runBatch(deleting.target ?? [], (id) =>
+                remove.mutateAsync({ path: { course_id: id } }),
+              ).then(() => {
+                deleting.close()
                 selection.clear()
               })
             }
@@ -639,6 +629,56 @@ export function CoursesTable({
         </div>
       </RowSelectionContext>
     </TableContext>
+  )
+}
+
+type FilterGroup = {
+  id: string
+  label: string
+  data: unknown
+  options: NonNullable<CourseColumn['filter']>
+}
+
+/**
+ * The toolbar's dropdowns: subject, then one per column that contributes filters. Its own
+ * component so the table's lists are only read here, as props: worked on in the table's body
+ * after its hooks, they would no longer be kept between renders by the React Compiler.
+ */
+function Filters({
+  subjects,
+  subject,
+  onSubjectChange,
+  groups,
+  chosen,
+  onChosenChange,
+}: {
+  subjects: readonly string[]
+  subject: string
+  onSubjectChange: (subject: string) => void
+  groups: readonly FilterGroup[]
+  chosen: Readonly<Record<string, string>>
+  onChosenChange: (chosen: Readonly<Record<string, string>>) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <FilterSelect
+        label={m.academics_filter_subject()}
+        value={subject}
+        onChange={onSubjectChange}
+        options={subjects.map((s) => ({ value: s, label: s }))}
+        allLabel={m.academics_filter_all_subjects()}
+      />
+      {groups.map((group) => (
+        <FilterSelect
+          key={group.id}
+          label={group.label}
+          value={chosen[group.id] ?? ALL}
+          onChange={(next) => onChosenChange({ ...chosen, [group.id]: next })}
+          options={group.options.map((f) => ({ value: f.id, label: f.label(group.data) }))}
+          allLabel={m.academics_filter_any_column({ column: group.label })}
+        />
+      ))}
+    </div>
   )
 }
 

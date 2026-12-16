@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
+import { useSelector } from '@tanstack/react-store'
 import { useHotkey } from '@/app/hotkeys'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Kbd } from '@/ui/kbd'
+import { useSelection } from './row-selection'
 
 /** Layers that take Esc for themselves: dialogs, menus, popovers, list boxes. */
 const POPUP =
@@ -31,29 +33,31 @@ const LAYER =
  * Where the table is narrow either may wrap; the cell is then as tall as the taller one in both
  * states, and the filters stay at its bottom, by the table.
  * Esc clears the selection unless a dialog, menu or popover is open (Esc closes that instead).
+ *
+ * It reads the selection of the list around (`RowSelectionContext`) itself, the count only: the
+ * list does not render again when a row is checked, and the actions read the checked rows when
+ * they run (or subscribe a small component of their own, `useSelectedIds`).
  */
 export function SelectionToolbar({
-  count,
   countLabel,
   label,
-  onClear,
   actions,
   children,
   className,
 }: {
-  /** Checked rows on screen; the actions show while there is one. */
-  count: number
   /** "3 selected", in the table's words ("3 courses"). */
-  countLabel: string
+  countLabel: (count: number) => string
   /** What the actions act on, for screen readers ("Actions on the selected courses"). */
   label: string
-  onClear: () => void
   actions: ReactNode
   /** What the toolbar shows when nothing is checked: filters, search. */
   children: ReactNode
   className?: string
 }) {
+  const selection = useSelection()
+  const count = useSelector(selection.ids, (ids) => ids.length)
   const selecting = count > 0
+  const onClear = selection.clear
   useHotkey('escape', onClear, { enabled: selecting, ignoreEventWhen: escTakenElsewhere })
   return (
     <div className={cn('grid min-w-0', className)}>
@@ -77,7 +81,7 @@ export function SelectionToolbar({
           !selecting && 'pointer-events-none translate-y-1 opacity-0',
         )}
       >
-        <span className="mr-2 font-medium whitespace-nowrap tabular-nums">{countLabel}</span>
+        <span className="mr-2 font-medium whitespace-nowrap tabular-nums">{countLabel(count)}</span>
         {actions}
         <Button variant="secondary" size="sm" aria-keyshortcuts="Escape" onClick={onClear}>
           {m.common_clear_selection()}
