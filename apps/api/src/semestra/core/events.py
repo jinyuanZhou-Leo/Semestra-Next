@@ -144,6 +144,11 @@ class EventBus:
     ) -> None:
         """Queue an event for after commit. `user_id` defaults to the ctx user."""
         self._check(event_type, self._declared)
+        if self.strict and ctx.reading:
+            raise RuntimeError(
+                f"{event_type!r} published while serving a GET: a read must not change anything "
+                "(the browser sends reads without `X-Request-ID`, so its echo would refetch)"
+            )
         target = user_id if user_id is not None else (ctx.user.id if ctx.user else None)
         event = Event(event_type, data, target, ctx.origin_request)
         # One dispatcher per transaction, so its events reach subscribers and SSE in order.
