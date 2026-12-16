@@ -148,12 +148,9 @@ function remember(store: Store, key: string, entry: Entry) {
   keepValue(KEPT, store.kept)
 }
 
-/** `confirmed`: what the server says, after the prefetch's answer (not a kept value). */
-async function load(queryClient: QueryClient, key: string, confirmed = false): Promise<Entry> {
+/** What is known of `key` without asking the server for it; undefined when nothing is. */
+function known(queryClient: QueryClient, key: string, confirmed: boolean): Entry | undefined {
   const store = storeOf(queryClient)
-  await store.prefetch
-  await restore(queryClient)
-  if (confirmed) await store.answer
   if (store.pending.has(key)) return { found: true, value: store.pending.get(key) }
   const cached = queryClient.getQueryData<Entry>(queryKeyFor(key))
   // (A kept value still there after the answer failed is asked for on its own.)
@@ -164,6 +161,17 @@ async function load(queryClient: QueryClient, key: string, confirmed = false): P
     if (store.answered) return { found: false, value: undefined }
     if (!confirmed) return { found: false, value: undefined, kept: true }
   }
+  return undefined
+}
+
+/** `confirmed`: what the server says, after the prefetch's answer (not a kept value). */
+async function load(queryClient: QueryClient, key: string, confirmed = false): Promise<Entry> {
+  const store = storeOf(queryClient)
+  await store.prefetch
+  await restore(queryClient)
+  if (confirmed) await store.answer
+  const entry = known(queryClient, key, confirmed)
+  if (entry) return entry
   return new Promise<Entry>((resolve, reject) => {
     store.waiting.set(key, [...(store.waiting.get(key) ?? []), { resolve, reject }])
     // Everything requested during this tick goes out together.
@@ -356,6 +364,20 @@ export async function readUiPref<T>(
 ): Promise<T | undefined> {
   const entry = await load(queryClient, key, confirmed)
   return entry.found ? (entry.value as T) : undefined
+}
+
+/**
+ * What this browser already has of `key` (the cache, or the copy kept from the last visit), never
+ * waiting for the server: `{ value }`, whose value is undefined when nothing is stored, or
+ * undefined when it has nothing (a first visit). For a route loader (see `localQueryData`).
+ */
+export async function localUiPref<T>(
+  queryClient: QueryClient,
+  key: string,
+): Promise<{ value: T | undefined } | undefined> {
+  await restore(queryClient)
+  const entry = known(queryClient, key, false)
+  return entry && { value: entry.found ? (entry.value as T) : undefined }
 }
 
 /**

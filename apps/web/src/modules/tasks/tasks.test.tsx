@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vi
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
+import { builtInModules } from '@/app/registry'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
@@ -19,6 +20,7 @@ import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
 import { TaskDetail } from './components/TaskDetail'
 import type { TaskActions } from './actions'
+import tasksManifest from './manifest'
 import { prefetchTasksPage } from './queries'
 import { searchTasks } from './search'
 
@@ -225,6 +227,41 @@ test('the entry prefetch starts the remembered list, which the page then reads f
   // The open list of the remembered selection and sort was asked for once, by the prefetch.
   expect(log.queries.filter((q) => q.completed !== 'only' && q.view === 'flagged')).toHaveLength(1)
   expect(log.queries.filter((q) => q.view === 'flagged')[0]).toMatchObject({ sort: 'due' })
+})
+
+test("the entry prefetch asks for what the page's rows show, so nothing in them arrives later", async () => {
+  const asked: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    const url = new URL(request.url)
+    asked.push(`${request.method} ${url.pathname}${url.search}`)
+  }
+  server.events.on('request:start', listen)
+  try {
+    const queryClient = newQueryClient()
+    prefetchTasksPage({ kind: 'program', programId: 'p1' }, queryClient, {
+      preload: false,
+      modules: builtInModules,
+    })
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const prefetched = new Set(asked)
+    renderWithRouter(
+      <SidebarProvider>
+        <TasksPage scope={{ kind: 'program', programId: 'p1' }} />
+      </SidebarProvider>,
+      queryClient,
+    )
+    expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    // The course tags (the Program's courses) and the links to the platform were asked for with
+    // the list; only the finished section, which waits for the settings, comes after.
+    // The course tags (the Program's courses), the links to the platform and the settings were
+    // asked for with the list, not by the rows once they showed.
+    const rowReads = (request: string) => /\/courses\?|\/lms\/|\/me\/settings\/tasks/.test(request)
+    expect([...prefetched].filter(rowReads)).toHaveLength(4)
+    expect(asked.filter((request) => !prefetched.has(request)).filter(rowReads)).toEqual([])
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
 })
 
 test('the page lists the tasks and adds one from the header button with its chips', async () => {
@@ -688,6 +725,30 @@ function fakeClock(now: string) {
     shouldAdvanceTime: true,
   })
 }
+
+test("the Today card's prefetch starts what it first shows, settings included", async () => {
+  const asked: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    const url = new URL(request.url)
+    asked.push(`${request.method} ${url.pathname}${url.search}`)
+  }
+  server.events.on('request:start', listen)
+  try {
+    const queryClient = newQueryClient()
+    const card = tasksManifest.cards?.find((c) => c.id === 'tasks.today')
+    card?.prefetch?.(ONE_CARD.scope, queryClient)
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const prefetched = new Set(asked)
+    renderWithRouter(<TodayCard {...ONE_CARD} />, queryClient)
+    expect(await screen.findByText('Read chapter 3')).toBeTruthy()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    const cardReads = (request: string) => /\/tasks\?|\/me\/settings\/tasks/.test(request)
+    expect([...prefetched].filter(cardReads)).toHaveLength(2)
+    expect(asked.filter((request) => !prefetched.has(request)).filter(cardReads)).toEqual([])
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
+})
 
 test('a page left open past midnight moves to the new day, reads the tasks once and marks the day before overdue', async () => {
   // 23:59:40 on 11 January in the Program's zone (Toronto).

@@ -6,7 +6,7 @@ import {
   tasksListListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery } from '@tanstack/react-query'
-import { useProgram } from '@/modules/academics/queries'
+import { courseListOptions, useProgram } from '@/modules/academics/queries'
 import { useTodayIn } from '@/modules/schedule/time'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
@@ -15,6 +15,8 @@ import {
   type SortKey,
   type Selection,
   TASK_DETAIL_SECTIONS,
+  TASK_LINKS,
+  type TaskLink,
   parseSelection,
   selectionKey,
 } from './types'
@@ -186,6 +188,7 @@ export function courseTasksOptions(programId: string, courseId: string) {
 export function prefetchTodayTasks(scope: Scope, queryClient: QueryClient) {
   const termId = scope.kind === 'term' ? scope.termId : undefined
   void queryClient.prefetchQuery(todayTasksOptions(scope.programId, termId))
+  void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
 }
 
 type KeyHead = { _id?: unknown; query?: Record<string, unknown> } | undefined
@@ -270,9 +273,10 @@ export function useProgramToday(programId: string): string {
 }
 
 /**
- * `PageContribution.prefetch` of the tasks page: what other modules show in a task's details
- * (its sections and the buttons beside its fields), so the details open whole. Not for a
- * hovered link, which may never be followed.
+ * `PageContribution.prefetch` of the tasks page: what its first render reads (the rows, and what
+ * a row shows beside its title: the course tag, the links other modules add), and what other
+ * modules show in a task's details (its sections and the buttons beside its fields), so the
+ * details open whole. Not for a hovered link, which may never be followed.
  */
 export function prefetchTasksPage(
   scope: Scope,
@@ -290,6 +294,9 @@ export function prefetchTasksPage(
   void queryClient.prefetchQuery(taskListsOptions(scope.programId))
   void queryClient.prefetchQuery(taskCountsOptions(taskScope))
   void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
+  void queryClient.prefetchQuery(courseListOptions(scope.programId, taskScope.termId))
+  for (const link of modules.flatMap((m) => (m.extensions?.[TASK_LINKS] ?? []) as TaskLink[]))
+    void queryClient.prefetchQuery(link.query({ programId: scope.programId }))
   void prefetchOpenTasks(queryClient, taskScope)
 }
 

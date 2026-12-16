@@ -7,11 +7,12 @@ import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { Suspense, useEffect } from 'react'
 import { preload, preloadable, preloadableNamed } from '@/app/extensions'
 import { navOptions } from '@/app/host/nav-options'
+import { localQueryData } from '@/app/kept-queries'
 import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
 import { CourseView, ProgramView, TermView } from '@/modules/academics/scope-views'
-import { prefetchViewedTermCourses } from '@/modules/academics/viewing-term'
+import { prefetchSidebarTerm } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 
 // Phones get their own shell and pages (M17), desktops theirs; each loads only on its device.
@@ -21,29 +22,38 @@ const AppShell = preloadableNamed(() => import('@/modules/academics/shell/AppShe
 /** Everything inside a Program: the navigation shell (M02 §5.1), or the phone shell (M17). */
 export const Route = createFileRoute('/_authed/p/$programId')({
   // The shell and every page start from the Program, its terms and its sidebar (the Program
-  // switcher and the current term's courses); fetch them with the page's code instead of after
-  // the first render. Not awaited: the shell shows its own loading state and errors. Only when
-  // not cached: the loader runs on every navigation and hover, and the shell, which stays
-  // mounted, is kept fresh by realtime events.
+  // switcher, and the pages and courses of the term it shows); fetch them with the page's code
+  // instead of after the first render. Only when not cached: the loader runs on every navigation
+  // and hover, and the shell, which stays mounted, is kept fresh by realtime events. The desktop
+  // shell waits for what this browser kept of them from the last visit (IndexedDB, never the
+  // server: a first visit shows the shell's own loading state), so a page opened again shows its
+  // sidebar whole at once instead of in steps.
   loader: async ({ context: { queryClient }, params: { programId }, location }) => {
     const path = { program_id: programId }
-    const ignore = () => undefined
-    queryClient.ensureQueryData(academicsProgramGetOptions({ path })).catch(ignore)
-    queryClient.ensureQueryData(academicsProgramListOptions()).catch(ignore)
-    queryClient.ensureQueryData(academicsTermListOptions({ path })).catch(ignore)
-    queryClient.ensureQueryData(navOptions('program')).catch(ignore)
-    queryClient.ensureQueryData(navOptions('term')).catch(ignore)
     const { fromTerm } = location.search as { fromTerm?: unknown }
-    prefetchViewedTermCourses(
-      queryClient,
-      programId,
-      location.pathname,
-      typeof fromTerm === 'string' ? fromTerm : undefined,
-    ).catch(ignore)
+    const registry = loadRegistry()
+    const shell = Promise.all([
+      localQueryData(queryClient, academicsProgramGetOptions({ path })),
+      localQueryData(queryClient, academicsProgramListOptions()),
+      localQueryData(queryClient, academicsTermListOptions({ path })),
+      localQueryData(queryClient, navOptions('program')),
+      localQueryData(queryClient, navOptions('term')),
+      prefetchSidebarTerm(queryClient, programId, {
+        pathname: location.pathname,
+        fromTerm: typeof fromTerm === 'string' ? fromTerm : undefined,
+        pages: isPhone()
+          ? undefined
+          : async (scope) => {
+              const { availabilityQueries, installedModules } = await registry
+              return availabilityQueries(scope, installedModules(queryClient))
+            },
+      }),
+    ])
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
-    const { installedModules } = await loadRegistry()
-    return Promise.all([
+    const { installedModules } = await registry
+    await Promise.all([
+      shell,
       preload(AppShell),
       // The pages inside it (the child routes render these).
       preload(ProgramView),

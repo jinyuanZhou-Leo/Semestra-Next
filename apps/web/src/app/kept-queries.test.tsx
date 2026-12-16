@@ -1,18 +1,28 @@
 import 'fake-indexeddb/auto'
-import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
+import {
+  academicsCourseGetOptions,
+  academicsCourseListOptions,
+  lmsCourseLinkListOptions,
+} from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
+import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { prefetchSidebarTerm } from '@/modules/academics/viewing-term'
+import { announcementLinksQuery } from '@/modules/lms/announcements'
 import {
   claimKeptQueries,
   forgetKeptQueries,
   installKeptQueries,
   keepQueries,
   loadKeptQueries,
+  localQueryData,
 } from './kept-queries'
+import { HOST_KEPT_QUERIES } from './host/kept'
+import { keptQueries } from './registry'
 import { prefetchUiPrefs, useUiPref } from './ui-pref'
 
 beforeAll(() => server.listen())
@@ -153,6 +163,137 @@ describe('reads kept between visits', () => {
     await visit('u1')
     expect(await screen.findByText('failed')).toBeInTheDocument()
     expect(await stored()).toBe(0)
+  })
+})
+
+describe('what this browser has for a read, without the server (route loaders)', () => {
+  const COURSE_READ = academicsCourseGetOptions({ path: { course_id: COURSE } })
+
+  it('is the kept copy, before the server answers', async () => {
+    serve({ code: 'Algebra' })
+    const first = await visit('u1')
+    await screen.findByText('Algebra')
+    await waitFor(async () => expect(await stored()).toBe(1))
+    first.unmount()
+
+    const { release } = serve('held')
+    const queryClient = newQueryClient()
+    installKeptQueries(queryClient, ['academicsCourseGet'])
+    void loadKeptQueries()
+    void claimKeptQueries('u1', queryClient)
+    expect(await localQueryData(queryClient, COURSE_READ)).toEqual({ code: 'Algebra' })
+    expect(queryClient.getQueryData(COURSE_READ.queryKey)).toEqual({ code: 'Algebra' })
+    release()
+    await waitFor(() =>
+      expect(queryClient.getQueryData(COURSE_READ.queryKey)).toEqual({ code: 'Algebra 2' }),
+    )
+  })
+
+  it('is nothing on a first visit, without waiting for the server', async () => {
+    const { release } = serve('held')
+    const queryClient = newQueryClient()
+    installKeptQueries(queryClient, ['academicsCourseGet'])
+    void loadKeptQueries()
+    void claimKeptQueries('u1', queryClient)
+    expect(await localQueryData(queryClient, COURSE_READ)).toBeUndefined()
+    // The read itself goes on.
+    release()
+    await waitFor(() =>
+      expect(queryClient.getQueryData(COURSE_READ.queryKey)).toEqual({ code: 'Algebra 2' }),
+    )
+  })
+})
+
+describe("the Program's sidebar, opened again", () => {
+  const SIDEBAR_READS = [
+    'academicsProgramGet',
+    'academicsTermList',
+    'academicsCourseList',
+    'lmsCourseLinkList',
+  ]
+  /** What the app keeps: the host's reads and the modules' (`keptQueries`). */
+  const KEPT = [...HOST_KEPT_QUERIES, ...keptQueries().flatMap(({ operations }) => operations)]
+
+  /** One opening of the app, as the signed-in layout starts it, and the Program loader's wait. */
+  function openProgram() {
+    const queryClient = newQueryClient()
+    installKeptQueries(queryClient, KEPT)
+    void loadKeptQueries()
+    void claimKeptQueries('u1', queryClient)
+    void prefetchUiPrefs(queryClient, ['academics.'])
+    const shown = prefetchSidebarTerm(queryClient, 'p1', {
+      pathname: '/p/p1/today',
+      pages: (scope) => Promise.resolve([announcementLinksQuery(scope)!]),
+    })
+    return { queryClient, shown }
+  }
+
+  /** The current term's courses and its links (which decide whether 公告 is listed). */
+  function sidebarData(queryClient: ReturnType<typeof newQueryClient>) {
+    return {
+      courses: queryClient.getQueryData(
+        academicsCourseListOptions({
+          path: { program_id: 'p1' },
+          query: { limit: 500, term_id: 't2' },
+        }).queryKey,
+      ),
+      links: queryClient.getQueryData(
+        lmsCourseLinkListOptions({ path: { program_id: 'p1' }, query: { term_id: 't2' } }).queryKey,
+      ),
+    }
+  }
+
+  function serveProgram() {
+    server.use(
+      ...academicsHandlers(defaultWorld()),
+      http.get(`${API}/programs/:id/lms-links`, () => HttpResponse.json({ items: [] })),
+    )
+  }
+
+  /** Holds every answer until `release`. */
+  function holdServer() {
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.all(`${API}/*`, async () => {
+        await held
+        // Answered by the handlers behind this one.
+        return undefined
+      }),
+    )
+    return { release }
+  }
+
+  it('has what it lists for its term in the cache before the server answers', async () => {
+    serveProgram()
+    const first = openProgram()
+    await first.shown
+    await waitFor(async () => {
+      const all = (await keys(createStore('semestra-kept-queries', 'queries'))).map(String)
+      for (const id of [...SIDEBAR_READS, 'ui-state'])
+        expect(all.some((key) => key.includes(id))).toBe(true)
+    })
+
+    const { release } = holdServer()
+    const again = openProgram()
+    await again.shown
+    const { courses, links } = sidebarData(again.queryClient)
+    expect(courses).toMatchObject({ items: [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] })
+    expect(links).toEqual({ items: [] })
+    release()
+    await waitFor(() => expect(again.queryClient.isFetching()).toBe(0))
+  })
+
+  it('does not wait for the server on a first visit', async () => {
+    serveProgram()
+    const { release } = holdServer()
+    const { queryClient, shown } = openProgram()
+    await shown
+    expect(sidebarData(queryClient)).toEqual({ courses: undefined, links: undefined })
+    release()
+    // The reads go on: the term's courses and links follow.
+    await waitFor(() => expect(sidebarData(queryClient).links).toEqual({ items: [] }))
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
   })
 })
 

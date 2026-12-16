@@ -1,4 +1,4 @@
-import type { Term } from '@semestra/api-client'
+import type { Course, Program, Term } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import {
   academicsCourseGetOptions,
@@ -8,7 +8,9 @@ import {
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { useEffect } from 'react'
-import { readUiPref, useUiPref } from '@/app/ui-pref'
+import type { PageContribution, Scope } from '@/app/extensions'
+import { localQueryData } from '@/app/kept-queries'
+import { localUiPref, readUiPref, useUiPref } from '@/app/ui-pref'
 import { todayIn } from '@/modules/schedule/time'
 import { CURRENT_TERM_KEY, termInEffect, useCurrentTerm } from './current-term'
 import { courseListOptions, courseTermId, useTerms } from './queries'
@@ -116,25 +118,99 @@ export async function viewedTerm(
           .catch(() => undefined)
       : undefined,
   ])
-  const pageTermId =
-    TERM_IN_PATH.exec(pathname)?.[1] ?? (course && courseTermId(course, terms.items, fromTerm))
-  return pickViewedTerm(
-    terms.items,
-    pageTermId ?? viewingId,
-    termInEffect(terms.items, chosenId, todayIn(program.timezone)),
-  )
+  return termOf(terms.items, program, { pathname, fromTerm, viewingId, chosenId, course })
 }
 
 /**
- * Starts the courses of the term the sidebar lists (`viewedTerm`) from the Program's route
- * loader instead of after the shell has rendered.
+ * `viewedTerm` from what this browser already has (the cache, and what it kept from the last
+ * visit), never waiting for the server; undefined when anything it needs is missing.
  */
-export async function prefetchViewedTermCourses(
+async function localViewedTerm(
   queryClient: QueryClient,
   programId: string,
   pathname: string,
-  fromTerm?: string,
-) {
-  const term = await viewedTerm(queryClient, programId, pathname, fromTerm)
-  if (term) await queryClient.ensureQueryData(courseListOptions(programId, term.id))
+  fromTerm: string | undefined,
+): Promise<Term | undefined> {
+  const courseId = COURSE_IN_PATH.exec(pathname)?.[1]
+  const path = { program_id: programId }
+  const [terms, program, viewing, chosen, course] = await Promise.all([
+    localQueryData(queryClient, academicsTermListOptions({ path })),
+    localQueryData(queryClient, academicsProgramGetOptions({ path })),
+    localUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`),
+    localUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
+    courseId
+      ? localQueryData(queryClient, academicsCourseGetOptions({ path: { course_id: courseId } }))
+      : undefined,
+  ])
+  if (!terms || !program || !viewing || !chosen || (courseId && !course)) return undefined
+  return termOf(terms.items, program, {
+    pathname,
+    fromTerm,
+    viewingId: viewing.value,
+    chosenId: chosen.value,
+    course,
+  })
+}
+
+function termOf(
+  terms: readonly Term[],
+  program: Program,
+  {
+    pathname,
+    fromTerm,
+    viewingId,
+    chosenId,
+    course,
+  }: {
+    pathname: string
+    fromTerm: string | undefined
+    viewingId: string | null | undefined
+    chosenId: string | null | undefined
+    course: Course | undefined
+  },
+): Term | undefined {
+  const pageTermId =
+    TERM_IN_PATH.exec(pathname)?.[1] ?? (course && courseTermId(course, terms, fromTerm))
+  return pickViewedTerm(
+    terms,
+    pageTermId ?? viewingId,
+    termInEffect(terms, chosenId, todayIn(program.timezone)),
+  )
+}
+
+/** A read `prefetchSidebarTerm` starts: a course list, or a page's `availabilityQuery`. */
+type Read = NonNullable<ReturnType<NonNullable<PageContribution['availabilityQuery']>>>
+
+/**
+ * Starts what the sidebar lists for the term it shows (`viewedTerm`) from the Program's route
+ * loader, instead of after the shell has rendered: the term's courses, and `pages(scope)`, the
+ * reads that decide which of the term's pages show. Resolves once what this browser kept of it
+ * from the last visit is in the cache, never waiting for the server (`localQueryData`): the loader
+ * waits for that much, so the shell opened again shows its sidebar whole, not in steps.
+ */
+export async function prefetchSidebarTerm(
+  queryClient: QueryClient,
+  programId: string,
+  {
+    pathname,
+    fromTerm,
+    pages = () => Promise.resolve([]),
+  }: {
+    pathname: string
+    fromTerm?: string
+    pages?: (scope: Scope) => Promise<readonly Read[]>
+  },
+): Promise<void> {
+  const reads = async (term: Term): Promise<readonly Read[]> => [
+    courseListOptions(programId, term.id),
+    ...(await pages({ kind: 'term', programId, termId: term.id })),
+  ]
+  void viewedTerm(queryClient, programId, pathname, fromTerm)
+    .then(async (term) => {
+      for (const read of term ? await reads(term) : [])
+        queryClient.ensureQueryData(read).catch(() => undefined)
+    })
+    .catch(() => undefined)
+  const kept = await localViewedTerm(queryClient, programId, pathname, fromTerm)
+  if (kept) await Promise.all((await reads(kept)).map((read) => localQueryData(queryClient, read)))
 }
