@@ -7,7 +7,7 @@ import { CourseView } from '@/modules/academics/scope-views'
 export const Route = createFileRoute('/_authed/p/$programId/c/$courseId/$page')({
   validateSearch: pageSearch,
   loader: async ({ context, params, preload, location }) =>
-    (await loadRegistry(context.queryClient)).preloadPage(
+    (await loadRegistry()).preloadPage(
       { kind: 'course', programId: params.programId, courseId: params.courseId },
       params.page,
       context.queryClient,

@@ -275,7 +275,9 @@ export default function RemindersSection({ scope }: SettingsSectionProps) {
  */
 function usePushQuestion(relevant: boolean) {
   const queryClient = useQueryClient()
-  const [asked, setAsked, loaded] = useUiPref('tasks.reminders-push-asked', false)
+  const [asked, setAsked, loaded] = useUiPref('tasks.reminders-push-asked', false, {
+    confirmed: true,
+  })
   const update = useMutation({
     ...settingsValueUpdateMutation(),
     onSuccess: (result) => {

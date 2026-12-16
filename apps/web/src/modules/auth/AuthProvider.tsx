@@ -1,16 +1,21 @@
-import { accountProfileGetOptions, authLogoutMutation } from '@semestra/api-client/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  accountProfileGetOptions,
+  accountProfileGetQueryKey,
+  authLogoutMutation,
+} from '@semestra/api-client/react-query'
+import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { useEffect, type ReactNode } from 'react'
 import { toApiError } from '@/app/api'
 import { clearCollapsedMirror } from '@/app/boot'
-import { claimKeptQueries, forgetKeptQueries } from '@/app/kept-queries'
+import { forgetKeptQueries, isKeptCopy } from '@/app/kept-queries'
 import { setSignedIn } from '@/app/session-expiry'
 import { flushUiPrefs, resetUiPrefs } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
 import { forgetDevice } from '@/modules/notifications/push'
 import { dropCompletions, flushCompletions } from '@/modules/tasks/completion'
 import { SessionExpiredDialog } from './components/SessionExpiredDialog'
+import { claimAccount } from './sign-in'
 import { AuthContext, type AuthState } from './useAuth'
 
 /** Loads the current user once at startup and hosts the "session expired" dialog. */
@@ -21,14 +26,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { mutateAsync: logOut } = useMutation(authLogoutMutation())
 
   const user = me.data
+
+  // Until the server answers, the account shown may be the one kept from last time (`keptQueries`).
+  // Only a confirmed session can "expire" (the dialog keeps unsaved input). A kept one the server
+  // turns down (signed out elsewhere, revoked) shows nothing more: it is deleted and sign-in opens.
+  // (`dataUpdatedAt` changes when it does, also with the same account.)
+  const { dataUpdatedAt, error } = me
   useEffect(() => {
-    setSignedIn(user !== undefined)
-  }, [user])
+    const kept = dataUpdatedAt > 0 && isKeptCopy(queryClient, accountProfileGetQueryKey())
+    setSignedIn(user !== undefined && !kept)
+    if (kept && error && toApiError(error).status === 401) {
+      const here = window.location.pathname + window.location.search
+      void leave(queryClient, navigate, `/login?redirect=${encodeURIComponent(here)}`)
+    }
+  }, [user, dataUpdatedAt, error, queryClient, navigate])
   // Reads kept in the browser belong to one account: another one signing in here drops them first.
   const userId = user?.id
   useEffect(() => {
-    if (userId) claimKeptQueries(userId)
-  }, [userId])
+    if (userId) void claimAccount(queryClient, userId)
+  }, [userId, queryClient])
 
   // The React Compiler memoizes this; no manual useMemo.
   const value: AuthState = {
@@ -52,13 +68,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return
         }
       }
-      setSignedIn(false)
-      void forgetDevice()
-      void forgetKeptQueries()
-      clearCollapsedMirror()
-      queryClient.clear()
-      resetUiPrefs(queryClient)
-      await navigate({ href: to })
+      await leave(queryClient, navigate, to)
     },
   }
 
@@ -68,4 +78,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       <SessionExpiredDialog />
     </AuthContext.Provider>
   )
+}
+
+/** Leaves the signed-in app: what this browser kept of the account goes, then `to` opens. */
+async function leave(
+  queryClient: QueryClient,
+  navigate: ReturnType<typeof useNavigate>,
+  to: string,
+): Promise<void> {
+  setSignedIn(false)
+  void forgetDevice()
+  await forgetKeptQueries()
+  clearCollapsedMirror()
+  queryClient.clear()
+  resetUiPrefs(queryClient)
+  await navigate({ href: to })
 }

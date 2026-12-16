@@ -3,6 +3,8 @@ import { RouterProvider, createRouter } from '@tanstack/react-router'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './app/api'
+import { HOST_KEPT_QUERIES } from './app/host/kept'
+import { installKeptQueries } from './app/kept-queries'
 import { QUERY_DEFAULTS } from './app/query-client'
 import { RouteError } from './app/host/RouteError'
 import { initSentry } from './app/sentry'
@@ -12,6 +14,8 @@ import { routeTree } from './routeTree.gen'
 void initSentry()
 
 const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS })
+// What was shown last time shows at once when the app is opened again (before any read starts).
+installKeptQueries(queryClient, HOST_KEPT_QUERIES)
 const router = createRouter({
   routeTree,
   context: { queryClient },

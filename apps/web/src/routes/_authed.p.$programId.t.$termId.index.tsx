@@ -5,7 +5,7 @@ import { TermView } from '@/modules/academics/scope-views'
 
 export const Route = createFileRoute('/_authed/p/$programId/t/$termId/')({
   loader: async ({ context, params, preload }) =>
-    (await loadRegistry(context.queryClient)).preloadPage(
+    (await loadRegistry()).preloadPage(
       { kind: 'term', programId: params.programId, termId: params.termId },
       OVERVIEW_PAGE,
       context.queryClient,

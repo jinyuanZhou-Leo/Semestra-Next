@@ -254,6 +254,10 @@ export default defineModule({
     },
   ],
   uiPrefPrefixes: ['files.'],
+  // A course's file list: shown at once when opened again, then read again (`app/kept-queries.ts`).
+  keptQueries: {
+    operations: ['filesItemList'],
+  },
   realtimeInvalidations: INVALIDATIONS,
   realtimeUpdates: { 'files.document.status': putStatus },
 })

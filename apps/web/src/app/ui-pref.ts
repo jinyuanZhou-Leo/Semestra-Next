@@ -1,6 +1,7 @@
 import { type JsonValue, settingsUiStateGetMany, settingsUiStateSet } from '@semestra/api-client'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
+import { keepValue, readKeptValue } from './kept-queries'
 
 /**
  * UI state that survives a reload and follows the user across devices, such as a table's sort
@@ -10,12 +11,24 @@ import { useCallback } from 'react'
  * Reads share the TanStack Query cache (one entry per key). Keys requested in the same tick are
  * fetched in a single request, and the prefixes modules declare (`uiPrefPrefixes`) are
  * prefetched when the signed-in layout loads. Writes update the cache at once and are sent 300 ms after the last change.
+ *
+ * What the prefetch returned is kept in the browser with the kept reads (`kept-queries.ts`), so a
+ * page opened again does not wait for it (which term is viewed decides most of what a page
+ * reads): the kept values show first, and the answer replaces them when it arrives. Kept values
+ * are only for showing: whatever acts once on a value (a dialog shown once, a draft to start
+ * from, a change computed from the current value) waits for the answer (`confirmed`).
  */
 
 const WRITE_DELAY_MS = 300
 const MAX_KEYS_PER_REQUEST = 200
 
-type Entry = { found: boolean; value: unknown }
+/** `kept`: from the browser's copy (`restore`), not yet answered by the server. */
+type Entry = { found: boolean; value: unknown; kept?: true }
+
+/** The prefetch's answer as kept for the next visit: every stored key under `prefixes`. */
+type Kept = { prefixes: readonly string[]; items: Record<string, unknown> }
+
+const KEPT = 'ui-state'
 
 type Waiter = { resolve: (entry: Entry) => void; reject: (error: unknown) => void }
 
@@ -32,6 +45,13 @@ type Store = {
   batchScheduled: boolean
   prefetch: Promise<void> | null
   prefetchedPrefixes: readonly string[]
+  /** The prefetch's answer, settled when it arrived or failed (`answered` says which). */
+  answer: Promise<unknown> | null
+  answered: boolean
+  /** The kept values, once read (`restore`). */
+  restored: Promise<Kept | undefined> | null
+  /** What the next visit will show: the last answer with this tab's changes since. */
+  kept: Kept | null
 }
 
 const stores = new WeakMap<QueryClient, Store>()
@@ -48,8 +68,16 @@ function storeOf(queryClient: QueryClient): Store {
       batchScheduled: false,
       prefetch: null,
       prefetchedPrefixes: [],
+      answer: null,
+      answered: false,
+      restored: null,
+      kept: null,
     }
     stores.set(queryClient, store)
+    // Prefetched or kept entries have no observer until a component reads them; without this
+    // they would be collected after the default 5 minutes and a later read would take them for
+    // unset.
+    queryClient.setQueryDefaults(['ui-pref'], { gcTime: Infinity })
     window.addEventListener('pagehide', () => flushUiPrefs(queryClient))
   }
   return store
@@ -87,15 +115,54 @@ async function sendBatch(queryClient: QueryClient) {
   }
 }
 
-async function load(queryClient: QueryClient, key: string): Promise<Entry> {
+const covers = (prefixes: readonly string[], key: string) =>
+  prefixes.some((prefix) => key.startsWith(prefix))
+
+/**
+ * Puts the kept values into the cache, once per signed-in session; keys the cache already has
+ * (an answer that came first, a change made here) stay. Keys under the kept prefixes that were
+ * not kept count as unset until the answer says otherwise.
+ */
+function restore(queryClient: QueryClient): Promise<Kept | undefined> {
+  const store = storeOf(queryClient)
+  store.restored ??= readKeptValue<Kept>(KEPT).then((kept) => {
+    // Too late: the answer came first.
+    if (!kept || store.answered) return undefined
+    for (const [key, value] of Object.entries(kept.items)) {
+      if (store.pending.has(key) || queryClient.getQueryData(queryKeyFor(key))) continue
+      queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value, kept: true })
+    }
+    if (store.prefetchedPrefixes.length === 0) store.prefetchedPrefixes = kept.prefixes
+    return kept
+  })
+  return store.restored
+}
+
+/** Records a value for the next visit, when it is under the kept prefixes. */
+function remember(store: Store, key: string, entry: Entry) {
+  if (!store.kept || !covers(store.kept.prefixes, key)) return
+  const items = { ...store.kept.items }
+  if (entry.found) items[key] = entry.value
+  else delete items[key]
+  store.kept = { prefixes: store.kept.prefixes, items }
+  keepValue(KEPT, store.kept)
+}
+
+/** `confirmed`: what the server says, after the prefetch's answer (not a kept value). */
+async function load(queryClient: QueryClient, key: string, confirmed = false): Promise<Entry> {
   const store = storeOf(queryClient)
   await store.prefetch
+  await restore(queryClient)
+  if (confirmed) await store.answer
   if (store.pending.has(key)) return { found: true, value: store.pending.get(key) }
   const cached = queryClient.getQueryData<Entry>(queryKeyFor(key))
-  if (cached) return cached
+  // (A kept value still there after the answer failed is asked for on its own.)
+  if (cached && !(confirmed && cached.kept)) return cached
   // The prefetch listed every stored key under its prefixes: a key it did not return is unset.
-  if (store.prefetchedPrefixes.some((prefix) => key.startsWith(prefix))) {
-    return { found: false, value: undefined }
+  // Before its answer the kept copy says so.
+  if (covers(store.prefetchedPrefixes, key)) {
+    if (store.answered) return { found: false, value: undefined }
+    if (!confirmed) return { found: false, value: undefined, kept: true }
   }
   return new Promise<Entry>((resolve, reject) => {
     store.waiting.set(key, [...(store.waiting.get(key) ?? []), { resolve, reject }])
@@ -117,27 +184,49 @@ export function prefetchUiPrefs(
 ): Promise<void> {
   const store = storeOf(queryClient)
   if (store.prefetch) return store.prefetch
-  // Prefetched entries have no observer until a component reads them; without this they would
-  // be collected after the default 5 minutes and a later read would take them for unset.
-  queryClient.setQueryDefaults(['ui-pref'], { gcTime: Infinity })
   const writes = new Map(store.writes)
-  let prefetch: Promise<void> | null = null
-  prefetch = (async () => {
-    try {
-      const { data } = await settingsUiStateGetMany({
-        body: { prefixes: [...prefixes] },
-        throwOnError: true,
-      })
-      for (const [key, value] of Object.entries(data.items)) {
-        // A change made here while the request was out is newer than the answer.
-        if (store.pending.has(key) || store.writes.get(key) !== writes.get(key)) continue
-        queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value })
+  const answer = settingsUiStateGetMany({
+    body: { prefixes: [...prefixes] },
+    throwOnError: true,
+  }).then(({ data }) => {
+    // A change made here while the request was out is newer than the answer.
+    const changed = (key: string) =>
+      store.pending.has(key) || store.writes.get(key) !== writes.get(key)
+    for (const [key, value] of Object.entries(data.items)) {
+      if (!changed(key)) queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value })
+    }
+    // Kept values the server no longer has (cleared on another device) go too.
+    for (const [queryKey, entry] of queryClient.getQueriesData<Entry>({ queryKey: ['ui-pref'] })) {
+      const key = queryKey[1] as string
+      if (
+        (entry?.found || entry?.kept) &&
+        covers(prefixes, key) &&
+        !(key in data.items) &&
+        !changed(key)
+      ) {
+        queryClient.setQueryData<Entry>(queryKeyFor(key), { found: false, value: undefined })
       }
-      store.prefetchedPrefixes = prefixes
-    } catch {
+    }
+    store.prefetchedPrefixes = prefixes
+    store.answered = true
+    store.kept = { prefixes, items: { ...data.items, ...Object.fromEntries(store.pending) } }
+    keepValue(KEPT, store.kept)
+  })
+  let prefetch: Promise<void> | null = null
+  store.answer = answer.catch(() => undefined)
+  const settled = answer.then(
+    () => true,
+    () => {
       // Individual reads will try again, and so does the next navigation.
       if (store.prefetch === prefetch) store.prefetch = null
-    }
+      return false
+    },
+  )
+  prefetch = (async () => {
+    const kept = await restore(queryClient)
+    // Kept values for the same prefixes stand in until the answer comes.
+    if (kept && prefixes.every((prefix) => kept.prefixes.includes(prefix))) return
+    await settled
   })()
   store.prefetch = prefetch
   return prefetch
@@ -151,6 +240,10 @@ export function resetUiPrefs(queryClient: QueryClient) {
   const store = storeOf(queryClient)
   store.prefetch = null
   store.prefetchedPrefixes = []
+  store.answer = null
+  store.answered = false
+  store.restored = null
+  store.kept = null
   store.writes.clear()
   // Normally empty (sign-out flushes first); not after deleting the account, which does not.
   for (const timer of store.timers.values()) clearTimeout(timer)
@@ -212,10 +305,9 @@ export async function refreshUiPrefs(
       // been saved since.
       if (store.pending.has(key) || (store.writes.get(key) ?? 0) !== before.get(key)) continue
       const found = key in data.items
-      queryClient.setQueryData<Entry>(queryKeyFor(key), {
-        found,
-        value: found ? data.items[key] : undefined,
-      })
+      const entry = { found, value: found ? data.items[key] : undefined }
+      queryClient.setQueryData<Entry>(queryKeyFor(key), entry)
+      remember(store, key, entry)
     }
   } catch {
     // The cached value stays; the next focus tries again.
@@ -227,6 +319,7 @@ function write(queryClient: QueryClient, key: string, value: unknown) {
   store.pending.set(key, value)
   store.writes.set(key, (store.writes.get(key) ?? 0) + 1)
   queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value })
+  remember(store, key, { found: true, value })
   clearTimeout(store.timers.get(key))
   store.timers.set(
     key,
@@ -244,7 +337,7 @@ export async function updateUiPref<T>(
   change: (current: T | undefined) => T | undefined,
 ): Promise<void> {
   try {
-    const entry = await load(queryClient, key)
+    const entry = await load(queryClient, key, true)
     const next = change(entry.found ? (entry.value as T) : undefined)
     if (next !== undefined) write(queryClient, key, next)
   } catch {
@@ -252,9 +345,16 @@ export async function updateUiPref<T>(
   }
 }
 
-/** The stored value of `key`, or undefined when nothing is stored (it waits for the load). */
-export async function readUiPref<T>(queryClient: QueryClient, key: string): Promise<T | undefined> {
-  const entry = await load(queryClient, key)
+/**
+ * The stored value of `key`, or undefined when nothing is stored (it waits for the load). It may
+ * be the kept one (see above); `confirmed` waits for the server's.
+ */
+export async function readUiPref<T>(
+  queryClient: QueryClient,
+  key: string,
+  { confirmed = false }: { confirmed?: boolean } = {},
+): Promise<T | undefined> {
+  const entry = await load(queryClient, key, confirmed)
   return entry.found ? (entry.value as T) : undefined
 }
 
@@ -263,12 +363,13 @@ export async function readUiPref<T>(queryClient: QueryClient, key: string): Prom
  * plus `.<scopeId>` for per-scope state (pass `scope` to append it). The default is used while
  * loading and when nothing has been saved; the third item says whether the stored value has
  * been read (or failed to load, which keeps the default), for queries whose key depends on it
- * (so they do not run once with the default).
+ * (so they do not run once with the default). The value may be the kept one at first (see above);
+ * with `confirmed` the third item waits for the server's, for what acts once on the value.
  */
 export function useUiPref<T>(
   key: string,
   defaultValue: T,
-  options: { scope?: string } = {},
+  options: { scope?: string; confirmed?: boolean } = {},
 ): [T, (value: T) => void, boolean] {
   const queryClient = useQueryClient()
   const fullKey = options.scope ? `${key}.${options.scope}` : key
@@ -280,5 +381,6 @@ export function useUiPref<T>(
     retry: false,
   })
   const set = useCallback((value: T) => write(queryClient, fullKey, value), [queryClient, fullKey])
-  return [data?.found ? (data.value as T) : defaultValue, set, !isPending]
+  const loaded = !isPending && !(options.confirmed && data?.kept)
+  return [data?.found ? (data.value as T) : defaultValue, set, loaded]
 }

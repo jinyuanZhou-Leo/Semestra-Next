@@ -678,6 +678,11 @@ export type KeptQueries = {
   /** Generated operation ids; every component reading one of them shares the kept copy. */
   operations: readonly string[]
   /**
+   * Of `operations`, those whose answer depends on today's date (today's classes, a term's
+   * current week, tasks due today): a copy read on an earlier day is not shown.
+   */
+  sameDay?: readonly string[]
+  /**
    * SSE event type → the kept reads that stopped describing the same thing (a course linked to
    * another one on its platform). They are deleted, in the browser and in memory, instead of
    * being shown once more; data that only changed needs no entry, it is refetched as usual.

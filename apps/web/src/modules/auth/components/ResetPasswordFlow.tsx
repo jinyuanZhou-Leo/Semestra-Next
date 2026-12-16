@@ -1,6 +1,5 @@
 import type { UserOut } from '@semestra/api-client'
 import {
-  accountProfileGetQueryKey,
   authEmailStartMutation,
   authPasswordResetMutation,
   authPasswordResetVerifyMutation,
@@ -16,6 +15,7 @@ import { Field, FieldDescription, FieldError, FieldLabel, FieldSet } from '@/ui/
 import { Input } from '@/ui/input'
 import { CodeStep } from './CodeStep'
 import { EmailField } from './EmailField'
+import { signedIn } from '../sign-in'
 import { weakPasswordError } from './weak-password'
 
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -89,9 +89,9 @@ export function ResetPasswordFlow({ initialEmail = '', onSignedIn }: Props) {
       { body: { reset_token: step.token, new_password: newPassword } },
       {
         onSuccess: (data) => {
-          if (!data.user) return
-          queryClient.setQueryData(accountProfileGetQueryKey(), data.user)
-          onSignedIn(data.user)
+          const user = data.user
+          if (!user) return
+          void signedIn(queryClient, user).then(() => onSignedIn(user))
         },
         // The verified code ran out (or was replaced): start over from the email step.
         onError: (err) => {

@@ -2,7 +2,13 @@ import { lazy } from 'react'
 import { expect, test, vi } from 'vitest'
 import { layoutsBoardGetOptions, pluginsCatalogListOptions } from '@semestra/api-client/react-query'
 import { QueryClient } from '@tanstack/react-query'
-import { builtInModules, installedModules, preloadPage, preloadProgramRoute } from './registry'
+import {
+  CARDS_WAIT_MS,
+  builtInModules,
+  installedModules,
+  preloadPage,
+  preloadProgramRoute,
+} from './registry'
 import { PHONE_QUERY } from './mobile/phone'
 import { preloadable } from './extensions'
 import type { ModuleManifest } from './extensions'
@@ -77,12 +83,8 @@ test('preloadPage loads the code of the page with that id in that scope only', (
   expect(other).not.toHaveBeenCalled()
 })
 
-test("preloadPage starts the cards on the page's saved board but waits only for the page", async () => {
-  const pending = () => new Promise<never>(() => {})
-  const shown = vi.fn<() => Promise<never>>(pending)
-  const notShown = vi.fn<() => Promise<never>>(pending)
-  const away = vi.fn<() => Promise<never>>(pending)
-  const modules = [
+function boardPage(cards: Record<'shown' | 'notShown' | 'away', () => Promise<never>>) {
+  return [
     {
       id: 'demo',
       kind: 'core',
@@ -98,23 +100,77 @@ test("preloadPage starts the cards on the page's saved board but waits only for 
         },
       ],
       cards: [
-        { id: 'term-card', scopes: ['term'], component: preloadable(shown) },
-        { id: 'other-term-card', scopes: ['term'], component: preloadable(notShown) },
-        { id: 'today-card', scopes: ['today'], component: preloadable(away) },
+        { id: 'term-card', scopes: ['term'], component: preloadable(cards.shown) },
+        { id: 'other-term-card', scopes: ['term'], component: preloadable(cards.notShown) },
+        { id: 'today-card', scopes: ['today'], component: preloadable(cards.away) },
       ],
     },
   ] as unknown as ModuleManifest[]
-  const queryClient = new QueryClient()
-  queryClient.setQueryData(
-    layoutsBoardGetOptions({ path: { scope_type: 'term', scope_id: 't1' } }).queryKey,
-    { cards: [{ card_id: 'term-card' }, { card_id: 'today-card' }] } as never,
-  )
+}
 
-  // Resolves although the term card never finishes loading.
-  await preloadPage(TERM, 'overview', queryClient, { modules })
+const TERM_BOARD = layoutsBoardGetOptions({ path: { scope_type: 'term', scope_id: 't1' } }).queryKey
+
+test('preloadPage waits for the code of the cards on a board it already knows', async () => {
+  const pending = () => new Promise<never>(() => {})
+  let loaded = () => {}
+  const shown = vi.fn<() => Promise<never>>(
+    () =>
+      new Promise<never>((resolve) => (loaded = () => resolve({ default: () => null } as never))),
+  )
+  const notShown = vi.fn<() => Promise<never>>(pending)
+  const away = vi.fn<() => Promise<never>>(pending)
+  const queryClient = new QueryClient()
+  // Kept from the last visit, or cached.
+  queryClient.setQueryData(TERM_BOARD, {
+    cards: [{ card_id: 'term-card' }, { card_id: 'today-card' }],
+  } as never)
+
+  let done = false
+  const page = preloadPage(TERM, 'overview', queryClient, {
+    modules: boardPage({ shown, notShown, away }),
+  }).then(() => (done = true))
   await vi.waitFor(() => expect(shown).toHaveBeenCalledTimes(1))
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  expect(done).toBe(false)
+  loaded()
+  await page
   expect(notShown).not.toHaveBeenCalled()
   expect(away).not.toHaveBeenCalled()
+})
+
+test('preloadPage waits for the cards of a known board for CARDS_WAIT_MS at most', async () => {
+  vi.useFakeTimers()
+  try {
+    const pending = () => new Promise<never>(() => {})
+    const shown = vi.fn<() => Promise<never>>(pending)
+    const queryClient = new QueryClient()
+    queryClient.setQueryData(TERM_BOARD, { cards: [{ card_id: 'term-card' }] } as never)
+
+    let done = false
+    void preloadPage(TERM, 'overview', queryClient, {
+      modules: boardPage({ shown, notShown: pending, away: pending }),
+    }).then(() => (done = true))
+    await vi.advanceTimersByTimeAsync(CARDS_WAIT_MS - 1)
+    expect(shown).toHaveBeenCalledTimes(1)
+    expect(done).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(done).toBe(true)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+test('preloadPage does not wait for a board whose layout is still loading', async () => {
+  const pending = () => new Promise<never>(() => {})
+  const shown = vi.fn<() => Promise<never>>(pending)
+  const queryClient = new QueryClient()
+  void queryClient.prefetchQuery({ queryKey: TERM_BOARD, queryFn: pending })
+
+  // Resolves with the page's code, although the layout never arrives.
+  await preloadPage(TERM, 'overview', queryClient, {
+    modules: boardPage({ shown, notShown: pending, away: pending }),
+  })
+  expect(shown).not.toHaveBeenCalled()
 })
 
 test("preloadPage starts the page's data with its code", () => {

@@ -219,6 +219,11 @@ export default defineModule({
     },
   ],
   uiPrefPrefixes: ['calendar.'],
+  // The today page and the weeks of the calendar: shown at once when opened again, then read again (`app/kept-queries.ts`).
+  keptQueries: {
+    operations: ['calendarTodayGet', 'calendarOccurrenceList', 'scheduleEventTypeList'],
+    sameDay: ['calendarTodayGet'],
+  },
   realtimeInvalidations: Object.fromEntries([
     ['calendar.changed', CALENDAR_QUERIES],
     ...SCHEDULE_EVENTS.map((event) => [event, SCHEDULE_QUERIES]),

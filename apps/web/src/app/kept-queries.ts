@@ -1,103 +1,136 @@
-import {
-  type AsyncStorage,
-  type PersistedQuery,
-  experimental_createQueryPersister,
-} from '@tanstack/query-persist-client-core'
-import type { QueryClient } from '@tanstack/react-query'
-import { type UseStore, clear, createStore, del, entries, get, set } from 'idb-keyval'
+import type {
+  Query,
+  QueryClient,
+  QueryFunction,
+  QueryFunctionContext,
+  QueryKey,
+} from '@tanstack/react-query'
 import type { KeptQueryMatch } from './extensions'
+import type { KeepOptions } from './kept-store'
 
 /**
  * Reads kept in the browser between visits. A module names them in its manifest (`keptQueries`):
  * a view opened again shows what it showed last time at once and fetches the current state behind
- * it. They are declared as query defaults, so every component reading the same data (pages,
- * cards, pickers) shares the kept copy. Kept reads belong to one account, and are dropped when
- * what they describe is replaced by something else (`dropKeptQueries`).
+ * it. Every query looks for its kept copy through the same default `persister`, so every component
+ * reading the same data (pages, cards, pickers) shares it. Kept reads belong to one account, are
+ * shown before the server confirms who is signed in, and are dropped when what they describe is
+ * replaced by something else (`dropKeptQueries`). Reads that depend on today's date are kept only
+ * for the day they were read (`KeptQueries.sameDay`).
+ *
+ * The store itself (`kept-store.ts`: the persister and IndexedDB) loads with the signed-in layout
+ * (`loadKeptQueries`), so the sign-in page does not download it; until then queries read as usual.
  */
 
-/** How long a read is kept after it was last fetched. */
-const MAX_AGE = 14 * 24 * 60 * 60 * 1000
-/** The account the kept reads belong to; persisted queries are stored under `kept-<hash>`. */
-const OWNER = 'owner'
+type Store = typeof import('./kept-store')
 
-// Opened on first use: importing this must not touch IndexedDB.
-let db: UseStore | null = null
-function store(): UseStore {
-  db ??= createStore('semestra-kept-queries', 'queries')
-  return db
-}
+let client: QueryClient | null = null
+let store: Store | null = null
+let loading: Promise<Store | null> | null = null
+/** Named before the store loaded (`keepQueries`). */
+const named: [readonly string[], KeepOptions][] = []
 
-// Settles once the signed-in account owns the store; until then nothing is read or written.
-let owned: Promise<boolean> | null = null
-async function ready(): Promise<UseStore | null> {
-  return (await owned) ? store() : null
-}
+/**
+ * Requests sent while the store was loading whose query then showed a kept copy: the read again
+ * that follows the copy takes this answer instead of sending another request.
+ */
+const early = new WeakMap<Query, Promise<unknown>>()
 
-/** IndexedDB holds the query as it is (structured clone), so there is nothing to serialize. */
-const storage: AsyncStorage<PersistedQuery> = {
-  getItem: async (key) => {
-    const s = await ready()
-    return s ? get(key, s) : undefined
-  },
-  setItem: async (key, value) => {
-    const s = await ready()
-    if (s) await set(key, value, s)
-  },
-  removeItem: async (key) => {
-    const s = await ready()
-    if (s) await del(key, s)
-  },
-  entries: async () => {
-    const s = await ready()
-    return s ? entries<string, PersistedQuery>(s) : []
-  },
-}
-
-const persister = experimental_createQueryPersister<PersistedQuery>({
-  storage: typeof indexedDB === 'undefined' ? null : storage,
-  maxAge: MAX_AGE,
-  // A release may change a read's shape: what an older version kept is dropped, not shown.
-  buster: SEMESTRA_VERSION,
-  prefix: 'kept',
-  serialize: (query) => ({
-    ...query,
-    // Only the data and when it was read: a failed refetch is not worth keeping.
-    state: { ...query.state, error: null, fetchFailureReason: null, fetchMeta: null },
-  }),
-  deserialize: (query) => query,
-})
-
-/** Keeps the reads of these operations (generated operation ids), once at startup. */
-export function keepQueries(queryClient: QueryClient, operations: readonly string[]): void {
-  for (const id of operations) {
-    queryClient.setQueryDefaults([{ _id: id }], { persister: persister.persisterFn })
+/**
+ * Every query's `persister`: the store's once it is loaded, a plain read before it starts loading.
+ * A read while it loads does not wait for it to go out (a first visit has nothing kept): the
+ * request starts at once, and the store decides whether a kept copy shows meanwhile.
+ */
+function keptQueryFn<T>(
+  queryFn: QueryFunction<T>,
+  context: QueryFunctionContext,
+  query: Query,
+): Promise<T> {
+  const sent = early.get(query) as Promise<T> | undefined
+  if (sent && store) {
+    early.delete(query)
+    return store.keptQueryFn(() => sent, context, query)
   }
+  if (store) return store.keptQueryFn(queryFn, context, query)
+  if (!loading) return Promise.resolve(queryFn(context))
+  const answer = Promise.resolve(queryFn(context))
+  answer.catch(() => undefined) // handled by whoever takes it
+  return loading.then((loaded) => {
+    if (!loaded) return answer
+    let taken = false
+    const take: QueryFunction<T> = () => {
+      taken = true
+      return answer
+    }
+    return loaded.keptQueryFn(take, context, query).then((data) => {
+      if (!taken) early.set(query, answer)
+      return data
+    })
+  })
+}
+
+/** Called at startup, before any query runs, with the host's own kept reads. */
+export function installKeptQueries(queryClient: QueryClient, operations: readonly string[]): void {
+  client = queryClient
+  const defaults = queryClient.getDefaultOptions()
+  queryClient.setDefaultOptions({
+    ...defaults,
+    queries: { ...defaults.queries, persister: keptQueryFn },
+  })
+  if (store) store.watchKeptQueries(queryClient)
+  keepQueries(operations)
 }
 
 /**
- * Called once the signed-in account is known: reads kept for another account are deleted
- * before anything is restored, and expired ones are dropped.
+ * Loads the store, once; called first thing by the signed-in layout (`/_authed`), before its
+ * reads start. Resolves to null when it cannot load (reads then go to the server as usual).
  */
-export function claimKeptQueries(userId: string): void {
-  if (typeof indexedDB === 'undefined') return
-  // Where the 2.0 betas kept LMS reads: nothing clears it any more, so it goes now.
-  indexedDB.deleteDatabase('semestra-lms')
-  owned = (async () => {
-    const s = store()
-    if ((await get<string>(OWNER, s)) !== userId) {
-      await clear(s)
-      await set(OWNER, userId, s)
-    }
-    return true
-  })().catch(() => false) // private windows may refuse IndexedDB: nothing is kept then
-  void persister.persisterGc().catch(() => undefined)
+export function loadKeptQueries(): Promise<Store | null> {
+  loading ??= import('./kept-store').then(
+    (loaded) => {
+      for (const [operations, options] of named.splice(0)) loaded.keepQueries(operations, options)
+      if (client) loaded.watchKeptQueries(client)
+      store = loaded
+      return loaded
+    },
+    () => {
+      loading = null
+      return null
+    },
+  )
+  return loading
 }
 
-/** Deletes every kept read (on sign-out). */
+/**
+ * Keeps the reads of these operations (generated operation ids), at startup. `sameDay` names the
+ * ones whose answer depends on today's date. `complete` once every module has named its reads:
+ * other reads stop looking for kept copies then.
+ */
+export function keepQueries(operations: readonly string[], options: KeepOptions = {}): void {
+  if (store) store.keepQueries(operations, options)
+  else named.push([operations, options])
+}
+
+/** Whether the query shows a kept copy the server has not answered for yet. */
+export function isKeptCopy(queryClient: QueryClient, queryKey: QueryKey): boolean {
+  return store?.isKeptCopy(queryClient, queryKey) ?? false
+}
+
+/**
+ * Called once the server has said who is signed in. The store becomes theirs: what another
+ * account kept is deleted, and what this page showed of it starts over (the account itself
+ * excepted, which the caller just read). Reads that arrived before the store was theirs (the
+ * first visit after signing in) are kept now. Expired reads are dropped. Resolves to whether
+ * another account's reads were replaced.
+ */
+export async function claimKeptQueries(userId: string, queryClient: QueryClient): Promise<boolean> {
+  const loaded = await loadKeptQueries()
+  return loaded ? loaded.claimKeptQueries(userId, queryClient) : false
+}
+
+/** Deletes every kept read (on sign-out, or a session found gone). */
 export async function forgetKeptQueries(): Promise<void> {
-  owned = null
-  if (typeof indexedDB === 'undefined') return
-  await clear(store()).catch(() => undefined)
+  const loaded = await loadKeptQueries()
+  await loaded?.forgetKeptQueries()
 }
 
 /**
@@ -111,10 +144,25 @@ export async function dropKeptQueries(
   operations: readonly string[],
   matches: readonly KeptQueryMatch[],
 ): Promise<void> {
-  const keys = operations.flatMap((id) => matches.map((match) => [{ ...match, _id: id }]))
-  // The kept copies go first: a query that starts over before that is restored from its copy.
-  await Promise.all(
-    keys.map((queryKey) => persister.removeQueries({ queryKey }).catch(() => undefined)),
-  )
-  await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })))
+  const loaded = await loadKeptQueries()
+  if (loaded) await loaded.dropKeptQueries(queryClient, operations, matches)
+  else
+    await Promise.all(operations.map((id) => queryClient.resetQueries({ queryKey: [{ _id: id }] })))
+}
+
+/**
+ * What `keepValue` stored under `name`, for state that is not one query (the UI state, read in
+ * batches). Undefined when nothing is kept, it is too old, or an older version wrote it, and
+ * outside the signed-in layout (the store not loading).
+ */
+export async function readKeptValue<T>(name: string): Promise<T | undefined> {
+  if (!loading) return undefined
+  const loaded = await loading
+  return loaded?.readKeptValue<T>(name)
+}
+
+/** Keeps `value` under `name` for the next visit (`readKeptValue`), in the signed-in layout. */
+export function keepValue(name: string, value: unknown): void {
+  if (store) store.keepValue(name, value)
+  else void loading?.then((loaded) => loaded?.keepValue(name, value))
 }

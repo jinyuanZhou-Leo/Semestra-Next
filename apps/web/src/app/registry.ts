@@ -76,12 +76,21 @@ export const builtInModules: readonly ModuleManifest[] = [
 ]
 
 /**
+ * Longest a page switch waits for its cards' code, as the settings dialog does for a group
+ * (`READY_TIMEOUT_MS`): one slow card then shows its skeleton rather than holding up the page.
+ */
+export const CARDS_WAIT_MS = 1000
+
+/**
  * Loads a page's code and its sidebar navigation before it renders, from a route loader (which
  * also runs when a link to the page is hovered); see `preloadable`. The router waits for it, so
  * the previous page stays on screen instead of a blank one. Meanwhile the page's data starts
  * (`PageContribution.prefetch`), and so does its board: the saved layout, then the code and data
- * (`CardContribution.prefetch`) of the cards in it, without holding up the switch (a card still
- * loading shows its own skeleton).
+ * (`CardContribution.prefetch`) of the cards in it. The page waits for its cards' code when the
+ * layout is known by the time the page's code is (kept from the last visit, or cached), so a page
+ * shown from kept reads appears whole instead of with card skeletons (which React keeps on screen
+ * for at least 300 ms); a layout still loading does not hold up the switch, nor do cards slower
+ * than `CARDS_WAIT_MS` (a card still loading shows its own skeleton).
  * Only installed modules count, so cards of plugins the account has not installed stay out.
  */
 export function preloadPage(
@@ -101,6 +110,7 @@ export function preloadPage(
   } = {},
 ): Promise<void> {
   const parts: unknown[] = []
+  const boards: BoardPreload[] = []
   // The scope's page tabs (or the Program's sidebar) render with the page. Only when not cached:
   // this runs on every hover, and the Program's sidebar stays mounted, kept fresh by realtime
   // events.
@@ -115,7 +125,8 @@ export function preloadPage(
       }
       parts.push(page.component)
       page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
-      if (page.board) preloadBoardCards(scope, page.board, queryClient, modules, hovered)
+      if (page.board)
+        boards.push(preloadBoardCards(scope, page.board, queryClient, modules, hovered))
     }
   }
   // A Program address that is a route of its own on the desktop, on a phone (M17 `mobileTabs`).
@@ -124,7 +135,22 @@ export function preloadPage(
       for (const tab of module.mobileTabs ?? []) if (tab.id === pageId) parts.push(tab.component)
     }
   }
-  return Promise.all(parts.map(preload)).then(() => undefined)
+  const code = Promise.all(parts.map(preload))
+  const known = Promise.race([
+    Promise.all(boards.map((board) => board.layout)).then(() => true),
+    code.then(() => false),
+  ])
+  return Promise.all([
+    code,
+    known.then((wait) =>
+      wait
+        ? Promise.race([
+            Promise.all(boards.map((board) => board.cards)),
+            new Promise((resolve) => setTimeout(resolve, CARDS_WAIT_MS)),
+          ])
+        : undefined,
+    ),
+  ]).then(() => undefined)
 }
 
 /**
@@ -156,29 +182,35 @@ export function preloadProgramRoute(
   return preload(desktop)
 }
 
+/** A board's layout once it has loaded, and its cards' code (both settle, never reject). */
+type BoardPreload = { layout: Promise<unknown>; cards: Promise<unknown> }
+
 function preloadBoardCards(
   scope: Scope,
   board: 'scope' | 'today',
   queryClient: QueryClient,
   modules: readonly ModuleManifest[],
   hovered: boolean,
-) {
+): BoardPreload {
   const ref = boardRef(scope, board === 'today' ? 'today' : undefined)
-  queryClient
-    .ensureQueryData(boardOptions(ref))
-    .then((layout) => {
-      const shown = new Set(layout.cards.map((card) => card.card_id))
-      for (const module of modules) {
-        for (const card of module.cards ?? []) {
-          if (!shown.has(card.id) || !card.scopes.includes(ref.scope_type)) continue
-          void preload(card.component)
-          void loadCardSettings(card).catch(() => undefined)
-          if (!hovered) card.prefetch?.(scope, queryClient, { modules })
-        }
+  const layout = queryClient.ensureQueryData(boardOptions(ref))
+  const cards = layout.then((loaded) => {
+    const shown = new Set(loaded.cards.map((card) => card.card_id))
+    const loads: Promise<unknown>[] = []
+    for (const module of modules) {
+      for (const card of module.cards ?? []) {
+        if (!shown.has(card.id) || !card.scopes.includes(ref.scope_type)) continue
+        loads.push(
+          preload(card.component),
+          loadCardSettings(card).catch(() => undefined),
+        )
+        if (!hovered) card.prefetch?.(scope, queryClient, { modules })
       }
-    })
-    // The board shows the error itself once it renders.
-    .catch(() => undefined)
+    }
+    return Promise.all(loads)
+  })
+  // The board shows the error itself once it renders.
+  return { layout: layout.catch(() => undefined), cards: cards.catch(() => undefined) }
 }
 
 /**
