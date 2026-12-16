@@ -1,6 +1,7 @@
 import { settingsPreferenceGetOptions } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { isPhone } from '@/app/mobile/phone'
+import { reloadOnceIfMissing } from '@/app/reload-once'
 import { requireSignIn } from '@/modules/auth/redirect'
 
 /**
@@ -14,8 +15,12 @@ export const Route = createFileRoute('/_authed/p/$programId/')({
     // The session check (this runs before `/_authed`'s loader), the preferences and the code that
     // picks the page start together. That code is imported here, not at the top: its date code
     // (date-fns) is not for the sign-in page, which loads this file (`loginBudget` in vite.config.ts).
-    const startPage = import('@/modules/academics/start-page')
-    // A failed load is reported below, after the session check.
+    // A chunk missing after a deploy reloads the page once, as `loadRegistry` does, and the route
+    // keeps waiting meanwhile; any other failure is reported below, after the session check.
+    const startPage = import('@/modules/academics/start-page').catch((error: unknown) => {
+      if (reloadOnceIfMissing(error)) return new Promise<never>(() => {})
+      throw error
+    })
     startPage.catch(() => undefined)
     const signedIn = requireSignIn(queryClient, location.href)
     const preferences = queryClient

@@ -54,13 +54,19 @@ const LMS_CONTENT_QUERIES: OperationId[] = [
 export const LMS_QUERIES = [...LMS_STATE_QUERIES, ...LMS_CONTENT_QUERIES]
 
 /**
- * What a course's platform pages show (the provider's tab, cards, pickers), kept in the browser
- * between visits (`keptQueries`): opened again, a view shows what it showed last time at once
- * and fetches the platform's current state behind it. Only reads that go to the platform: what
- * the sync keeps (assignments, announcements) reads quickly from the app's own data, and a kept copy would
- * show an old list (and old unread marks) before the current one.
+ * Reads kept in the browser between visits (`keptQueries`): opened again, a view shows what it
+ * showed last time at once and fetches the current state behind it. What a course's platform
+ * pages show (the provider's tab, cards, pickers), which goes to the platform; and the small
+ * reads that decide what else is on screen: which pages the sidebar lists (the course links,
+ * `hasAnnouncements`) and which tasks have a link to the platform (`TaskLink.query`), so those
+ * do not appear a moment after the rest and push it down. Not the lists the sync keeps
+ * (assignments, announcements): they read quickly from the app's own data, and a kept copy
+ * would show an old list (and old unread marks) before the current one.
  */
 export const LMS_KEPT_QUERIES: OperationId[] = [
+  'lmsCourseLinkList',
+  'lmsAssignmentTargets',
+  'lmsAnnouncementTasks',
   'lmsCourseOverview',
   'lmsQuizList',
   'lmsModuleList',

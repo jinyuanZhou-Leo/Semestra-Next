@@ -179,9 +179,9 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // pages, about 9 kB, left the sign-in page at 363 kB; 274 kB once the module registry loaded only
 // when signed in; 281 kB with the query defaults' signal that aborts only on removal from the
 // cache, `forQueryFn`, about 0.3 kB on top of 279.9: every query goes through it, the sign-in
-// page's too; 258.0 kB once date-fns, about 14 kB, and the signed-in pages' error messages, about
-// 8 kB, loaded only when signed in, with the budget brought down to that plus 2 kB to keep the
-// saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
+// page's too; 258.3 kB once date-fns, about 14 kB, and the signed-in pages' error messages, about
+// 8 kB, loaded only when signed in (measured on main with #755–#757), with the budget brought down
+// to that plus about 2 kB to keep the saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
 // release. Raise it on purpose, with the reason in the commit, not to get a build through.
 const LOGIN_BUDGET_KB = 260
 
@@ -198,7 +198,7 @@ const SIGNED_IN = [
   },
   {
     test: nodeModules('date-fns|@date-fns[\\/]tz'),
-    why: 'date-fns formats the signed-in pages\' dates; the sign-in page shows none',
+    why: "date-fns formats the signed-in pages' dates; the sign-in page shows none",
   },
 ]
 

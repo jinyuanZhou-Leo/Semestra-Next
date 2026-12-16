@@ -60,7 +60,7 @@ def move_entries(
         row.updated_at = ctx.now
     ctx.db.flush()
     for row in items:
-        service.item_updated(ctx, row)
+        service.item_updated(ctx, row, fields=("folder_id",))
     return len(items) + len(folder_ids)
 
 

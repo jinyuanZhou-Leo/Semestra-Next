@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { ApiError } from '@/app/api'
 import { m } from '@/paraglide/messages'
 import { errorMessage, errorText, loadSignedInErrors } from './errors'
@@ -14,9 +14,17 @@ test('an error on the sign-in page is translated before the signed-in errors loa
   )
   // A request that never reached the server.
   expect(errorMessage(new TypeError('Failed to fetch'))).toBe(m.error_network())
-  // A signed-in page's error reads as unknown until they load, then as itself.
+  // A signed-in page's error reads as unknown until they load, then as itself. Shown that early
+  // it would always read as unknown, so development says so (Bombadil fails on console errors).
+  const consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   expect(errorText('lms.unreachable')).toBe(m.error_unknown())
+  expect(consoleError).toHaveBeenCalledOnce()
+  expect(consoleError.mock.calls[0]?.[0]).toContain('"lms.unreachable"')
   await loadSignedInErrors()
   expect(errorText('lms.unreachable')).toBe(m.error_lms_unreachable())
   expect(errorText('auth.invalid_credentials')).toBe(m.error_auth_invalid_credentials())
+  // Once they have loaded, a code without text is simply unknown.
+  expect(errorText('nothing.like_it')).toBe(m.error_unknown())
+  expect(consoleError).toHaveBeenCalledOnce()
+  consoleError.mockRestore()
 })
