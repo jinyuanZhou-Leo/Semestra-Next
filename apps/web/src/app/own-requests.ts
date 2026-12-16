@@ -3,7 +3,7 @@ import { randomId } from '@/lib/random-id'
 
 /**
  * This tab's requests to the API, so that an SSE event it caused is told from anyone else's
- * (M00 §4.7). Each request carries its own id (`X-Request-ID`); the events a capability request
+ * (M00 §4.7). Each request that changes data carries its own id (`X-Request-ID`; reads cause no events); the events a capability request
  * causes carry that id back as `origin`. `app/realtime.ts` then skips refetching a query this tab
  * fetched successfully after the request was answered (that answer came after the change was
  * committed, so the data already has it), and a query the mutation said shows that very

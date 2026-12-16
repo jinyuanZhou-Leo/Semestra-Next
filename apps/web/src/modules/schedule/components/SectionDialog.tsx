@@ -4,13 +4,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper, useTable } from '@tanstack/react-table'
 import { Clock2, Merge, Plus, Trash2 } from 'lucide-react'
 import { createContext, type FormEvent, use, useId, useState } from 'react'
-import {
-  ActionRow,
-  ChoiceControl,
-  SettingRow,
-  SettingsGroup,
-  settingsTableFeatures,
-} from '@/app/settings'
+import { ChoiceControl } from '@/app/settings/choice'
+import { ActionRow, SettingRow, SettingsGroup } from '@/app/settings/rows'
+import { settingsTableFeatures } from '@/app/settings/SettingsTable'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { toastError } from '@/lib/errors'

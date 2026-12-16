@@ -87,12 +87,10 @@ import {
 } from './PreviewPanels'
 import { PagesLoading, PreviewEmpty, PreviewError } from './PreviewStates'
 import { PRESSED } from '../preview-ui'
+import type { PreviewTarget } from '../preview'
 import { PreviewShell } from './PreviewShell'
 
 // pdf.js is large; load it only when a PDF is opened.
-
-/** What to show: a file, optionally a page in it and words to highlight (a search hit). */
-export type PreviewTarget = { itemId: string; page?: number; terms?: readonly string[] }
 
 /** A text file the pipeline has not read: its own text, as one sheet. */
 function TextPreview({ item, markdown }: { item: ItemOut; markdown: boolean }) {
@@ -481,9 +479,12 @@ export function PreviewDialog({
   // The panel on the right (`files.previewPanels`).
   const [panelId, setPanelId] = useUiPref<string | null>('files.preview_panel', null)
 
-  // What the reader is doing in this file; a new target starts over.
+  // What the reader is doing in this file; a new target starts over. It is mounted with its
+  // first target (the opener mounts it on first use), so that target's words start in the
+  // find field too: words it was opened for (a search hit) can be counted, stepped through and
+  // cleared like any typed there.
   const [view, setView] = useState<View>('original')
-  const [search, setSearch] = useState('')
+  const [search, setSearch] = useState(target?.terms?.join(' ') ?? '')
   const [nav, setNav] = useState<PageTarget>(pageTarget(target?.page ?? 1))
   const [page, setPage] = useState(target?.page ?? 1)
   // The place last gone to; null until the first Enter after typing.
@@ -497,8 +498,6 @@ export function PreviewDialog({
     setShown(target)
     if (target) {
       setView('original')
-      // Words it was opened for (a search hit) are in the find field, so their marks can be
-      // counted, stepped through and cleared like any typed there.
       setSearch(target.terms?.join(' ') ?? '')
       setNav(pageTarget(target.page ?? 1))
       setPage(target.page ?? 1)

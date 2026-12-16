@@ -13,6 +13,7 @@ import grading from '@/modules/grading/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import academics from './manifest'
 import { type World, academicsHandlers, defaultWorld } from './test-data'
 import { COURSE_COLUMNS, type CourseColumn } from './types'
@@ -205,6 +206,26 @@ test('selecting rows puts the batch actions in place of the search and filters',
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(toolbar).toHaveAttribute('inert'))
   expect(screen.getByRole('checkbox', { name: 'Select MAT188H1' })).not.toBeChecked()
+})
+
+test('checking a course renders that row, and asking about one renders none', async () => {
+  mount('/p/p1/academics?term=all')
+  await screen.findByRole('searchbox', { name: 'Search courses' })
+  await whenIdle()
+  const checking = await countRenders(() =>
+    userEvent.click(screen.getByRole('checkbox', { name: 'Select APS105H1' })),
+  )
+  expect(screen.getByRole('toolbar')).toHaveTextContent('1 selected')
+  expect(checking.get('CoursesTable')).toBe(0)
+  expect(checking.get('CourseRow')).toBe(1)
+  // The table renders again for the dialog; its rows and columns stay what they were.
+  await userEvent.click(screen.getByRole('button', { name: 'Actions for MAT188H1' }))
+  const asking = await countRenders(async () => {
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete course' }))
+    await screen.findByRole('alertdialog')
+  })
+  expect(asking.get('CoursesTable')).toBeGreaterThan(0)
+  expect(asking.get('CourseRow')).toBe(0)
 })
 
 test('batch delete asks first, then deletes the selected courses', async () => {

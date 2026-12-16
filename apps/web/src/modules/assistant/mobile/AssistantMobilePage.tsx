@@ -1,4 +1,3 @@
-import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { History, SquarePen } from 'lucide-react'
 import { useState } from 'react'
@@ -9,7 +8,7 @@ import { Conversation } from '../components/Conversation'
 import { ArchivedMark, SessionList, sessionTitle } from '../components/SessionList'
 import { usePageConversation } from '../page-conversation'
 import { programScope } from '../scope'
-import { sessionQueryOptions } from '../use-chat'
+import { useSessionInfo } from '../session'
 
 /**
  * Sem on a phone (M17): one conversation at full height, past ones in a drawer. Same addresses
@@ -31,7 +30,7 @@ export default function AssistantMobilePage({
     })
   const conversation = usePageConversation(sessionId)
   const [historyOpen, setHistoryOpen] = useState(false)
-  const session = useQuery(sessionQueryOptions(sessionId)).data?.session
+  const session = useSessionInfo(sessionId).data
   const title = session ? sessionTitle(session) : m.assistant_name()
 
   return (

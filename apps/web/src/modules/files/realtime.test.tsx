@@ -1,8 +1,18 @@
-import type { FilesItemList, ItemOut } from '@semestra/api-client'
+import type {
+  FilesItemList,
+  ItemOut,
+  OrganizeState,
+  PendingOrganize,
+  PendingOrganizeList,
+  ProcessingSummary,
+} from '@semestra/api-client'
 import {
   filesDocumentReadQueryKey,
   filesItemGetQueryKey,
   filesItemListQueryKey,
+  filesOrganizationGetQueryKey,
+  filesOrganizationListQueryKey,
+  filesProcessingSummaryQueryKey,
 } from '@semestra/api-client/react-query'
 import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { afterEach, expect, test, vi } from 'vitest'
@@ -89,5 +99,101 @@ test('a list being fetched when the status came gets it once that request is don
     expect(queryClient.getQueryData<FilesItemList>(key)?.items[0]?.doc_status).toBe('ready'),
   )
   expect(queryFn).toHaveBeenCalledTimes(1)
+  stop()
+})
+
+test('reading files refetches no organizing; a change to files only the organizing it can change', () => {
+  vi.useFakeTimers()
+  const queryClient = new QueryClient()
+  connectRealtime(queryClient, { modules: [files] }, '/stream')
+  const none: OrganizeState = { job: null, plan: null }
+  const get = (course_id: string) => filesOrganizationGetQueryKey({ path: { course_id } })
+  const list = filesOrganizationListQueryKey({ path: { program_id: 'p1' } })
+  queryClient.setQueryData(get('a'), none)
+  queryClient.setQueryData(get('b'), { job: null, plan: { moves: [] } } as unknown as OrganizeState)
+  queryClient.setQueryData<PendingOrganizeList>(list, { items: [] })
+  const stale = () =>
+    [get('a'), get('b'), list].map((key) => queryClient.getQueryState(key)?.isInvalidated)
+  const source = FakeEventSource.last()
+
+  // A sync reading 300 files: what organizing shows does not depend on what a file says.
+  for (let n = 0; n < 300; n++)
+    source.emit({ type: 'files.document.ready', data: { item_id: `f${n}`, course_id: 'a' } })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, false, false])
+
+  // Moving a file changes a plan that would move it; with nothing to organize there is none,
+  // and another course's plan is not about it.
+  source.emit({ type: 'files.item.updated', data: { item_id: 'f1', course_id: 'a' } })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, false, false])
+  source.emit({ type: 'files.item.deleted', data: { item_ids: ['f2'], course_ids: ['a', 'b'] } })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, true, false])
+
+  queryClient.setQueryData<PendingOrganizeList>(list, {
+    items: [{ course_id: 'b', job: null, count: 3 } as unknown as PendingOrganize],
+  })
+  source.emit({ type: 'files.folder.updated', data: { folder_id: 'd1', course_id: 'a' } })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, true, true])
+})
+
+test('files starting to be read refetch the summary only while it shows them all waiting', async () => {
+  const queryClient = new QueryClient()
+  connectRealtime(queryClient, { modules: [files] }, '/stream')
+  const answers: ((summary: ProcessingSummary) => void)[] = []
+  const queryFn = vi.fn<() => Promise<ProcessingSummary>>(
+    () => new Promise((resolve) => answers.push(resolve)),
+  )
+  const observer = new QueryObserver(queryClient, {
+    queryKey: filesProcessingSummaryQueryKey(),
+    queryFn,
+  })
+  const stop = observer.subscribe(() => {})
+  const summary = (waiting: boolean) =>
+    ({
+      active: 300,
+      done: 0,
+      succeeded: 0,
+      own_active: false,
+      waiting,
+      failures: [],
+    }) as unknown as ProcessingSummary
+  const source = FakeEventSource.last()
+  const job = (n: number, status: string, progress: number) =>
+    source.emit({
+      type: 'core.job.progress',
+      data: { job_id: `j${n}`, kind: 'files.process_synced', listed: false, status, progress },
+    })
+  const settle = () => new Promise((resolve) => setTimeout(resolve, COALESCE_MS + 10))
+
+  answers[0]?.(summary(false))
+  await vi.waitFor(() => expect(observer.getCurrentResult().data?.waiting).toBe(false))
+
+  // Reading: each next file starting, and its progress, changes nothing the summary shows.
+  for (let n = 1; n <= 300; n++) {
+    job(n, 'running', 0)
+    job(n, 'running', 50)
+  }
+  await settle()
+  expect(queryFn).toHaveBeenCalledTimes(1)
+
+  // A file ending does change it. One starting while that answer is on its way may have
+  // started after it was read ("all waiting"): it is fetched once more.
+  job(1, 'succeeded', 100)
+  await settle()
+  expect(queryFn).toHaveBeenCalledTimes(2)
+  job(301, 'running', 0)
+  await settle()
+  answers[1]?.(summary(true))
+  await vi.waitFor(() => expect(queryFn).toHaveBeenCalledTimes(3))
+  answers[2]?.(summary(true))
+  await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false))
+
+  // All waiting (held, say): the next one starting is what ends it.
+  job(302, 'running', 0)
+  await settle()
+  expect(queryFn).toHaveBeenCalledTimes(4)
   stop()
 })

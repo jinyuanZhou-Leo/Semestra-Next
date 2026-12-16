@@ -1,24 +1,18 @@
 import type { Evidence as EvidenceData } from '@semestra/api-client'
 import type { ImportItem } from '../types'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
-import { Suspense, useState } from 'react'
+import { Suspense } from 'react'
 import { apiUrl } from '@/lib/api-extras'
 import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
-import { preload, preloadableNamed } from '@/app/extensions'
-import type { PreviewTarget } from '@/modules/files/components/PreviewDialog'
+import { preload } from '@/app/extensions'
+import { PreviewDialog, type PreviewTarget } from '@/modules/files/preview'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { trackEdit, useItemUpdate } from '../queries'
-
-// The preview (Markdown, math, PDF) is for clicks only; it loads when its button is hovered.
-const PreviewDialog = preloadableNamed(
-  () => import('@/modules/files/components/PreviewDialog'),
-  'PreviewDialog',
-)
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
 function sourceUrl(evidence: EvidenceData): string | null {
@@ -40,10 +34,9 @@ function quoteTerms(quote: string): string[] {
  * preview at that page with the quote highlighted; an upload opens as is.
  */
 export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
+  // Mounted once a click opens it (the button preloads it on hover), so it never loads while the
+  // popover opens.
   const preview = useDialogTarget<PreviewTarget>()
-  // Mounted by the first click on the button (which preloads it on hover), so it never loads while
-  // the popover opens.
-  const [opened, setOpened] = useState(false)
   const url = sourceUrl(evidence)
   const fileItemId = evidence.file_item_id
   return (
@@ -65,14 +58,13 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
               className="h-auto p-0"
               onPointerEnter={() => void preload(PreviewDialog)}
               onFocus={() => void preload(PreviewDialog)}
-              onClick={() => {
-                setOpened(true)
+              onClick={() =>
                 preview.show({
                   itemId: fileItemId,
                   page: evidence.page ?? undefined,
                   terms: quoteTerms(evidence.quote ?? ''),
                 })
-              }}
+              }
             >
               {m.imports_evidence_open()}
             </Button>
@@ -96,7 +88,7 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
           ) : null}
         </div>
       ) : null}
-      {fileItemId && opened ? (
+      {preview.target ? (
         <Suspense fallback={null}>
           <PreviewDialog target={preview.target} {...preview.props} />
         </Suspense>

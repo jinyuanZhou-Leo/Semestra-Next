@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import { CourseInfoFill } from './components/CourseInfoFill'
 import { ImportDialog } from './components/ImportDialog'
 import { ImportHost } from './components/ImportHost'
@@ -348,6 +349,39 @@ test('unticking an item rejects it', async () => {
   await waitFor(() =>
     expect(update).toHaveBeenCalledWith({ decision: 'reject', only_touched: true }),
   )
+})
+
+test('an answer that changes one item renders that row, not the others', async () => {
+  server.use(
+    courses(),
+    http.get(`${API}/programs/:programId/imports`, () =>
+      HttpResponse.json({ items: [{ ...session(), items: undefined }], next_cursor: null }),
+    ),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json(session())),
+    http.patch(`${API}/imports/s1/items/a2`, () => {
+      const [, final] = session().items
+      return HttpResponse.json({ ...session(), items: [{ ...final, decision: 'reject' }] })
+    }),
+  )
+  renderWithRouter(
+    <ImportDialog
+      request={{
+        programId: 'p1',
+        source: 'syllabus',
+        target: { kind: 'course', course_id: 'c1' },
+        mode: 'direct',
+      }}
+      onClose={() => {}}
+    />,
+  )
+  const box = await screen.findByRole('checkbox', { name: 'Import Final exam' })
+  await whenIdle()
+  const renders = await countRenders(async () => {
+    await userEvent.click(box)
+    await waitFor(() => expect(box).not.toBeChecked())
+    await whenIdle()
+  })
+  expect(renders.get('ReviewRow')).toBe(1)
 })
 
 test('discarding a reading by AI asks first, then ends the import', async () => {

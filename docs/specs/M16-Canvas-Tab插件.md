@@ -147,6 +147,6 @@ defineModule({
   - 预取的位置与页面同一条规则（`navigation.ts` 的 `canvasLocation`：地址的 `?tab=&ref=` 优先，其次记住的位置，再次首页；M10 页面 `prefetch` 的 options 新增 `search`），各视图首屏读取的 options 只在 `queries.ts` 的 `viewQueries` 定义一次，视图与预取（`placeQueries`）共用。
   - 公告阅读视图显示附件，与「公告」页共用 `lms/content/Attachments.tsx`（课程文件里有的在文件预览中打开，其余在新标签页经 Semestra 打开）。
   - 文件图标与课程文件共用 `files/components/FileIcon`；测验的 `quiz:` 编码只在 `lms/assignment/queries.ts` 的 `quizRef`。
-  - 作业表的勾选改用 `useRowSelection` + `SelectionToolbar` + memo 行，勾选时只重绘该行；`useAssignmentDetails` 不再订阅地址，点开时才读路由。
+  - 作业表的勾选改用 `useRowSelection` + `SelectionToolbar` + memo 行（行用 `useRowSelected` 订阅自己），勾选时只重绘该行的复选框，不重绘作业表；`useAssignmentDetails` 不再订阅地址，点开时才读路由。
   - 页面 `prefetch`（`prefetch.ts`）：与概览并行预取要打开的视图的数据，首次打开不再先等概览再发列表请求。
 - **提交状态**：徽章、标记、截止提示与筛选都按 M09 表 3b（`state`、筛选列、缺交/迟交标记）与表 3d（`due_state`）显示，本插件不另写规则。

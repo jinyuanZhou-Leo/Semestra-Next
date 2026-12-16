@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import { Toaster } from '@/ui/sonner'
 import CourseGradesMobile from './mobile/CourseGradesMobile'
 import CourseGradesPage from './pages/CourseGradesPage'
@@ -558,6 +559,20 @@ test('checked assessments are changed and deleted together, only the ones on scr
   await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(deletes).toEqual([{ assessment_ids: ['a1', 'a2'] }]))
   await waitFor(() => expect(toolbar).toHaveAttribute('inert'))
+})
+
+test('checking an assessment renders its row, not the gradebook', async () => {
+  mount()
+  await screen.findByRole('textbox', { name: 'Score: Final exam' })
+  await whenIdle()
+  const renders = await countRenders(() =>
+    userEvent.click(screen.getByRole('checkbox', { name: 'Select: Final exam' })),
+  )
+  expect(screen.getByRole('toolbar')).toHaveTextContent('1 selected')
+  expect(renders.get('CourseGrades')).toBe(0)
+  expect(renders.get('AssessmentTable')).toBe(0)
+  expect(renders.get('AssessmentCells')).toBe(1)
+  expect(renders.get('InlineInput')).toBe(0)
 })
 
 test('the submission column and the filters follow the platform, else the due date', async () => {

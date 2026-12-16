@@ -78,6 +78,15 @@ export default defineModule({
   functions from a file of their own, not from a component's file (`entry:check` in `pnpm lint`
   catches it and prints the chain of imports). Pass
   `m.xxx` as the function itself; do not call it at module level (switching language remounts).
+- What only a click shows (a dialog, a preview, an editing row) stays out of what a page or card
+  imports statically, or every visit downloads it before the page shows. Load it with
+  `preloadableNamed(() => import('./EditDialog'), 'EditDialog')`, call `preload(EditDialog)` when
+  the pointer or focus comes to what opens it, and render it only once it is open (for example
+  `{editing.target ? <Suspense fallback={null}><EditDialog … /></Suspense> : null}` with
+  `useDialogTarget`). `entry:check` walks the static imports from every page and card and fails on
+  a file named `*Dialog.tsx` (other than `ConfirmDialog` and a confirmation that only fills one in).
+  In tests a click that mounts it before its code is there shows it once the code arrives: wait for
+  it with `findBy*`.
 - A settings section with its own `component` that reads data declares
   `prefetch: (scope, queryClient) => queryClient.ensureQueryData(...)` with the same query options
   the section uses. The settings dialog keeps the previous group on screen until the new group's
@@ -220,7 +229,9 @@ both languages).
   (`events.publish(ctx, "habit.checkin.updated", {"instance_id": ...})`), declare it in the
   plugin's `__init__.py` (`events.declare(...)`; publishing an undeclared event fails in tests),
   and list what it refreshes in the manifest's `realtimeInvalidations`. Run `pnpm gen:api`: the
-  frontend's coverage test checks every declared event and every read against these lists.
+  frontend's coverage test checks every declared event and every read against these lists. An
+  event that only server-side subscribers act on, and no page reads, is declared with
+  `events.declare(..., browser=False)` and is not sent to the browser.
 - Timed reminders (the habit's daily reminder) go through M18:
   `notifications.reminders.reminder_source(kind, ReminderSource(plan=..., message=...))`. `plan`
   returns the `Planned` reminders of the coming hours; `message` decides when one is due whether

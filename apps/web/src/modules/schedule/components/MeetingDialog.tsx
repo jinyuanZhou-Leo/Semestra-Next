@@ -6,7 +6,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Clock2 } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
-import { SettingRow, SettingsGroup } from '@/app/settings'
+import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
 import { toastError } from '@/lib/errors'

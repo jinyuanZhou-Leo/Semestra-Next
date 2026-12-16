@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -37,7 +37,7 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from '@/ui/empty'
-import { RowSelectionContext, useRowSelection } from '@/components/row-selection'
+import { RowSelectionContext, useRowSelection, useSelectedIds } from '@/components/row-selection'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -45,15 +45,10 @@ import { useExternalLink } from '@/components/ExternalLink'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
 import { FileDragArea, useDropFolder } from '../components/FileDrag'
 import { FileBrowser, SortMenu, ViewToggle } from '../components/FileBrowser'
-import { type ItemAction, ItemDialogs } from '../components/ItemDialogs'
-import {
-  OrganizeDialog,
-  organizeWaits,
-  useOrganizeOpen,
-  useOrganizeStart,
-  useOrganizeState,
-} from '../components/OrganizeDialog'
-import { PreviewDialog } from '../components/PreviewDialog'
+import type { ItemAction } from '../components/ItemDialogs'
+import { ItemDialogs, OrganizeDialog, preloadFilesDialogs } from '../on-demand'
+import { organizeWaits, useOrganizeOpen, useOrganizeStart, useOrganizeState } from '../organizing'
+import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
 import { type Uploads, useUploads } from '../components/Uploads'
 import { UsageBar } from '../components/UsageBar'
@@ -154,7 +149,10 @@ export function CourseFiles({
   }
   const trailIds = trail.map((crumb) => crumb.id)
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
-  const searching = search.trim().length > 0
+  // Name matches and the results view follow the text a moment behind the box (React's deferred
+  // render): typing stays responsive however many files match, with no wait added once it stops.
+  const needle = useDeferredValue(search.trim())
+  const searching = needle.length > 0
   if (!searching && picked !== null) setPicked(null)
   // This folder (or on a term page this course) and everything the page holds.
   const narrow: SearchScope = folder ? 'folder' : 'course'
@@ -197,21 +195,16 @@ export function CourseFiles({
     ...childFolders.map((f): Target => ({ type: 'folder', folder: f })),
     ...childItems.map((i): Target => ({ type: 'item', item: i })),
   ]
-  const selection = useRowSelection(shown.map(targetKey))
+  // Search results take the list's place, so while searching no row is on screen to act on.
   // Selection belongs to the folder shown: opening another one (or going back) starts over.
-  const [selectedIn, setSelectedIn] = useState(currentId)
-  if (selectedIn !== currentId) {
-    setSelectedIn(currentId)
-    selection.clear()
-  }
-  const checked = new Set(selection.ids)
-  const selected = shown.filter((t) => checked.has(targetKey(t)))
+  const selection = useRowSelection(searching ? [] : shown.map(targetKey), currentId)
   const clearSelection = selection.clear
-  const selecting = selected.length > 0 && !searching
-  const download = downloadTarget(courseId, selected)
-  const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
+  /** The checked entries, read when a drag or an action starts: the page does not follow them. */
+  const selected = () => {
+    const checked = new Set(selection.selected())
+    return shown.filter((t) => checked.has(targetKey(t)))
+  }
 
-  const needle = search.trim()
   const names =
     searchScope === 'term' && term
       ? matchNames(needle, term.files.loaded)
@@ -232,48 +225,31 @@ export function CourseFiles({
         selected={selected}
         onMoved={clearSelection}
       >
-        <div className="relative flex flex-col gap-3">
+        <div
+          className="relative flex flex-col gap-3"
+          // Nearly every move over the page heads for a file or a file's action: the preview and
+          // the dialogs load before the click.
+          onPointerEnter={preloadFilesDialogs}
+          onFocus={preloadFilesDialogs}
+        >
           <div className={PAGE_TOOLBAR}>
             <SelectionToolbar
-              count={selecting ? selected.length : 0}
-              countLabel={m.common_selected_count({ count: selected.length })}
+              countLabel={(count) => m.common_selected_count({ count })}
               label={m.files_batch_actions()}
-              onClear={clearSelection}
               actions={
                 <>
-                  {download?.archive ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={archive.isPending}
-                      onClick={() => archive.mutate(download)}
-                    >
-                      {archive.isPending ? <Spinner /> : <Download aria-hidden />}
-                      {m.files_download()}
-                    </Button>
-                  ) : download ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      nativeButton={false}
-                      // oxlint-disable-next-line jsx-a11y/anchor-has-content -- the content arrives through `props`
-                      render={(props) => <a {...props} href={download.url} download />}
-                    >
-                      <Download aria-hidden />
-                      {m.files_download()}
-                    </Button>
-                  ) : null}
+                  <DownloadSelected courseId={courseId} shown={shown} />
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={() => action.show({ kind: 'move', targets: selected })}
+                    onClick={() => action.show({ kind: 'move', targets: selected() })}
                   >
                     {m.files_move_to()}
                   </Button>
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={() => action.show({ kind: 'delete', targets: selected })}
+                    onClick={() => action.show({ kind: 'delete', targets: selected() })}
                   >
                     {m.common_delete()}
                   </Button>
@@ -377,7 +353,7 @@ export function CourseFiles({
             />
             {searching ? (
               <p className="truncate text-sm text-muted-foreground">
-                {m.files_search_results_for({ query: search.trim() })}
+                {m.files_search_results_for({ query: needle })}
               </p>
             ) : (
               <Breadcrumb>
@@ -516,26 +492,77 @@ export function CourseFiles({
           {shared ? null : uploads.panel}
           {shared ? null : uploads.dialog}
           {link.dialog}
-          <ItemDialogs
-            courseId={courseId}
-            folders={list.folders}
-            items={list.items}
-            action={action.target}
-            open={action.open}
-            onOpenChangeComplete={action.props.onOpenChangeComplete}
-            onClose={action.close}
-            onDone={clearSelection}
-          />
-          <PreviewDialog target={preview.target} {...preview.props} />
-          <OrganizeDialog
-            courseId={courseId}
-            list={list}
-            open={organizing.open}
-            onOpenChange={organizing.setOpen}
-          />
+          {action.target ? (
+            <Suspense fallback={null}>
+              <ItemDialogs
+                courseId={courseId}
+                folders={list.folders}
+                items={list.items}
+                action={action.target}
+                open={action.open}
+                onOpenChangeComplete={action.props.onOpenChangeComplete}
+                onClose={action.close}
+                onDone={clearSelection}
+              />
+            </Suspense>
+          ) : null}
+          {preview.target ? (
+            <Suspense fallback={null}>
+              <PreviewDialog target={preview.target} {...preview.props} />
+            </Suspense>
+          ) : null}
+          {organizing.shown ? (
+            <Suspense fallback={null}>
+              <OrganizeDialog
+                courseId={courseId}
+                list={list}
+                open={organizing.open}
+                onOpenChange={organizing.setOpen}
+              />
+            </Suspense>
+          ) : null}
         </div>
       </FileDragArea>
     </RowSelectionContext>
+  )
+}
+
+/**
+ * "Download" for the checked entries: one file is a link, more (or a folder) an archive. It reads
+ * the checked rows itself, so the page does not render again when one is checked.
+ */
+function DownloadSelected({ courseId, shown }: { courseId: string; shown: readonly Target[] }) {
+  const ids = useSelectedIds()
+  const download = downloadTarget(
+    courseId,
+    shown.filter((t) => ids.includes(targetKey(t))),
+  )
+  const archive = useMutation({ mutationFn: downloadArchive, onError: toastError })
+  if (download?.archive) {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={archive.isPending}
+        onClick={() => archive.mutate(download)}
+      >
+        {archive.isPending ? <Spinner /> : <Download aria-hidden />}
+        {m.files_download()}
+      </Button>
+    )
+  }
+  if (!download) return null
+  return (
+    <Button
+      variant="outline"
+      size="sm"
+      nativeButton={false}
+      // oxlint-disable-next-line jsx-a11y/anchor-has-content -- the content arrives through `props`
+      render={(props) => <a {...props} href={download.url} download />}
+    >
+      <Download aria-hidden />
+      {m.files_download()}
+    </Button>
   )
 }
 

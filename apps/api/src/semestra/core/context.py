@@ -101,6 +101,10 @@ class _BaseCtx:
     # fetched again after the answer (`app/realtime.ts`). The agent, MCP and subscribers set
     # none, so their events always refetch (M00 §4.7).
     origin_request: str | None = None
+    # The request is a GET capability. Reads send no `X-Request-ID` (so they need no CORS
+    # preflight), which only works because they publish no events: no tab has to tell their echo
+    # from other changes. Under test, `events.publish` raises on such a ctx.
+    reading: bool = False
     # Values worked out once per request (e.g. the installed plugins); whoever changes the
     # underlying data drops its key.
     cache: dict[object, Any] = field(default_factory=lambda: {})

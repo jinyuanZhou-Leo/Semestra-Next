@@ -2,11 +2,12 @@ import type { AgentScope } from '@semestra/api-client'
 import { agentAttachmentSaveMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, FolderCheck, FolderInput } from 'lucide-react'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
+import { preload } from '@/app/extensions'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
 import { courseLabel } from '@/modules/academics/color'
-import { PreviewDialog } from '@/modules/files/components/PreviewDialog'
+import { PreviewDialog } from '@/modules/files/preview'
 import { useFileItem } from '@/modules/files/queries'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -42,6 +43,8 @@ export function AttachmentSaveMenu({
   const { courses } = useProgramEntities(scope?.program_id)
   const saved = useFileItem(fileItemId).data
   const [preview, setPreview] = useState(false)
+  // Mounted by the first "Open"; opening the menu starts loading it.
+  const [previewed, setPreviewed] = useState(false)
   const termId = scope?.term_id
   const shown = termId ? courses.filter((c) => c.term_ids.includes(termId)) : courses
   const save = useMutation({
@@ -62,7 +65,11 @@ export function AttachmentSaveMenu({
     : m.assistant_attachment_save({ name })
   return (
     <AttachmentActions>
-      <DropdownMenu>
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (open && saved) void preload(PreviewDialog)
+        }}
+      >
         <Tooltip>
           <TooltipTrigger
             render={
@@ -78,7 +85,12 @@ export function AttachmentSaveMenu({
         <DropdownMenuContent align="end">
           {saved ? (
             <>
-              <DropdownMenuItem onClick={() => setPreview(true)}>
+              <DropdownMenuItem
+                onClick={() => {
+                  setPreviewed(true)
+                  setPreview(true)
+                }}
+              >
                 {m.assistant_attachment_open()}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -100,11 +112,15 @@ export function AttachmentSaveMenu({
           </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
-      <PreviewDialog
-        target={fileItemId ? { itemId: fileItemId } : null}
-        open={preview}
-        onOpenChange={setPreview}
-      />
+      {previewed ? (
+        <Suspense fallback={null}>
+          <PreviewDialog
+            target={fileItemId ? { itemId: fileItemId } : null}
+            open={preview}
+            onOpenChange={setPreview}
+          />
+        </Suspense>
+      ) : null}
     </AttachmentActions>
   )
 }

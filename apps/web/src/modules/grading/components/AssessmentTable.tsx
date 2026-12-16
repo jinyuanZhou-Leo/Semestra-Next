@@ -6,12 +6,17 @@ import {
 import { type Cell, FlexRender, type SortingState, useTable } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
-import { Fragment, type ReactNode, memo } from 'react'
+import { Fragment, type ReactNode, Suspense, memo } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { type RowSelection, RowSelectionContext, SelectCheckbox } from '@/components/row-selection'
+import {
+  type RowSelection,
+  RowSelectionContext,
+  SelectCheckbox,
+  useRowSelected,
+} from '@/components/row-selection'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatCredits } from '@/lib/format'
@@ -41,7 +46,7 @@ import {
 } from '../types'
 import type { WhatIf } from '../whatif'
 import { useImportSource } from './AddMenu'
-import { AssessmentDialog } from './AssessmentDialog'
+import { AssessmentDialog } from '../on-demand'
 import {
   type AssessmentRow,
   type TableActions,
@@ -322,7 +327,6 @@ export function AssessmentTable({
                             id={row.id}
                             cells={row.getAllCells()}
                             dropped={row.original.dropped}
-                            selected={selection.has(row.id)}
                             highlighted={row.id === highlighted}
                           />
                         ))}
@@ -333,12 +337,16 @@ export function AssessmentTable({
           </Table>
         </GradeTableCard>
 
-        <AssessmentDialog
-          courseId={courseId}
-          categories={categories}
-          assessment={editing.target ?? undefined}
-          {...editing.props}
-        />
+        {editing.target ? (
+          <Suspense fallback={null}>
+            <AssessmentDialog
+              courseId={courseId}
+              categories={categories}
+              assessment={editing.target}
+              {...editing.props}
+            />
+          </Suspense>
+        ) : null}
         {actions.map((action) => {
           const mine = acting.target?.action === action.id
           return action.Dialog ? (
@@ -369,22 +377,21 @@ export function AssessmentTable({
 
 /**
  * One assessment's row. Memoized on its cells, which stay the same objects until the assessment
- * or the columns change: checking a row renders that row and the checkboxes again (they read
- * `RowSelectionContext`), not the inputs and menus of every assessment.
+ * or the columns change, and it reads whether it is checked itself: checking a row renders that
+ * row and its checkbox again, not the table with the inputs and menus of every assessment.
  */
 const AssessmentCells = memo(function AssessmentCells({
   id,
   cells,
   dropped,
-  selected,
   highlighted,
 }: {
   id: string
   cells: readonly Cell<typeof features, AssessmentRow, unknown>[]
   dropped: boolean
-  selected: boolean
   highlighted: boolean
 }) {
+  const selected = useRowSelected(id)
   return (
     <TableRow
       data-assessment={id}

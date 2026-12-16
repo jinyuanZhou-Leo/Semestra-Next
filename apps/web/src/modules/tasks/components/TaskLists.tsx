@@ -27,7 +27,7 @@ import {
   MoreHorizontal,
   Plus,
 } from 'lucide-react'
-import { type CSSProperties, type ReactNode, useState } from 'react'
+import { type CSSProperties, type ReactNode, Suspense, useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -73,7 +73,7 @@ import {
   parseSelection,
   selectionKey,
 } from '../types'
-import { ListDialog } from './ListDialog'
+import { ListDialog } from '../on-demand'
 
 /** Which list a tasks page shows, remembered per Program, term or course. */
 export function useTaskSelection(scopeId: string) {
@@ -131,28 +131,32 @@ function useListEditing({
   const dialogs = (
     <>
       {creating.target ? (
-        <ListDialog
-          {...creating.props}
-          title={m.tasks_list_new()}
-          submitLabel={m.tasks_list_create()}
-          canChooseLevel={Boolean(termId)}
-          onSubmit={async ({ name, termLevel }) => {
-            const created = await actions.createList(programId, {
-              name,
-              term_id: termId && termLevel ? termId : null,
-            })
-            if (created) onSelect({ kind: 'list', listId: created.id })
-            return created
-          }}
-        />
+        <Suspense fallback={null}>
+          <ListDialog
+            {...creating.props}
+            title={m.tasks_list_new()}
+            submitLabel={m.tasks_list_create()}
+            canChooseLevel={Boolean(termId)}
+            onSubmit={async ({ name, termLevel }) => {
+              const created = await actions.createList(programId, {
+                name,
+                term_id: termId && termLevel ? termId : null,
+              })
+              if (created) onSelect({ kind: 'list', listId: created.id })
+              return created
+            }}
+          />
+        </Suspense>
       ) : null}
       {renamingList ? (
-        <ListDialog
-          {...renaming.props}
-          title={m.tasks_list_rename()}
-          initialName={renamingList.name}
-          onSubmit={({ name }) => actions.renameList(renamingList.id, name)}
-        />
+        <Suspense fallback={null}>
+          <ListDialog
+            {...renaming.props}
+            title={m.tasks_list_rename()}
+            initialName={renamingList.name}
+            onSubmit={({ name }) => actions.renameList(renamingList.id, name)}
+          />
+        </Suspense>
       ) : null}
       <ConfirmDialog
         {...deleting.props}
