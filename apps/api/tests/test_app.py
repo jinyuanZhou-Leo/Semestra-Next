@@ -39,6 +39,7 @@ async def test_a_wrong_method_is_a_405_with_its_own_code(client: AsyncClient) ->
     r = await client.post("/healthz")
     assert r.status_code == 405
     assert r.json()["error"]["code"] == "common.method_not_allowed"
+    assert "GET" in r.headers["allow"]
 
 
 async def test_other_client_errors_are_not_reported_as_server_bugs(

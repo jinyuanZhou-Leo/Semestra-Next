@@ -64,7 +64,7 @@ async def test_serve_web_non_html_miss_is_json_404(web_client: AsyncClient) -> N
     assert r.json()["error"]["code"] == "common.not_found"
 
 
-@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND"])
 async def test_serve_web_unknown_path_is_a_404_for_every_method(
     web_client: AsyncClient, method: str
 ) -> None:
@@ -73,6 +73,16 @@ async def test_serve_web_unknown_path_is_a_404_for_every_method(
     )
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "common.not_found"
+    assert "allow" not in r.headers
+
+
+async def test_serve_web_a_wrong_method_on_an_api_path_is_still_a_405(
+    web_client: AsyncClient,
+) -> None:
+    r = await web_client.post("/healthz")
+    assert r.status_code == 405
+    assert r.json()["error"]["code"] == "common.method_not_allowed"
+    assert "GET" in r.headers["allow"]
 
 
 async def test_serve_web_hashed_assets_are_immutable(web_client: AsyncClient) -> None:

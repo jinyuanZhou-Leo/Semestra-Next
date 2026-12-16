@@ -7,6 +7,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from semestra.core.webapp import SPA_ROUTE_NAME
+
 
 class ErrorBody(BaseModel):
     code: str
@@ -89,10 +91,16 @@ def validation_error(exc: ValidationError, prefix: Sequence[str | int] = ()) -> 
 _HTTP_CODES = {404: "common.not_found", 405: "common.method_not_allowed"}
 
 
-def _response(request: Request, code: str, status: int, params: dict[str, Any]) -> JSONResponse:
+def _response(
+    request: Request,
+    code: str,
+    status: int,
+    params: dict[str, Any],
+    headers: Mapping[str, str] | None = None,
+) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
     body = ErrorResponse(error=ErrorBody(code=code, params=params, request_id=request_id))
-    return JSONResponse(body.model_dump(), status_code=status)
+    return JSONResponse(body.model_dump(), status_code=status, headers=headers)
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -110,6 +118,16 @@ def install_error_handlers(app: FastAPI) -> None:
         # A client mistake is not "a bug on the server": 404 and 405 have their own codes, the
         # other 4xx (not raised by our own code, which uses `AppError`) are a bad request.
         code = _HTTP_CODES.get(exc.status_code)
+        # With the SPA served from this process its catch-all GET route only partly matches any
+        # path no real route knows (Starlette notes the first partial match in `scope["route"]`),
+        # which makes a POST there a 405. No API route knows the path, so it is the 404 an
+        # API-only instance gives (and no `Allow` header: the catch-all's is not the path's).
+        headers = exc.headers
+        if (
+            exc.status_code == 405
+            and getattr(request.scope.get("route"), "name", None) == SPA_ROUTE_NAME
+        ):
+            return _response(request, "common.not_found", 404, {})
         if code is None:
             code = "common.bad_request" if exc.status_code < 500 else "common.internal"
-        return _response(request, code, exc.status_code, {})
+        return _response(request, code, exc.status_code, {}, headers)
