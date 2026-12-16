@@ -105,3 +105,19 @@ test('a query that asks for it is cancelled when nothing reads it anymore', asyn
   await waitFor(() => expect(log.aborted).toBe(1))
   release()
 })
+
+// Review of #754: without this, a request outlived the test that made it and reached the next
+// test's handlers; signing out (`clear()`) stops the previous account's requests the same way.
+test('a request stops when its query leaves the cache', async () => {
+  const { log, release } = heldPrograms()
+  const queryClient = newQueryClient()
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Page name="Today" />
+    </QueryClientProvider>,
+  )
+  await waitFor(() => expect(log.reads).toBe(1))
+  queryClient.removeQueries()
+  await waitFor(() => expect(log.aborted).toBe(1))
+  release()
+})

@@ -2,6 +2,7 @@ import type {
   DefaultOptions,
   Query,
   QueryFunction,
+  QueryCache,
   QueryFunctionContext,
 } from '@tanstack/react-query'
 import { ApiError } from './api'
@@ -28,24 +29,55 @@ function retryable(failureCount: number, error: unknown): boolean {
   return failureCount < 3 && (status < 400 || status >= 500 || status === 408 || status === 429)
 }
 
+/** One per query, aborted when the query leaves the cache (`forQueryFn`). */
+const removal = new WeakMap<Query, AbortController>()
+/** The caches whose removals abort their queries' requests. */
+const watched = new WeakSet<QueryCache>()
+
 /**
  * The context a query function is called with. A request keeps going when the last component
  * reading the query unmounts: on a page switch the old page unmounts before the new one mounts,
  * and the new one usually reads the same data (it prefetched it), so stopping the request there
  * only sent it again. TanStack Query does this for query functions that leave the abort signal
- * alone, but the generated ones always read it, so they get a signal nothing aborts instead.
- * `cancelQueries` still works as usual: the query goes back to what it had, and the late answer
- * is dropped. A query whose request should stop sets `meta: { cancelWhenUnused: true }`.
+ * alone, but the generated ones always read it, so they get a signal of their own instead, aborted
+ * only when the query leaves the cache (`clear()` on signing out, `removeQueries`, garbage
+ * collection): nothing can show the answer then. `cancelQueries` still works as usual: the query
+ * goes back to what it had, and the late answer is dropped. A query whose request should stop
+ * when nothing reads it sets `meta: { cancelWhenUnused: true }`.
+ *
+ * Not for infinite queries: TanStack Query calls their query function once per page with a
+ * context of its own, so their requests still stop on unmount (the app has none).
  */
 export function forQueryFn(context: QueryFunctionContext, query: Query): QueryFunctionContext {
   if (query.meta?.cancelWhenUnused) return context
+  const cache = context.client.getQueryCache()
+  if (!watched.has(cache)) {
+    watched.add(cache)
+    cache.subscribe((event) => {
+      if (event.type !== 'removed') return
+      removal.get(event.query)?.abort()
+      removal.delete(event.query)
+    })
+  }
+  let controller = removal.get(query)
+  if (!controller) {
+    controller = new AbortController()
+    removal.set(query, controller)
+  }
   // Not spread: reading the context's `signal` is what makes TanStack Query abort the request.
-  const { client, queryKey, meta, pageParam, direction } = context
-  return { client, queryKey, meta, pageParam, direction, signal: new AbortController().signal }
+  const { client, queryKey, meta } = context
+  return { client, queryKey, meta, signal: controller.signal }
 }
 
-/** Every query's default `persister`; `installKeptQueries` replaces it with one that does more. */
-function readQuery<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+/**
+ * Every query's default `persister`, and the one place queries get `forQueryFn`'s context:
+ * `installKeptQueries` replaces it with one that reads through it.
+ */
+export function readQuery<T>(
+  queryFn: QueryFunction<T>,
+  context: QueryFunctionContext,
+  query: Query,
+) {
   return queryFn(forQueryFn(context, query))
 }
 

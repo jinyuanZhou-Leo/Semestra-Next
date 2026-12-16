@@ -4,7 +4,7 @@ import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useRef } from 'react'
 import type { PageContribution, Scope } from '@/app/extensions'
-import { useHotkey } from '@/app/hotkeys'
+import { isApple, useHotkey } from '@/app/hotkeys'
 import { usePreferences } from '@/app/preferences'
 import { useModules } from '@/app/registry'
 import { m } from '@/paraglide/messages'
@@ -56,8 +56,8 @@ export function useCourseSwitchHotkey({
     }
   }, [queryClient, prevId, nextId])
 
-  /** Where switching to `target` goes. */
-  const pathTo = (target: Course) => {
+  /** The tab switching to `target` opens; none is its overview. */
+  const pageOf = (target: Course) => {
     const scope: Scope = { kind: 'course', programId, courseId: target.id }
     const tab = keep && pageId !== 'overview' ? pageId : undefined
     const contribution = tab
@@ -66,24 +66,34 @@ export function useCourseSwitchHotkey({
           tab,
         )
       : undefined
-    const page =
-      contribution &&
+    return contribution &&
       (contribution.isAvailable?.(scope, availabilityData(queryClient, contribution, scope)) ??
         true)
-        ? tab
-        : undefined
-    return coursePath(programId, target.id, page, termId)
+      ? tab
+      : undefined
   }
 
   /** Preloads switching to these courses, like a hovered link. */
   const preloadSwitch = (...targets: (Course | undefined)[]) => {
     for (const course of targets) {
-      if (course) router.preloadRoute({ href: pathTo(course) } as never).catch(() => undefined)
+      if (!course) continue
+      const params = { programId, courseId: course.id }
+      const search: { fromTerm?: string } = termId ? { fromTerm: termId } : {}
+      const page = pageOf(course)
+      const preloading = page
+        ? router.preloadRoute({
+            to: '/p/$programId/c/$courseId/$page',
+            params: { ...params, page },
+            search,
+          })
+        : router.preloadRoute({ to: '/p/$programId/c/$courseId', params, search })
+      preloading.catch(() => undefined)
     }
   }
 
   const onModifier = useEffectEvent((event: KeyboardEvent) => {
-    if (event.repeat || index < 0 || (event.key !== 'Meta' && event.key !== 'Control')) return
+    // The key `mod` stands for: ⌘ on Apple keyboards, Ctrl elsewhere.
+    if (event.repeat || index < 0 || event.key !== (isApple() ? 'Meta' : 'Control')) return
     preloadSwitch(courses[index - 1], courses[index + 1])
   })
   useEffect(() => {
@@ -101,8 +111,10 @@ export function useCourseSwitchHotkey({
       const target = courses[at]
       if (!target) return
       void queryClient.prefetchQuery(academicsCourseGetOptions({ path: { course_id: target.id } }))
-      router.history.push(pathTo(target))
-      // The key is still held: the course after it the same way is likely next.
+      router.history.push(coursePath(programId, target.id, pageOf(target), termId))
+      // The key is still held: the course after it the same way is likely next. Only that one:
+      // the course on the other side is the one just left, whose code, board and data are
+      // already here, so preloading it would only run its loader again.
       preloadSwitch(courses[at + (at - index)])
     },
     {

@@ -192,7 +192,8 @@ export function preloadPage(
 /**
  * The `beforeLoad` half of a Program address that is a route of its own (`/p/<program>/<id>`,
  * e.g. "Terms & courses"), like `prefetchPage`: `prefetch` is the desktop page's, with the same
- * signature as `PageContribution.prefetch`; a phone's comes from its tab's page contribution.
+ * signature as `PageContribution.prefetch`. A phone shows the module's `mobileTabs` entry, which
+ * has no prefetch (M17), so it starts only the Program's navigation.
  */
 export function prefetchProgramRoute(
   programId: string,
@@ -203,7 +204,7 @@ export function prefetchProgramRoute(
 ): void {
   const scope: Scope = { kind: 'program', programId }
   if (isPhone()) {
-    prefetchPage(scope, id, queryClient, { preload: options.preload, modules })
+    queryClient.ensureQueryData(navOptions(scope.kind)).catch(() => undefined)
     return
   }
   options.prefetch?.(scope, queryClient, { preload: options.preload ?? false, modules })

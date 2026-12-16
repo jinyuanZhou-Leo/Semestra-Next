@@ -7,7 +7,7 @@ import type {
 } from '@tanstack/react-query'
 import type { KeptQueryMatch } from './extensions'
 import type { KeepOptions } from './kept-store'
-import { forQueryFn } from './query-client'
+import { readQuery } from './query-client'
 
 /**
  * Reads kept in the browser between visits. A module names them in its manifest (`keptQueries`):
@@ -40,14 +40,15 @@ const early = new WeakMap<Query, Promise<unknown>>()
  * Every query's `persister`: the store's once it is loaded, a plain read before it starts loading.
  * A read while it loads does not wait for it to go out (a first visit has nothing kept): the
  * request starts at once, and the store decides whether a kept copy shows meanwhile. Like the
- * default it replaces, it calls the query function with `forQueryFn`'s context.
+ * default it replaces, reads go through that default (`readQuery`), so every request gets the
+ * same context.
  */
-function keptQueryFn<T>(
-  queryFn: QueryFunction<T>,
-  queryContext: QueryFunctionContext,
-  query: Query,
-): Promise<T> {
-  const context = forQueryFn(queryContext, query)
+function keptQueryFn<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+  return readQuery<T>((read) => keptRead(queryFn, read, query), context, query)
+}
+
+/** `keptQueryFn` past the shared default. */
+function keptRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
   const sent = early.get(query) as Promise<T> | undefined
   if (sent && store) {
     early.delete(query)
