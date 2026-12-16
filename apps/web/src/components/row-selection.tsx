@@ -16,22 +16,30 @@ import { Checkbox } from '@/ui/checkbox'
  *
  * It is a store (TanStack Store atoms, what TanStack Table keeps its own state in), not React
  * state, so checking a row does not render the list that owns it again: each checkbox, each row's
- * highlight (`useRowSelected`) and the toolbar's count (`SelectionToolbar`) read only their own
- * part of it. The owner reads the checked rows when a batch action runs (`selection.ids.get()`),
+ * highlight (`useRowSelected`) and the toolbar's count (`useSelectedCount`) read only their own
+ * part of it. The owner reads the checked rows when a batch action runs (`selection.selected()`),
  * or gives the actions that show something about them a small component of their own
- * (`useSelectedIds`).
+ * (`useSelectedIds`). The atoms stay inside this file: read the selection through these hooks.
  */
 export type RowSelection = {
+  /** The checked rows on screen, in the order they are shown, as they are now (for a click). */
+  selected: () => readonly string[]
+  /** Checks them all, or unchecks them all when they already are. */
+  toggle: (ids: readonly string[]) => void
+  clear: () => void
+}
+
+type Atoms = {
   /** Every checked row, on screen or not. */
   checked: ReadonlyAtom<ReadonlySet<string>>
   /** The ids of every row on screen, in order: the header checkbox's rows. */
   shown: ReadonlyAtom<readonly string[]>
   /** The checked rows on screen, in the order they are shown. */
   ids: ReadonlyAtom<readonly string[]>
-  /** Checks them all, or unchecks them all when they already are. */
-  toggle: (ids: readonly string[]) => void
-  clear: () => void
 }
+
+/** The atoms behind each selection, for the hooks below; the type callers see has none. */
+const atomsOf = new WeakMap<RowSelection, Atoms>()
 
 function createRowSelection(initial: readonly string[], initialList: unknown) {
   const checked: Atom<ReadonlySet<string>> = createAtom<ReadonlySet<string>>(new Set<string>())
@@ -40,9 +48,7 @@ function createRowSelection(initial: readonly string[], initialList: unknown) {
     compare: shallow,
   })
   const selection: RowSelection = {
-    checked,
-    shown,
-    ids,
+    selected: () => ids.get(),
     toggle: (rows) =>
       checked.set((prev) => {
         const next = new Set(prev)
@@ -55,6 +61,7 @@ function createRowSelection(initial: readonly string[], initialList: unknown) {
       }),
     clear: () => checked.set((prev) => (prev.size === 0 ? prev : new Set<string>())),
   }
+  atomsOf.set(selection, { checked, shown, ids })
   let list = initialList
   const show = (rows: readonly string[], of: unknown) => {
     if (of !== list) {
@@ -88,22 +95,36 @@ export function useSelection(): RowSelection {
   return selection
 }
 
+function useAtoms(): Atoms & { selection: RowSelection } {
+  const selection = useSelection()
+  return { ...atomsOf.get(selection)!, selection }
+}
+
 /** Whether one row is checked, for its highlight: only that row renders again when it changes. */
 export function useRowSelected(id: string): boolean {
-  const selection = useSelection()
-  return useSelector(selection.checked, (checked) => checked.has(id))
+  const { checked } = useAtoms()
+  return useSelector(checked, (set) => set.has(id))
 }
 
 /** The checked rows on screen, for actions that show something about them. */
 export function useSelectedIds(): readonly string[] {
-  const selection = useSelection()
-  return useSelector(selection.ids, undefined, { compare: shallow })
+  const { ids } = useAtoms()
+  return useSelector(ids, undefined, { compare: shallow })
 }
 
-/** Whether any row on screen is checked (a grid shows every checkbox then, not only on hover). */
+/** How many rows on screen are checked: what renders again is only what shows the number. */
+export function useSelectedCount(): number {
+  const { ids } = useAtoms()
+  return useSelector(ids, (list) => list.length)
+}
+
+/**
+ * Whether any row on screen is checked (a grid shows every checkbox then, not only on hover):
+ * `useSelectedCount() > 0`, but what reads it renders again only when that flips.
+ */
 export function useAnySelected(): boolean {
-  const selection = useSelection()
-  return useSelector(selection.ids, (ids) => ids.length > 0)
+  const { ids } = useAtoms()
+  return useSelector(ids, (list) => list.length > 0)
 }
 
 function stateOf(checked: ReadonlySet<string>, ids: readonly string[]): boolean | 'some' {
@@ -116,16 +137,19 @@ export function SelectCheckbox({
   ids,
   label,
   id,
+  disabled = false,
   className,
 }: {
   ids: readonly string[]
   /** Its name for screen readers; leave it out when a visible label names it (`id`). */
   label?: string
   id?: string
+  /** It cannot be checked (a row already imported); it is also disabled when `ids` is empty. */
+  disabled?: boolean
   className?: string
 }) {
-  const selection = useSelection()
-  const state = useSelector(selection.checked, (checked) => stateOf(checked, ids))
+  const { checked, selection } = useAtoms()
+  const state = useSelector(checked, (set) => stateOf(set, ids))
   return (
     <Checkbox
       id={id}
@@ -133,7 +157,7 @@ export function SelectCheckbox({
       className={cn('align-middle', className)}
       checked={state === true}
       indeterminate={state === 'some'}
-      disabled={ids.length === 0}
+      disabled={disabled || ids.length === 0}
       onCheckedChange={() => selection.toggle(ids)}
     />
   )
@@ -141,7 +165,7 @@ export function SelectCheckbox({
 
 /** The header's checkbox: every row on screen. */
 export function SelectAllCheckbox({ label }: { label: string }) {
-  const selection = useSelection()
-  const shown = useSelector(selection.shown)
-  return <SelectCheckbox ids={shown} label={label} />
+  const { shown } = useAtoms()
+  const rows = useSelector(shown)
+  return <SelectCheckbox ids={rows} label={label} />
 }

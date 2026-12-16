@@ -860,8 +860,8 @@ test("the gradebook's assignment picker offers what the server says each can sti
   const renders = await countRenders(() =>
     userEvent.click(screen.getByRole('checkbox', { name: /Lab 1/ })),
   )
-  expect(renders.get('AssignmentPicker')).toBeUndefined()
-  expect(renders.get('AssignmentOption')).toBeUndefined()
+  expect(renders.get('AssignmentPicker')).toBe(0)
+  expect(renders.get('AssignmentOption')).toBe(0)
   expect(renders.get('SelectCheckbox')).toBe(1)
   expect(renders.get('StartButton')).toBe(1)
   await userEvent.click(screen.getByRole('checkbox', { name: /Reading/ }))

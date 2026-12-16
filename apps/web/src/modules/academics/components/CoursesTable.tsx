@@ -310,11 +310,6 @@ export function CoursesTable({
   const update = useMutation({ ...academicsCourseUpdateMutation() })
   const remove = useMutation({ ...academicsCourseDeleteMutation() })
 
-  // Hooks first, then what is worked out from their values: the React Compiler keeps a value
-  // from one render to the next only when no hook call comes between where it is made and where
-  // a function it is handed to could still change it, and the table needs `visible` and
-  // `columns` to stay the same objects (or every row is built and rendered again).
-
   const inScope = lockTerm ? courses.filter((c) => termId && c.term_ids.includes(termId)) : courses
   const termName = (id: string) => terms.find((t) => t.id === id)?.name ?? ''
   // Every term it is in, not a range: a term between them may not have it (M02 §2).
@@ -470,7 +465,7 @@ export function CoursesTable({
     await invalidateAcademics(queryClient)
   }
   const setGpa = (include: boolean) =>
-    runBatch(selection.ids.get(), (id) =>
+    runBatch(selection.selected(), (id) =>
       update.mutateAsync({ path: { course_id: id }, body: { include_in_gpa: include } }),
     )
 
@@ -502,7 +497,7 @@ export function CoursesTable({
                 <CreditsPopover
                   disabled={busy}
                   onApply={(credits) =>
-                    runBatch(selection.ids.get(), (id) =>
+                    runBatch(selection.selected(), (id) =>
                       update.mutateAsync({ path: { course_id: id }, body: { credits } }),
                     )
                   }
@@ -527,7 +522,7 @@ export function CoursesTable({
                   size="sm"
                   variant="destructive"
                   disabled={busy}
-                  onClick={() => deleting.show(selection.ids.get())}
+                  onClick={() => deleting.show(selection.selected())}
                 >
                   {m.academics_batch_delete()}
                 </Button>
@@ -640,9 +635,15 @@ type FilterGroup = {
 }
 
 /**
- * The toolbar's dropdowns: subject, then one per column that contributes filters. Its own
- * component so the table's lists are only read here, as props: worked on in the table's body
- * after its hooks, they would no longer be kept between renders by the React Compiler.
+ * The toolbar's dropdowns: subject, then one per column that contributes filters.
+ *
+ * Its own component for the React Compiler: `CoursesTable` must hand the table the same
+ * `visible` until the courses or filters change, or every row renders again. Written inline,
+ * this JSX would hand `subjects` and `filterGroups` to functions the compiler cannot see into
+ * (`group.options.map`, `f.label(group.data)`) after `useRowSelection`/`useTable`, so their
+ * mutable range would reach across those hooks; values that live across a hook call are not
+ * memoized, and `visible`, worked out from `filterGroups`, would be made anew on every render.
+ * Passed as props, they are only read in the table's body. `terms-courses.test.tsx` checks it.
  */
 function Filters({
   subjects,

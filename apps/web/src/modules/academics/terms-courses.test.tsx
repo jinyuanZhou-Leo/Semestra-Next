@@ -216,7 +216,7 @@ test('checking a course renders that row, and asking about one renders none', as
     userEvent.click(screen.getByRole('checkbox', { name: 'Select APS105H1' })),
   )
   expect(screen.getByRole('toolbar')).toHaveTextContent('1 selected')
-  expect(checking.get('CoursesTable')).toBeUndefined()
+  expect(checking.get('CoursesTable')).toBe(0)
   expect(checking.get('CourseRow')).toBe(1)
   // The table renders again for the dialog; its rows and columns stay what they were.
   await userEvent.click(screen.getByRole('button', { name: 'Actions for MAT188H1' }))
@@ -225,7 +225,7 @@ test('checking a course renders that row, and asking about one renders none', as
     await screen.findByRole('alertdialog')
   })
   expect(asking.get('CoursesTable')).toBeGreaterThan(0)
-  expect(asking.get('CourseRow')).toBeUndefined()
+  expect(asking.get('CourseRow')).toBe(0)
 })
 
 test('batch delete asks first, then deletes the selected courses', async () => {

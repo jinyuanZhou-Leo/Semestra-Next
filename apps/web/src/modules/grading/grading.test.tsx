@@ -569,10 +569,10 @@ test('checking an assessment renders its row, not the gradebook', async () => {
     userEvent.click(screen.getByRole('checkbox', { name: 'Select: Final exam' })),
   )
   expect(screen.getByRole('toolbar')).toHaveTextContent('1 selected')
-  expect(renders.get('CourseGrades')).toBeUndefined()
-  expect(renders.get('AssessmentTable')).toBeUndefined()
+  expect(renders.get('CourseGrades')).toBe(0)
+  expect(renders.get('AssessmentTable')).toBe(0)
   expect(renders.get('AssessmentCells')).toBe(1)
-  expect(renders.get('InlineInput')).toBeUndefined()
+  expect(renders.get('InlineInput')).toBe(0)
 })
 
 test('the submission column and the filters follow the platform, else the due date', async () => {

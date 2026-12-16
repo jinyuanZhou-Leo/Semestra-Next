@@ -526,7 +526,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
 
   const start = () => {
     setStarting(true)
-    importAssignments(courseId, [...selection.ids.get()], m.lms_canvas())
+    importAssignments(courseId, [...selection.selected()], m.lms_canvas())
       .then(selection.clear)
       .catch(toastError)
       .finally(() => setStarting(false))

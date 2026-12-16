@@ -2,7 +2,6 @@ import type { AssignmentOut, ImportSessionDetail } from '@semestra/api-client'
 import { lmsAssignmentListOptions, lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowRight, ClipboardList, Link2 } from 'lucide-react'
-import { useSelector } from '@tanstack/react-store'
 import { memo, useId, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -11,7 +10,7 @@ import {
   RowSelectionContext,
   SelectCheckbox,
   useRowSelection,
-  useSelection,
+  useSelectedCount,
 } from '@/components/row-selection'
 import { errorMessage } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
@@ -99,7 +98,7 @@ function AssignmentList({
   )
 
   const start = () => {
-    const picked = selection.ids.get()
+    const picked = selection.selected()
     setStarting(true)
     setStartError(null)
     // Ones already to-dos go into the gradebook; the rest are imported.
@@ -180,7 +179,7 @@ const AssignmentOption = memo(function AssignmentOption({
         data-disabled={imported || undefined}
         className="rounded-xl px-2 py-1.5 hover:bg-muted/50"
       >
-        <SelectCheckbox id={box} ids={imported ? [] : [a.external_id]} />
+        <SelectCheckbox id={box} ids={[a.external_id]} disabled={imported} />
         <FieldLabel htmlFor={box} className="min-w-0 flex-1 font-normal">
           <span className="min-w-0 flex-1">
             <span className="block truncate">{a.name}</span>
@@ -207,8 +206,7 @@ function StartButton({
   state: 'running' | 'error' | 'idle'
   onClick: () => void
 }) {
-  const selection = useSelection()
-  const count = useSelector(selection.ids, (ids) => ids.length)
+  const count = useSelectedCount()
   return (
     <AiAction
       state={state}

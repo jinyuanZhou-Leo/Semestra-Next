@@ -31,7 +31,7 @@ function List({ ids }: { ids: readonly string[] }) {
       <SelectionToolbar
         countLabel={(count) => `${count} selected`}
         label="Actions"
-        actions={<button onClick={() => setRan(selection.ids.get())}>Run</button>}
+        actions={<button onClick={() => setRan(selection.selected())}>Run</button>}
       >
         <input aria-label="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </SelectionToolbar>
@@ -54,12 +54,19 @@ describe('row selection', () => {
     render(<List ids={IDS} />)
     const renders = await countRenders(() => user.click(screen.getByLabelText('Select a1')))
     expect(screen.getByLabelText('Select a1')).toBeChecked()
-    expect(renders.get('List')).toBeUndefined()
+    expect(renders.get('List')).toBe(0)
     expect(renders.get('Row')).toBe(1)
     // The row's box and the header's; the toolbar shows the count.
     expect(renders.get('SelectCheckbox')).toBe(2)
     expect(renders.get('SelectionToolbar')).toBe(1)
     expect(screen.getByText('1 selected')).toBeInTheDocument()
+  })
+
+  it('will not count a component that is not on the page as not rendering', async () => {
+    const user = userEvent.setup()
+    render(<List ids={IDS} />)
+    const renders = await countRenders(() => user.click(screen.getByLabelText('Select a1')))
+    expect(() => renders.get('Lsit')).toThrow('No component named Lsit')
   })
 
   it('counts and acts on the rows on screen only, and keeps a hidden row checked', async () => {

@@ -569,7 +569,7 @@ test('ticking an assignment renders its row, not the table', async () => {
     userEvent.click(screen.getByRole('checkbox', { name: 'Select Lab 1' })),
   )
   expect(screen.getByText('1 selected')).toBeInTheDocument()
-  expect(renders.get('AssignmentTable')).toBeUndefined()
+  expect(renders.get('AssignmentTable')).toBe(0)
   expect(renders.get('AssignmentRow')).toBe(1)
   // Its own box, its group's and the header's.
   expect(renders.get('SelectCheckbox')).toBe(3)

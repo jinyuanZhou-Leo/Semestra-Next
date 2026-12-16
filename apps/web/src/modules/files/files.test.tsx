@@ -1124,11 +1124,11 @@ test('checking a file renders its row, not the page or the other rows', async ()
     user.click(screen.getByRole('checkbox', { name: 'Select syllabus.pdf' })),
   )
   expect(screen.getByText('1 selected')).toBeInTheDocument()
-  expect(renders.get('CourseFiles')).toBeUndefined()
+  expect(renders.get('CourseFiles')).toBe(0)
   expect(renders.get('FileRow')).toBe(1)
-  expect(renders.get('FolderRow')).toBeUndefined()
-  expect(renders.get('NameCell')).toBeUndefined()
-  expect(renders.get('ItemMenu')).toBeUndefined()
+  expect(renders.get('FolderRow')).toBe(0)
+  expect(renders.get('NameCell')).toBe(0)
+  expect(renders.get('ItemMenu')).toBe(0)
 })
 
 test('selected files move together to a folder picked in the tree', async () => {

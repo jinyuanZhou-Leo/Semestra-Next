@@ -203,7 +203,7 @@ export function CourseFiles({
   const clearSelection = selection.clear
   /** The checked entries, read when a drag or an action starts: the page does not follow them. */
   const selected = () => {
-    const checked = new Set(selection.ids.get())
+    const checked = new Set(selection.selected())
     return shown.filter((t) => checked.has(targetKey(t)))
   }
 

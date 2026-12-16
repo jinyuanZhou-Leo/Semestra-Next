@@ -1,11 +1,10 @@
 import type { ReactNode } from 'react'
-import { useSelector } from '@tanstack/react-store'
 import { useHotkey } from '@/app/hotkeys'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Kbd } from '@/ui/kbd'
-import { useSelection } from './row-selection'
+import { useSelectedCount, useSelection } from './row-selection'
 
 /** Layers that take Esc for themselves: dialogs, menus, popovers, list boxes. */
 const POPUP =
@@ -54,10 +53,9 @@ export function SelectionToolbar({
   children: ReactNode
   className?: string
 }) {
-  const selection = useSelection()
-  const count = useSelector(selection.ids, (ids) => ids.length)
+  const { clear: onClear } = useSelection()
+  const count = useSelectedCount()
   const selecting = count > 0
-  const onClear = selection.clear
   useHotkey('escape', onClear, { enabled: selecting, ignoreEventWhen: escTakenElsewhere })
   return (
     <div className={cn('grid min-w-0', className)}>
