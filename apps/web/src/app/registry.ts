@@ -366,6 +366,17 @@ export function usePageStatuses(
   })
 }
 
+/**
+ * The reads that decide which of a scope's pages show (`availabilityQuery`), for a loader to
+ * start with the page around them: `usePageStatuses` leaves a page out until its read is in.
+ */
+export function availabilityQueries(scope: Scope, modules: readonly ModuleManifest[]) {
+  return modules
+    .flatMap((m) => m.pages ?? [])
+    .filter((p) => p.scopes.includes(scope.kind))
+    .flatMap((p) => p.availabilityQuery?.(scope) ?? [])
+}
+
 export function usePages(scope: Scope | undefined): PageContribution[] {
   return usePageStatuses(scope)
     .filter((p) => p.status === 'available')

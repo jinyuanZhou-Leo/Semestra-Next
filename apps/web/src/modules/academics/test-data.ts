@@ -218,6 +218,8 @@ export function academicsHandlers(world: World) {
     // No assessment or to-do is an assignment of a platform (task rows and the gradebook ask).
     http.get(`${API}/programs/:id/lms/assignment-targets`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/programs/:id/lms/announcement-tasks`, () => HttpResponse.json({ items: [] })),
+    // No course is linked to a platform (the sidebar asks, to list 公告 or not).
+    http.get(`${API}/programs/:id/lms-links`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/programs`, () => HttpResponse.json({ items: world.programs })),
     http.get(`${API}/programs/:id`, ({ params }) => {
       const found = world.programs.find((p) => p.id === params.id)
