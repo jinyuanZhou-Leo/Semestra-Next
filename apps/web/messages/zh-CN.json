@@ -3,6 +3,8 @@
   "app_name": "Semestra",
   "error_common_internal": "出了点问题，请重试。",
   "error_common_not_found": "找不到相关内容。",
+  "error_common_method_not_allowed": "不支持该请求，请刷新应用后重试。",
+  "error_common_bad_request": "无法发送该请求，请刷新应用后重试。",
   "error_common_validation": "部分内容填写有误，请检查后重试。",
   "error_unknown": "出了点问题，请重试。",
   "home_signed_in_as": "当前登录：{name}",

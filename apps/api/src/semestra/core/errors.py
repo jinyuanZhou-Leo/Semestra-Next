@@ -86,6 +86,9 @@ def validation_error(exc: ValidationError, prefix: Sequence[str | int] = ()) -> 
     return AppError("common.validation", 422, errors=field_errors(exc.errors(), prefix))
 
 
+_HTTP_CODES = {404: "common.not_found", 405: "common.method_not_allowed"}
+
+
 def _response(request: Request, code: str, status: int, params: dict[str, Any]) -> JSONResponse:
     request_id = getattr(request.state, "request_id", None)
     body = ErrorResponse(error=ErrorBody(code=code, params=params, request_id=request_id))
@@ -104,5 +107,9 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(StarletteHTTPException)
     async def _http(request: Request, exc: StarletteHTTPException) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
-        code = "common.not_found" if exc.status_code == 404 else "common.internal"
+        # A client mistake is not "a bug on the server": 404 and 405 have their own codes, the
+        # other 4xx (not raised by our own code, which uses `AppError`) are a bad request.
+        code = _HTTP_CODES.get(exc.status_code)
+        if code is None:
+            code = "common.bad_request" if exc.status_code < 500 else "common.internal"
         return _response(request, code, exc.status_code, {})

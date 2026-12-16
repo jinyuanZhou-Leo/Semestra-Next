@@ -64,6 +64,17 @@ async def test_serve_web_non_html_miss_is_json_404(web_client: AsyncClient) -> N
     assert r.json()["error"]["code"] == "common.not_found"
 
 
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE"])
+async def test_serve_web_unknown_path_is_a_404_for_every_method(
+    web_client: AsyncClient, method: str
+) -> None:
+    r = await web_client.request(
+        method, "/plugins/canvas-tab:install", headers={"accept": "text/html"}
+    )
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "common.not_found"
+
+
 async def test_serve_web_hashed_assets_are_immutable(web_client: AsyncClient) -> None:
     r = await web_client.get("/assets/app-abc123.js")
     assert r.status_code == 200
