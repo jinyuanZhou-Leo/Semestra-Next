@@ -88,8 +88,6 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
       : matching
   const selection = useRowSelection(shown.map((a) => a.id))
 
-  const selected = shown.filter((a) => selection.has(a.id))
-
   const assumed = activeScores(gradebook.assessments, whatIf.scores)
   const assume = (assessmentId: string, percent: number | null) => {
     const rest = omitKey(whatIf.scores, assessmentId)
@@ -164,10 +162,9 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
               onGroupedChange={setGrouped}
               onAdd={() => adding.show(true)}
               categories={gradebook.categories}
-              selected={selected}
-              onBatchWeight={() => batch.show({ kind: 'weight', assessments: selected })}
-              onBatchDelete={() => batch.show({ kind: 'delete', assessments: selected })}
-              onClearSelection={selection.clear}
+              assessments={gradebook.assessments}
+              onBatchWeight={(selected) => batch.show({ kind: 'weight', assessments: selected })}
+              onBatchDelete={(selected) => batch.show({ kind: 'delete', assessments: selected })}
             />
           }
         />

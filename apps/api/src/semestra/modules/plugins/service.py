@@ -152,7 +152,5 @@ def uninstall(ctx: SyncCtx, inp: UninstallInput) -> PluginOut:
         )
         events.publish(ctx, "plugins.uninstalled", {"plugin_id": inp.plugin_id})
     if inp.purge_data:
-        data = {"plugin_id": inp.plugin_id}
-        events.publish_in_transaction(ctx, "plugins.purge", data)
-        events.publish(ctx, "plugins.purged", data)
+        events.publish_in_transaction(ctx, "plugins.purge", {"plugin_id": inp.plugin_id})
     return _out(ctx, inp.plugin_id)

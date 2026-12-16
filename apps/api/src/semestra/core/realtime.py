@@ -9,7 +9,8 @@ user are kept. A stream opens with the current id, so even a connection that rec
 knows where it stands. A reconnecting EventSource sends `Last-Event-ID`; the stream starts with
 what it missed, or with one `core.resync` (refetch everything) when that is no longer known: too
 old, sent before a restart, or before the user's log was dropped for having no connection for
-`KEEP_IDLE_SECONDS`. If a connection falls behind, its backlog is replaced by `core.resync` too.
+`KEEP_IDLE_SECONDS`. If a connection falls behind by more than `QUEUE_SIZE`, its backlog is
+replaced by `core.resync` too.
 """
 
 import asyncio
@@ -28,8 +29,14 @@ from sse_starlette import EventSourceResponse
 
 from semestra.core.context import Ctx, get_ctx
 
-QUEUE_SIZE = 100
 REPLAY_SIZE = 200
+# What a connection may fall behind by before its backlog becomes `core.resync`. One commit can
+# send hundreds at once (a sync queues a job per file, each with its progress event), and they are
+# all put here before the connection takes the first: at least what a reconnect would replay, so
+# only a connection that really cannot keep up refetches everything. An item is an id and the
+# message shared with the log, so this costs little memory. It is still a limit: a commit sending
+# more (a first sync of a course with over ~1000 files) resyncs the connection (M00 §3.8).
+QUEUE_SIZE = 1000
 KEEP_IDLE_SECONDS = 10 * 60
 # Streams end after this long; EventSource reconnects, which re-checks the session.
 STREAM_MAX_SECONDS = 15 * 60

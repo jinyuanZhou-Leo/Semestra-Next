@@ -51,10 +51,9 @@ export function GradebookToolbar({
   onGroupedChange,
   onAdd,
   categories,
-  selected,
+  assessments,
   onBatchWeight,
   onBatchDelete,
-  onClearSelection,
 }: {
   programId: string
   result: CourseResult
@@ -74,11 +73,9 @@ export function GradebookToolbar({
   onGroupedChange: (grouped: boolean) => void
   onAdd: () => void
   categories: readonly AssessmentCategory[]
-  /** The checked assessments on screen. */
-  selected: readonly Assessment[]
-  onBatchWeight: () => void
-  onBatchDelete: () => void
-  onClearSelection: () => void
+  assessments: readonly Assessment[]
+  onBatchWeight: (selected: readonly Assessment[]) => void
+  onBatchDelete: (selected: readonly Assessment[]) => void
 }) {
   if (planning) {
     return (
@@ -105,14 +102,12 @@ export function GradebookToolbar({
     <div className={PAGE_TOOLBAR}>
       <SelectionToolbar
         className="mr-auto"
-        count={selected.length}
-        countLabel={m.common_selected_count({ count: selected.length })}
+        countLabel={(count) => m.common_selected_count({ count })}
         label={m.grading_batch_actions()}
-        onClear={onClearSelection}
         actions={
           <BatchActions
             courseId={result.course_id}
-            selected={selected}
+            assessments={assessments}
             categories={categories}
             onWeight={onBatchWeight}
             onDelete={onBatchDelete}

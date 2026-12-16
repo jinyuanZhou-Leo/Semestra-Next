@@ -5,13 +5,14 @@ import {
   agentSessionCreate,
   agentSessionStop,
 } from '@semestra/api-client'
-import { agentSessionGetOptions, agentSessionGetQueryKey } from '@semestra/api-client/react-query'
+import { agentSessionGetQueryKey } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { invalidateOperations, toApiError } from '@/app/api'
 import { randomId } from '@/lib/random-id'
 import { preloadMarkdown } from './components/Markdown'
 import { MEMORY_QUERIES } from './memory'
+import { sessionQueryOptions } from './session'
 import type { MessageReference } from './prompt'
 import { type AgentEvent, followAgent, streamAgent } from './stream'
 import {
@@ -196,17 +197,6 @@ async function settle(queryClient: QueryClient, id: string) {
 
 export function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {
   return { session, messages: [], calls: [], attachments: [], generating: false }
-}
-
-/**
- * The conversation query for every component that shows it: they share one cache entry, and
- * streamed events are applied to it.
- */
-export function sessionQueryOptions(sessionId: string | null) {
-  return {
-    ...agentSessionGetOptions({ path: { id: sessionId ?? '' } }),
-    enabled: sessionId !== null,
-  }
 }
 
 /**

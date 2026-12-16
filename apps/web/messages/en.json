@@ -3,6 +3,8 @@
   "app_name": "Semestra",
   "error_common_internal": "Something went wrong. Try again.",
   "error_common_not_found": "That item can't be found.",
+  "error_common_method_not_allowed": "That request isn't supported. Reload the app and try again.",
+  "error_common_bad_request": "Couldn't send that request. Reload the app and try again.",
   "error_common_validation": "Some entries aren't valid. Check them and try again.",
   "error_unknown": "Something went wrong. Try again.",
   "home_signed_in_as": "Signed in as {name}",

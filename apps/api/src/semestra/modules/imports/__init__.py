@@ -32,7 +32,11 @@ def _cleanup(ctx: SyncCtx) -> None:
     cleanup(ctx)
 
 
-events.declare(*(f"imports.session.{status}" for status in get_args(SessionStatus)))
+# `committing` exists only inside the commit's own transaction and is never announced
+# (`states.move`), so it has no event.
+events.declare(
+    *(f"imports.session.{status}" for status in get_args(SessionStatus) if status != "committing")
+)
 
 
 def register(app: FastAPI) -> None:

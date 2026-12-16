@@ -691,7 +691,10 @@ export type InvalidationTarget =
  * What an SSE event that carries the new values does to the cache: it writes them into the
  * cached queries (`setQueriesData`) instead of fetching them again, e.g. a job's progress or a
  * file's processing status. Runs after the event's invalidation targets were worked out, so a
- * target function still sees the cache as it was before the event.
+ * target function still sees the cache as it was before the event. An updater returns
+ * `undefined` for a query it leaves as it was (the event names a row the list does not have):
+ * returning the data it was given would still count as a new answer, clearing the query's
+ * invalidation (TanStack writes anything but `undefined`).
  */
 export type RealtimeUpdate = (
   data: Readonly<Record<string, unknown>>,

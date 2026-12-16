@@ -18,6 +18,7 @@ from semestra.core.context import (
     system_ctx,
 )
 from semestra.core.errors import AppError
+from semestra.core.events import Event, drain, events
 from semestra.core.jobs import CoreJob, JobCtx, JobRunner, enqueue, job_handler, run_periodic
 from semestra.testing import Clock, MakeUser, collect_events, direct_session
 
@@ -628,10 +629,20 @@ async def test_sqlite_statistics_are_refreshed(
         assert "core_jobs" in set(analyzed)
 
 
-async def test_finished_at_is_when_the_job_ends(app: FastAPI, make_user: MakeUser, clock: Clock):
+async def test_finished_at_is_when_the_job_ends(
+    app: FastAPI, make_user: MakeUser, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
     # The status bar shows a success for a few seconds from `finished_at`, live from the event.
     running_clock[:] = [clock]
     user = await make_user()
+    dispatched: list[Event] = []
+    dispatch = events.dispatch
+
+    async def recording(state: Any, event: Event) -> None:
+        dispatched.append(event)
+        await dispatch(state, event)
+
+    monkeypatch.setattr(events, "dispatch", recording)
     with collect_events(app, user.id) as messages:
         job_id = await start(app, user.id, "test.slow")
         await app.state.jobs.run_until_idle()
@@ -640,8 +651,25 @@ async def test_finished_at_is_when_the_job_ends(app: FastAPI, make_user: MakeUse
     assert progress[-1]["data"]["status"] == "succeeded"
     assert progress[-1]["data"]["finished_at"] == clock.now.isoformat()
     # Followed by the outcome, once, for subscribers such as notifications (M18).
-    assert messages[-1]["type"] == "core.job.finished"
-    assert messages[-1]["data"]["status"] == "succeeded"
+    [finished] = [e for e in dispatched if e.type == "core.job.finished"]
+    assert (finished.data["job_id"], finished.data["status"]) == (job_id, "succeeded")
+
+
+async def test_a_commit_queueing_hundreds_of_jobs_reaches_the_browser_whole(
+    app: FastAPI, make_user: MakeUser
+):
+    # A sync queues a job per file in one commit (301 for a large course): each one's event is
+    # put on the open stream before it takes the first, and none is lost to a `core.resync`.
+    user = await make_user()
+    with collect_events(app, user.id) as messages:
+        async with system_ctx(app.state, user.id) as ctx:
+            await ctx.run(
+                jobs.enqueue_many, "test.ok", [(Payload(name=str(n)), None) for n in range(400)]
+            )
+            await ctx.commit()
+        await run_after_commit(ctx)
+        await drain(app.state)
+    assert [m["data"]["status"] for m in messages] == ["pending"] * 400
 
 
 async def test_bulk_jobs_leave_a_worker_for_the_others(app: FastAPI, make_user: MakeUser):
