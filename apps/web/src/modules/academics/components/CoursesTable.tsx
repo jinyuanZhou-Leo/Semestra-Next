@@ -38,6 +38,7 @@ import { toastError } from '@/lib/errors'
 import { formatCredits, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
+import { type SortValue, sortableByValue } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -76,29 +77,28 @@ import { invalidateAcademics, useColumnData, useTerms } from '../queries'
 import { COURSE_COLUMNS, type CourseColumn } from '../types'
 
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
-const column = createColumnHelper<typeof features, Course>()
 
-type SortValue = string | number | null
+/**
+ * A row of the table: the course, and the sort keys that depend on more than the course (where
+ * its first term sits in the list, the values of the columns other modules add), by column id.
+ *
+ * Those keys are worked out with the rows, not read from outside in the column accessors: Table v9
+ * keeps each row's values until `data` changes, so an accessor that read the terms or another
+ * module's data would keep sorting by the old values when only those changed (the terms
+ * reordered, grades arriving after the courses). Here the rows are new whenever their keys are.
+ */
+type CourseEntry = { course: Course; sortKeys: Readonly<Record<string, SortValue | undefined>> }
 
-function compare(a: SortValue, b: SortValue): number {
-  if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
-  if (typeof a === 'number' && typeof b === 'number') return a - b
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
-}
+const column = createColumnHelper<typeof features, CourseEntry>()
 
-function sortBy(value: (course: Course) => SortValue) {
-  return (a: { original: Course }, b: { original: Course }) =>
-    compare(value(a.original), value(b.original))
-}
+const indexOrNone = (index: number) => (index < 0 ? undefined : index)
 
 /**
  * The cells live at module level and read what they need from this context: a cell defined
  * inside the component would be a new function on every render, and `FlexRender` would remount
  * it, which drops keyboard focus from the checkbox or pin button that was just used.
  */
-type CellProps = CellContext<typeof features, Course>
+type CellProps = CellContext<typeof features, CourseEntry>
 
 type TableState = {
   programId: string
@@ -129,8 +129,10 @@ function SelectAllHeader() {
 function SelectCell({ row }: CellProps) {
   return (
     <SelectCheckbox
-      ids={[row.original.id]}
-      label={m.academics_select_course({ name: row.original.code || row.original.title })}
+      ids={[row.original.course.id]}
+      label={m.academics_select_course({
+        name: row.original.course.code || row.original.course.title,
+      })}
     />
   )
 }
@@ -142,13 +144,13 @@ function CodeCell({ row }: CellProps) {
       <span
         aria-hidden
         className="size-2.5 shrink-0 rounded-full"
-        style={{ backgroundColor: courseColor(row.original) }}
+        style={{ backgroundColor: courseColor(row.original.course) }}
       />
       {/* Codes from an LMS can be a whole sentence; the full code is in the tooltip. */}
-      <span className="truncate" title={row.original.code ?? undefined}>
-        {row.original.code || '—'}
+      <span className="truncate" title={row.original.course.code ?? undefined}>
+        {row.original.course.code || '—'}
       </span>
-      {isPinned({ kind: 'course', id: row.original.id }) ? (
+      {isPinned({ kind: 'course', id: row.original.course.id }) ? (
         <Tooltip>
           <TooltipTrigger render={<span className="shrink-0 text-muted-foreground" />}>
             <Pin aria-hidden className="size-3" />
@@ -165,41 +167,41 @@ function TitleCell({ row }: CellProps) {
   const { programId } = useTableState()
   return (
     <HistoryLink
-      href={coursePath(programId, row.original.id)}
+      href={coursePath(programId, row.original.course.id)}
       onClick={(event) => event.stopPropagation()}
-      title={row.original.title}
+      title={row.original.course.title}
       className="line-clamp-2 hover:underline"
     >
-      {row.original.title}
+      {row.original.course.title}
     </HistoryLink>
   )
 }
 
-const SubjectCell = ({ row }: CellProps) => row.original.subject_code || '—'
+const SubjectCell = ({ row }: CellProps) => row.original.course.subject_code || '—'
 
 function CreditsCell({ row }: CellProps) {
-  return <span className="tabular-nums">{formatCredits(row.original.credits)}</span>
+  return <span className="tabular-nums">{formatCredits(row.original.course.credits)}</span>
 }
 
 function TermsCell({ row }: CellProps) {
   const { termSpan } = useTableState()
-  return <span className="whitespace-nowrap">{termSpan(row.original)}</span>
+  return <span className="whitespace-nowrap">{termSpan(row.original.course)}</span>
 }
 
 const GpaCell = ({ row }: CellProps) =>
-  row.original.include_in_gpa ? m.academics_yes() : m.academics_no()
+  row.original.course.include_in_gpa ? m.academics_yes() : m.academics_no()
 
 function ExtensionCell({ row, column: col }: CellProps) {
   const { extensions, columnData } = useTableState()
   const extensionId = col.id.slice('ext:'.length)
-  return extensions.get(extensionId)?.cell(row.original, columnData.get(extensionId))
+  return extensions.get(extensionId)?.cell(row.original.course, columnData.get(extensionId))
 }
 
 const ActionsHeader = () => <span className="sr-only">{m.common_actions()}</span>
 
 function ActionsCell({ row }: CellProps) {
   const { isPinned, togglePin, openSettings, askDelete } = useTableState()
-  const course = row.original
+  const course = row.original.course
   const pin: PinRef = { kind: 'course', id: course.id }
   const pinned = isPinned(pin)
   return (
@@ -239,7 +241,7 @@ const STICKY_END_CELL =
  * One course's row. Memoized, and it reads whether it is checked itself: checking a row renders
  * that row and its checkbox again (and the header's and the toolbar's count), not the table.
  */
-const CourseRow = memo(function CourseRow({ row }: { row: Row<typeof features, Course> }) {
+const CourseRow = memo(function CourseRow({ row }: { row: Row<typeof features, CourseEntry> }) {
   const { openCourse, columnClass } = useTableState()
   const selected = useRowSelected(row.id)
   return (
@@ -250,7 +252,7 @@ const CourseRow = memo(function CourseRow({ row }: { row: Row<typeof features, C
         const target = event.target as HTMLElement
         if (!event.currentTarget.contains(target)) return
         if (target.closest('button,a,input,[role=checkbox]')) return
-        openCourse(row.original)
+        openCourse(row.original.course)
       }}
       className="cursor-pointer"
     >
@@ -352,6 +354,19 @@ export function CoursesTable({
       !decidesItsPlace(ext) ||
       inScope.some((course) => ext.hasValue?.(course, columnData.get(ext.id))),
   )
+  const rows = visible.map((course): CourseEntry => ({
+    course,
+    sortKeys: {
+      // By the first term, in the list's order (a course in no term has none).
+      terms: indexOrNone(terms.findIndex((t) => t.id === course.term_ids[0])),
+      ...Object.fromEntries(
+        shownExtensions.map((ext) => [
+          `ext:${ext.id}`,
+          ext.sortValue?.(course, columnData.get(ext.id)) ?? undefined,
+        ]),
+      ),
+    },
+  }))
   const numeric = new Set([
     'credits',
     ...extensions.filter((ext) => ext.numeric).map((ext) => `ext:${ext.id}`),
@@ -388,56 +403,62 @@ export function CoursesTable({
       cell: SelectCell,
       enableSorting: false,
     }),
-    column.accessor((c) => c.code ?? '', {
+    column.accessor(({ course }) => course.code || undefined, {
       id: 'code',
       header: m.academics_course_code(),
-      sortFn: sortBy((c) => c.code || null),
+      ...sortableByValue,
       cell: CodeCell,
     }),
-    column.accessor((c) => c.title, {
+    column.accessor(({ course }) => course.title, {
       id: 'title',
       header: m.academics_course_title(),
-      sortFn: sortBy((c) => c.title),
+      ...sortableByValue,
       cell: TitleCell,
     }),
-    column.accessor((c) => c.subject_code, {
+    column.accessor(({ course }) => course.subject_code || undefined, {
       id: 'subject',
       header: m.academics_course_subject(),
-      sortFn: sortBy((c) => c.subject_code || null),
+      ...sortableByValue,
       cell: SubjectCell,
     }),
-    column.accessor((c) => c.credits, {
+    column.accessor(({ course }) => course.credits, {
       id: 'credits',
       header: m.academics_course_credits(),
-      sortFn: sortBy((c) => c.credits),
+      ...sortableByValue,
       cell: CreditsCell,
     }),
     ...(lockTerm
       ? []
       : [
-          column.accessor((c) => termSpan(c), {
+          column.accessor(({ sortKeys }) => sortKeys.terms, {
             id: 'terms',
             header: m.academics_course_terms(),
-            sortFn: sortBy((c) => terms.findIndex((t) => t.id === c.term_ids[0])),
+            ...sortableByValue,
+            sortDescFirst: false,
             cell: TermsCell,
           }),
         ]),
-    column.accessor((c) => c.include_in_gpa, {
+    column.accessor(({ course }) => (course.include_in_gpa ? 1 : 0), {
       id: 'gpa',
       header: m.academics_course_in_gpa(),
-      sortFn: sortBy((c) => (c.include_in_gpa ? 1 : 0)),
+      ...sortableByValue,
       cell: GpaCell,
     }),
-    ...shownExtensions.map((ext) =>
-      column.display({
-        id: `ext:${ext.id}`,
-        header: ext.header(),
-        cell: ExtensionCell,
-        enableSorting: ext.sortValue !== undefined,
-        sortFn: ext.sortValue
-          ? sortBy((course) => ext.sortValue?.(course, columnData.get(ext.id)) ?? null)
-          : undefined,
-      }),
+    ...shownExtensions.map(({ id, header, sortValue }) =>
+      // Only a column with an accessor can sort (Table v9); the others are display columns.
+      sortValue
+        ? column.accessor(({ sortKeys }) => sortKeys[`ext:${id}`], {
+            id: `ext:${id}`,
+            header: header(),
+            cell: ExtensionCell,
+            ...sortableByValue,
+          })
+        : column.display({
+            id: `ext:${id}`,
+            header: header(),
+            cell: ExtensionCell,
+            enableSorting: false,
+          }),
     ),
     column.display({
       id: 'actions',
@@ -451,8 +472,8 @@ export function CoursesTable({
   const table = useTable({
     features,
     columns,
-    data: visible,
-    getRowId: (course) => course.id,
+    data: rows,
+    getRowId: ({ course }) => course.id,
     state: { sorting },
     onSortingChange: (updater) =>
       setSorting(typeof updater === 'function' ? updater(sorting) : updater),
@@ -639,11 +660,11 @@ type FilterGroup = {
  * The toolbar's dropdowns: subject, then one per column that contributes filters.
  *
  * Its own component for the React Compiler: `CoursesTable` must hand the table the same
- * `visible` until the courses or filters change, or every row renders again. Written inline,
+ * `rows` until the courses, filters or sort keys change, or every row renders again. Written inline,
  * this JSX would hand `subjects` and `filterGroups` to functions the compiler cannot see into
  * (`group.options.map`, `f.label(group.data)`) after `useRowSelection`/`useTable`, so their
  * mutable range would reach across those hooks; values that live across a hook call are not
- * memoized, and `visible`, worked out from `filterGroups`, would be made anew on every render.
+ * memoized, and `rows`, worked out from `filterGroups`, would be made anew on every render.
  * Passed as props, they are only read in the table's body. `terms-courses.test.tsx` checks it.
  */
 function Filters({

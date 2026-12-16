@@ -112,8 +112,17 @@ function DaySubtitle({ programId, day }: { programId: string; day: string }) {
   return [weekday, week?.number != null ? weekLabel(week.number) : null].filter(Boolean).join(' · ')
 }
 
-/** Weeks the strip can be swiped to on either side of today's (a year). */
-const WEEKS = 52
+/**
+ * The strip is a ring of five slides (Embla's `loop`): the shown week and two on either side.
+ * Moving one slide along moves the weeks along with it, so it browses without end while mounting
+ * five slides; a slide that wraps round to the far side gets its new week out of sight.
+ */
+const SLIDES = 5
+const AROUND = 2
+const STRIP_OPTIONS = { loop: true }
+
+/** How many slides `to` is from `from` the short way round the ring: −2 to 2. */
+const stepsBetween = (from: number, to: number) => ((to - from + SLIDES + AROUND) % SLIDES) - AROUND
 
 /**
  * Weeks to browse (Embla through shadcn's `Carousel`: it follows the finger and snaps), one
@@ -133,31 +142,30 @@ function WeekStrip({
 }) {
   const navigate = useNavigate()
   const home = weekOf(today)
-  const offset = (week: string) => daysBetween(home, week) / 7
-  const selected = offset(weekOf(day))
-  // Fixed once: a day opened from a link further away than a year widens it.
-  const [range] = useState(() => ({
-    from: Math.min(-WEEKS, selected),
-    to: Math.max(WEEKS, selected),
-  }))
-  const weeks = Array.from({ length: range.to - range.from + 1 }, (_, i) =>
-    plusDays(home, (range.from + i) * 7),
-  )
-  const index = (week: string) => offset(week) - range.from
+  const selectedWeek = weekOf(day)
+  // Which slide is on screen, and its week; each other slide's week follows from its place.
+  const [shown, setShown] = useState({ index: 0, week: selectedWeek })
+  const weekOfSlide = (index: number) => plusDays(shown.week, stepsBetween(shown.index, index) * 7)
+  // A day picked in a week that is not on screen (a link, "Back") puts that week there.
+  const [lastSelected, setLastSelected] = useState(selectedWeek)
+  if (selectedWeek !== lastSelected) {
+    setLastSelected(selectedWeek)
+    if (selectedWeek !== shown.week) setShown({ index: shown.index, week: selectedWeek })
+  }
   const [api, setApi] = useState<CarouselApi>()
-  const [shown, setShown] = useState(() => index(weekOf(day)))
   useEffect(() => {
     if (!api) return
-    const select = () => setShown(api.selectedScrollSnap())
+    const select = () => {
+      const index = api.selectedScrollSnap()
+      setShown((now) => ({
+        index,
+        week: plusDays(now.week, stepsBetween(now.index, index) * 7),
+      }))
+    }
     api.on('select', select)
     return () => void api.off('select', select)
   }, [api])
-  // Picking a day in another week ("Today") brings its week into view.
-  const selectedIndex = index(weekOf(day))
-  useEffect(() => {
-    api?.scrollTo(selectedIndex)
-  }, [api, selectedIndex])
-  const shownWeek = weeks[shown] ?? weekOf(day)
+  const shownWeek = shown.week
   // The shown week's tasks load with it, so tapping one of its days shows them at once.
   useTasksDueBetween(programId, shownWeek, plusDays(shownWeek, 6))
   const pick = (next: string) =>
@@ -170,7 +178,7 @@ function WeekStrip({
       replace: true,
     })
   const month = intl(Intl.DateTimeFormat, { year: 'numeric', month: 'long' }).format(
-    dayDate(weekOf(day) === shownWeek ? day : shownWeek),
+    dayDate(selectedWeek === shownWeek ? day : shownWeek),
   )
   return (
     <div className="px-4">
@@ -182,8 +190,11 @@ function WeekStrip({
             size="sm"
             className="text-primary"
             onClick={() => {
+              const steps = daysBetween(shownWeek, home) / 7
+              // Close by, it slides there; further, today's week takes the shown slide's place.
+              if (Math.abs(steps) <= AROUND) api?.scrollTo((shown.index + steps + SLIDES) % SLIDES)
+              else setShown({ index: shown.index, week: home })
               pick(today)
-              api?.scrollTo(index(home))
             }}
           >
             {m.schedule_today()}
@@ -206,16 +217,16 @@ function WeekStrip({
           <ChevronRight aria-hidden />
         </Button>
       </div>
-      <Carousel setApi={setApi} opts={{ startIndex: shown }} aria-label={month}>
+      <Carousel setApi={setApi} opts={STRIP_OPTIONS} aria-label={month}>
         <CarouselContent>
-          {weeks.map((start, i) => (
+          {Array.from({ length: SLIDES }, (_, index) => (
             // Only the shown week can be reached with the keyboard; its neighbours are drawn for
-            // the swipe, the rest stay empty.
-            <CarouselItem key={start} inert={i !== shown}>
-              {Math.abs(i - shown) <= 1 ? (
+            // the swipe, the two beyond stay empty.
+            <CarouselItem key={index} inert={index !== shown.index}>
+              {Math.abs(stepsBetween(shown.index, index)) <= 1 ? (
                 <WeekDays
                   programId={programId}
-                  start={start}
+                  start={weekOfSlide(index)}
                   today={today}
                   day={day}
                   timezone={timezone}

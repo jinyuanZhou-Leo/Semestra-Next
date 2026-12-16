@@ -36,6 +36,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { sortableByValue } from '@/lib/sort-value'
 import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
 import { quizRef } from '@/modules/lms/assignment/queries'
@@ -288,25 +289,10 @@ function StatusCell({ row }: CellProps) {
   )
 }
 
-type SortValue = string | number | null
-
-/** Empty values (no due date, not graded) go last either way. */
-function sortBy(value: (row: Row) => SortValue) {
-  return (a: { original: Row }, b: { original: Row }) => {
-    const x = value(a.original)
-    const y = value(b.original)
-    if (x === y) return 0
-    if (x === null) return 1
-    if (y === null) return -1
-    if (typeof x === 'number' && typeof y === 'number') return x - y
-    return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })
-  }
-}
-
 /** The score as a share of the points, so 9 / 10 sorts above 15 / 20. */
-function scoreRatio({ assignment: a }: Row): number | null {
+function scoreRatio({ assignment: a }: Row): number | undefined {
   const score = a.submission?.score
-  return score == null || !a.points ? null : score / a.points
+  return score == null || !a.points ? undefined : score / a.points
 }
 
 const columns = column.columns([
@@ -320,19 +306,19 @@ const columns = column.columns([
     id: 'name',
     header: () => m.canvas_tab_column_name(),
     cell: NameCell,
-    sortFn: sortBy((r) => r.assignment.name),
+    ...sortableByValue,
   }),
-  column.accessor((r) => r.assignment.due_at ?? null, {
+  column.accessor((r) => r.assignment.due_at ?? undefined, {
     id: 'due',
     header: () => m.canvas_tab_column_due(),
     cell: DueCell,
-    sortFn: sortBy((r) => r.assignment.due_at ?? null),
+    ...sortableByValue,
   }),
   column.accessor(scoreRatio, {
     id: 'score',
     header: () => m.canvas_tab_column_score(),
     cell: ScoreCell,
-    sortFn: sortBy(scoreRatio),
+    ...sortableByValue,
   }),
   column.display({
     id: 'submission',
