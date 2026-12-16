@@ -10,15 +10,15 @@ import {
   tableFeatures,
 } from '@tanstack/react-table'
 import { Folder } from 'lucide-react'
-import { memo, useRef } from 'react'
-import { SelectAllCheckbox } from '@/components/row-selection'
+import { memo } from 'react'
+import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { DROP_TARGET } from '../hooks'
-import { type Target, compareNames } from '../folders'
+import { type Target, compareNames, targetKey } from '../folders'
 import { NewDot, SelectBox, useFolderDnd, useHandlers } from './browser'
 import { useDragSource } from './FileDrag'
 import { FileIcon } from './FileIcon'
@@ -150,19 +150,21 @@ const WIDTHS: Record<string, string> = {
 
 const columnCount = columns.length
 
+// Rows read whether they are checked from the selection: checking one renders that row, not the
+// table.
+
 const FileRow = memo(function FileRow({
   row,
-  selected,
   measure,
   index,
 }: {
   row: Row<typeof features, ItemOut>
-  selected: boolean
   measure?: (node: Element | null) => void
   index?: number
 }) {
   const target: Target = { type: 'item', item: row.original }
   const source = useDragSource(target)
+  const selected = useRowSelected(targetKey(target))
   return (
     <TableRow
       ref={(node) => {
@@ -185,12 +187,10 @@ const FileRow = memo(function FileRow({
 
 const FolderRow = memo(function FolderRow({
   folder,
-  selected,
   dropOver,
   fresh,
 }: {
   folder: FolderOut
-  selected: boolean
   dropOver: boolean
   /** Something in it, at any depth, has not been opened. */
   fresh: boolean
@@ -198,6 +198,7 @@ const FolderRow = memo(function FolderRow({
   const { openFolder } = useHandlers()
   const dnd = useFolderDnd(folder, dropOver)
   const target: Target = { type: 'folder', folder }
+  const selected = useRowSelected(targetKey(target))
   return (
     <TableRow
       {...dnd.props}
@@ -244,21 +245,18 @@ export function FileTable({
   table,
   rows,
   folders,
-  isSelected,
   dropOver,
   fresh,
 }: {
   table: TableInstance<typeof features, ItemOut>
   rows: readonly Row<typeof features, ItemOut>[]
   folders: readonly FolderOut[]
-  isSelected: (target: Target) => boolean
   dropOver: string | null
   fresh: ReadonlySet<string>
 }) {
-  const wrapper = useRef<HTMLDivElement>(null)
   return (
     // The table scrolls sideways inside `Table`'s own container; this only draws the frame.
-    <div ref={wrapper} className="overflow-hidden rounded-2xl border">
+    <div className="overflow-hidden rounded-2xl border">
       <Table className="min-w-2xl table-fixed">
         <TableHeader className="bg-muted/50">
           {table.getHeaderGroups().map((group) => (
@@ -280,36 +278,20 @@ export function FileTable({
             <FolderRow
               key={folder.id}
               folder={folder}
-              selected={isSelected({ type: 'folder', folder })}
               dropOver={dropOver === folder.id}
               fresh={fresh.has(folder.id)}
             />
           ))}
           {rows.length < VIRTUAL_FROM
-            ? rows.map((row) => (
-                <FileRow
-                  key={row.id}
-                  row={row}
-                  selected={isSelected({ type: 'item', item: row.original })}
-                />
-              ))
+            ? rows.map((row) => <FileRow key={row.id} row={row} />)
             : null}
         </TableBody>
         {rows.length >= VIRTUAL_FROM ? (
           <VirtualBody
             count={rows.length}
-            scrollerOf={wrapper}
             renderRow={(index, measure) => {
               const row = rows[index]
-              return row ? (
-                <FileRow
-                  key={row.id}
-                  row={row}
-                  selected={isSelected({ type: 'item', item: row.original })}
-                  measure={measure}
-                  index={index}
-                />
-              ) : null
+              return row ? <FileRow key={row.id} row={row} measure={measure} index={index} /> : null
             }}
           />
         ) : null}

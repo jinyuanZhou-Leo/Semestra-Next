@@ -3,7 +3,7 @@ import type * as sdk from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import { lazyRouteComponent } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
-import { type ComponentType, createElement, type ReactNode, use } from 'react'
+import { type ComponentType, createElement, lazy, type ReactNode } from 'react'
 import type { ZodType } from 'zod'
 
 /**
@@ -43,16 +43,22 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  * Built on TanStack Router's `lazyRouteComponent`, which is not tied to routes: a chunk missing
  * after a deploy reloads the page once. A failed load is shown as an error until something tries
  * again: the next preload (a hover, the next navigation) or an error boundary's retry
- * (`retryFailedLoads`). Its own component suspends with `use()` only while loading, so the
- * render that resumes after the code arrived calls no `use()`, which React reports as a misuse
- * ("called use() to suspend in a previous render but did not call use() when it finished"). So
- * the wait is here: every render calls `use()` on the one load promise (marked fulfilled when
- * it settles, so a render after that does not suspend), and the router's component only renders
- * once the code is there.
+ * (`retryFailedLoads`). The router's component is rendered only once its code is there: alone it
+ * suspends with `use()` only while loading, so the render that resumes calls no `use()`, which
+ * React reports as a misuse ("called use() to suspend in a previous render but did not call use()
+ * when it finished").
+ *
+ * The wait is a `React.lazy` over the current load, not `use()`: inside a synchronous `act()` (a
+ * click in tests) React keeps a render that suspended in `use()` in act's queue, which the act
+ * drops as it ends, so the render is never resumed; one that suspended in a lazy component is
+ * (`extensions.test.tsx`). Once the code is there it renders the component itself: a render that
+ * waited in the lazy suspended and was not committed, so nothing mounted is remounted.
  */
 export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }>): Preloadable<P> {
-  type Tracked = Promise<void> & { status?: 'fulfilled'; value?: undefined }
+  type Tracked = Promise<void> & { status?: 'fulfilled' }
   let loading: Tracked | undefined
+  // Renders `Inner` once `loading` has settled; a new one for each load.
+  let waiting: ComponentType<P & object> | undefined
   // The router's load never rejects (it keeps the error for its component), so failures are
   // noted on the way in.
   let failed = false
@@ -62,7 +68,7 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
       failedLoads.add(component.preload as () => Promise<void>)
       throw error
     }),
-  ) as unknown as Preloadable<P>
+  ) as unknown as ComponentType<P & object> & { preload?: () => Promise<void> }
   const begin = (): Tracked => {
     if (!loading) {
       failed = false
@@ -70,16 +76,16 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
       // Marked in the same step, so code awaiting the preload renders without suspending.
       const settle = () => {
         promise.status = 'fulfilled'
-        promise.value = undefined
       }
       const promise: Tracked = (Inner.preload?.() ?? Promise.resolve()).then(settle, settle)
       loading = promise
+      waiting = lazy(() => promise.then(() => ({ default: Inner })))
     }
     return loading
   }
   function Preloaded(props: P & object) {
-    use(begin() as Promise<void>)
-    return createElement(Inner as ComponentType<P & object>, props)
+    const ready = begin().status === 'fulfilled'
+    return createElement((ready ? Inner : waiting) as ComponentType<P & object>, props)
   }
   const component = Preloaded as unknown as Preloadable<P>
   // A failed load is tried again by the next preload (a hover, the next navigation).
@@ -148,7 +154,12 @@ export type PageContribution = {
   scopes: readonly ScopeKind[]
   title: Message
   icon: LucideIcon
-  component: Lazy<PageProps>
+  /**
+   * The page, or one component per scope when the scopes' pages share little code (a term's
+   * grades and a course's gradebook), so a scope's page downloads only its own: then every scope
+   * in `scopes` needs one (`registry.test.ts` checks built-in modules). Read it with `pageComponent`.
+   */
+  component: Lazy<PageProps> | Partial<Record<ScopeKind, Lazy<PageProps>>>
   /** A line for the page header under the title (Program pages; term and course pages keep their own). */
   headerSubtitle?: ComponentType<PageProps>
   /** The board the page shows, if any (the scope's own or Today's), so its cards load with it. */
@@ -165,8 +176,9 @@ export type PageContribution = {
     tab?: { order: number }
   }
   /**
-   * Starts the page's main data along with its code, from the route loader (also on hover), so
-   * the page's own queries find it in the cache instead of waiting for the page to mount. Use
+   * Starts the page's main data along with its code, from the route (`prefetchPage`, also on
+   * hover), so the page's own queries find it in the cache instead of waiting for the page to
+   * mount. Use
    * `queryClient.prefetchQuery` (it never throws): the page still loads and reports its data.
    * `preload` is true for a hovered link, which may never be followed: keep that part cheap.
    * `modules` are the modules in use (core and installed plugins), for data that depends on what
@@ -178,7 +190,11 @@ export type PageContribution = {
     options: {
       preload: boolean
       modules: readonly ModuleManifest[]
-      /** The search params of the address being opened, for pages that keep their place there. */
+      /**
+       * The search params of the address being opened, for pages that keep their place there.
+       * Only for an address opened directly: `beforeLoad` skips a change of just the search
+       * in the app (`cause === 'stay'`).
+       */
       search?: Record<string, unknown>
     },
   ) => void
@@ -202,6 +218,19 @@ export type PageContribution = {
     query: (scope: Scope) => UseQueryOptions<any, any, any, any> | null
     count: (scope: Scope, data: unknown) => number
   }
+}
+
+/**
+ * The component of `page` in a scope of kind `scope`. One per scope is a plain object; a
+ * component made by `memo()` or `forwardRef()` is an object too, told apart by its `$$typeof`.
+ */
+export function pageComponent(
+  page: PageContribution,
+  scope: ScopeKind,
+): Lazy<PageProps> | undefined {
+  const { component } = page
+  if (typeof component === 'object' && !('$$typeof' in component)) return component[scope]
+  return component as Lazy<PageProps>
 }
 
 /** s = 1×1, m = 2×1, l = 2×2, xl = 4×2 on a 4-column grid. */
@@ -663,7 +692,10 @@ export type InvalidationTarget =
  * What an SSE event that carries the new values does to the cache: it writes them into the
  * cached queries (`setQueriesData`) instead of fetching them again, e.g. a job's progress or a
  * file's processing status. Runs after the event's invalidation targets were worked out, so a
- * target function still sees the cache as it was before the event.
+ * target function still sees the cache as it was before the event. An updater returns
+ * `undefined` for a query it leaves as it was (the event names a row the list does not have):
+ * returning the data it was given would still count as a new answer, clearing the query's
+ * invalidation (TanStack writes anything but `undefined`).
  */
 export type RealtimeUpdate = (
   data: Readonly<Record<string, unknown>>,

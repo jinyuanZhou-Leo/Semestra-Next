@@ -66,9 +66,10 @@ class _LazyMcp:
         await endpoint(scope, receive, send)
 
 
+# For notifications (M18) only: the conversation streams its cards itself, and a routine's run
+# also sends `agent.routine.updated`, which pages refetch on.
+events.declare("agent.proposals.created", "agent.routine.finished", browser=False)
 events.declare(
-    "agent.proposals.created",
-    "agent.routine.finished",
     "agent.routine.updated",
     "agent.session.updated",
     "agent.suggestions.updated",

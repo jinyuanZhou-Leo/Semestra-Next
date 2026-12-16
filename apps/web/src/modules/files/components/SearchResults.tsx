@@ -20,8 +20,9 @@ import {
 import { Skeleton } from '@/ui/skeleton'
 import { matchParts, type SnippetPart, snippetParts } from '../highlight'
 import type { NameMatch } from '../search-names'
-import { pageRangeLabel } from './Citation'
+import { unitRange } from '../viewer'
 import { FileIcon } from './FileIcon'
+import { MatchList } from './MatchList'
 
 /** Content search over a Program's files (M07 §3.2); the scope narrows it (to one file in the preview). */
 export function useContentSearch(
@@ -62,6 +63,8 @@ export function useContentSearch(
     },
     enabled: q.length >= 2,
     placeholderData: keepPreviousData,
+    // Each keystroke asks anew; the answer to the text before it is no longer wanted.
+    meta: { cancelWhenUnused: true },
   })
 }
 
@@ -171,69 +174,59 @@ export function SearchResults({
       {folderMatches.length > 0 ? (
         <section className="space-y-2">
           <Heading count={folderMatches.length}>{m.files_search_folders()}</Heading>
-          <ItemGroup className={LIST_FRAME}>
-            {folderMatches.map((match, index) => (
-              <div key={match.entry.id}>
-                {index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
-                <Item
-                  size="sm"
-                  className={LIST_ROW}
-                  render={(props) => (
-                    <button type="button" {...props} onClick={() => onOpenFolder(match.entry)} />
-                  )}
-                >
-                  <ItemMedia variant="icon">
-                    <Folder aria-hidden />
-                  </ItemMedia>
-                  <ItemContent className="min-w-0 text-left">
-                    <ItemTitle className="w-full truncate">
-                      <Marked text={match.entry.name} needle={needle} />
-                    </ItemTitle>
-                    <ItemDescription className="truncate">
-                      {where(match, courseName)}
-                    </ItemDescription>
-                  </ItemContent>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                    {m.files_items_count({ count: match.entry.item_count })}
-                  </span>
-                </Item>
-              </div>
-            ))}
-          </ItemGroup>
+          <MatchList matches={folderMatches}>
+            {(match) => (
+              <Item
+                size="sm"
+                className={LIST_ROW}
+                render={(props) => (
+                  <button type="button" {...props} onClick={() => onOpenFolder(match.entry)} />
+                )}
+              >
+                <ItemMedia variant="icon">
+                  <Folder aria-hidden />
+                </ItemMedia>
+                <ItemContent className="min-w-0 text-left">
+                  <ItemTitle className="w-full truncate">
+                    <Marked text={match.entry.name} needle={needle} />
+                  </ItemTitle>
+                  <ItemDescription className="truncate">{where(match, courseName)}</ItemDescription>
+                </ItemContent>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {m.files_items_count({ count: match.entry.item_count })}
+                </span>
+              </Item>
+            )}
+          </MatchList>
         </section>
       ) : null}
       {nameMatches.length > 0 ? (
         <section className="space-y-2">
           <Heading count={nameMatches.length}>{m.files_search_names()}</Heading>
-          <ItemGroup className={LIST_FRAME}>
-            {nameMatches.map((match, index) => (
-              <div key={match.entry.id}>
-                {index > 0 ? <ItemSeparator className={LIST_SEPARATOR} /> : null}
-                <Item
-                  size="sm"
-                  className={LIST_ROW}
-                  render={(props) => (
-                    <button type="button" {...props} onClick={() => onOpenItem(match.entry)} />
-                  )}
-                >
-                  <ItemMedia variant="icon">
-                    <FileIcon item={match.entry} aria-hidden />
-                  </ItemMedia>
-                  <ItemContent className="min-w-0 text-left">
-                    <ItemTitle className="w-full truncate">
-                      <Marked text={match.entry.display_name} needle={needle} />
-                    </ItemTitle>
-                    <ItemDescription className="truncate">
-                      {where(match, courseName)}
-                    </ItemDescription>
-                  </ItemContent>
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {formatTimeAgo(match.entry.updated_at)}
-                  </span>
-                </Item>
-              </div>
-            ))}
-          </ItemGroup>
+          <MatchList matches={nameMatches}>
+            {(match) => (
+              <Item
+                size="sm"
+                className={LIST_ROW}
+                render={(props) => (
+                  <button type="button" {...props} onClick={() => onOpenItem(match.entry)} />
+                )}
+              >
+                <ItemMedia variant="icon">
+                  <FileIcon item={match.entry} aria-hidden />
+                </ItemMedia>
+                <ItemContent className="min-w-0 text-left">
+                  <ItemTitle className="w-full truncate">
+                    <Marked text={match.entry.display_name} needle={needle} />
+                  </ItemTitle>
+                  <ItemDescription className="truncate">{where(match, courseName)}</ItemDescription>
+                </ItemContent>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {formatTimeAgo(match.entry.updated_at)}
+                </span>
+              </Item>
+            )}
+          </MatchList>
         </section>
       ) : null}
       <section className="space-y-2">
@@ -266,7 +259,7 @@ export function SearchResults({
                     <ItemTitle className="w-full">
                       <span className="truncate">{hit.display_name}</span>
                       <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-                        {pageRangeLabel(hit.page_from, hit.page_to)}
+                        {unitRange('page', hit.page_from, hit.page_to)}
                       </span>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-2">

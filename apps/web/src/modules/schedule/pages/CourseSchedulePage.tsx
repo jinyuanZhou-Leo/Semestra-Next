@@ -14,12 +14,19 @@ import {
   Import,
   Plus,
 } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, Suspense, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useExtensions } from '@/app/registry'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ImportSourceItems } from '@/components/ImportSourceItems'
 import { useDialogTarget } from '@/lib/dialog-target'
+import {
+  EventDialog,
+  ExceptionDialog,
+  MeetingDialog,
+  preloadCourseScheduleDialogs,
+  SectionDialog,
+} from '../on-demand'
 import { PAGE_HEADING } from '@/lib/page'
 import { toastError } from '@/lib/errors'
 import { useCourse, useTerms } from '@/modules/academics/queries'
@@ -35,13 +42,9 @@ import {
 } from '@/ui/empty'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/tabs'
-import { EventDialog } from '../components/EventDialog'
 import { EventsTable } from '../components/EventsTable'
-import { ExceptionDialog } from '../components/ExceptionDialog'
 import { ExceptionsTable } from '../components/ExceptionsTable'
-import { MeetingDialog } from '../components/MeetingDialog'
 import { SectionsTable, sortSections } from '../components/SectionsTable'
-import { SectionDialog } from '../components/SectionDialog'
 import { meetingGridItems, useConflictingIds } from '../components/TimetableView'
 import { WeekGrid, minutes, weekDays } from '../components/WeekGrid'
 import { useProgramTimezone } from '../hooks'
@@ -199,7 +202,13 @@ function TermSchedule({
     ) : null
 
   return (
-    <div className="space-y-10">
+    <div
+      className="space-y-10"
+      // Its dialogs open from the sections' buttons and rows: they load as the pointer or focus
+      // comes here.
+      onPointerEnter={preloadCourseScheduleDialogs}
+      onFocus={preloadCourseScheduleDialogs}
+    >
       <section aria-labelledby={`${termId}-meetings`} className="space-y-3">
         <SectionHeader
           id={`${termId}-meetings`}
@@ -355,34 +364,40 @@ function TermSchedule({
       ) : null}
 
       {editing.target ? (
-        <MeetingDialog
-          key={editing.target.meeting.id}
-          section={editing.target.section}
-          meeting={editing.target.meeting}
-          {...editing.props}
-        />
+        <Suspense fallback={null}>
+          <MeetingDialog
+            key={editing.target.meeting.id}
+            section={editing.target.section}
+            meeting={editing.target.meeting}
+            {...editing.props}
+          />
+        </Suspense>
       ) : null}
       {sectionAdd.target ? (
-        <SectionDialog
-          programId={programId}
-          courseId={course.id}
-          termId={termId}
-          sections={sections}
-          typeCode={types[0]?.code ?? 'LEC'}
-          {...sectionAdd.props}
-        />
+        <Suspense fallback={null}>
+          <SectionDialog
+            programId={programId}
+            courseId={course.id}
+            termId={termId}
+            sections={sections}
+            typeCode={types[0]?.code ?? 'LEC'}
+            {...sectionAdd.props}
+          />
+        </Suspense>
       ) : null}
       {sectionEdit.target ? (
-        <SectionDialog
-          key={sectionEdit.target.id}
-          programId={programId}
-          courseId={course.id}
-          termId={termId}
-          sections={sections}
-          typeCode={sectionEdit.target.type_code}
-          section={sectionEdit.target}
-          {...sectionEdit.props}
-        />
+        <Suspense fallback={null}>
+          <SectionDialog
+            key={sectionEdit.target.id}
+            programId={programId}
+            courseId={course.id}
+            termId={termId}
+            sections={sections}
+            typeCode={sectionEdit.target.type_code}
+            section={sectionEdit.target}
+            {...sectionEdit.props}
+          />
+        </Suspense>
       ) : null}
       <ConfirmDialog
         {...sectionDelete.props}
@@ -398,24 +413,28 @@ function TermSchedule({
         }
       />
       {exceptionAdd.target ? (
-        <ExceptionDialog
-          programId={programId}
-          courseId={course.id}
-          termId={termId}
-          today={today}
-          times={enabled}
-          {...exceptionAdd.props}
-        />
+        <Suspense fallback={null}>
+          <ExceptionDialog
+            programId={programId}
+            courseId={course.id}
+            termId={termId}
+            today={today}
+            times={enabled}
+            {...exceptionAdd.props}
+          />
+        </Suspense>
       ) : null}
       {eventEdit.target ? (
-        <EventDialog
-          programId={programId}
-          timezone={timezone}
-          termId={termId}
-          courseId={course.id}
-          event={eventEdit.target === 'new' ? undefined : eventEdit.target}
-          {...eventEdit.props}
-        />
+        <Suspense fallback={null}>
+          <EventDialog
+            programId={programId}
+            timezone={timezone}
+            termId={termId}
+            courseId={course.id}
+            event={eventEdit.target === 'new' ? undefined : eventEdit.target}
+            {...eventEdit.props}
+          />
+        </Suspense>
       ) : null}
     </div>
   )

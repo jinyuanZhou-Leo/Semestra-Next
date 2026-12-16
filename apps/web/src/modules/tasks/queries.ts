@@ -8,8 +8,9 @@ import {
 import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { courseListOptions, useProgram } from '@/modules/academics/queries'
 import { useTodayIn } from '@/modules/schedule/time'
-import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
+import { type ModuleManifest, type Scope, preload, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
+import { TaskDetail } from './on-demand'
 import { readUiPref } from '@/app/ui-pref'
 import {
   type SortKey,
@@ -281,9 +282,15 @@ export function useProgramToday(programId: string): string {
 export function prefetchTasksPage(
   scope: Scope,
   queryClient: QueryClient,
-  { preload, modules }: { preload: boolean; modules: readonly ModuleManifest[] },
+  {
+    preload: hovered,
+    modules,
+    search,
+  }: { preload: boolean; modules: readonly ModuleManifest[]; search?: Record<string, unknown> },
 ) {
-  if (preload) return
+  if (hovered) return
+  // A link to a task (`?task=`) opens its details with the page.
+  if (typeof search?.task === 'string') void preload(TaskDetail)
   void preloadExtensions(modules, TASK_DETAIL_SECTIONS)
   void preloadExtensions(modules, FIELD_ORIGINS)
   const taskScope: TaskScope = {

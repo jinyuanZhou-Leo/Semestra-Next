@@ -45,10 +45,12 @@ codes:
 
 | Status | Code                     | Meaning                                                            |
 | ------ | ------------------------ | ------------------------------------------------------------------ |
+| 400    | `common.bad_request`     | The request could not be read (for example a malformed body)       |
 | 401    | `common.unauthenticated` | No valid credential                                                |
 | 403    | `auth.token_scope`       | The API token may not call this (read-only token, or not offered to MCP) |
 | 403    | `auth.csrf_failed`       | Cookie request without the CSRF header                             |
 | 404    | `common.not_found`       | Unknown id, or one that belongs to someone else                    |
+| 405    | `common.method_not_allowed` | The path exists but not for this method; the `Allow` header lists the methods |
 | 409    | `ai.not_configured`      | No AI provider can serve the purpose                               |
 | 422    | `common.validation`      | Invalid input; `params.errors` lists `{loc, code, msg}`            |
 
@@ -56,8 +58,10 @@ codes:
 
 `GET /events/stream` is a server-sent events stream. Each message is
 `{"type": "<module>.<event>", "data": {…}}` for something that changed in the signed-in user's
-data; `core.resync` means "refetch everything". It accepts a session cookie or an access token,
-not an API token, and is not part of the OpenAPI schema.
+data; `core.resync` means "refetch everything". Events only the server acts on (such as
+`core.job.finished`) are not sent: a job's end comes in its `core.job.progress` message. The
+stream accepts a session cookie or an access token, not an API token, and is not part of the
+OpenAPI schema.
 
 ## Background jobs
 

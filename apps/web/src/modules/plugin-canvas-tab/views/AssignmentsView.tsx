@@ -23,12 +23,13 @@ import {
 } from 'lucide-react'
 import { createContext, Fragment, memo, use, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
-import { RowMenu } from '@/app/settings'
+import { RowMenu } from '@/app/settings/SettingsTable'
 import { HistoryLink } from '@/components/HistoryLink'
 import {
   RowSelectionContext,
   SelectAllCheckbox,
   SelectCheckbox,
+  useRowSelected,
   useRowSelection,
 } from '@/components/row-selection'
 import { SearchInput } from '@/components/SearchInput'
@@ -446,19 +447,18 @@ function groupsOf(rows: readonly Row[]): Group[] {
 }
 
 /**
- * One row. Memoized: ticking a row renders that row again and the checkboxes (they read
- * `RowSelectionContext`), not every cell of the table.
+ * One row. Memoized, and it reads whether it is ticked itself: ticking a row renders that row and
+ * its checkbox again, not the table.
  */
 const AssignmentRow = memo(function AssignmentRow({
   row,
-  selected,
   onOpen,
 }: {
   row: TableRowModel<typeof features, Row>
-  selected: boolean
   onOpen: (courseId: string, assignmentId: string) => void
 }) {
   const { courseId } = useTableState()
+  const selected = useRowSelected(row.id)
   return (
     <TableRow
       data-state={selected ? 'selected' : undefined}
@@ -515,7 +515,6 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
       group.rows.filter((row) => selectable(row.original)).map((row) => row.id),
     ),
   )
-  const picked = selection.ids
   const state: TableState = {
     programId,
     courseId,
@@ -527,7 +526,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
 
   const start = () => {
     setStarting(true)
-    importAssignments(courseId, [...picked], m.lms_canvas())
+    importAssignments(courseId, [...selection.selected()], m.lms_canvas())
       .then(selection.clear)
       .catch(toastError)
       .finally(() => setStarting(false))
@@ -547,10 +546,8 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
         <div className="space-y-4">
           <ViewHeader title={title} />
           <SelectionToolbar
-            count={picked.length}
-            countLabel={m.common_selected_count({ count: picked.length })}
+            countLabel={(count) => m.common_selected_count({ count })}
             label={m.canvas_tab_batch_actions()}
-            onClear={selection.clear}
             actions={
               <Button size="sm" disabled={starting} onClick={start}>
                 {starting ? <Spinner /> : <Import aria-hidden />}
@@ -674,12 +671,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
                       </TableRow>
                       {open
                         ? group.rows.map((row) => (
-                            <AssignmentRow
-                              key={row.id}
-                              row={row}
-                              selected={selection.has(row.id)}
-                              onOpen={details.open}
-                            />
+                            <AssignmentRow key={row.id} row={row} onOpen={details.open} />
                           ))
                         : null}
                     </Fragment>

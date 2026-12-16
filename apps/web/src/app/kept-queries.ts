@@ -8,6 +8,7 @@ import type {
 } from '@tanstack/react-query'
 import type { KeptQueryMatch } from './extensions'
 import type { KeepOptions } from './kept-store'
+import { readQuery } from './query-client'
 
 /**
  * Reads kept in the browser between visits. A module names them in its manifest (`keptQueries`):
@@ -39,13 +40,16 @@ const early = new WeakMap<Query, Promise<unknown>>()
 /**
  * Every query's `persister`: the store's once it is loaded, a plain read before it starts loading.
  * A read while it loads does not wait for it to go out (a first visit has nothing kept): the
- * request starts at once, and the store decides whether a kept copy shows meanwhile.
+ * request starts at once, and the store decides whether a kept copy shows meanwhile. Like the
+ * default it replaces, reads go through that default (`readQuery`), so every request gets the
+ * same context.
  */
-function keptQueryFn<T>(
-  queryFn: QueryFunction<T>,
-  context: QueryFunctionContext,
-  query: Query,
-): Promise<T> {
+function keptQueryFn<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+  return readQuery<T>((read) => keptRead(queryFn, read, query), context, query)
+}
+
+/** `keptQueryFn` past the shared default. */
+function keptRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
   const sent = early.get(query) as Promise<T> | undefined
   if (sent && store) {
     early.delete(query)
@@ -92,12 +96,15 @@ function fromServer<T>(queryFn: QueryFunction<T>, query: Query): QueryFunction<T
   }
 }
 
-/** `keptQueryFn` as installed, recording the read's local step (`local`). */
-function keptRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+/**
+ * Every query's `persister` as installed: `keptQueryFn` (through the shared default, `readQuery`),
+ * recording the read's local step (`local`).
+ */
+function recordedRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
   let settle: (data: unknown) => void = () => {}
   const done = new Promise<unknown>((resolve) => (settle = resolve))
   local.set(query, { done, settle })
-  const answer = keptQueryFn(queryFn, context, query)
+  const answer = Promise.resolve(keptQueryFn(queryFn, context, query))
   answer.then(settle, () => settle(undefined))
   return answer
 }
@@ -137,7 +144,7 @@ export function installKeptQueries(queryClient: QueryClient, operations: readonl
   const defaults = queryClient.getDefaultOptions()
   queryClient.setDefaultOptions({
     ...defaults,
-    queries: { ...defaults.queries, persister: keptRead },
+    queries: { ...defaults.queries, persister: recordedRead },
   })
   if (store) store.watchKeptQueries(queryClient)
   keepQueries(operations)

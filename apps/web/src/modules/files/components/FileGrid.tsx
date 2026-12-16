@@ -1,34 +1,36 @@
 import type { FolderOut, ItemOut } from '@semestra/api-client'
 import { Folder } from 'lucide-react'
 import { memo, useState } from 'react'
+import { useAnySelected, useRowSelected } from '@/components/row-selection'
 import { formatBytes } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { DROP_TARGET } from '../hooks'
 import { previewKind, typeLabel } from '../kinds'
 import { pageImageUrl } from '../queries'
-import type { Target } from '../folders'
+import { type Target, targetKey } from '../folders'
 import { NewDot, SelectBox, useFolderDnd, useHandlers } from './browser'
 import { useDragSource } from './FileDrag'
 import { FileIcon } from './FileIcon'
 import { FolderMenu, ItemMenu, PinButton } from './ItemMenus'
 import { StatusCell } from './StatusCell'
 
-type TileProps = {
-  selected: boolean
-  /** Something is selected: every checkbox shows, not only on hover. */
-  selecting: boolean
-}
+// Tiles read whether they are checked, and whether anything is (every checkbox shows then, not
+// only on hover), from the selection: checking one renders that tile, not the grid.
 
 const FolderTile = memo(function FolderTile({
   folder,
-  selected,
-  selecting,
   dropOver,
   fresh,
-}: TileProps & { folder: FolderOut; dropOver: boolean; fresh: boolean }) {
+}: {
+  folder: FolderOut
+  dropOver: boolean
+  fresh: boolean
+}) {
   const { openFolder } = useHandlers()
   const dnd = useFolderDnd(folder, dropOver)
   const target: Target = { type: 'folder', folder }
+  const selected = useRowSelected(targetKey(target))
+  const selecting = useAnySelected()
   return (
     <div
       {...dnd.props}
@@ -74,13 +76,11 @@ const FolderTile = memo(function FolderTile({
   )
 })
 
-const ItemTile = memo(function ItemTile({
-  item,
-  selected,
-  selecting,
-}: TileProps & { item: ItemOut }) {
+const ItemTile = memo(function ItemTile({ item }: { item: ItemOut }) {
   const { open } = useHandlers()
   const target: Target = { type: 'item', item }
+  const selected = useRowSelected(targetKey(target))
+  const selecting = useAnySelected()
   const { attach, listeners, moving } = useDragSource(target)
   const [broken, setBroken] = useState(false)
   // Page images are only made for PDFs and images; anything else gets its icon.
@@ -152,16 +152,12 @@ const ItemTile = memo(function ItemTile({
 export function FileGrid({
   folders,
   items,
-  isSelected,
-  selecting,
   dropOver,
   fresh,
 }: {
   folders: readonly FolderOut[]
   /** In the chosen sort. */
   items: readonly ItemOut[]
-  isSelected: (target: Target) => boolean
-  selecting: boolean
   dropOver: string | null
   fresh: ReadonlySet<string>
 }) {
@@ -173,8 +169,6 @@ export function FileGrid({
             <FolderTile
               key={folder.id}
               folder={folder}
-              selected={isSelected({ type: 'folder', folder })}
-              selecting={selecting}
               dropOver={dropOver === folder.id}
               fresh={fresh.has(folder.id)}
             />
@@ -183,12 +177,7 @@ export function FileGrid({
       ) : null}
       <div className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
         {items.map((item) => (
-          <ItemTile
-            key={item.id}
-            item={item}
-            selected={isSelected({ type: 'item', item })}
-            selecting={selecting}
-          />
+          <ItemTile key={item.id} item={item} />
         ))}
       </div>
     </div>

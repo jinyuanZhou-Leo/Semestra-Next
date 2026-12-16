@@ -4,12 +4,26 @@ import { loadRegistry } from '@/app/load-registry'
 import { CourseView } from '@/modules/academics/scope-views'
 
 export const Route = createFileRoute('/_authed/p/$programId/c/$courseId/')({
-  loader: async ({ context, params, preload }) =>
+  // The page's data, on every navigation and hover (`prefetchPage`), not on a change of the
+  // page's own search params.
+  beforeLoad: ({ context, params, preload, cause }) => {
+    if (cause === 'stay') return
+    loadRegistry()
+      .then(({ prefetchPage }) =>
+        prefetchPage(
+          { kind: 'course', programId: params.programId, courseId: params.courseId },
+          OVERVIEW_PAGE,
+          context.queryClient,
+          { preload },
+        ),
+      )
+      .catch(() => undefined) // the loader reports it
+  },
+  loader: async ({ context, params }) =>
     (await loadRegistry()).preloadPage(
       { kind: 'course', programId: params.programId, courseId: params.courseId },
       OVERVIEW_PAGE,
       context.queryClient,
-      { preload },
     ),
   component: CourseOverview,
 })

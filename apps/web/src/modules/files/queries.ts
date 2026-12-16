@@ -6,14 +6,16 @@ import {
   filesUsageGetOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, type QueryFilters, queryOptions, useQuery } from '@tanstack/react-query'
-import type { Scope } from '@/app/extensions'
+import { preload, type Scope } from '@/app/extensions'
 import { courseListOptions, coursesOfTerm } from '@/modules/academics/queries'
 import type { Target } from './folders'
+import { OrganizeDialog } from './on-demand'
+import { PreviewDialog } from './preview'
 
 const PAGE_SIZE = 500
 
 /** Every file and folder of a course, following the list's pages. */
-async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise<FilesItemList> {
+async function fetchCourseFiles(courseId: string): Promise<FilesItemList> {
   const items: FilesItemList['items'] = []
   let folders: FilesItemList['folders'] = []
   let cursor: string | null = null
@@ -22,7 +24,6 @@ async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise
     const { data }: { data: FilesItemList } = await filesItemList({
       path: { course_id: courseId },
       query: { recursive: true, limit: PAGE_SIZE, sort: 'name', cursor },
-      signal,
       throwOnError: true,
     })
     folders = data.folders
@@ -39,7 +40,7 @@ async function fetchCourseFiles(courseId: string, signal?: AbortSignal): Promise
 export function courseFilesOptions(courseId: string) {
   return queryOptions({
     queryKey: filesItemListQueryKey({ path: { course_id: courseId }, query: { recursive: true } }),
-    queryFn: ({ signal }) => fetchCourseFiles(courseId, signal),
+    queryFn: () => fetchCourseFiles(courseId),
   })
 }
 
@@ -52,12 +53,18 @@ export function useCourseFiles(courseId: string) {
   return useQuery({ ...courseFilesOptions(courseId), enabled: Boolean(courseId) })
 }
 
-/** The files page's data, started with its code (`PageContribution.prefetch`). */
+/**
+ * The files page's data, started with its code (`PageContribution.prefetch`); an address that
+ * opens a file (`?file=`) or the organizing (`?organize=true`) starts that dialog's code too, so
+ * it shows with the page.
+ */
 export function prefetchFilesPage(
   scope: Scope,
   queryClient: QueryClient,
-  { preload }: { preload: boolean },
+  { preload: hovered, search }: { preload: boolean; search?: Record<string, unknown> },
 ) {
+  if (!hovered && typeof search?.file === 'string') void preload(PreviewDialog)
+  if (!hovered && String(search?.organize) === 'true') void preload(OrganizeDialog)
   if (scope.kind === 'course') {
     void queryClient.prefetchQuery(courseFilesOptions(scope.courseId))
     return
@@ -65,7 +72,7 @@ export function prefetchFilesPage(
   if (scope.kind !== 'term') return
   const { termId } = scope
   // A hovered link gets the course list only: every course's files wait for the click.
-  if (preload) {
+  if (hovered) {
     void queryClient.prefetchQuery(courseListOptions(scope.programId, termId))
     return
   }

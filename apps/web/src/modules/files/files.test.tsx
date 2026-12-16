@@ -7,6 +7,7 @@ import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import { searchTerms, snippetParts, textRanges } from './highlight'
 import { Citation } from './components/Citation'
 import { DocumentText } from './components/DocumentText'
@@ -1073,6 +1074,42 @@ test('a long file list renders only the rows near the screen', async () => {
   expect(shown).toBeLessThan(100)
 })
 
+test('a search matching hundreds of file names renders only the rows near the screen', async () => {
+  items = Array.from({ length: 300 }, (_, n) =>
+    item({ id: `f${n}`, display_name: `week-${String(n).padStart(3, '0')}.pdf` }),
+  )
+  mount()
+  await userEvent.type(await screen.findByRole('searchbox'), 'week')
+  const names = (await screen.findByRole('heading', { name: /^Files\s*\d/ })).closest('section')!
+  expect(within(names).getByRole('heading')).toHaveTextContent('300')
+  const shown = within(names).getAllByRole('button', { name: /^week-\d+\.pdf/ }).length
+  expect(shown).toBeGreaterThan(5)
+  expect(shown).toBeLessThan(100)
+})
+
+test('the focused name match stays rendered when the page scrolls away from it', async () => {
+  items = Array.from({ length: 300 }, (_, n) =>
+    item({ id: `f${n}`, display_name: `week-${String(n).padStart(3, '0')}.pdf` }),
+  )
+  mount()
+  await userEvent.type(await screen.findByRole('searchbox'), 'week')
+  const first = await screen.findByRole('button', { name: /^week-000\.pdf/ })
+  act(() => first.focus())
+
+  // jsdom has no layout: scroll the page by hand, the list moving up with it.
+  const scroller = document.scrollingElement ?? document.documentElement
+  const list = first.closest('[role="list"]')!
+  const offset = 250 * 70
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => offset })
+  list.getBoundingClientRect = () => ({ top: -offset }) as DOMRect
+  act(() => scroller.dispatchEvent(new Event('scroll')))
+  expect(await screen.findByRole('button', { name: /^week-250\.pdf/ })).toBeInTheDocument()
+  expect(first).toHaveFocus()
+  // The rows in between are not rendered for it.
+  expect(screen.queryByRole('button', { name: /^week-100\.pdf/ })).toBeNull()
+  Reflect.deleteProperty(scroller, 'scrollTop')
+})
+
 function makeFolder(id: string, name: string, parent_id: string | null = null): FolderOut {
   return {
     item_count: 0,
@@ -1107,6 +1144,27 @@ test('a folder cannot move into itself, below itself, or deeper than three level
   // A new folder in D would be at depth 2, too deep for A (height 3) but fine for files.
   expect(canMoveIntoNewFolder([a], 'd', tree)).toBe(false)
   expect(canMoveIntoNewFolder([file], 'd', tree)).toBe(true)
+})
+
+test('checking a file renders its row, not the page or the other rows', async () => {
+  server.use(
+    http.get(`${API}/courses/c1/files`, () =>
+      HttpResponse.json({ folders: [makeFolder('f1', 'Labs')], items, next_cursor: null }),
+    ),
+  )
+  const user = userEvent.setup()
+  mount()
+  await screen.findByRole('checkbox', { name: 'Select syllabus.pdf' })
+  await whenIdle()
+  const renders = await countRenders(() =>
+    user.click(screen.getByRole('checkbox', { name: 'Select syllabus.pdf' })),
+  )
+  expect(screen.getByText('1 selected')).toBeInTheDocument()
+  expect(renders.get('CourseFiles')).toBe(0)
+  expect(renders.get('FileRow')).toBe(1)
+  expect(renders.get('FolderRow')).toBe(0)
+  expect(renders.get('NameCell')).toBe(0)
+  expect(renders.get('ItemMenu')).toBe(0)
 })
 
 test('selected files move together to a folder picked in the tree', async () => {

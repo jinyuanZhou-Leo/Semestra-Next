@@ -1,6 +1,5 @@
 import type { ItemOut } from '@semestra/api-client'
 import type { JSONContent } from '@tiptap/core'
-import { useQuery } from '@tanstack/react-query'
 import { SquarePen, X } from 'lucide-react'
 import { useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
@@ -10,7 +9,7 @@ import { Spinner } from '@/ui/spinner'
 import { conversationDrafts } from '../drafts'
 import { chipNode, type MessageReference } from '../prompt'
 import { usePageScope } from '../scope'
-import { sessionQueryOptions } from '../use-chat'
+import { useSessionInfo } from '../session'
 import { Conversation } from './Conversation'
 import { sessionTitle } from './SessionList'
 import type { PromptStarter } from './SuggestionChips'
@@ -70,13 +69,13 @@ export default function FilePanel({
   const [stored, setStored, loaded] = useUiPref<string | null>('assistant.file_session', null, {
     scope: item.id,
   })
-  const query = useQuery(sessionQueryOptions(stored))
+  const query = useSessionInfo(stored)
   // A conversation deleted since (from the history) leaves a new one here.
   const sessionId = query.isError ? null : stored
   // Changes when a new conversation starts, so the conversation below starts over.
   const [view, setView] = useState(0)
   const pageScope = usePageScope({ kind: 'course', programId, courseId: item.course_id })
-  const session = query.data?.session
+  const session = query.data
   const file: MessageReference = { kind: 'file', id: item.id, label: item.display_name }
   const initialDoc: JSONContent = {
     type: 'doc',

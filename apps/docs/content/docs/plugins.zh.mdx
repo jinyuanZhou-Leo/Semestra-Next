@@ -60,6 +60,7 @@ export default defineModule({
 ```
 
 - 所有重组件按需加载；页面的 `component`、卡片和设置分区的 `component` 用 `preloadable()`（`@/app/extensions`），路由和设置对话框才能提前拉代码、拉好后直接渲染，用普通 `lazy()` 每次首次显示都会闪一下占位（`registry.test.ts` 会拦下）；状态行的 hook 同样按需加载（`load`），由登录后的外壳加载；manifest 静态 import 的文件都会进首屏，所以常量和小函数从它自己的文件引入，不要从组件文件引入（`pnpm lint` 的 `entry:check` 会拦下并指出引入链）；`m.xxx` 传函数本身，不要在模块级调用（语言切换会重挂载）。
+- 只有点击才出现的东西（对话框、预览、编辑行）不进页面或卡片的静态依赖，否则每次打开页面都要先下载它：用 `preloadableNamed(() => import('./EditDialog'), 'EditDialog')` 引入，鼠标或焦点来到打开它的地方时 `preload(EditDialog)`，打开后才渲染（例如配合 `useDialogTarget` 写 `{editing.target ? <Suspense fallback={null}><EditDialog … /></Suspense> : null}`）。`entry:check` 从每个页面和卡片沿静态引入走一遍，碰到名为 `*Dialog.tsx` 的文件（`ConfirmDialog` 和只填一个 `ConfirmDialog` 的确认框除外）就失败。测试里点击时代码还没到的，代码到了就会显示，用 `findBy*` 等它。
 - 新插件的 manifest 要加到 `app/registry.ts` 的列表里。
 - 卡片设置随卡片加载，不进首屏：`settings` 导入一个文件，它默认导出 `{ schema, component?, fields? } satisfies CardSettings`。`schema` 是 zod schema；`component`（自定义表单，用 `preloadable()`）可省，省略则按 schema 自动生成表单。
 - 有自己 `component` 且要读数据的设置分区，在 manifest 写 `prefetch: (scope, queryClient) => queryClient.ensureQueryData(...)`，用和分区里查询相同的 options。设置对话框会让上一个分组留在屏幕上，等新分组的代码和数据都到了再换上，不会先转圈再把页面撑高。用 `namespace` 的分区不用写，对话框会读它的 schema 和值。
@@ -132,7 +133,7 @@ register_settings(namespace="plugin.hello-note", schema=HelloNoteSettings,
 
 - 表用 `OwnedMixin`（带 `user_id`），以 `instance_id` 关联卡片；`instance_id` 不是外键（卡片实例归布局模块管理）。
 - 订阅 `layouts.card.deleted`（按 `card_id` 过滤）删除该卡片的行；订阅 `plugins.purge`（按 `plugin_id` 过滤）删除用户的全部行；它在卸载事务内发布，订阅要写 `@events.subscribe("plugins.purge", in_transaction=True)`，抛错会让卸载回滚。想让统计在卡片删除后保留的，可以只响应 `plugins.purge`（番茄钟这样做）。数据放在 `useUiPref` 里的插件，在同一订阅里用 `settings.service.purge_ui_state(ctx, user_id, '<前缀>')` 一并清掉。
-- 卡片显示的数据会被 Sem 或另一个标签页改动时，写入后发一个事件（`events.publish(ctx, "habit.checkin.updated", {"instance_id": ...})`），在插件的 `__init__.py` 里声明（`events.declare(...)`；发布未声明的事件在测试里会报错），并在 manifest 的 `realtimeInvalidations` 里写它刷新哪些读取。然后跑 `pnpm gen:api`：前端的覆盖测试会对照这些声明检查每个事件和每个读取。
+- 卡片显示的数据会被 Sem 或另一个标签页改动时，写入后发一个事件（`events.publish(ctx, "habit.checkin.updated", {"instance_id": ...})`），在插件的 `__init__.py` 里声明（`events.declare(...)`；发布未声明的事件在测试里会报错），并在 manifest 的 `realtimeInvalidations` 里写它刷新哪些读取。然后跑 `pnpm gen:api`：前端的覆盖测试会对照这些声明检查每个事件和每个读取。只给后端订阅者用、没有页面读的事件声明为 `events.declare(..., browser=False)`，它不推给浏览器。
 - 要按时提醒（习惯打卡的每日提醒）用 M18 的 `notifications.reminders.reminder_source(kind, ReminderSource(plan=…, message=…))`：`plan` 给出未来一段时间的 `Planned`，`message` 在到点时再判断是否还值得发（返回 `None` 就不发）；设备、免打扰和发送由通知模块负责，文本加在 `notifications/texts/{en,zh-CN}.json`。插件自己的设置变化后调用 `reminders.plan(ctx, [program_id])` 重新计划。
 - 迁移走 Alembic 单一链：表定义放在名为 `models` 的模块里（Alembic 会自动找到所有 `semestra.modules.*.models`），每个外键列都要有索引，`alembic revision --autogenerate`，检查生成结果。
 - 用户上传的文件走 `semestra.core.storage`：`stage` 在写库之前把内容流式存进存储（受单文件上限和剩余配额限制）；在 `discard_on_error` 里插入自己的行，之后调用 `charge`；删除对象用 `delete_after_commit`。

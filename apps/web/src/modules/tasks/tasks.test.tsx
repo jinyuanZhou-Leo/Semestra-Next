@@ -9,6 +9,7 @@ import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
 import { builtInModules } from '@/app/registry'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
+import { countRenders, whenIdle } from '@/test-render-count'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import CounterCard from './cards/CounterCard'
@@ -1314,6 +1315,25 @@ test("an assessment's task keeps its title, date and course, and shows its grade
   expect(within(sheet).getByText('Open').closest('a')?.getAttribute('href')).toBe(
     '/p/p1/c/c1/grades?assessment=a2',
   )
+})
+
+test('selecting a task or opening its details renders that row, not the list', async () => {
+  renderTasksPage()
+  const row = (await screen.findByText('Lab report')).closest('li')!
+  await whenIdle()
+  let renders = await countRenders(() => userEvent.click(row))
+  expect(row.hasAttribute('data-selected')).toBe(true)
+  expect(renders.get('TaskRow')).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: 'More actions for Read chapter 3' }))
+  const edit = await screen.findByRole('menuitem', { name: 'Edit details' })
+  await whenIdle()
+  // The task it opens becomes the selected one: the two rows whose selection changed.
+  renders = await countRenders(async () => {
+    await userEvent.click(edit)
+    await screen.findByRole('dialog', { name: 'To-do details' })
+    await whenIdle()
+  })
+  expect(renders.get('TaskRow')).toBe(2)
 })
 
 test('Enter opens the selected task, but a focused button keeps Enter for itself', async () => {

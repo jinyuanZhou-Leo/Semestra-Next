@@ -15,7 +15,7 @@ from semestra.modules.plugins.service import installed_ids, is_installed, requir
 
 __all__ = ["PluginInfo", "is_installed", "register", "register_plugin", "require_installed"]
 
-events.declare("plugins.installed", "plugins.uninstalled", "plugins.purged")
+events.declare("plugins.installed", "plugins.uninstalled")
 events.declare("plugins.purge", in_transaction=True)
 
 

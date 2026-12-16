@@ -19,7 +19,7 @@ import { tasksItemGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, ChevronRight, CircleCheck, ListChecks, Plus } from 'lucide-react'
-import { useRef, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { useLinkedTask } from '../linked'
 import type { PageProps } from '@/app/extensions'
 import { useHotkey } from '@/app/hotkeys'
@@ -48,12 +48,12 @@ import { useTaskActions } from '../actions'
 import { isCompleting } from '../completion'
 import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
-import { TaskDetail } from '../components/TaskDetail'
 import { useTaskLinkQueries } from '../links'
 import { type EditFocus, SortableTaskRow, TaskRow } from '../components/TaskRow'
 import { TaskListsColumn, TasksViewMenu, useTaskSelection } from '../components/TaskLists'
 import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskList'
 import { newTaskPlace } from '../new-task'
+import { preloadTasksDialogs, TaskDetail } from '../on-demand'
 import {
   useProgramTimezone,
   useProgramToday,
@@ -249,7 +249,7 @@ export default function TasksPage({ scope }: PageProps) {
     onStartEdit: startEditing,
     onStopEdit: stopEditing,
     onEdit: editDetails,
-    onDelete: () => deleting.show(task),
+    onDelete: deleting.show,
     actions,
     hideCourse,
   })
@@ -366,7 +366,13 @@ export default function TasksPage({ scope }: PageProps) {
   }
 
   return (
-    <div className="flex gap-6">
+    <div
+      className="flex gap-6"
+      // A task's details open from its row, a list's dialog from the lists: they load as the
+      // pointer or focus comes to the page.
+      onPointerEnter={preloadTasksDialogs}
+      onFocus={preloadTasksDialogs}
+    >
       {/* The lists get a column of their own where the page is wide enough, a menu by the title
           where it is not (not on a course's page). By the content's width in CSS, so the page
           is drawn at once in its final layout. */}
@@ -576,16 +582,18 @@ export default function TasksPage({ scope }: PageProps) {
         </AsyncBoundary>
       </section>
       {detail ? (
-        <TaskDetail
-          key={detail.id}
-          task={detail}
-          lists={listChoices}
-          courses={courses}
-          actions={actions}
-          open={details.open}
-          onOpenChange={(next) => !next && details.close()}
-          onOpenChangeComplete={details.props.onOpenChangeComplete}
-        />
+        <Suspense fallback={null}>
+          <TaskDetail
+            key={detail.id}
+            task={detail}
+            lists={listChoices}
+            courses={courses}
+            actions={actions}
+            open={details.open}
+            onOpenChange={(next) => !next && details.close()}
+            onOpenChangeComplete={details.props.onOpenChangeComplete}
+          />
+        </Suspense>
       ) : null}
       <ConfirmDialog
         {...deleting.props}
