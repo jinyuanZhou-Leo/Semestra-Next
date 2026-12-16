@@ -18,10 +18,11 @@ cp .env.example .env
 
 ## Pick a setup
 
-For anything other than trying it on one computer, use the HTTPS setup. The app loads many things at
-once, and over plain `http://` the browser lets only a few through at a time, so pages open
-noticeably slower, most of all on a phone or a slow connection. The bundled Caddy serves HTTPS with
-HTTP/2, which has no such limit.
+If the server is reachable from the internet and has a domain, use the HTTPS setup. The app loads
+many things at once, and over plain `http://` the browser lets only a few through at a time, so
+pages open noticeably slower, most of all on a phone or a slow connection. The bundled Caddy serves
+HTTPS with HTTP/2, which has no such limit. On a home network, plain `http://` works but is
+somewhat slower.
 
 | Where it runs                                           | Address users open             | Guide                                         |
 | ------------------------------------------------------- | ------------------------------ | --------------------------------------------- |

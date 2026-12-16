@@ -3,7 +3,7 @@ title: 放在已有的反向代理后面
 description: 服务器上已经运行 nginx、Caddy 或 Traefik。Semestra 监听 127.0.0.1:8000，由你的代理负责 HTTPS。
 ---
 
-请在代理里开启 HTTP/2（nginx：`listen 443 ssl http2;`，新版本写 `http2 on;`；Caddy 和 Traefik 默认已开）。不开的话页面加载会变慢，因为浏览器一次只发出几个请求。
+请确认代理提供 HTTP/2，否则页面加载会变慢，因为浏览器一次只发出几个请求。Caddy 和 Traefik 在 HTTPS 下默认就是 HTTP/2；下面的 nginx 示例已经开启（nginx 需要带 `http_v2` 模块，官方包和各发行版的包都带）。
 
 <Steps>
 <Step>
@@ -40,6 +40,7 @@ nginx：
 ```nginx
 server {
     listen 443 ssl;
+    http2 on;  # 需要 nginx 1.25.1 或更新版本；更早的版本改写成 `listen 443 ssl http2;`
     server_name semestra.example.com;
     # ssl_certificate ... 与你的其他站点相同
 
