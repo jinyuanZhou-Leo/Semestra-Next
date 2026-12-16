@@ -76,20 +76,23 @@ import { COURSE_COLUMNS, type CourseColumn } from '../types'
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
 const column = createColumnHelper<typeof features, Course>()
 
-type SortValue = string | number | null
+/**
+ * What a sortable column sorts by: its accessor's value, `undefined` when the course has none
+ * (no code, no grade yet). `sortUndefined: 'last'` keeps those last in both directions, so the
+ * comparison only sees values.
+ */
+type SortValue = string | number | undefined
 
-function compare(a: SortValue, b: SortValue): number {
-  if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
-  if (typeof a === 'number' && typeof b === 'number') return a - b
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
+function bySortValue(a: Row<typeof features, Course>, b: Row<typeof features, Course>, id: string) {
+  const x = a.getValue<SortValue>(id)
+  const y = b.getValue<SortValue>(id)
+  if (typeof x === 'number' && typeof y === 'number') return x - y
+  return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })
 }
 
-function sortBy(value: (course: Course) => SortValue) {
-  return (a: { original: Course }, b: { original: Course }) =>
-    compare(value(a.original), value(b.original))
-}
+const sortable = { sortFn: bySortValue, sortUndefined: 'last' } as const
+
+const indexOrNone = (index: number) => (index < 0 ? undefined : index)
 
 /**
  * The cells live at module level and read what they need from this context: a cell defined
@@ -390,56 +393,63 @@ export function CoursesTable({
       cell: SelectCell,
       enableSorting: false,
     }),
-    column.accessor((c) => c.code ?? '', {
+    column.accessor((c) => c.code || undefined, {
       id: 'code',
       header: m.academics_course_code(),
-      sortFn: sortBy((c) => c.code || null),
+      ...sortable,
       cell: CodeCell,
     }),
     column.accessor((c) => c.title, {
       id: 'title',
       header: m.academics_course_title(),
-      sortFn: sortBy((c) => c.title),
+      ...sortable,
       cell: TitleCell,
     }),
-    column.accessor((c) => c.subject_code, {
+    column.accessor((c) => c.subject_code || undefined, {
       id: 'subject',
       header: m.academics_course_subject(),
-      sortFn: sortBy((c) => c.subject_code || null),
+      ...sortable,
       cell: SubjectCell,
     }),
     column.accessor((c) => c.credits, {
       id: 'credits',
       header: m.academics_course_credits(),
-      sortFn: sortBy((c) => c.credits),
+      ...sortable,
       cell: CreditsCell,
     }),
     ...(lockTerm
       ? []
       : [
-          column.accessor((c) => termSpan(c), {
+          // By the first term, in the list's order (a course in no term has none).
+          column.accessor((c) => indexOrNone(terms.findIndex((t) => t.id === c.term_ids[0])), {
             id: 'terms',
             header: m.academics_course_terms(),
-            sortFn: sortBy((c) => terms.findIndex((t) => t.id === c.term_ids[0])),
+            ...sortable,
+            sortDescFirst: false,
             cell: TermsCell,
           }),
         ]),
-    column.accessor((c) => c.include_in_gpa, {
+    column.accessor((c) => (c.include_in_gpa ? 1 : 0), {
       id: 'gpa',
       header: m.academics_course_in_gpa(),
-      sortFn: sortBy((c) => (c.include_in_gpa ? 1 : 0)),
+      ...sortable,
       cell: GpaCell,
     }),
-    ...shownExtensions.map((ext) =>
-      column.display({
-        id: `ext:${ext.id}`,
-        header: ext.header(),
-        cell: ExtensionCell,
-        enableSorting: ext.sortValue !== undefined,
-        sortFn: ext.sortValue
-          ? sortBy((course) => ext.sortValue?.(course, columnData.get(ext.id)) ?? null)
-          : undefined,
-      }),
+    ...shownExtensions.map(({ id, header, sortValue }) =>
+      // Only a column with an accessor can sort (Table v9); the others are display columns.
+      sortValue
+        ? column.accessor((course) => sortValue(course, columnData.get(id)) ?? undefined, {
+            id: `ext:${id}`,
+            header: header(),
+            cell: ExtensionCell,
+            ...sortable,
+          })
+        : column.display({
+            id: `ext:${id}`,
+            header: header(),
+            cell: ExtensionCell,
+            enableSorting: false,
+          }),
     ),
     column.display({
       id: 'actions',

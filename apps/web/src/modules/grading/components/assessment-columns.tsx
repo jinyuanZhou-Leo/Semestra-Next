@@ -1,5 +1,6 @@
 import type { Assessment, AssessmentCategory } from '@semestra/api-client'
 import {
+  type Row,
   createColumnHelper,
   createSortedRowModel,
   rowSortingFeature,
@@ -20,7 +21,7 @@ import {
 import { dueText, percentText } from '../display'
 import { useHideGrades } from './GradeValue'
 import { scoreText } from '../score'
-import { compareValues } from '../sort'
+import { type SortValue, compareValues } from '../sort'
 import type { AssessmentAction, AssessmentColumn } from '../types'
 import type { WhatIf } from '../whatif'
 import { CategoryBadge } from './CategoryBadge'
@@ -68,9 +69,19 @@ function useActions(): TableActions {
   return actions
 }
 
-type Sortable = { original: AssessmentRow }
-const by = (value: (a: AssessmentRow) => number | string | null) => (a: Sortable, b: Sortable) =>
-  compareValues(value(a.original), value(b.original))
+/**
+ * A sortable column sorts by its accessor's value, `undefined` when the assessment has none (no
+ * due date, not graded): `sortUndefined: 'last'` keeps those last in both directions.
+ */
+function bySortValue(
+  a: Row<typeof features, AssessmentRow>,
+  b: Row<typeof features, AssessmentRow>,
+  id: string,
+) {
+  return compareValues(a.getValue<SortValue>(id), b.getValue<SortValue>(id))
+}
+
+const sortable = { sortFn: bySortValue, sortUndefined: 'last' } as const
 
 function CategoryCell({ a }: { a: Assessment }) {
   const { categories } = useActions()
@@ -214,36 +225,40 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => a.title, {
     id: 'title',
     header: () => m.grading_assessment_title(),
-    sortFn: by((a) => a.title),
+    ...sortable,
     cell: ({ row }) => (
       <span className="block truncate font-medium" title={row.original.title}>
         {row.original.title}
       </span>
     ),
   }),
-  column.accessor((a) => a.category_id ?? '', {
+  // In the order of the categories.
+  column.accessor((a) => a.categoryRank ?? undefined, {
     id: 'category',
     header: () => m.grading_assessment_category(),
-    sortFn: by((a) => a.categoryRank),
+    ...sortable,
+    sortDescFirst: false,
     cell: ({ row }) => <CategoryCell a={row.original} />,
   }),
-  column.accessor((a) => a.due_at ?? '', {
+  // Earliest first.
+  column.accessor((a) => (a.due_at === null ? undefined : Date.parse(a.due_at)), {
     id: 'due',
     header: () => m.grading_assessment_due(),
-    sortFn: by((a) => (a.due_at === null ? null : Date.parse(a.due_at))),
+    ...sortable,
+    sortDescFirst: false,
     cell: ({ row }) => dueText(row.original),
   }),
   column.accessor((a) => a.weight, {
     id: 'weight',
     header: () => m.grading_assessment_weight(),
-    sortFn: by((a) => a.weight),
+    ...sortable,
     cell: ({ row }) => <WeightCell a={row.original} />,
   }),
-  column.accessor((a) => a.score_percentage ?? '', {
+  // By the share of the points, so 9/10 sorts above 15/20.
+  column.accessor((a) => a.score_percentage ?? undefined, {
     id: 'score',
     header: () => m.grading_assessment_score(),
-    // By the share of the points, so 9/10 sorts above 15/20; ungraded ones go last.
-    sortFn: by((a) => a.score_percentage),
+    ...sortable,
     cell: ({ row }) => <ScoreCell a={row.original} />,
   }),
 ])

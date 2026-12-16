@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useLocale } from '@/app/locale'
 import { offsetMinutes, zoneLabel, zoneSearchNames } from '@/lib/zones'
 import { m } from '@/paraglide/messages'
@@ -43,7 +44,7 @@ function formatOffset(minutes: number): string {
   return `UTC${minutes < 0 ? '−' : '+'}${Math.floor(abs / 60)}${rest ? `:${String(rest).padStart(2, '0')}` : ''}`
 }
 
-function toZone(tz: string, locale: string, now: Date): Zone {
+function toZone(tz: string, locale: string, now = new Date()): Zone {
   const label = zoneLabel(tz, locale)
   return {
     value: tz,
@@ -54,7 +55,11 @@ function toZone(tz: string, locale: string, now: Date): Zone {
   }
 }
 
-function buildGroups(current: string, locale: string): { groups: ZoneGroup[]; all: Zone[] } {
+/**
+ * Every zone, grouped by region after the browser's own. Each offset takes a formatter of its own
+ * (some 420), so this is built when the list first opens, not when the box is drawn.
+ */
+function buildGroups(current: string, locale: string): ZoneGroup[] {
   const now = new Date()
   const browser = detectTimezone()
   const regions = new Map<string, Zone[]>()
@@ -65,11 +70,10 @@ function buildGroups(current: string, locale: string): { groups: ZoneGroup[]; al
     list.push(toZone(tz, locale, now))
     regions.set(region, list)
   }
-  const groups: ZoneGroup[] = [
+  return [
     { value: m.academics_timezone_browser(), items: [toZone(browser, locale, now)] },
     ...[...regions].map(([value, items]) => ({ value, items })),
   ]
-  return { groups, all: groups.flatMap((g) => g.items) }
 }
 
 export function TimezoneSelect({
@@ -85,12 +89,15 @@ export function TimezoneSelect({
   'aria-label'?: string
 }) {
   const { locale } = useLocale()
-  const { groups, all } = buildGroups(value, locale)
-  const selected = all.find((zone) => zone.value === value) ?? null
+  // Closed, the box only shows the current zone; the list is built on the first open and kept.
+  const [opened, setOpened] = useState(false)
+  const groups = opened ? buildGroups(value, locale) : []
+  const selected = toZone(value, locale)
   return (
     <Combobox
       items={groups}
       value={selected}
+      onOpenChange={(open) => open && setOpened(true)}
       onValueChange={(next) => next && onChange(next.value)}
       itemToStringLabel={(zone) => `${zone.label} (${zone.offset})`}
       isItemEqualToValue={(a, b) => a.value === b.value}

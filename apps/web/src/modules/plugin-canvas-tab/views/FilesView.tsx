@@ -106,18 +106,21 @@ const columns = column.columns([
     sortFn: (a, b) => compareText(a.original.name, b.original.name),
     cell: NameCell,
   }),
-  column.accessor((f) => f.size_bytes, {
+  // A file of unknown size (or never updated) has no value, and goes last either way.
+  column.accessor((f) => f.size_bytes ?? undefined, {
     id: 'size',
     header: () => m.canvas_tab_column_size(),
-    sortFn: (a, b) => (a.original.size_bytes ?? -1) - (b.original.size_bytes ?? -1),
+    sortUndefined: 'last',
+    sortFn: (a, b, id) => a.getValue<number>(id) - b.getValue<number>(id),
     cell: SizeCell,
   }),
-  column.accessor((f) => f.updated_at, {
+  column.accessor((f) => f.updated_at ?? undefined, {
     id: 'updated',
     header: () => m.canvas_tab_column_updated(),
     // The most recent first on the first click; dates are strings, which default to ascending.
     sortDescFirst: true,
-    sortFn: (a, b) => compareText(a.original.updated_at ?? '', b.original.updated_at ?? ''),
+    sortUndefined: 'last',
+    sortFn: (a, b, id) => compareText(a.getValue<string>(id), b.getValue<string>(id)),
     cell: UpdatedCell,
   }),
   column.display({

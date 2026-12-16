@@ -426,3 +426,42 @@ test('hidden grades keep the GPA column, concealed', async () => {
   expect(await screen.findByRole('columnheader', { name: 'GPA' })).toBeInTheDocument()
   expect(screen.queryByText('3.70')).not.toBeInTheDocument()
 })
+
+test('the grade and GPA columns sort, with courses that have none last either way', async () => {
+  courseGrades.items = [
+    grade(courseById('c1'), { percentage: 92, points: 4, letter: 'A+' }),
+    grade(courseById('c2'), { percentage: 81, points: 3.7, letter: 'A-' }),
+    grade(courseById('c3'), { status: 'in_progress' }),
+  ]
+  mount('/p/p1/academics?term=all', [grading])
+  await screen.findByRole('link', { name: 'Linear Algebra' })
+  await settle()
+  const order = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('link')[0]?.textContent)
+  for (const column of ['Grade', 'GPA']) {
+    // Highest first, like the other number columns.
+    await userEvent.click(screen.getByRole('button', { name: column }))
+    expect(order()).toEqual(['Computer Fundamentals', 'Linear Algebra', 'Year-long design'])
+    await userEvent.click(screen.getByRole('button', { name: column }))
+    expect(order()).toEqual(['Linear Algebra', 'Computer Fundamentals', 'Year-long design'])
+  }
+})
+
+test('a course without a code goes last whichever way the codes sort', async () => {
+  world.courses = world.courses.map((c) => (c.id === 'c2' ? { ...c, code: null } : c))
+  mount('/p/p1/academics?term=all')
+  await screen.findByRole('searchbox', { name: 'Search courses' })
+  await settle()
+  const order = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('link')[0]?.textContent)
+  await userEvent.click(screen.getByRole('button', { name: 'Code' }))
+  expect(order()).toEqual(['Computer Fundamentals', 'Year-long design', 'Linear Algebra'])
+  await userEvent.click(screen.getByRole('button', { name: 'Code' }))
+  expect(order()).toEqual(['Year-long design', 'Computer Fundamentals', 'Linear Algebra'])
+})

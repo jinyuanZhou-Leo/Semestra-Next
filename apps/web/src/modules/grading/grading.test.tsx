@@ -643,10 +643,11 @@ test('the submission column and the filters follow the platform, else the due da
   expect(shown()).toHaveLength(8)
 })
 
-// Like the other number columns, highest first.
+// Like the other number columns, highest first; ungraded ones last either way.
 test('the score column sorts by score', async () => {
   book = gradebook({
     assessments: [
+      assessment({ id: 'a4', title: 'Lab 4' }),
       assessment({ id: 'a1', title: 'Lab 1', status: 'graded', score_percentage: 80 }),
       assessment({ id: 'a2', title: 'Lab 2', status: 'graded', score_percentage: 60 }),
       assessment({ id: 'a3', title: 'Lab 3', status: 'graded', score_percentage: 95 }),
@@ -660,9 +661,9 @@ test('the score column sorts by score', async () => {
       .map((row) => within(row).queryByText(/^Lab \d$/)?.textContent)
       .filter(Boolean)
   await userEvent.click(screen.getByRole('button', { name: 'Score' }))
-  expect(order()).toEqual(['Lab 3', 'Lab 1', 'Lab 2'])
+  expect(order()).toEqual(['Lab 3', 'Lab 1', 'Lab 2', 'Lab 4'])
   await userEvent.click(screen.getByRole('button', { name: 'Score' }))
-  expect(order()).toEqual(['Lab 2', 'Lab 1', 'Lab 3'])
+  expect(order()).toEqual(['Lab 2', 'Lab 1', 'Lab 3', 'Lab 4'])
 })
 
 test('an assessment from the LMS opens its assignment on the platform from the row menu', async () => {

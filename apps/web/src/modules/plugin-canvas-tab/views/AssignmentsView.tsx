@@ -287,25 +287,27 @@ function StatusCell({ row }: CellProps) {
   )
 }
 
-type SortValue = string | number | null
-
-/** Empty values (no due date, not graded) go last either way. */
-function sortBy(value: (row: Row) => SortValue) {
-  return (a: { original: Row }, b: { original: Row }) => {
-    const x = value(a.original)
-    const y = value(b.original)
-    if (x === y) return 0
-    if (x === null) return 1
-    if (y === null) return -1
-    if (typeof x === 'number' && typeof y === 'number') return x - y
-    return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })
-  }
+/**
+ * A sortable column sorts by its accessor's value, `undefined` when the assignment has none (no
+ * due date, not graded): `sortUndefined: 'last'` keeps those last in both directions.
+ */
+function bySortValue(
+  a: TableRowModel<typeof features, Row>,
+  b: TableRowModel<typeof features, Row>,
+  id: string,
+) {
+  const x = a.getValue<string | number>(id)
+  const y = b.getValue<string | number>(id)
+  if (typeof x === 'number' && typeof y === 'number') return x - y
+  return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })
 }
 
+const sortable = { sortFn: bySortValue, sortUndefined: 'last' } as const
+
 /** The score as a share of the points, so 9 / 10 sorts above 15 / 20. */
-function scoreRatio({ assignment: a }: Row): number | null {
+function scoreRatio({ assignment: a }: Row): number | undefined {
   const score = a.submission?.score
-  return score == null || !a.points ? null : score / a.points
+  return score == null || !a.points ? undefined : score / a.points
 }
 
 const columns = column.columns([
@@ -319,19 +321,19 @@ const columns = column.columns([
     id: 'name',
     header: () => m.canvas_tab_column_name(),
     cell: NameCell,
-    sortFn: sortBy((r) => r.assignment.name),
+    ...sortable,
   }),
-  column.accessor((r) => r.assignment.due_at ?? null, {
+  column.accessor((r) => r.assignment.due_at ?? undefined, {
     id: 'due',
     header: () => m.canvas_tab_column_due(),
     cell: DueCell,
-    sortFn: sortBy((r) => r.assignment.due_at ?? null),
+    ...sortable,
   }),
   column.accessor(scoreRatio, {
     id: 'score',
     header: () => m.canvas_tab_column_score(),
     cell: ScoreCell,
-    sortFn: sortBy(scoreRatio),
+    ...sortable,
   }),
   column.display({
     id: 'submission',

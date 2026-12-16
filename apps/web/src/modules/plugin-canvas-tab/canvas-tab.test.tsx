@@ -662,6 +662,51 @@ test('each assignment shows the state and due state the server gives it', async 
   expect(shown()).toEqual(['Paper lab', 'Missed lab', 'Overdue lab', 'Open lab'])
 })
 
+test('assignments without a due date or a score go last whichever way the column sorts', async () => {
+  const row = (id: string, name: string, dueAt: string | null, score: number | null) => ({
+    external_id: id,
+    name,
+    group_id: 'g1',
+    group_name: 'Labs',
+    points: 10,
+    due_at: dueAt,
+    imported_as: null,
+    import_action: 'import',
+    state: score === null ? 'unsubmitted' : 'graded',
+    due_state: 'none',
+    submission: { status: score === null ? 'unsubmitted' : 'graded', score },
+  })
+  server.use(
+    http.get(`${API}/courses/c1/lms/assignments`, () =>
+      HttpResponse.json({
+        items: [
+          row('a', 'Lab A', '2026-02-01T00:00:00Z', 6),
+          row('b', 'Lab B', null, null),
+          row('c', 'Lab C', '2026-01-01T00:00:00Z', 9),
+        ],
+        new_ids: [],
+        truncated: false,
+      }),
+    ),
+    http.get(`${API}/courses/c1/lms/quizzes`, () =>
+      HttpResponse.json({ items: [], truncated: false }),
+    ),
+  )
+  renderPage('/?tab=assignments')
+  await screen.findByText('Lab B')
+  const order = () => screen.getAllByText(/^Lab [ABC]$/).map((cell) => cell.textContent)
+  // Earliest first, then the latest first.
+  await userEvent.click(screen.getByRole('button', { name: 'Due' }))
+  expect(order()).toEqual(['Lab C', 'Lab A', 'Lab B'])
+  await userEvent.click(screen.getByRole('button', { name: 'Due' }))
+  expect(order()).toEqual(['Lab A', 'Lab C', 'Lab B'])
+  // The highest score first, then the lowest.
+  await userEvent.click(screen.getByRole('button', { name: 'Score' }))
+  expect(order()).toEqual(['Lab C', 'Lab A', 'Lab B'])
+  await userEvent.click(screen.getByRole('button', { name: 'Score' }))
+  expect(order()).toEqual(['Lab A', 'Lab C', 'Lab B'])
+})
+
 test('a to-do can join the gradebook through the review', async () => {
   const body = vi.fn<(path: string, body: unknown) => void>()
   server.use(...assignmentHandlers(body))
@@ -970,6 +1015,31 @@ test('the files tab browses folders and searches by name', async () => {
   expect(within(trail).getByRole('button', { name: 'Files' })).toBeInTheDocument()
   await userEvent.type(screen.getByRole('searchbox', { name: 'Search course files' }), 'syl')
   expect(await screen.findByText('syllabus.docx')).toBeInTheDocument()
+})
+
+test('files of unknown size go last whichever way the size sorts', async () => {
+  const root = { external_id: 'f0', name: 'course files', path: '', files_count: 3 }
+  server.use(
+    http.get(`${API}/courses/c1/lms/folders`, () =>
+      HttpResponse.json({
+        folder: root,
+        trail: [root],
+        folders: [],
+        files: [
+          { external_id: 'd1', name: 'big.pdf', size_bytes: 2048 },
+          { external_id: 'd2', name: 'unknown.pdf', size_bytes: null },
+          { external_id: 'd3', name: 'small.pdf', size_bytes: 100 },
+        ],
+      }),
+    ),
+  )
+  renderPage('/?tab=files')
+  await screen.findByText('unknown.pdf')
+  const order = () => screen.getAllByText(/\.pdf$/).map((cell) => cell.textContent)
+  await userEvent.click(screen.getByRole('button', { name: 'Size' }))
+  expect(order()).toEqual(['big.pdf', 'small.pdf', 'unknown.pdf'])
+  await userEvent.click(screen.getByRole('button', { name: 'Size' }))
+  expect(order()).toEqual(['small.pdf', 'big.pdf', 'unknown.pdf'])
 })
 
 test('a PowerPoint opens as text, slide by slide', async () => {
