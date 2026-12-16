@@ -61,14 +61,19 @@ const SESSION_LAPSED = new Set(['common.unauthenticated', 'auth.session_expired'
 const backups = new WeakMap<Request, Request>()
 
 /**
- * Every request carries its own id (`X-Request-ID`): the events it causes carry it back as
- * `origin`, so the tab tells its own changes from anyone else's (`app/own-requests.ts`).
+ * Every request that changes data carries its own id (`X-Request-ID`): the events it causes carry
+ * it back as `origin`, so the tab tells its own changes from anyone else's (`app/own-requests.ts`).
+ * A read causes no events, and the header would make every cross-origin GET (the hosted app) wait
+ * for a CORS preflight first, so reads go without it.
  */
 client.interceptors.request.use((request) => {
   // A mutation that marks what its answer updated (`ownRequest`) names its id itself.
-  const id = request.headers.get('X-Request-ID') ?? randomId()
-  request.headers.set('X-Request-ID', id)
-  requestSent(id)
+  const id =
+    request.headers.get('X-Request-ID') ?? (SAFE_METHODS.has(request.method) ? null : randomId())
+  if (id) {
+    request.headers.set('X-Request-ID', id)
+    requestSent(id)
+  }
   backups.set(request, request.clone())
   return withCsrf(request)
 })

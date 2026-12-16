@@ -45,10 +45,12 @@ codes:
 
 | Status | Code                     | Meaning                                                            |
 | ------ | ------------------------ | ------------------------------------------------------------------ |
+| 400    | `common.bad_request`     | The request could not be read (for example a malformed body)       |
 | 401    | `common.unauthenticated` | No valid credential                                                |
 | 403    | `auth.token_scope`       | The API token may not call this (read-only token, or not offered to MCP) |
 | 403    | `auth.csrf_failed`       | Cookie request without the CSRF header                             |
 | 404    | `common.not_found`       | Unknown id, or one that belongs to someone else                    |
+| 405    | `common.method_not_allowed` | The path exists but not for this method; the `Allow` header lists the methods |
 | 409    | `ai.not_configured`      | No AI provider can serve the purpose                               |
 | 422    | `common.validation`      | Invalid input; `params.errors` lists `{loc, code, msg}`            |
 
