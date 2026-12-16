@@ -3,6 +3,8 @@ title: 放在已有的反向代理后面
 description: 服务器上已经运行 nginx、Caddy 或 Traefik。Semestra 监听 127.0.0.1:8000，由你的代理负责 HTTPS。
 ---
 
+请在代理里开启 HTTP/2（nginx：`listen 443 ssl http2;`，新版本写 `http2 on;`；Caddy 和 Traefik 默认已开）。不开的话页面加载会变慢，因为浏览器一次只发出几个请求。
+
 <Steps>
 <Step>
 
