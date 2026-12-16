@@ -2,9 +2,9 @@ import type { Course } from '@semestra/api-client'
 import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
-import { useEffect, useRef } from 'react'
+import { useEffect, useEffectEvent, useRef } from 'react'
 import type { PageContribution, Scope } from '@/app/extensions'
-import { useHotkey } from '@/app/hotkeys'
+import { isApple, useHotkey } from '@/app/hotkeys'
 import { usePreferences } from '@/app/preferences'
 import { useModules } from '@/app/registry'
 import { m } from '@/paraglide/messages'
@@ -23,7 +23,9 @@ function availabilityData(queryClient: QueryClient, page: PageContribution, scop
  * `Cmd/Ctrl + ↑/↓` on a course page opens the previous/next course of the same term, on the
  * current tab while the "keep the course tab" preference is on and the target course has that
  * tab, otherwise on its overview (M02 §5.1). A held
- * key switches at most every 150 ms; the target's data is fetched before navigating.
+ * key switches at most every 150 ms. Pressing Cmd/Ctrl preloads the routes of the previous and
+ * next course (code, board and data, as hovering their links does), and each switch preloads the
+ * new neighbours while the key is still held, so the course that opens is ready.
  */
 export function useCourseSwitchHotkey({
   programId,
@@ -54,30 +56,66 @@ export function useCourseSwitchHotkey({
     }
   }, [queryClient, prevId, nextId])
 
+  /** The tab switching to `target` opens; none is its overview. */
+  const pageOf = (target: Course) => {
+    const scope: Scope = { kind: 'course', programId, courseId: target.id }
+    const tab = keep && pageId !== 'overview' ? pageId : undefined
+    const contribution = tab
+      ? coursePage(
+          modules.flatMap((module) => module.pages ?? []),
+          tab,
+        )
+      : undefined
+    return contribution &&
+      (contribution.isAvailable?.(scope, availabilityData(queryClient, contribution, scope)) ??
+        true)
+      ? tab
+      : undefined
+  }
+
+  /** Preloads switching to these courses, like a hovered link. */
+  const preloadSwitch = (...targets: (Course | undefined)[]) => {
+    for (const course of targets) {
+      if (!course) continue
+      const params = { programId, courseId: course.id }
+      const search: { fromTerm?: string } = termId ? { fromTerm: termId } : {}
+      const page = pageOf(course)
+      const preloading = page
+        ? router.preloadRoute({
+            to: '/p/$programId/c/$courseId/$page',
+            params: { ...params, page },
+            search,
+          })
+        : router.preloadRoute({ to: '/p/$programId/c/$courseId', params, search })
+      preloading.catch(() => undefined)
+    }
+  }
+
+  const onModifier = useEffectEvent((event: KeyboardEvent) => {
+    // The key `mod` stands for: ⌘ on Apple keyboards, Ctrl elsewhere.
+    if (event.repeat || index < 0 || event.key !== (isApple() ? 'Meta' : 'Control')) return
+    preloadSwitch(courses[index - 1], courses[index + 1])
+  })
+  useEffect(() => {
+    window.addEventListener('keydown', onModifier)
+    return () => window.removeEventListener('keydown', onModifier)
+  }, [])
+
   useHotkey(
     'mod+up, mod+down',
     (event) => {
       const now = performance.now()
       if (now - last.current < THROTTLE_MS) return
       last.current = now
-      const target = courses[index + (event.key === 'ArrowDown' ? 1 : -1)]
+      const at = index + (event.key === 'ArrowDown' ? 1 : -1)
+      const target = courses[at]
       if (!target) return
-      const scope: Scope = { kind: 'course', programId, courseId: target.id }
-      const tab = keep && pageId !== 'overview' ? pageId : undefined
-      const contribution = tab
-        ? coursePage(
-            modules.flatMap((module) => module.pages ?? []),
-            tab,
-          )
-        : undefined
-      const page =
-        contribution &&
-        (contribution.isAvailable?.(scope, availabilityData(queryClient, contribution, scope)) ??
-          true)
-          ? tab
-          : undefined
       void queryClient.prefetchQuery(academicsCourseGetOptions({ path: { course_id: target.id } }))
-      router.history.push(coursePath(programId, target.id, page, termId))
+      router.history.push(coursePath(programId, target.id, pageOf(target), termId))
+      // The key is still held: the course after it the same way is likely next. Only that one:
+      // the course on the other side is the one just left, whose code, board and data are
+      // already here, so preloading it would only run its loader again.
+      preloadSwitch(courses[at + (at - index)])
     },
     {
       description: m.hotkeys_switch_course,

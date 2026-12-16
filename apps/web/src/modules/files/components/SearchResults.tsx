@@ -63,6 +63,8 @@ export function useContentSearch(
     },
     enabled: q.length >= 2,
     placeholderData: keepPreviousData,
+    // Each keystroke asks anew; the answer to the text before it is no longer wanted.
+    meta: { cancelWhenUnused: true },
   })
 }
 

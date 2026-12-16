@@ -1,4 +1,5 @@
 import type {
+  EnsureQueryDataOptions,
   Query,
   QueryClient,
   QueryFunction,
@@ -7,6 +8,7 @@ import type {
 } from '@tanstack/react-query'
 import type { KeptQueryMatch } from './extensions'
 import type { KeepOptions } from './kept-store'
+import { readQuery } from './query-client'
 
 /**
  * Reads kept in the browser between visits. A module names them in its manifest (`keptQueries`):
@@ -38,34 +40,102 @@ const early = new WeakMap<Query, Promise<unknown>>()
 /**
  * Every query's `persister`: the store's once it is loaded, a plain read before it starts loading.
  * A read while it loads does not wait for it to go out (a first visit has nothing kept): the
- * request starts at once, and the store decides whether a kept copy shows meanwhile.
+ * request starts at once, and the store decides whether a kept copy shows meanwhile. Like the
+ * default it replaces, reads go through that default (`readQuery`), so every request gets the
+ * same context.
  */
-function keptQueryFn<T>(
-  queryFn: QueryFunction<T>,
-  context: QueryFunctionContext,
-  query: Query,
-): Promise<T> {
+function keptQueryFn<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+  return readQuery<T>((read) => keptRead(queryFn, read, query), context, query)
+}
+
+/** `keptQueryFn` past the shared default. */
+function keptRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
   const sent = early.get(query) as Promise<T> | undefined
   if (sent && store) {
     early.delete(query)
-    return store.keptQueryFn(() => sent, context, query)
+    return store.keptQueryFn(
+      fromServer(() => sent, query),
+      context,
+      query,
+    )
   }
-  if (store) return store.keptQueryFn(queryFn, context, query)
-  if (!loading) return Promise.resolve(queryFn(context))
+  if (store) return store.keptQueryFn(fromServer(queryFn, query), context, query)
+  if (!loading) return Promise.resolve(fromServer(queryFn, query)(context))
   const answer = Promise.resolve(queryFn(context))
   answer.catch(() => undefined) // handled by whoever takes it
   return loading.then((loaded) => {
-    if (!loaded) return answer
+    if (!loaded) return fromServer(() => answer, query)(context)
     let taken = false
     const take: QueryFunction<T> = () => {
       taken = true
       return answer
     }
-    return loaded.keptQueryFn(take, context, query).then((data) => {
+    return loaded.keptQueryFn(fromServer(take, query), context, query).then((data) => {
       if (!taken) early.set(query, answer)
       return data
     })
   })
+}
+
+/**
+ * Per query, its read's local step (`localQueryData`): settled with the kept copy it showed, or
+ * with undefined once the store had none and the request went to the server.
+ */
+const local = new WeakMap<Query, { done: Promise<unknown>; settle: (data: unknown) => void }>()
+
+/** The query's read goes to the server: there is nothing local to wait for. */
+function toServer(query: Query): void {
+  local.get(query)?.settle(undefined)
+}
+
+/** `queryFn`, recording that the read went to the server. */
+function fromServer<T>(queryFn: QueryFunction<T>, query: Query): QueryFunction<T> {
+  return (context) => {
+    toServer(query)
+    return queryFn(context)
+  }
+}
+
+/**
+ * Every query's `persister` as installed: `keptQueryFn` (through the shared default, `readQuery`),
+ * recording the read's local step (`local`).
+ */
+function recordedRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContext, query: Query) {
+  let settle: (data: unknown) => void = () => {}
+  const done = new Promise<unknown>((resolve) => (settle = resolve))
+  local.set(query, { done, settle })
+  const answer = Promise.resolve(keptQueryFn(queryFn, context, query))
+  answer.then(settle, () => settle(undefined))
+  return answer
+}
+
+/**
+ * How long a route loader waits for what this browser kept (`localQueryData`, `localUiPref`) at
+ * most: IndexedDB usually answers in tens of ms, but can be slow or never answer (Safari).
+ */
+export const LOCAL_WAIT_MS = 1000
+
+/**
+ * What this browser already has for a read, without waiting for the server: the cache's data, or
+ * the copy kept from the last visit once the store has restored it (IndexedDB: tens of ms);
+ * undefined when it has neither (a first visit). Starts the read like `ensureQueryData`, whose
+ * request goes on. For a route loader, so that a view opened again renders with what was kept
+ * instead of a moment before it.
+ */
+export async function localQueryData<
+  TQueryFnData,
+  TError,
+  TData = TQueryFnData,
+  TQueryKey extends QueryKey = QueryKey,
+>(
+  queryClient: QueryClient,
+  options: EnsureQueryDataOptions<TQueryFnData, TError, TData, TQueryKey>,
+): Promise<TData | undefined> {
+  queryClient.ensureQueryData(options).catch(() => undefined)
+  const query = queryClient.getQueryCache().find({ queryKey: options.queryKey, exact: true })
+  if (!query) return undefined
+  if (query.state.data !== undefined) return query.state.data as TData
+  return (await local.get(query)?.done) as TData | undefined
 }
 
 /** Called at startup, before any query runs, with the host's own kept reads. */
@@ -74,7 +144,7 @@ export function installKeptQueries(queryClient: QueryClient, operations: readonl
   const defaults = queryClient.getDefaultOptions()
   queryClient.setDefaultOptions({
     ...defaults,
-    queries: { ...defaults.queries, persister: keptQueryFn },
+    queries: { ...defaults.queries, persister: recordedRead },
   })
   if (store) store.watchKeptQueries(queryClient)
   keepQueries(operations)
