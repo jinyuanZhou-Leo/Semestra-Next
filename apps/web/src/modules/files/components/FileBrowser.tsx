@@ -17,10 +17,11 @@ import {
 } from '@/ui/dropdown-menu'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { compareNames, freshFolders } from '../folders'
+import { freshFolders } from '../folders'
 import { BrowserContext, type BrowserHandlers } from './browser'
 import { FileGrid } from './FileGrid'
 import { FileTable, columns, features } from './FileTable'
+import { compareNatural } from '@/lib/compare'
 
 const DEFAULT_SORT: SortingState = [{ id: 'name', desc: false }]
 
@@ -133,7 +134,7 @@ export function FileBrowser({
 }) {
   const folders = list.folders
     .filter((f) => f.parent_id === folderId)
-    .toSorted((a, b) => compareNames(a.name, b.name))
+    .toSorted((a, b) => compareNatural(a.name, b.name))
   const items = list.items.filter((i) => i.folder_id === folderId)
   const fresh = freshFolders(list.folders, list.items)
   return (

@@ -1,4 +1,5 @@
 import type { FolderOut, ItemOut } from '@semestra/api-client'
+import { compareNatural } from '@/lib/compare'
 
 /** Folders nest at most this deep (the API's `files.folder_depth`). */
 export const MAX_FOLDER_DEPTH = 3
@@ -20,10 +21,6 @@ export function targetParent(target: Target): string | null {
   return target.type === 'item' ? target.item.folder_id : target.folder.parent_id
 }
 
-export function compareNames(a: string, b: string) {
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-}
-
 /**
  * A course's folders, indexed once: build it when the folders change and pass it to the checks
  * below, which run for every row of a tree or list while picking or dragging.
@@ -43,7 +40,7 @@ export type FolderTree = {
 export function folderTree(folders: readonly FolderOut[]): FolderTree {
   const byId = new Map(folders.map((f) => [f.id, f]))
   const children = new Map<string | null, FolderOut[]>()
-  for (const folder of folders.toSorted((a, b) => compareNames(a.name, b.name))) {
+  for (const folder of folders.toSorted((a, b) => compareNatural(a.name, b.name))) {
     const parent = folder.parent_id && byId.has(folder.parent_id) ? folder.parent_id : null
     const list = children.get(parent) ?? []
     list.push(folder)
