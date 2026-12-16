@@ -25,9 +25,11 @@ not written.
 
 Every event type is declared once by the module that publishes it (`events.declare(...)` in the
 module's `__init__.py`): publishing or subscribing to an undeclared one is a bug (an error in tests,
-a logged error otherwise). The after-commit ones are what the browser can receive; `semestra
-events` lists them (`packages/api-client/events.json`) and the web app's tests check that each one
-either refreshes something or says why it need not (M00 §4.7).
+a logged error otherwise). The after-commit ones are pushed to the user's browser, but for those
+declared with `browser=False`, which only the server's subscribers act on (`core.job.finished`):
+they would only take room in the stream. `semestra events` lists the pushed ones
+(`packages/api-client/events.json`) and the web app's tests check that each one refreshes
+something (M00 §4.7).
 """
 
 import asyncio
@@ -75,18 +77,27 @@ class EventBus:
         self._coalesced: set[str] = set()
         self._declared: set[str] = set()
         self._declared_in_transaction: set[str] = set()
+        self._server_only: set[str] = set()
         # Set by the test harness: an undeclared event raises instead of being logged.
         self.strict = False
 
-    def declare(self, *event_types: str, in_transaction: bool = False) -> None:
+    def declare(
+        self, *event_types: str, in_transaction: bool = False, browser: bool = True
+    ) -> None:
         """Declares event types a module publishes: after commit (`publish`, also pushed to the
-        user's browser), or with `in_transaction=True` inside the publisher's transaction
-        (`publish_in_transaction`). A type may be both."""
-        (self._declared_in_transaction if in_transaction else self._declared).update(event_types)
+        user's browser unless `browser=False`: no page reads it, only subscribers here do), or
+        with `in_transaction=True` inside the publisher's transaction (`publish_in_transaction`,
+        never pushed). A type may be both."""
+        if in_transaction:
+            self._declared_in_transaction.update(event_types)
+            return
+        self._declared.update(event_types)
+        if not browser:
+            self._server_only.update(event_types)
 
     def declared(self) -> list[str]:
-        """The after-commit event types, the ones a browser can receive."""
-        return sorted(self._declared)
+        """The after-commit event types pushed to the browser."""
+        return sorted(self._declared - self._server_only)
 
     def verify(self) -> None:
         """Every subscription names a declared event type (checked once all modules registered)."""
@@ -187,7 +198,11 @@ class EventBus:
             except Exception:
                 log.exception("event_subscriber_failed", event_type=event.type)
         realtime = getattr(state, "realtime", None)
-        if realtime is not None and event.user_id is not None:
+        if (
+            realtime is not None
+            and event.user_id is not None
+            and event.type not in self._server_only
+        ):
             message: dict[str, Any] = {"type": event.type, "data": event.data}
             if event.origin is not None:
                 message["origin"] = event.origin

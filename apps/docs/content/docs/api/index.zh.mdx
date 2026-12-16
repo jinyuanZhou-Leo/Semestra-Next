@@ -49,7 +49,7 @@ API 位于服务器根路径：在自部署实例上就是网页应用的地址�
 ## 实时更新
 
 `GET /events/stream` 是一个 server-sent events 流。每条消息形如 `{"type": "<module>.<event>", "data": {…}}`，表示已登录用户的某项数据发生了变化；
-`core.resync` 表示“全部重新获取”。它接受会话 cookie 或访问令牌，不接受 API 令牌，也不在 OpenAPI schema 里。
+`core.resync` 表示“全部重新获取”。只有服务器自己处理的事件（如 `core.job.finished`）不会发送：任务结束见它的 `core.job.progress` 消息。它接受会话 cookie 或访问令牌，不接受 API 令牌，也不在 OpenAPI schema 里。
 
 ## 后台任务
 
