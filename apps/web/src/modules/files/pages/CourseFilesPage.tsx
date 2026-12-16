@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
-import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react'
+import { Fragment, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -45,15 +45,10 @@ import { useExternalLink } from '@/components/ExternalLink'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
 import { FileDragArea, useDropFolder } from '../components/FileDrag'
 import { FileBrowser, SortMenu, ViewToggle } from '../components/FileBrowser'
-import { type ItemAction, ItemDialogs } from '../components/ItemDialogs'
-import {
-  OrganizeDialog,
-  organizeWaits,
-  useOrganizeOpen,
-  useOrganizeStart,
-  useOrganizeState,
-} from '../components/OrganizeDialog'
-import { PreviewDialog } from '../components/PreviewDialog'
+import type { ItemAction } from '../components/ItemDialogs'
+import { ItemDialogs, OrganizeDialog, preloadFilesDialogs } from '../on-demand'
+import { organizeWaits, useOrganizeOpen, useOrganizeStart, useOrganizeState } from '../organizing'
+import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
 import { type Uploads, useUploads } from '../components/Uploads'
 import { UsageBar } from '../components/UsageBar'
@@ -230,7 +225,13 @@ export function CourseFiles({
         selected={selected}
         onMoved={clearSelection}
       >
-        <div className="relative flex flex-col gap-3">
+        <div
+          className="relative flex flex-col gap-3"
+          // Nearly every move over the page heads for a file or a file's action: the preview and
+          // the dialogs load before the click.
+          onPointerEnter={preloadFilesDialogs}
+          onFocus={preloadFilesDialogs}
+        >
           <div className={PAGE_TOOLBAR}>
             <SelectionToolbar
               countLabel={(count) => m.common_selected_count({ count })}
@@ -491,23 +492,35 @@ export function CourseFiles({
           {shared ? null : uploads.panel}
           {shared ? null : uploads.dialog}
           {link.dialog}
-          <ItemDialogs
-            courseId={courseId}
-            folders={list.folders}
-            items={list.items}
-            action={action.target}
-            open={action.open}
-            onOpenChangeComplete={action.props.onOpenChangeComplete}
-            onClose={action.close}
-            onDone={clearSelection}
-          />
-          <PreviewDialog target={preview.target} {...preview.props} />
-          <OrganizeDialog
-            courseId={courseId}
-            list={list}
-            open={organizing.open}
-            onOpenChange={organizing.setOpen}
-          />
+          {action.target ? (
+            <Suspense fallback={null}>
+              <ItemDialogs
+                courseId={courseId}
+                folders={list.folders}
+                items={list.items}
+                action={action.target}
+                open={action.open}
+                onOpenChangeComplete={action.props.onOpenChangeComplete}
+                onClose={action.close}
+                onDone={clearSelection}
+              />
+            </Suspense>
+          ) : null}
+          {preview.target ? (
+            <Suspense fallback={null}>
+              <PreviewDialog target={preview.target} {...preview.props} />
+            </Suspense>
+          ) : null}
+          {organizing.shown ? (
+            <Suspense fallback={null}>
+              <OrganizeDialog
+                courseId={courseId}
+                list={list}
+                open={organizing.open}
+                onOpenChange={organizing.setOpen}
+              />
+            </Suspense>
+          ) : null}
         </div>
       </FileDragArea>
     </RowSelectionContext>

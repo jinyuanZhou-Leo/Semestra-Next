@@ -20,7 +20,7 @@ import {
 import { Skeleton } from '@/ui/skeleton'
 import { matchParts, type SnippetPart, snippetParts } from '../highlight'
 import type { NameMatch } from '../search-names'
-import { pageRangeLabel } from './Citation'
+import { unitRange } from '../viewer'
 import { FileIcon } from './FileIcon'
 import { MatchList } from './MatchList'
 
@@ -257,7 +257,7 @@ export function SearchResults({
                     <ItemTitle className="w-full">
                       <span className="truncate">{hit.display_name}</span>
                       <span className="shrink-0 font-normal text-muted-foreground tabular-nums">
-                        {pageRangeLabel(hit.page_from, hit.page_to)}
+                        {unitRange('page', hit.page_from, hit.page_to)}
                       </span>
                     </ItemTitle>
                     <ItemDescription className="line-clamp-2">

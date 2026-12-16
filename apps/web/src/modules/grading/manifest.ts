@@ -74,7 +74,11 @@ export default defineModule({
       scopes: ['course', 'term'],
       title: m.grading_nav_grades,
       icon: NotebookPen,
-      component: preloadable(() => import('./pages/GradesPage')),
+      // The two scopes' pages share little code: a term's page does not download the gradebook.
+      component: {
+        course: preloadable(() => import('./pages/CourseGradesPage')),
+        term: preloadable(() => import('./pages/TermGradesPage')),
+      },
       prefetch: prefetchGradesPage,
       mobile: { component: preloadable(() => import('./mobile/CourseGradesMobile')) },
       order: 20,

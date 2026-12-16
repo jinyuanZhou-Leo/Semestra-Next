@@ -1,7 +1,7 @@
 import type { Assessment, Gradebook } from '@semestra/api-client'
 import { HideGrades } from '../components/GradeValue'
 import { useQueryClient } from '@tanstack/react-query'
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import { toast } from 'sonner'
 import type { PageProps } from '@/app/extensions'
 import { updateUiPref, useUiPref } from '@/app/ui-pref'
@@ -10,9 +10,8 @@ import { useRowSelection } from '@/components/row-selection'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { omitKey } from '@/lib/omit'
 import { m } from '@/paraglide/messages'
-import { AssessmentDialog } from '../components/AssessmentDialog'
 import { AssessmentTable } from '../components/AssessmentTable'
-import { type BatchTarget, BatchDialogs } from '../components/BatchDialogs'
+import type { BatchTarget } from '../components/BatchDialogs'
 import { GradebookToolbar } from '../components/GradebookToolbar'
 import { useHighlightedAssessment } from '../components/use-highlight'
 import { ForecastCard } from '../components/ForecastCard'
@@ -24,6 +23,7 @@ import { useGradebook } from '../queries'
 import { groupByCategory, isFolded } from '../sort'
 import { usePlanSimulation } from '../use-plan'
 import { DEFAULT_WHATIF, type WhatIf, activeScores } from '../whatif'
+import { AssessmentDialog, BatchDialogs, preloadGradebookDialogs } from '../on-demand'
 
 /** The course's grades: summary, plan mode and the assessment table (M03 §5.1). */
 export default function CourseGradesPage({ scope }: PageProps) {
@@ -45,7 +45,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
     scope: courseId,
   })
   const [grouped, setGrouped] = useUiPref('grading.group', false)
-  const [adding, setAdding] = useState(false)
+  const adding = useDialogTarget<true>()
   const [filter, setFilter] = useState<AssessmentFilter>('all')
   const [search, setSearch] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -108,7 +108,12 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
   }
 
   return (
-    <div className="space-y-4">
+    <div
+      className="space-y-4"
+      // Its dialogs open from the toolbar and the rows: they load as the pointer or focus comes here.
+      onPointerEnter={preloadGradebookDialogs}
+      onFocus={preloadGradebookDialogs}
+    >
       <div className="grid items-start gap-6 @page-gradebook/main:grid-cols-[minmax(0,1fr)_20rem]">
         <AssessmentTable
           programId={programId}
@@ -155,7 +160,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
               onClearAssumptions={clearAssumptions}
               grouped={grouped}
               onGroupedChange={setGrouped}
-              onAdd={() => setAdding(true)}
+              onAdd={() => adding.show(true)}
               categories={gradebook.categories}
               assessments={gradebook.assessments}
               onBatchWeight={(selected) => batch.show({ kind: 'weight', assessments: selected })}
@@ -185,19 +190,26 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
           )}
         </aside>
       </div>
-      <AssessmentDialog
-        courseId={courseId}
-        categories={gradebook.categories}
-        open={adding}
-        onOpenChange={setAdding}
-      />
-      <BatchDialogs
-        {...batch.props}
-        courseId={courseId}
-        target={batch.target}
-        close={batch.close}
-        onDeleted={selection.clear}
-      />
+      {adding.target ? (
+        <Suspense fallback={null}>
+          <AssessmentDialog
+            courseId={courseId}
+            categories={gradebook.categories}
+            {...adding.props}
+          />
+        </Suspense>
+      ) : null}
+      {batch.target ? (
+        <Suspense fallback={null}>
+          <BatchDialogs
+            {...batch.props}
+            courseId={courseId}
+            target={batch.target}
+            close={batch.close}
+            onDeleted={selection.clear}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

@@ -6,7 +6,7 @@ import {
 import { type Cell, FlexRender, type SortingState, useTable } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
-import { Fragment, type ReactNode, memo } from 'react'
+import { Fragment, type ReactNode, Suspense, memo } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -46,7 +46,7 @@ import {
 } from '../types'
 import type { WhatIf } from '../whatif'
 import { useImportSource } from './AddMenu'
-import { AssessmentDialog } from './AssessmentDialog'
+import { AssessmentDialog } from '../on-demand'
 import {
   type AssessmentRow,
   type TableActions,
@@ -337,12 +337,16 @@ export function AssessmentTable({
           </Table>
         </GradeTableCard>
 
-        <AssessmentDialog
-          courseId={courseId}
-          categories={categories}
-          assessment={editing.target ?? undefined}
-          {...editing.props}
-        />
+        {editing.target ? (
+          <Suspense fallback={null}>
+            <AssessmentDialog
+              courseId={courseId}
+              categories={categories}
+              assessment={editing.target}
+              {...editing.props}
+            />
+          </Suspense>
+        ) : null}
         {actions.map((action) => {
           const mine = acting.target?.action === action.id
           return action.Dialog ? (

@@ -838,10 +838,10 @@ test('in a group, one change can be edited and another left out before approving
   srv.reply = () => sse([])
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const card = await screen.findByLabelText('Add a task · 2 items')
-  await userEvent.click(
-    within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement,
-  )
-  const title = within(card).getByRole('textbox', { name: 'Title' })
+  const edit = within(card).getAllByRole('button', { name: 'Edit this one' })[0] as HTMLElement
+  // The fields load on demand: clicked before their code is there, they show once it arrives.
+  await userEvent.click(edit)
+  const title = await within(card).findByRole('textbox', { name: 'Title' })
   await userEvent.clear(title)
   await userEvent.type(title, 'Read ch. 1 again')
   await userEvent.click(within(card).getByRole('button', { name: 'Save' }))

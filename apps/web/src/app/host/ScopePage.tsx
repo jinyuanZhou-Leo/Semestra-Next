@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { FileQuestion } from 'lucide-react'
-import { useState } from 'react'
+import { createElement, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { toast } from 'sonner'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -8,7 +8,7 @@ import { accepts, useFileDrag } from '@/lib/file-drop'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Spinner } from '@/ui/spinner'
-import type { Scope } from '../extensions'
+import { pageComponent, type Scope } from '../extensions'
 import { useFileDrops, usePageStatuses } from '../registry'
 import { PluginBoundary } from './PluginBoundary'
 
@@ -23,7 +23,8 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
     )
   }
   const page = entry?.status === 'available' ? entry.page : undefined
-  if (!page) {
+  const Page = page && pageComponent(page, scope.kind)
+  if (!Page) {
     return (
       <Empty>
         <EmptyHeader>
@@ -36,12 +37,12 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
       </Empty>
     )
   }
-  const Page = page.component
   return (
     <>
       <PageFileDrop scope={scope} pageId={pageId} />
       <PluginBoundary key={`${pageId}:${JSON.stringify(scope)}`}>
-        <Page scope={scope} />
+        {/* A component looked up, not made, here: the same one on every render. */}
+        {createElement(Page, { scope })}
       </PluginBoundary>
     </>
   )

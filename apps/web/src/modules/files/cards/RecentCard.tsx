@@ -1,9 +1,10 @@
 import type { ItemOut } from '@semestra/api-client'
 import { FileClock } from 'lucide-react'
+import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
 import { Item, ItemGroup } from '@/ui/item'
-import type { CardProps } from '@/app/extensions'
+import { type CardProps, preload } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { formatStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -11,7 +12,7 @@ import { useNow } from '@/hooks/use-now'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { useExternalLink } from '@/components/ExternalLink'
-import { PreviewDialog, type PreviewTarget } from '../components/PreviewDialog'
+import { PreviewDialog, type PreviewTarget } from '../preview'
 import { useCourseFiles } from '../queries'
 import { FileIcon } from '../components/FileIcon'
 
@@ -47,7 +48,11 @@ export default function RecentCard({ scope }: CardProps) {
   }
   return (
     <>
-      <ItemGroup className={cn(CARD_LIST, 'w-auto gap-0')}>
+      <ItemGroup
+        className={cn(CARD_LIST, 'w-auto gap-0')}
+        onPointerEnter={() => void preload(PreviewDialog)}
+        onFocus={() => void preload(PreviewDialog)}
+      >
         {recent.map((item) => (
           <Item
             key={item.id}
@@ -62,7 +67,11 @@ export default function RecentCard({ scope }: CardProps) {
         ))}
       </ItemGroup>
       {link.dialog}
-      <PreviewDialog target={preview.target} {...preview.props} />
+      {preview.target ? (
+        <Suspense fallback={null}>
+          <PreviewDialog target={preview.target} {...preview.props} />
+        </Suspense>
+      ) : null}
     </>
   )
 }
