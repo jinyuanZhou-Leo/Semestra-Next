@@ -4,7 +4,6 @@ import {
   type QueryClient,
   type QueryFilters,
   type QueryKey,
-  type SetDataOptions,
   useQueryClient,
 } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
@@ -136,43 +135,6 @@ function refetchWhenDone(queryClient: QueryClient, query: Query) {
 }
 
 /**
- * An updater that returns the data it was given writes nothing. `setQueryData` skips only an
- * `undefined` result: the same data would still count as a new answer, no longer invalidated and
- * fetched just now, so a query waiting to be fetched again would look fresh (a list an event
- * found nothing to change in, when another made it stale).
- */
-function unlessSame(updater: unknown): unknown {
-  if (typeof updater !== 'function') return updater
-  return (old: unknown) => {
-    const next = (updater as (old: unknown) => unknown)(old)
-    return next === old ? undefined : next
-  }
-}
-
-/**
- * `queryClient` for a `realtimeUpdates` entry: its writes skip what they leave as it was, and
- * the filters of the queries it writes to go into `written`.
- */
-function writer(queryClient: QueryClient, written: QueryFilters[]): QueryClient {
-  return new Proxy(queryClient, {
-    get(target, property) {
-      if (property === 'setQueriesData')
-        return (filters: QueryFilters, updater: unknown, options?: SetDataOptions) => {
-          written.push(filters)
-          return target.setQueriesData(filters, unlessSame(updater) as never, options)
-        }
-      if (property === 'setQueryData')
-        return (queryKey: QueryKey, updater: unknown, options?: SetDataOptions) => {
-          written.push({ queryKey, exact: true })
-          return target.setQueryData(queryKey, unlessSame(updater) as never, options)
-        }
-      const value: unknown = Reflect.get(target, property, target)
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-  })
-}
-
-/**
  * Runs a module's `realtimeUpdates` entry. A query it writes to that is fetching meanwhile gets
  * the answer of a request sent before the event, which would replace what the event wrote (a file
  * back to "processing"); so the entry runs again on that answer once it lands, with no request.
@@ -185,14 +147,30 @@ function runUpdate(
   data: Readonly<Record<string, unknown>>,
 ) {
   const written: QueryFilters[] = []
-  update(data, writer(queryClient, written))
+  const recording = new Proxy(queryClient, {
+    get(target, property) {
+      if (property === 'setQueriesData')
+        return (filters: QueryFilters, ...rest: [never, never?]) => {
+          written.push(filters)
+          return target.setQueriesData(filters, ...rest)
+        }
+      if (property === 'setQueryData')
+        return (queryKey: QueryKey, ...rest: [never, never?]) => {
+          written.push({ queryKey, exact: true })
+          return target.setQueryData(queryKey, ...rest)
+        }
+      const value: unknown = Reflect.get(target, property, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  update(data, recording)
   const pending = new Set(
     written.flatMap((filters) =>
       queryClient.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' }),
     ),
   )
   for (const query of pending) {
-    const again = () => update(data, writer(queryClient, []))
+    const again = () => update(data, queryClient)
     void query.promise?.then(again, () => undefined)
   }
 }

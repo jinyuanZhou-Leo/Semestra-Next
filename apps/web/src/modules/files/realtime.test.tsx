@@ -122,15 +122,19 @@ test('reading files refetches no organizing; a change to files only the organizi
   vi.advanceTimersByTime(COALESCE_MS)
   expect(stale()).toEqual([false, false, false])
 
-  // Moving a file changes a plan that would move it; with nothing to organize there is none.
+  // Moving a file changes a plan that would move it; with nothing to organize there is none,
+  // and another course's plan is not about it.
   source.emit({ type: 'files.item.updated', data: { item_id: 'f1', course_id: 'a' } })
+  vi.advanceTimersByTime(COALESCE_MS)
+  expect(stale()).toEqual([false, false, false])
+  source.emit({ type: 'files.item.deleted', data: { item_ids: ['f2'], course_ids: ['a', 'b'] } })
   vi.advanceTimersByTime(COALESCE_MS)
   expect(stale()).toEqual([false, true, false])
 
   queryClient.setQueryData<PendingOrganizeList>(list, {
     items: [{ course_id: 'b', job: null, count: 3 } as unknown as PendingOrganize],
   })
-  source.emit({ type: 'files.folder.updated', data: { folder_id: 'd1', course_id: 'b' } })
+  source.emit({ type: 'files.folder.updated', data: { folder_id: 'd1', course_id: 'a' } })
   vi.advanceTimersByTime(COALESCE_MS)
   expect(stale()).toEqual([false, true, true])
 })

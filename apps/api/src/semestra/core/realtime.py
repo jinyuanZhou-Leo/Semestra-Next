@@ -34,7 +34,8 @@ REPLAY_SIZE = 200
 # send hundreds at once (a sync queues a job per file, each with its progress event), and they are
 # all put here before the connection takes the first: at least what a reconnect would replay, so
 # only a connection that really cannot keep up refetches everything. An item is an id and the
-# message shared with the log, so this costs little memory.
+# message shared with the log, so this costs little memory. It is still a limit: a commit sending
+# more (a first sync of a course with over ~1000 files) resyncs the connection (M00 §3.8).
 QUEUE_SIZE = 1000
 KEEP_IDLE_SECONDS = 10 * 60
 # Streams end after this long; EventSource reconnects, which re-checks the session.

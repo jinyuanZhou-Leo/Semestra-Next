@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
-import { QueryClient } from '@tanstack/react-query'
+import { type Query, QueryClient, type QueryFilters, type QueryKey } from '@tanstack/react-query'
 import { expect, test } from 'vitest'
 import type { InvalidationTarget, RealtimeContribution, RealtimeUpdate } from './extensions'
 import { HOST_REALTIME } from './host/realtime'
@@ -154,4 +154,67 @@ test('every read the app makes is refreshed by some event, or says why it need n
   expect(missing).toEqual([])
   const stale = Object.keys(NOT_EVENT_DRIVEN).filter((id) => refreshed.has(id) || !used.has(id))
   expect(stale).toEqual([])
+})
+
+/**
+ * For each `realtimeUpdates` entry: an event, and cached queries the entry looks at but must
+ * leave as they were (a list without the event's row, a row newer than the event's snapshot).
+ */
+const UNCHANGED: Record<string, { data: Record<string, unknown>; cached: [QueryKey, unknown][] }> =
+  {
+    'core.job.progress': {
+      data: { job_id: 'j1', kind: 'files.process', listed: false, status: 'running', progress: 40 },
+      cached: [[[{ _id: 'coreJobList' }], { items: [{ id: 'j2' }], next_cursor: null }]],
+    },
+    'files.document.status': {
+      data: { item: { id: 'f1', course_id: 'c1', updated_at: '2026-12-01T00:00:00Z' } },
+      cached: [
+        [[{ _id: 'filesItemList', path: { course_id: 'c1' } }], { items: [{ id: 'f2' }] }],
+        [[{ _id: 'filesItemListPinned' }], { items: [] }],
+        [
+          [{ _id: 'filesItemGet', path: { item_id: 'f1' } }],
+          { id: 'f1', course_id: 'c1', updated_at: '2026-12-02T00:00:00Z' },
+        ],
+      ],
+    },
+  }
+
+/**
+ * An updater returns `undefined` for a query it does not change: TanStack writes anything else,
+ * and the same data written back counts as a new answer, so a query an earlier event made stale
+ * would look freshly fetched and never be refetched (M00 §4.7).
+ */
+test('every realtime update leaves a query it does not change untouched', () => {
+  const updates = contributions().flatMap((module) => Object.entries(module.realtimeUpdates ?? {}))
+  expect(updates.map(([type]) => type).toSorted()).toEqual(Object.keys(UNCHANGED).toSorted())
+  for (const [type, update] of updates) {
+    const { data, cached } = UNCHANGED[type] ?? { data: {}, cached: [] }
+    const queryClient = new QueryClient()
+    for (const [key, value] of cached) queryClient.setQueryData(key, value)
+    void queryClient.invalidateQueries()
+    const before = cached.map(([key]) => queryClient.getQueryState(key))
+    const looked = new Set<Query>()
+    const look = (filters: QueryFilters) => {
+      for (const query of queryClient.getQueryCache().findAll(filters)) looked.add(query)
+    }
+    const setQueriesData = queryClient.setQueriesData.bind(queryClient)
+    const setQueryData = queryClient.setQueryData.bind(queryClient)
+    queryClient.setQueriesData = ((filters: QueryFilters, ...rest: [never, never?]) => {
+      look(filters)
+      return setQueriesData(filters, ...rest)
+    }) as typeof queryClient.setQueriesData
+    queryClient.setQueryData = ((queryKey: QueryKey, ...rest: [never, never?]) => {
+      look({ queryKey, exact: true })
+      return setQueryData(queryKey, ...rest)
+    }) as typeof queryClient.setQueryData
+
+    update(data, queryClient)
+    for (const [index, [key]] of cached.entries()) {
+      const query = queryClient.getQueryCache().find({ queryKey: key, exact: true })
+      expect(query && looked.has(query), `${type} looks at ${JSON.stringify(key)}`).toBe(true)
+      expect(queryClient.getQueryState(key), `${type} leaves ${JSON.stringify(key)}`).toBe(
+        before[index],
+      )
+    }
+  }
 })

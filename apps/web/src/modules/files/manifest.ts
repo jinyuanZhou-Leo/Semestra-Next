@@ -64,19 +64,34 @@ const ofItem =
  * always empty (the list stays mounted: the status line reads it), and an empty one stays empty
  * until organizing starts, which comes with its own event (`files.organization.updated`). So a
  * change to files refetches only the ones that show some organizing, or have nothing yet: a sync
- * adding hundreds of files does not refetch them for each. Reading a file changes neither.
+ * adding hundreds of files does not refetch them for each. A course's plan is only about its own
+ * files, so a change in another course (`course_id`, or a delete's `course_ids`) leaves it be.
+ * Reading a file changes neither.
  */
-function organizing(_data: Data, queryClient: QueryClient): QueryMatch[] {
-  const shown = <T>(_id: QueryKeyPrefix, shows: (data: T) => boolean) =>
+function organizing(data: Data, queryClient: QueryClient): QueryMatch[] {
+  const courses = Array.isArray(data.course_ids)
+    ? (data.course_ids as unknown[])
+    : typeof data.course_id === 'string'
+      ? [data.course_id]
+      : undefined
+  const shown = <T>(_id: QueryKeyPrefix, shows: (data: T) => boolean, ofCourse = false) =>
     queryClient
       .getQueriesData<T>({ queryKey: [{ _id }] })
-      .filter(([, data]) => data === undefined || shows(data))
+      .filter(
+        ([key, value]) =>
+          (!ofCourse ||
+            courses === undefined ||
+            courses.includes((key[0] as { path?: { course_id?: unknown } }).path?.course_id)) &&
+          (value === undefined || shows(value)),
+      )
       .map(([key]) => key[0] as QueryMatch)
   return [
     ...shown<OrganizeState>(
       'filesOrganizationGet',
       (state) => state.job !== null || state.plan !== null,
+      true,
     ),
+    // The Program's list of plans under way: any course's change may change what it counts.
     ...shown<PendingOrganizeList>('filesOrganizationList', (list) => list.items.length > 0),
   ]
 }
@@ -156,19 +171,23 @@ const INVALIDATIONS = {
 const newer = (item: ItemOut, cached: ItemOut) =>
   Date.parse(item.updated_at) >= Date.parse(cached.updated_at)
 
-/** `item` in place of the cached row with its id, in lists that have an older one. */
+/**
+ * `item` in place of the cached row with its id, in lists that have an older one; `undefined`
+ * (nothing written) for the others.
+ */
 function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
   return (list: L | undefined) =>
     list?.items.some((row) => row.id === item.id && newer(item, row))
       ? { ...list, items: list.items.map((row) => (row.id === item.id ? item : row)) }
-      : list
+      : undefined
 }
 
 /**
  * Reading a file started or ended (`files.document.status`): the event carries the file's row,
  * written into its course's list, the pinned files and the file's own query, so the processing
  * state changes in place with no request. A list that does not have the file yet is left to the
- * refetch of `files.item.created`, and a row changed after the event (`updated_at`) is kept.
+ * refetch of `files.item.created`, and a row changed after the event (`updated_at`) is kept:
+ * such a query is left untouched (`undefined`, M00 §4.7).
  */
 const putStatus: RealtimeUpdate = (data, queryClient) => {
   const item = data.item as ItemOut
@@ -182,7 +201,7 @@ const putStatus: RealtimeUpdate = (data, queryClient) => {
   )
   queryClient.setQueriesData<ItemOut>(
     { queryKey: [{ _id: 'filesItemGet', path: { item_id: item.id } }] },
-    (cached) => (cached && newer(item, cached) ? item : cached),
+    (cached) => (cached && newer(item, cached) ? item : undefined),
   )
 }
 

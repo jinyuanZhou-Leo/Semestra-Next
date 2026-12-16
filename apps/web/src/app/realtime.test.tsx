@@ -399,24 +399,6 @@ test('an event a module names drops its kept reads: they start over instead of s
   expect(queryClient.getQueryData(unkept)).toBe(1)
 })
 
-test('an update that leaves a cached query as it was does not make it look freshly fetched', () => {
-  const { queryClient, source } = setup({ modules: HOST_REALTIME })
-  const list = [{ _id: 'coreJobList', baseUrl: 'x' }]
-  queryClient.setQueryData(list, { items: [], next_cursor: null })
-  void queryClient.invalidateQueries({ queryKey: list })
-  const before = queryClient.getQueryState(list)
-  vi.advanceTimersByTime(60_000)
-
-  // Progress of a job the list does not have: the list is left as it was, still to be fetched.
-  const event = { job_id: 'j1', kind: 'files.process', listed: false, status: 'running' }
-  source.emit({ type: 'core.job.progress', data: { ...event, progress: 40 } })
-  vi.advanceTimersByTime(COALESCE_MS)
-  expect(queryClient.getQueryState(list)).toMatchObject({
-    isInvalidated: true,
-    dataUpdatedAt: before?.dataUpdatedAt,
-  })
-})
-
 test('progress of a job the list does not show costs no request, even while the list loads', async () => {
   vi.useRealTimers()
   const queryClient = new QueryClient()

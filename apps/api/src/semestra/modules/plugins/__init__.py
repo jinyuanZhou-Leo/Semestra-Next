@@ -16,8 +16,6 @@ from semestra.modules.plugins.service import installed_ids, is_installed, requir
 __all__ = ["PluginInfo", "is_installed", "register", "register_plugin", "require_installed"]
 
 events.declare("plugins.installed", "plugins.uninstalled")
-# For a plugin's own subscribers: pages refetch what the plugin showed on `plugins.uninstalled`.
-events.declare("plugins.purged", browser=False)
 events.declare("plugins.purge", in_transaction=True)
 
 
