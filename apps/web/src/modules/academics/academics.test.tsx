@@ -896,6 +896,19 @@ async function settingsAt(place: string | RegExp) {
   return dialog
 }
 
+/**
+ * The term's "Name" field, once the term's group shows. The header names the term as soon as the
+ * path resolves, while the pane keeps the group shown before it (the Program's, which has a
+ * "Name" field too) until the term's code and data are in (M11 §5.2).
+ */
+async function termNameField(dialog: HTMLElement) {
+  return waitFor(() => {
+    const name = within(dialog).getByRole('textbox', { name: 'Name' })
+    expect(name).toHaveValue('Winter 2026')
+    return name
+  })
+}
+
 /** A section of the settings sidebar, by its heading (the Program's name, "Terms & courses"). */
 function navSection(dialog: HTMLElement, heading: string) {
   const label = [...dialog.querySelectorAll('[data-slot="sidebar-group-label"]')].find(
@@ -960,8 +973,7 @@ test('new term dates that overlap another term are saved only after asking', asy
     }),
   )
   mount('/p/p1?settings=term/general')
-  const dialog = await settingsAt('Winter 2026')
-  await within(dialog).findByRole('textbox', { name: 'Name' })
+  await termNameField(await settingsAt('Winter 2026'))
   await pickDates(/^Dates/, '2025-12-01', '2026-04-30')
   const confirm = within(await screen.findByRole('alertdialog'))
   expect(confirm.getByRole('heading', { name: 'Save these dates anyway?' })).toBeInTheDocument()
@@ -991,7 +1003,7 @@ test('renaming a term writes the answer and refetches only the term list, throug
   )
   const { queryClient } = mount('/p/p1?settings=term/general')
   const dialog = await settingsAt('Winter 2026')
-  const name = await within(dialog).findByRole('textbox', { name: 'Name' })
+  const name = await termNameField(dialog)
   await waitFor(() => expect(queryClient.isFetching()).toBe(0))
   const gets: string[] = []
   const listen = ({ request }: { request: Request }) => {
