@@ -34,7 +34,7 @@ const Response = preloadable<MarkdownProps>(() => import('./Response'))
 export const preloadMarkdown = () => preload(Response)
 
 /**
- * An answer (M12 §6.1), rendered by AI Elements' `MessageResponse` (Streamdown): GFM, code,
+ * An answer (M12 §6.1), rendered by Streamdown as AI Elements' `MessageResponse` does: GFM, code,
  * math and diagrams, with citation badges and in-app links. Streamdown splits the text into
  * blocks and redraws only the one still growing, so a long answer streams without re-parsing.
  * While the renderer loads it suspends: the conversation keeps its loading state for all

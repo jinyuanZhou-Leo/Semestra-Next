@@ -2,8 +2,8 @@ import { type CourseOverview, lmsCourseRefresh } from '@semestra/api-client'
 import { lmsCourseOverviewOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
-import type { PageProps } from '@/app/extensions'
+import { Suspense, useState } from 'react'
+import { type PageProps, preload, preloadableNamed } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatTimeAgo } from '@/lib/format'
@@ -46,13 +46,16 @@ import {
 import { viewQueries } from './queries'
 import { AnnouncementsView } from './views/AnnouncementsView'
 import { AssignmentsView } from './views/AssignmentsView'
-import { FilePreviewDialog } from './views/FilePreview'
 import { FilesView } from './views/FilesView'
 import { HomeView } from './views/HomeView'
 import { ModulesView } from './views/ModulesView'
 import { OtherTabView } from './views/OtherTabView'
 import { PagesView } from './views/PagesView'
 import { SyllabusView } from './views/SyllabusView'
+
+// A file's preview (pdf.js, Markdown, KaTeX) opens on a click: it loads when the pointer or focus
+// comes into the tab, and mounts while a file is open.
+const FilePreviewDialog = preloadableNamed(() => import('./views/FilePreview'), 'FilePreviewDialog')
 
 /**
  * The Canvas tab of a linked course (M16): the course menu as Canvas has it on the left (a menu
@@ -124,7 +127,11 @@ function CanvasCourse({ programId, courseId }: { programId: string; courseId: st
   return (
     <CanvasPageContext value={page}>
       <LmsContentContext value={content}>
-        <div className="flex flex-col gap-4">
+        <div
+          className="flex flex-col gap-4"
+          onPointerEnter={() => void preload(FilePreviewDialog)}
+          onFocus={() => void preload(FilePreviewDialog)}
+        >
           <CanvasBoundary query={overview} skeleton={<PageSkeleton />}>
             {(data) => (
               <Body
@@ -136,7 +143,11 @@ function CanvasCourse({ programId, courseId }: { programId: string; courseId: st
             )}
           </CanvasBoundary>
         </div>
-        <FilePreviewDialog fileId={file.target} {...file.props} />
+        {file.target ? (
+          <Suspense fallback={null}>
+            <FilePreviewDialog fileId={file.target} {...file.props} />
+          </Suspense>
+        ) : null}
       </LmsContentContext>
     </CanvasPageContext>
   )

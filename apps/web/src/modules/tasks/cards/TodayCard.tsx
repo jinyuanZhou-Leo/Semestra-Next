@@ -1,3 +1,4 @@
+import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
@@ -5,9 +6,9 @@ import { useCourses } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { useTaskActions } from '../actions'
 import { CompactTasks } from '../components/CompactTasks'
-import { NewTaskRow } from '../components/NewTaskRow'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
+import { NewTaskRow } from '../on-demand'
 import { useProgramTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
 
 /** Tasks due today and overdue ones; the header's add button adds one due today (M05 §5.3). */
@@ -44,22 +45,24 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
                 />
               ) : null}
               {openKey === null ? null : (
-                <NewTaskRow
-                  origin={instanceId}
-                  programId={scope.programId}
-                  compact
-                  openKey={openKey}
-                  onClose={() => closeNewTask(instanceId)}
-                  place={newTaskPlace(
-                    { kind: 'smart', view: 'today' },
-                    { termId, today, priority: settings.default_priority },
-                  )}
-                  courses={courses ?? []}
-                  today={today}
-                  timezone={timezone}
-                  smartParsing={settings.smart_parsing}
-                  onAdd={(body) => actions.create(scope.programId, body)}
-                />
+                <Suspense fallback={null}>
+                  <NewTaskRow
+                    origin={instanceId}
+                    programId={scope.programId}
+                    compact
+                    openKey={openKey}
+                    onClose={() => closeNewTask(instanceId)}
+                    place={newTaskPlace(
+                      { kind: 'smart', view: 'today' },
+                      { termId, today, priority: settings.default_priority },
+                    )}
+                    courses={courses ?? []}
+                    today={today}
+                    timezone={timezone}
+                    smartParsing={settings.smart_parsing}
+                    onAdd={(body) => actions.create(scope.programId, body)}
+                  />
+                </Suspense>
               )}
             </>
           )

@@ -6,7 +6,7 @@ import { ProgramView } from '@/modules/academics/scope-views'
 export const Route = createFileRoute('/_authed/p/$programId/$page')({
   // The page's data, on every navigation and hover (`prefetchPage`), not on a change of the
   // page's own search params.
-  beforeLoad: ({ context, params, preload, cause }) => {
+  beforeLoad: ({ context, params, preload, cause, location }) => {
     if (cause === 'stay') return
     loadRegistry()
       .then(({ prefetchPage }) =>
@@ -14,7 +14,8 @@ export const Route = createFileRoute('/_authed/p/$programId/$page')({
           { kind: 'program', programId: params.programId },
           params.page,
           context.queryClient,
-          { preload },
+          // A link to a task (`?task=`, M05) loads its details with the page.
+          { preload, search: location.search },
         ),
       )
       .catch(() => undefined) // the loader reports it

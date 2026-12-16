@@ -45,7 +45,7 @@ import { IconAction } from '@/components/IconAction'
 import { ViewHeader } from '@/modules/lms/content/LmsContent'
 import { refLocation } from '../navigation'
 import { openExternal } from '../open-in-canvas'
-import { FileActions } from './FilePreview'
+import { FileActions } from './FileActions'
 import { useScrollIntoView } from './scroll'
 import { viewQueries } from '../queries'
 

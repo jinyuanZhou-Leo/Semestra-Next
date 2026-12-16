@@ -1,11 +1,12 @@
 import type { Course } from '@semestra/api-client'
 import { BookOpen, CalendarRange, FileText, Minimize2 } from 'lucide-react'
-import { createContext, createElement, use } from 'react'
+import { createContext, createElement, Suspense, use } from 'react'
+import { preload } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { inkColor } from '@/lib/subject-color'
 import { courseColor } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
-import { PreviewDialog } from '@/modules/files/components/PreviewDialog'
+import { PreviewDialog } from '@/modules/files/preview'
 import type { Chip } from '../prompt'
 import { skillIcon } from '../skill-icons'
 
@@ -49,7 +50,7 @@ export function RefChip({ chip, selected = false }: { chip: Chip; selected?: boo
   )
 }
 
-/** A file chip of a sent message: opens the file's preview (loaded only then). */
+/** A file chip of a sent message: opens the file's preview (loaded on hover, mounted once opened). */
 export function FileRefChip({ chip }: { chip: Chip }) {
   const preview = useDialogTarget<{ itemId: string }>()
   return (
@@ -58,10 +59,16 @@ export function FileRefChip({ chip }: { chip: Chip }) {
         type="button"
         className="max-w-full cursor-pointer rounded-md outline-none hover:[&>span]:bg-foreground/12 focus-visible:ring-3 focus-visible:ring-ring/50"
         onClick={() => preview.show({ itemId: chip.id })}
+        onPointerEnter={() => void preload(PreviewDialog)}
+        onFocus={() => void preload(PreviewDialog)}
       >
         <RefChip chip={chip} />
       </button>
-      <PreviewDialog target={preview.target} {...preview.props} />
+      {preview.target ? (
+        <Suspense fallback={null}>
+          <PreviewDialog target={preview.target} {...preview.props} />
+        </Suspense>
+      ) : null}
     </>
   )
 }

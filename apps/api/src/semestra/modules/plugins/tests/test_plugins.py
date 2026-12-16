@@ -87,12 +87,15 @@ async def test_core_modules_cannot_be_removed_and_unknown_is_not_found(
     assert r.status_code == 404
 
 
-async def test_purge_publishes_purge_event(app: FastAPI, client: AsyncClient, user: UserHandle):
+async def test_purge_announces_only_the_uninstall(
+    app: FastAPI, client: AsyncClient, user: UserHandle
+):
     with collect_events(app, user.id) as seen:
         r = await client.delete("/plugins/notes/installation", params={"purge_data": True})
         assert r.status_code == 200
-    assert [e["type"] for e in seen] == ["plugins.uninstalled", "plugins.purged"]
-    assert seen[1]["data"] == {"plugin_id": "notes"}
+    assert [(e["type"], e["data"]) for e in seen] == [
+        ("plugins.uninstalled", {"plugin_id": "notes"})
+    ]
 
 
 async def test_a_failing_purge_keeps_the_plugin_installed(

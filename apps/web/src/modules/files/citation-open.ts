@@ -1,6 +1,6 @@
 import { useDialogTarget } from '@/lib/dialog-target'
 import { parseCitation } from './components/citation-id'
-import type { PreviewTarget } from './components/PreviewDialog'
+import type { PreviewTarget } from './preview'
 import { usePreviewHere } from './preview-here'
 
 /**

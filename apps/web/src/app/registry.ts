@@ -44,7 +44,7 @@ import type {
   SettingsSectionContribution,
   StatusItemContribution,
 } from './extensions'
-import { preload } from './extensions'
+import { pageComponent, preload } from './extensions'
 import { boardOptions, boardRef } from './board/queries'
 import { navOptions } from './host/nav-options'
 
@@ -110,7 +110,11 @@ export function prefetchPage(
     /** From the route's context: a hovered link rather than a navigation. */
     preload?: boolean
     modules?: readonly ModuleManifest[]
-    /** The address's search params, passed on to the page's prefetch. */
+    /**
+     * The address's search params, passed on to the page's prefetch. `beforeLoad` skips a
+     * change of only the page's search (`cause === 'stay'`), so this serves an address opened
+     * directly (`?file=`, `?task=`); in the app the opener preloads on hover instead.
+     */
     search?: Record<string, unknown>
   } = {},
 ): void {
@@ -162,7 +166,7 @@ export function preloadPage(
       if (onPhone(page, scope)) parts.push(page.mobile?.component)
       continue
     }
-    parts.push(page.component)
+    parts.push(pageComponent(page, scope.kind))
     if (page.board) boards.push(preloadBoardCards(scope, page.board, queryClient, modules))
   }
   // A Program address that is a route of its own on the desktop, on a phone (M17 `mobileTabs`).

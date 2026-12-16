@@ -5,7 +5,7 @@
 @import '@fontsource-variable/figtree';
 /* LMS pages, announcements and syllabi (SafeHtml) take their reading typography from here. */
 @plugin '@tailwindcss/typography';
-/* AI Elements' MessageResponse (Streamdown) renders with Tailwind classes from its package. */
+/* Streamdown (Sem's answers) renders with Tailwind classes from its packages. */
 @source '../../node_modules/streamdown/dist/*.js';
 @source '../../node_modules/@streamdown/*/dist/*.js';
 

@@ -8,7 +8,7 @@ export const Route = createFileRoute('/_authed/p/$programId/t/$termId/$page')({
   validateSearch: pageSearch,
   // The page's data, on every navigation and hover (`prefetchPage`), not on a change of the
   // page's own search params.
-  beforeLoad: ({ context, params, preload, cause }) => {
+  beforeLoad: ({ context, params, preload, cause, location }) => {
     if (cause === 'stay') return
     loadRegistry()
       .then(({ prefetchPage }) =>
@@ -16,7 +16,8 @@ export const Route = createFileRoute('/_authed/p/$programId/t/$termId/$page')({
           { kind: 'term', programId: params.programId, termId: params.termId },
           params.page,
           context.queryClient,
-          { preload },
+          // A file opened by the address (`?file=`, M07) loads its preview with the page.
+          { preload, search: location.search },
         ),
       )
       .catch(() => undefined) // the loader reports it

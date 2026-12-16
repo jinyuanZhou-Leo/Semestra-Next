@@ -1,11 +1,9 @@
-import { type FileMeta, lmsFileContent, lmsFileSaveToCourse } from '@semestra/api-client'
+import { type FileMeta, lmsFileContent } from '@semestra/api-client'
 import { lmsFileGetOptions, lmsFilePreviewOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { Download, FileQuestion, FolderInput } from 'lucide-react'
 import { type ReactNode, Suspense, useState } from 'react'
-import { toast } from 'sonner'
 import type { DialogTargetProps } from '@/lib/dialog-target'
-import { errorCode, toastError } from '@/lib/errors'
 import { formatBytes } from '@/lib/format'
 import { useUiPref } from '@/app/ui-pref'
 import { LazyPdfViewer } from '@/modules/files/components/LazyPdfViewer'
@@ -25,6 +23,7 @@ import { useCanvasPage } from '../context'
 import { fileContentUrl } from '@/modules/lms/content/file-url'
 import { IconAction } from '@/components/IconAction'
 import { LockNote } from './common'
+import { useSaveToCourse } from './FileActions'
 
 /** What the browser shows inline; the backend streams anything else as a download (M09). */
 const IMAGE = /^image\/(png|jpeg|gif|webp)$/
@@ -132,65 +131,6 @@ function ContentCheck({ file, children }: { file: FileMeta; children: ReactNode 
     >
       {() => children}
     </CanvasBoundary>
-  )
-}
-
-/** "Save in Semestra": the file keeps a copy in the course's files (M07), the one it
- * already has there or a new one, and keeps following the platform like the course's own. */
-function useSaveToCourse(fileId: string, name: string) {
-  const { courseId } = useCanvasPage()
-  const [saving, setSaving] = useState(false)
-  const save = () => {
-    setSaving(true)
-    lmsFileSaveToCourse({
-      path: { course_id: courseId, file_id: fileId },
-      body: {},
-      throwOnError: true,
-    })
-      .then(
-        ({ data }) => {
-          // Not stored yet: a copy of a file already in the course's files is being stored in
-          // place, and the status bar shows that job (and its failure).
-          if (data.stored) toast.success(m.canvas_tab_file_saved({ name: data.name || name }))
-        },
-        (error: unknown) => {
-          if (errorCode(error) === 'lms.feature_unsupported') {
-            toast.error(m.canvas_tab_file_save_unavailable())
-          } else toastError(error)
-        },
-      )
-      .then(
-        () => setSaving(false),
-        () => setSaving(false),
-      )
-  }
-  return { saving, save }
-}
-
-/** Download and save buttons of a file; its name opens the preview. */
-export function FileActions({ fileId, name }: { fileId: string; name: string }) {
-  const { courseId } = useCanvasPage()
-  const { saving, save } = useSaveToCourse(fileId, name)
-  return (
-    <div className="flex shrink-0 items-center">
-      <IconAction
-        label={m.canvas_tab_file_download({ name })}
-        tooltip={m.canvas_tab_file_download_short()}
-        nativeButton={false}
-        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `label`
-        render={<a href={fileContentUrl(courseId, fileId, true)} download={name} />}
-      >
-        <Download aria-hidden />
-      </IconAction>
-      <IconAction
-        label={m.canvas_tab_file_save({ name })}
-        tooltip={m.canvas_tab_file_save_short()}
-        disabled={saving}
-        onClick={save}
-      >
-        <FolderInput aria-hidden />
-      </IconAction>
-    </div>
   )
 }
 

@@ -15,6 +15,12 @@ seen: list[tuple[str, str | None, dict[str, object]]] = []
 
 
 events.declare("test.thing.happened")
+events.declare("test.thing.noted", browser=False)
+
+
+@events.subscribe("test.thing.noted")
+async def _note(ctx: Ctx, event: Event) -> None:
+    seen.append((ctx.actor, ctx.user.email if ctx.user else None, event.data))
 
 
 @events.subscribe("test.thing.happened")
@@ -44,6 +50,25 @@ async def test_events_are_dispatched_after_commit_to_subscribers_and_sse(
     assert seen == [("system", user.email, {"n": 1})]  # the failing subscriber did not stop it
     assert mine == [{"type": "test.thing.happened", "data": {"n": 1}}]
     assert theirs == []
+
+
+async def test_an_event_no_page_reads_is_not_pushed_to_the_browser(
+    app: FastAPI, make_user: MakeUser
+):
+    seen.clear()
+    user = await make_user()
+    with collect_events(app, user.id) as pushed:
+        async with system_ctx(app.state, user.id) as ctx:
+            events.publish(ctx, "test.thing.noted", {"n": 1})
+            events.publish(ctx, "test.thing.happened", {"n": 2})
+            await ctx.commit()
+        await run_after_commit(ctx)
+        await drain(app.state)
+    assert seen == [("system", user.email, {"n": 1}), ("system", user.email, {"n": 2})]
+    assert [m["type"] for m in pushed] == ["test.thing.happened"]
+    # Nor listed for the web app (`events.json`), whose tests want each pushed one handled.
+    assert "test.thing.happened" in events.declared()
+    assert "test.thing.noted" not in events.declared()
 
 
 async def test_slow_listener_gets_a_resync_instead_of_a_backlog():
@@ -219,3 +244,26 @@ async def test_events_stream_opens_for_signed_in_user(
     r = await client.get("/events/stream")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
+
+
+async def test_a_read_that_publishes_an_event_is_refused_under_test(
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: object,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Reads go out without `X-Request-ID` (no CORS preflight), so a tab could not tell the echo
+    of a GET's event from someone else's change: a GET capability must not publish."""
+    from semestra.modules.settings import service
+
+    user = await make_user()
+    await login_as(client, user)  # pyright: ignore[reportCallIssue]
+    real = service.get_preferences
+
+    def publishing(ctx: object, *args: object, **kwargs: object) -> object:
+        events.publish(ctx, "calendar.changed", {})  # pyright: ignore[reportArgumentType]
+        return real(ctx, *args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(service, "get_preferences", publishing)
+    with pytest.raises(RuntimeError, match=r"published while serving a GET"):
+        await client.get("/me/preferences")

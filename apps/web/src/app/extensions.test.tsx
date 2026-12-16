@@ -1,8 +1,10 @@
 import { act, render, screen } from '@testing-library/react'
-import { startTransition, Suspense } from 'react'
+import userEvent from '@testing-library/user-event'
+import { memo, startTransition, Suspense, useEffect, useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import { PluginBoundary } from './host/PluginBoundary'
-import { preload, preloadable } from './extensions'
+import { pageComponent, preload, preloadable } from './extensions'
+import type { PageContribution, PageProps } from './extensions'
 
 const Hello = ({ name }: { name: string }) => <p>Hello {name}</p>
 
@@ -101,4 +103,55 @@ test('"Try again" after a failed load loads the code again, without a React warn
   expect(await screen.findByText('Hello Ada')).toBeInTheDocument()
   expect(errors).not.toHaveBeenCalled()
   vi.restoreAllMocks()
+})
+
+test('a click that renders it before its code is there resumes once the code arrives', async () => {
+  // userEvent clicks inside a synchronous act(): a render that suspended there in use() was
+  // left in act's queue and never resumed, so a test had to preload before every click.
+  let mounts = 0
+  function Counted({ name }: { name: string }) {
+    useEffect(() => {
+      mounts += 1
+    }, [])
+    return <p>Hello {name}</p>
+  }
+  let resolve: (mod: { default: typeof Counted }) => void = () => {}
+  const Lazy = preloadable(() => new Promise<{ default: typeof Counted }>((r) => (resolve = r)))
+  function Opener() {
+    const [count, setCount] = useState(0)
+    return (
+      <>
+        <button onClick={() => setCount(count + 1)}>Open</button>
+        {count > 0 ? (
+          <Suspense fallback={<p>loading</p>}>
+            <Lazy name={`Ada ${count}`} />
+          </Suspense>
+        ) : null}
+      </>
+    )
+  }
+  render(<Opener />)
+  await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+  expect(screen.getByText('loading')).toBeInTheDocument()
+  await act(async () => resolve({ default: Counted }))
+  expect(await screen.findByText('Hello Ada 1')).toBeInTheDocument()
+  // Later renders show the component itself, not the one that waited: it stays mounted.
+  await userEvent.click(screen.getByRole('button', { name: 'Open' }))
+  expect(screen.getByText('Hello Ada 2')).toBeInTheDocument()
+  expect(mounts).toBe(1)
+})
+
+test('a page component made by memo() is the page in every scope, not one per scope', () => {
+  const Page = memo(({ scope }: PageProps) => <p>page {scope.kind}</p>)
+  const PerScope = preloadable<PageProps>(() => Promise.resolve({ default: () => <p>course</p> }))
+  const page = {
+    id: 'x',
+    scopes: ['course', 'term'],
+    title: () => 'x',
+    icon: (() => null) as never,
+    order: 1,
+  } satisfies Omit<PageContribution, 'component'>
+  expect(pageComponent({ ...page, component: Page }, 'term')).toBe(Page)
+  expect(pageComponent({ ...page, component: { course: PerScope } }, 'course')).toBe(PerScope)
+  expect(pageComponent({ ...page, component: { course: PerScope } }, 'term')).toBeUndefined()
 })

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI, HTTPException
 from httpx import AsyncClient
 from sqlalchemy import text
 
@@ -32,6 +33,25 @@ async def test_unknown_route_uses_error_envelope(client: AsyncClient) -> None:
     body = r.json()["error"]
     assert body["code"] == "common.not_found"
     assert body["request_id"] == r.headers["x-request-id"]
+
+
+async def test_a_wrong_method_is_a_405_with_its_own_code(client: AsyncClient) -> None:
+    r = await client.post("/healthz")
+    assert r.status_code == 405
+    assert r.json()["error"]["code"] == "common.method_not_allowed"
+    assert "GET" in r.headers["allow"]
+
+
+async def test_other_client_errors_are_not_reported_as_server_bugs(
+    app: FastAPI, client: AsyncClient
+) -> None:
+    @app.get("/teapot")
+    async def teapot() -> None:  # pyright: ignore[reportUnusedFunction]
+        raise HTTPException(418)
+
+    r = await client.get("/teapot")
+    assert r.status_code == 418
+    assert r.json()["error"]["code"] == "common.bad_request"
 
 
 async def test_docs_paths_are_left_to_the_docs_site(client: AsyncClient) -> None:
@@ -173,3 +193,19 @@ def test_loading_a_kind_imports_its_sdk_off_the_event_loop() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
     )
     assert out.stdout.splitlines()[-1] == "[False] True False"
+
+
+async def test_preflight_is_cached_for_the_longest_browsers_allow(
+    client: AsyncClient, settings: Settings
+) -> None:
+    origin = settings.cors_origins[0]
+    r = await client.options(
+        "/healthz",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-request-id",
+        },
+    )
+    assert r.status_code == 200
+    assert r.headers["access-control-max-age"] == "7200"
