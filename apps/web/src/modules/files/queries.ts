@@ -1,5 +1,5 @@
 import { client, filesItemList } from '@semestra/api-client'
-import type { FilesItemList, ItemOut } from '@semestra/api-client'
+import type { FilesItemList, ItemOut, PinnedFiles } from '@semestra/api-client'
 import {
   filesItemGetOptions,
   filesItemListQueryKey,
@@ -141,6 +141,46 @@ export function putUploaded(queryClient: QueryClient, courseId: string, uploaded
       }),
     }
   })
+}
+
+/** Whether `item` is at least as new as `cached` (a list fetched after it is kept). */
+const newer = (item: ItemOut, cached: ItemOut) =>
+  Date.parse(item.updated_at) >= Date.parse(cached.updated_at)
+
+/**
+ * `item` in place of the cached row with its id, in lists that have an older one; `undefined`
+ * (nothing written) for the others: writing a list back as it was would count as a fresh answer
+ * and clear its invalidation (M00 §4.7).
+ */
+function replaceIn<L extends { items: ItemOut[] }>(item: ItemOut) {
+  return (list: L | undefined) =>
+    list?.items.some((row) => row.id === item.id && newer(item, row))
+      ? { ...list, items: list.items.map((row) => (row.id === item.id ? item : row)) }
+      : undefined
+}
+
+/** Where a file's row is cached: its course's list, the pinned files and its own query. */
+export function itemQueries(item: Pick<ItemOut, 'id' | 'course_id'>) {
+  return {
+    list: { queryKey: [{ _id: 'filesItemList', path: { course_id: item.course_id } }] },
+    pinned: { queryKey: [{ _id: 'filesItemListPinned' }] },
+    own: { queryKey: [{ _id: 'filesItemGet', path: { item_id: item.id } }] },
+  } satisfies Record<string, QueryFilters>
+}
+
+/**
+ * A file's new row (an answer, or an event that carries it) written where it is cached
+ * (`itemQueries`), with no request. A list that does not have the file is left alone (a pin
+ * does not add it to the pinned files: their echo refetches them), and so is a row changed
+ * after this one (`updated_at`).
+ */
+export function putItem(queryClient: QueryClient, item: ItemOut) {
+  const { list, pinned, own } = itemQueries(item)
+  queryClient.setQueriesData<FilesItemList>(list, replaceIn(item))
+  queryClient.setQueriesData<PinnedFiles>(pinned, replaceIn(item))
+  queryClient.setQueriesData<ItemOut>(own, (cached) =>
+    cached && newer(item, cached) ? item : undefined,
+  )
 }
 
 /** Address of a file's bytes, for links, `<img>` and the PDF viewer (cookies authenticate it). */

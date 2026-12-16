@@ -64,7 +64,6 @@ import {
   type CalendarNav,
   type CalendarView,
   calendarAnchor,
-  invalidateSchedule,
   occurrenceOptions,
   occurrenceRange,
   patchOccurrence,
@@ -193,17 +192,20 @@ function TermCalendar({
   const eventOf = (o: Occurrence) =>
     queryClient.fetchQuery(scheduleEventGetOptions({ path: { event_id: o.ref.id } }))
   const sourceOf = (o: Occurrence) => sources.find((s) => s.source === o.source)
+  // A change made here that went through comes back as `calendar.changed`, which refetches the
+  // calendar (M00 §4.7); one that failed is put back, and the days shown are read again in case
+  // the item changed meanwhile. Nothing else the page shows (event types, sections) is refetched.
+  const failed = (error: unknown, putBack: () => void) => {
+    putBack()
+    toastError(error)
+    void queryClient.invalidateQueries({ queryKey: [{ _id: 'calendarOccurrenceList' }] })
+  }
   // Checking an item off shows at once; a failure puts it back.
   const toggle = (o: Occurrence, completed: boolean) => {
     const complete = sourceOf(o)?.complete
     if (!complete) return
     const undo = patchOccurrence(queryClient, o.id, { status: completed ? 'done' : null })
-    complete(o, completed, queryClient)
-      .catch((error: unknown) => {
-        undo()
-        toastError(error)
-      })
-      .finally(() => void invalidateSchedule(queryClient))
+    complete(o, completed, queryClient).catch((error: unknown) => failed(error, undo))
   }
   // A new item may be another source's (a to-do): its form starts loading with the dialog.
   const openNew = (slot: EventSlot) => {
@@ -292,13 +294,7 @@ function TermCalendar({
       // Dropped on the all-day row a to-do keeps its time (the week view lists timed ones there).
       const kept = o.all_day ? null : toWall(o.start_at, timezone).slice(11, 16)
       const due = { date: isoDay(start), time: info.event.allDay ? kept : hhmm(start) }
-      reschedule
-        .save(o, due, queryClient)
-        .catch((error: unknown) => {
-          info.revert()
-          toastError(error)
-        })
-        .finally(() => void invalidateSchedule(queryClient))
+      reschedule.save(o, due, queryClient).catch((error: unknown) => failed(error, info.revert))
       return
     }
     if (isOneOff(o)) {
@@ -314,13 +310,7 @@ function TermCalendar({
               }
             : { start_at: wall(start), end_at: wall(end), all_day: false },
         },
-        {
-          onError: (error) => {
-            info.revert()
-            toastError(error)
-          },
-          onSettled: () => invalidateSchedule(queryClient),
-        },
+        { onError: (error) => failed(error, info.revert) },
       )
       return
     }
@@ -349,13 +339,10 @@ function TermCalendar({
     }
     try {
       await upsertException.mutateAsync(request)
-      drag.close()
     } catch (error) {
-      drag.target.revert()
-      drag.close()
-      toastError(error)
+      failed(error, drag.target.revert)
     }
-    await invalidateSchedule(queryClient)
+    drag.close()
   }
   const dragAll = async () => {
     if (!drag.target) return
@@ -366,13 +353,10 @@ function TermCalendar({
     }
     try {
       await updateMeeting.mutateAsync(request)
-      drag.close()
     } catch (error) {
-      drag.target.revert()
-      drag.close()
-      toastError(error)
+      failed(error, drag.target.revert)
     }
-    await invalidateSchedule(queryClient)
+    drag.close()
   }
 
   // Named after the week holding most of the days shown, as the week-number column is.
