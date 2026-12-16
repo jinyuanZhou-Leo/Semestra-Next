@@ -27,6 +27,7 @@ import { useModules } from '../registry'
 import { useUiPref } from '../ui-pref'
 import { setPalette, usePaletteState } from './bus'
 import { useCommandContext } from './context'
+import { type PinyinInitials, usePinyinInitials } from './pinyin'
 import { type Matchable, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
@@ -144,17 +145,19 @@ function ChildEntries({
   ctx,
   query,
   recent,
+  initials,
   render,
 }: {
   command: Extract<CommandContribution, { useChildren: unknown }>
   ctx: CommandContext
   query: string
   recent: readonly string[]
+  initials: PinyinInitials | undefined
   render: (entries: Entry[]) => ReactNode
 }) {
   const children = command.useChildren(ctx)
   const entries = children.map((child) => childEntry(`cmd:${command.id}`, child, ctx))
-  return render(rank(entries, query, recent))
+  return render(rank(entries, query, recent, initials))
 }
 
 function EntryItem({ entry, onSelect }: { entry: Entry; onSelect: (entry: Entry) => void }) {
@@ -192,6 +195,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   const ctx = useCommandContext()
   const modules = useModules()
   const [recent, setRecent] = useUiPref<string[]>(RECENT_KEY, [])
+  const initials = usePinyinInitials()
   const [query, setQuery] = useState(initialQuery)
   const [child, setChild] = useState<CommandContribution | null>(null)
   const slash = !child && query.startsWith('/')
@@ -258,8 +262,8 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     : []
   const navigationShown = slash
     ? []
-    : rank(navigation, text, recent).slice(0, text ? MAX_PER_GROUP : SUGGESTED_NAVIGATION)
-  const actionsShown = rank(actions, text, recent).slice(0, MAX_PER_GROUP)
+    : rank(navigation, text, recent, initials).slice(0, text ? MAX_PER_GROUP : SUGGESTED_NAVIGATION)
+  const actionsShown = rank(actions, text, recent, initials).slice(0, MAX_PER_GROUP)
   const asking = assistant && text && !slash ? assistant : null
   // Until the user picks a line (arrow keys, pointer) for what is typed, the first line is
   // selected, also when search results arrive after "Ask Sem" was the only line: Enter then opens
@@ -315,6 +319,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
             ctx={ctx}
             query={text}
             recent={recent}
+            initials={initials}
             render={(entries) => group(child.title(), entries.slice(0, 50))}
           />
         ) : (

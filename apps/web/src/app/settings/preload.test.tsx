@@ -7,7 +7,13 @@ import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import userEvent from '@testing-library/user-event'
 import { API, renderWithRouter, server, user } from '@/test-utils'
-import { type ModuleManifest, type SettingsGroup, preloadable } from '../extensions'
+import {
+  type ModuleManifest,
+  type SettingsGroup,
+  type SettingsLevel,
+  preloadable,
+} from '../extensions'
+import { PHONE_QUERY } from '../mobile/phone'
 import { ModuleRegistry } from '../registry'
 import { SettingsDialog } from './SettingsDialog'
 
@@ -15,6 +21,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 afterAll(() => server.close())
 
@@ -27,10 +34,11 @@ beforeEach(() => {
   )
 })
 
-/** One account-level section per group, each with its own loader to watch (and data to wait for). */
+/** One section per group (account level unless named), each with its own loader to watch (and data to wait for). */
 function demoModule(
   groups: SettingsGroup[],
   prefetch: Partial<Record<SettingsGroup, () => Promise<unknown>>> = {},
+  levels: Partial<Record<SettingsGroup, SettingsLevel>> = {},
 ) {
   const loads = Object.fromEntries(
     groups.map((group) => [
@@ -47,7 +55,7 @@ function demoModule(
     icon: Info,
     settingsSections: groups.map((group, i) => ({
       id: `demo-${group}`,
-      level: 'account',
+      level: levels[group] ?? 'account',
       group,
       title: () => `${group} section`,
       icon: Info,
@@ -61,7 +69,13 @@ function demoModule(
 
 test('once idle, settings load the dialog and the group each level opens on', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  const { module, loads } = demoModule(['account', 'preferences'])
+  const { module, loads } = demoModule(
+    ['account', 'preferences', 'general'],
+    {},
+    {
+      general: 'program',
+    },
+  )
   renderWithRouter(
     <ModuleRegistry value={[module]}>
       <SettingsDialog />
@@ -71,8 +85,28 @@ test('once idle, settings load the dialog and the group each level opens on', as
   // jsdom has no requestIdleCallback: the fallback delay applies.
   await act(() => vi.advanceTimersByTimeAsync(2000))
   expect(loads.account).toHaveBeenCalledTimes(1)
+  expect(loads.general).toHaveBeenCalledTimes(1)
   // Only the first group; the others load when the dialog opens.
   expect(loads.preferences).not.toHaveBeenCalled()
+})
+
+test('on a phone, where settings open only at the account level, only its group loads', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === PHONE_QUERY,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const { module, loads } = demoModule(['account', 'general'], {}, { general: 'program' })
+  renderWithRouter(
+    <ModuleRegistry value={[module]}>
+      <SettingsDialog />
+    </ModuleRegistry>,
+  )
+  await act(() => vi.advanceTimersByTimeAsync(2000))
+  expect(loads.account).toHaveBeenCalledTimes(1)
+  expect(loads.general).not.toHaveBeenCalled()
 })
 
 test('an open dialog loads the other groups of its level, so switching shows them at once', async () => {

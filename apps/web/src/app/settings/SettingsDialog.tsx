@@ -5,6 +5,7 @@ import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import { Spinner } from '@/ui/spinner'
 import { whenSettled } from '@/lib/when-settled'
+import { isPhone } from '../mobile/phone'
 import { useHostAction } from '../commands'
 import { type Scope, type SettingsLevel, preload, preloadable } from '../extensions'
 import { useModules } from '../registry'
@@ -59,12 +60,13 @@ export function SettingsDialog() {
   useHostAction('settings.plugins', () => open({ level: 'account', group: 'plugins' }))
 
   // Once the page has settled: the dialog itself, and the group each level opens on, so the first
-  // opening shows its forms at once instead of an empty pane that then fills in.
+  // opening shows its forms at once instead of an empty pane that then fills in. A phone opens
+  // settings only at the account level (M17: "More" and the sync section), so only that one.
   const modules = useModules()
   const preloadSettings = useEffectEvent(() => {
     void preload(SettingsBody)
     const sections = modules.flatMap((module) => module.settingsSections ?? [])
-    for (const level of LEVELS) {
+    for (const level of isPhone() ? (['account'] as const) : LEVELS) {
       for (const section of buildNavigation(sections, level)[0]?.sections ?? []) {
         void preload(section.component)
       }

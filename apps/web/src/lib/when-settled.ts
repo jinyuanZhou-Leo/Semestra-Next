@@ -6,8 +6,22 @@ const SETTLE_DELAY_MS = 2000
 /** Longest wait for an idle moment after that before preloading anyway. */
 const IDLE_TIMEOUT_MS = 5000
 
-/** Runs `task` once the page has settled (a delay, then an idle moment); returns a cancel function. */
+/**
+ * Whether the user asked the browser to save data (Save-Data: `navigator.connection.saveData`,
+ * which only Chromium has; elsewhere this is false).
+ */
+export function savesData(): boolean {
+  const connection = (navigator as { connection?: { saveData?: boolean } }).connection
+  return connection?.saveData === true
+}
+
+/**
+ * Runs a preload once the page has settled (a delay, then an idle moment); returns a cancel
+ * function. Not with Save-Data on: the code then loads when it is first wanted (on hover, focus
+ * or click), like any code that is not preloaded.
+ */
 export function whenSettled(task: () => void): () => void {
+  if (savesData()) return () => undefined
   let cancelIdle: (() => void) | undefined
   const timer = setTimeout(() => {
     cancelIdle = whenIdle(task)

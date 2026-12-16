@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
-import { matchScore, pinyinInitials, pushRecent, rank } from './rank'
+import { loadPinyin } from './pinyin'
+import { matchScore, pushRecent, rank } from './rank'
 
 const items = [
   { key: 'a', title: 'Linear Algebra', subtitle: 'MAT223' },
@@ -20,11 +21,14 @@ describe('palette ranking', () => {
     expect(matchScore(items[1]!, 'calc')).toBeGreaterThan(matchScore(items[1]!, 'mat137'))
   })
 
-  test('Chinese titles match their pinyin initials', () => {
-    expect(pinyinInitials('高等数学')).toBe('gdsx')
-    expect(rank(items, 'gdsx').map((i) => i.key)).toEqual(['c'])
-    expect(rank(items, 'sx').map((i) => i.key)).toEqual(['c'])
+  test('Chinese titles match their pinyin initials once the dictionary is in', async () => {
+    // Without it (still loading) only the characters match.
+    expect(rank(items, 'gdsx').map((i) => i.key)).toEqual([])
     expect(rank(items, '数学').map((i) => i.key)).toEqual(['c'])
+    const initials = await loadPinyin()
+    expect(initials('高等数学')).toBe('gdsx')
+    expect(rank(items, 'gdsx', [], initials).map((i) => i.key)).toEqual(['c'])
+    expect(rank(items, 'sx', [], initials).map((i) => i.key)).toEqual(['c'])
   })
 
   test('recently used entries come first without a query and among equals', () => {

@@ -31,6 +31,7 @@ import {
   useLayoutEffect,
   useState,
 } from 'react'
+import { usePinyinInitials } from '@/app/commands/pinyin'
 import { rank } from '@/app/commands/rank'
 import { useDebounced } from '@/hooks/use-debounced'
 import { cn } from '@/lib/utils'
@@ -371,11 +372,13 @@ export function PromptEditor({
     },
   })
 
-  // Matched like the command palette: prefixes first, then substrings and pinyin initials.
+  // Matched like the command palette: prefixes first, then substrings and pinyin initials (the
+  // dictionary loads when a menu first opens).
+  const initials = usePinyinInitials(menu !== null)
   type Candidate = { key: string; title: string; keywords: string[]; option: Option }
   const ranked = (candidates: Candidate[], limit: number) =>
     menu
-      ? rank(candidates, menu.query)
+      ? rank(candidates, menu.query, [], initials)
           .slice(0, limit)
           .map((c) => c.option)
       : []

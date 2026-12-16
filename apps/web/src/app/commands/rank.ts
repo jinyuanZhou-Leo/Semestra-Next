@@ -1,4 +1,4 @@
-import { pinyin } from 'pinyin-pro'
+import type { PinyinInitials } from './pinyin'
 
 /** What the palette matches a query against. */
 export type Matchable = {
@@ -12,44 +12,28 @@ const WORD_PREFIX = 3
 const SUBSTRING = 2
 const PINYIN = 1
 
-const HAN = /\p{Script=Han}/u
 const WORD_BREAK = /[\s\-_/·.,:;()（）【】[\]|]+/
 
-const initialsCache = new Map<string, string>()
-
-/** Pinyin initials of the Chinese characters in a text: 高等数学 → gdsx. */
-export function pinyinInitials(text: string): string {
-  let initials = initialsCache.get(text)
-  if (initials === undefined) {
-    initials = HAN.test(text)
-      ? pinyin(text, { pattern: 'first', toneType: 'none', type: 'array', nonZh: 'removed' })
-          .join('')
-          .toLowerCase()
-      : ''
-    initialsCache.set(text, initials)
-  }
-  return initials
-}
-
-function tier(text: string, query: string): number {
+function tier(text: string, query: string, initials: PinyinInitials | undefined): number {
   const lower = text.toLowerCase()
   if (lower.startsWith(query)) return PREFIX
   if (lower.split(WORD_BREAK).some((word) => word.startsWith(query))) return WORD_PREFIX
   if (lower.includes(query)) return SUBSTRING
-  if (/^[a-z]+$/.test(query) && pinyinInitials(text).includes(query)) return PINYIN
+  if (initials && /^[a-z]+$/.test(query) && initials(text).includes(query)) return PINYIN
   return 0
 }
 
 /**
- * How well an entry matches (M10 §5.4): prefix > word prefix > substring > pinyin initials.
- * The title counts more than the subtitle and keywords at the same tier; 0 means no match.
+ * How well an entry matches (M10 §5.4): prefix > word prefix > substring > pinyin initials (once
+ * `usePinyinInitials` has the dictionary). The title counts more than the subtitle and keywords at
+ * the same tier; 0 means no match.
  */
-export function matchScore(item: Matchable, rawQuery: string): number {
+export function matchScore(item: Matchable, rawQuery: string, initials?: PinyinInitials): number {
   const query = rawQuery.trim().toLowerCase()
   if (!query) return 1
-  let best = tier(item.title, query) * 10
+  let best = tier(item.title, query, initials) * 10
   for (const other of [item.subtitle, ...(item.keywords ?? [])]) {
-    if (other) best = Math.max(best, tier(other, query) * 10 - 5)
+    if (other) best = Math.max(best, tier(other, query, initials) * 10 - 5)
   }
   return Math.max(best, 0)
 }
@@ -62,11 +46,12 @@ export function rank<T extends Matchable & { key: string }>(
   items: readonly T[],
   query: string,
   recent: readonly string[] = [],
+  initials?: PinyinInitials,
 ): T[] {
   const recency = new Map(recent.map((key, index) => [key, index]))
   const byRecency = (key: string) => recency.get(key) ?? Number.POSITIVE_INFINITY
   return items
-    .map((item, index) => ({ item, index, score: matchScore(item, query) }))
+    .map((item, index) => ({ item, index, score: matchScore(item, query, initials) }))
     .filter((entry) => entry.score > 0)
     .sort(
       (a, b) =>

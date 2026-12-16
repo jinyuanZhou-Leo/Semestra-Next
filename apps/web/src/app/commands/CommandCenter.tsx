@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react'
 import { whenSettled } from '@/lib/when-settled'
+import { isPhone } from '../mobile/phone'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemSeparator, ItemTitle } from '@/ui/item'
@@ -19,8 +20,9 @@ import { useModules, usePages } from '../registry'
 import { openCommandPalette, setPalette, usePaletteState, useHostAction } from './bus'
 import { useCommandContext } from './context'
 
-// The palette and its pinyin dictionary (~300 KB) stay out of the first bundle: they load the
-// first time the palette opens, or once the page has settled, whichever comes first.
+// The palette stays out of the first bundle: it loads the first time it opens, or once the page
+// has settled, whichever comes first. Not then on a phone, where only a hardware keyboard opens it
+// (⌘K/Ctrl+K). Its pinyin dictionary loads when it opens (`usePinyinInitials`).
 const loadPalette = () =>
   import('./CommandPalette').then((mod) => ({ default: mod.CommandPalette }))
 
@@ -116,7 +118,7 @@ export function CommandCenter() {
   const program = { kind: 'program', programId: ctx.programId ?? '' } as const
   const hasToday = usePages(program).some((page) => page.id === 'today') && !!ctx.programId
   const [settled, setSettled] = useState(false)
-  useEffect(() => whenSettled(() => setSettled(true)), [])
+  useEffect(() => (isPhone() ? undefined : whenSettled(() => setSettled(true))), [])
 
   useHotkey(
     'mod+k',

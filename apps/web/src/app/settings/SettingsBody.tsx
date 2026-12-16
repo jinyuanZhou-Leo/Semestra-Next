@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { SearchX } from 'lucide-react'
 import { type CSSProperties, useDeferredValue, useEffect, useEffectEvent, useState } from 'react'
-import { whenIdle } from '@/lib/when-settled'
+import { savesData, whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
@@ -174,14 +174,18 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // A group of a course, term or Program that is gone (deleted here) is not kept up.
   const kept = shown && scopeIdAt(shown.level, path) === shown.scopeId ? shown : undefined
 
-  // Once a group shows, the code of the other groups loads in an idle moment; their data loads
-  // when the group's entry is hovered or focused, like a page's on a link (M11 §5.2).
+  // Once a group shows, the code of the other groups loads in an idle moment (not with Save-Data
+  // on, like `whenSettled`); their data loads when the group's entry is hovered or focused, like a
+  // page's on a link (M11 §5.2).
   const preloadOthers = useEffectEvent(() => {
     for (const l of LEVELS)
       for (const group of groups[l]) for (const s of group.sections) void preload(s.component)
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
-  useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
+  useEffect(
+    () => (shownPane === undefined || savesData() ? undefined : whenIdle(preloadOthers)),
+    [shownPane],
+  )
   const prepare = (l: SettingsLevel, group: NavGroup) =>
     void loadSections(group.sections, scopes[l], queryClient, modules)
 
