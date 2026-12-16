@@ -1,10 +1,27 @@
 import { toast } from 'sonner'
 import { toApiError } from '@/app/api'
-import { errorMessages as messages } from './message-groups/errors.gen'
+import { signInErrorMessages } from './message-groups/sign-in-errors.gen'
+
+type Messages = typeof signInErrorMessages
+
+// The sign-in page bundles only the errors it can show (`scripts/message-groups.mjs`); every
+// other error is a signed-in page's and loads with the module registry (`app/load-registry.ts`).
+// Until then such a code reads as `error_unknown`.
+let signedInErrorMessages: Messages = {}
+
+/** Loads the errors of the signed-in pages; `loadRegistry` waits for it. */
+export async function loadSignedInErrors(): Promise<void> {
+  signedInErrorMessages = (await import('./message-groups/errors.gen')).errorMessages
+}
+
+/** The translated text of an error code, or undefined for a code without one. */
+export function knownErrorText(code: string, params: Record<string, unknown> = {}) {
+  const key = `error_${code.replaceAll('.', '_')}`
+  return (signInErrorMessages[key] ?? signedInErrorMessages[key])?.(params)
+}
 
 function translateCode(code: string, params: Record<string, unknown>): string {
-  const fn = messages[`error_${code.replaceAll('.', '_')}`] ?? messages.error_unknown
-  return fn?.(params) ?? 'Error'
+  return knownErrorText(code, params) ?? signInErrorMessages.error_unknown?.(params) ?? 'Error'
 }
 
 /**

@@ -1,7 +1,6 @@
 import { settingsPreferenceGetOptions } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { isPhone } from '@/app/mobile/phone'
-import { startPagePath } from '@/modules/academics/start-page'
 import { requireSignIn } from '@/modules/auth/redirect'
 
 /**
@@ -12,14 +11,23 @@ import { requireSignIn } from '@/modules/auth/redirect'
 export const Route = createFileRoute('/_authed/p/$programId/')({
   beforeLoad: async ({ context: { queryClient }, params: { programId }, location }) => {
     if (isPhone()) return
-    // The session check (this runs before `/_authed`'s loader) and the preferences start together.
+    // The session check (this runs before `/_authed`'s loader), the preferences and the code that
+    // picks the page start together. That code is imported here, not at the top: its date code
+    // (date-fns) is not for the sign-in page, which loads this file (`loginBudget` in vite.config.ts).
+    const startPage = import('@/modules/academics/start-page')
+    // A failed load is reported below, after the session check.
+    startPage.catch(() => undefined)
     const signedIn = requireSignIn(queryClient, location.href)
     const preferences = queryClient
       .ensureQueryData(settingsPreferenceGetOptions())
       .catch(() => undefined)
     await signedIn
-    const startPage = (await preferences)?.start_page ?? 'today'
-    const href = await startPagePath(queryClient, programId, startPage)
+    const { startPagePath } = await startPage
+    const href = await startPagePath(
+      queryClient,
+      programId,
+      (await preferences)?.start_page ?? 'today',
+    )
     // `?settings=` and `#section` ride along, so settings links still open the dialog.
     const carried = `${location.searchStr}${location.hash ? `#${location.hash}` : ''}`
     throw redirect({ href: `${href}${carried}`, replace: true })

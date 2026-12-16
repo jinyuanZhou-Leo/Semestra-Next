@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
-import { setFormatPreferences } from '@/lib/format'
+import { setFormatPreferences } from '@/lib/format-preferences'
 import { WeekdayPicker } from './WeekdayPicker'
 
 afterEach(() => setFormatPreferences({ timeFormat: 'auto', weekStart: null }))

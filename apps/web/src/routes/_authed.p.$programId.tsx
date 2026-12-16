@@ -11,7 +11,6 @@ import { isPhone, usePhone } from '@/app/mobile/phone'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
 import { CourseView, ProgramView, TermView } from '@/modules/academics/scope-views'
-import { prefetchViewedTermCourses } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 
 // Phones get their own shell and pages (M17), desktops theirs; each loads only on its device.
@@ -34,12 +33,18 @@ export const Route = createFileRoute('/_authed/p/$programId')({
     queryClient.ensureQueryData(navOptions('program')).catch(ignore)
     queryClient.ensureQueryData(navOptions('term')).catch(ignore)
     const { fromTerm } = location.search as { fromTerm?: unknown }
-    prefetchViewedTermCourses(
-      queryClient,
-      programId,
-      location.pathname,
-      typeof fromTerm === 'string' ? fromTerm : undefined,
-    ).catch(ignore)
+    // Imported here, not at the top: its date code (date-fns) is not for the sign-in page, which
+    // loads this file's loader (`loginBudget` in vite.config.ts).
+    import('@/modules/academics/viewing-term')
+      .then(({ prefetchViewedTermCourses }) =>
+        prefetchViewedTermCourses(
+          queryClient,
+          programId,
+          location.pathname,
+          typeof fromTerm === 'string' ? fromTerm : undefined,
+        ),
+      )
+      .catch(ignore)
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.
     const { installedModules } = await loadRegistry()

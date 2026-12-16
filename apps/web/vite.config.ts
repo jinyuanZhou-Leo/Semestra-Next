@@ -179,9 +179,28 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // pages, about 9 kB, left the sign-in page at 363 kB; 274 kB once the module registry loaded only
 // when signed in; 281 kB with the query defaults' signal that aborts only on removal from the
 // cache, `forQueryFn`, about 0.3 kB on top of 279.9: every query goes through it, the sign-in
-// page's too). CI's web job builds every PR, so a change that crosses it fails there, not on the
+// page's too; 258.0 kB once date-fns, about 14 kB, and the signed-in pages' error messages, about
+// 8 kB, loaded only when signed in, with the budget brought down to that plus 2 kB to keep the
+// saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
 // release. Raise it on purpose, with the reason in the commit, not to get a build through.
-const LOGIN_BUDGET_KB = 281
+const LOGIN_BUDGET_KB = 260
+
+// Code that loads once signed in, which the sign-in page must not import (a route file's loader
+// does: it loads with the route tree). The build fails with the import chain.
+const SIGNED_IN = [
+  {
+    test: /src[\\/](?:app[\\/]registry\.ts|modules[\\/][^\\/]+[\\/]manifest\.ts)$/,
+    why: 'the module registry and the manifests, app/load-registry.ts',
+  },
+  {
+    test: /src[\\/]lib[\\/]message-groups[\\/]errors\.gen\.ts$/,
+    why: "the signed-in pages' error messages, loadSignedInErrors in lib/errors.ts",
+  },
+  {
+    test: nodeModules('date-fns|@date-fns[\\/]tz'),
+    why: 'date-fns formats the signed-in pages\' dates; the sign-in page shows none',
+  },
+]
 
 /** How the entry or the login route imports a module statically, for an error message. */
 function importChain(id: string, info: (id: string) => Rolldown.ModuleInfo | null): string {
@@ -224,17 +243,15 @@ function loginBudget(): Plugin {
           visit(chunk.fileName)
         }
       }
-      // The module registry and the manifests load once signed in (`app/load-registry.ts`).
-      const src = path.resolve(import.meta.dirname, 'src')
-      const signedIn = (id: string) =>
-        /^app[\\/]registry\.ts$|^modules[\\/][^\\/]+[\\/]manifest\.ts$/.test(path.relative(src, id))
       for (const name of seen) {
-        const leaked = Object.keys(byName.get(name)!.modules).find(signedIn)
-        if (leaked) {
-          this.error(
-            `The sign-in page imports ${path.relative(src, leaked)}, which loads once signed in ` +
-              `(app/load-registry.ts): ${importChain(leaked, (id) => this.getModuleInfo(id))}`,
-          )
+        for (const id of Object.keys(byName.get(name)!.modules)) {
+          const why = SIGNED_IN.find(({ test }) => test.test(id))?.why
+          if (why) {
+            this.error(
+              `The sign-in page imports ${path.relative(import.meta.dirname, id)}, which loads ` +
+                `once signed in (${why}): ${importChain(id, (at) => this.getModuleInfo(at))}`,
+            )
+          }
         }
       }
       let bytes = 0
