@@ -219,3 +219,26 @@ async def test_events_stream_opens_for_signed_in_user(
     r = await client.get("/events/stream")
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
+
+
+async def test_a_read_that_publishes_an_event_is_refused_under_test(
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: object,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Reads go out without `X-Request-ID` (no CORS preflight), so a tab could not tell the echo
+    of a GET's event from someone else's change: a GET capability must not publish."""
+    from semestra.modules.settings import service
+
+    user = await make_user()
+    await login_as(client, user)  # pyright: ignore[reportCallIssue]
+    real = service.get_preferences
+
+    def publishing(ctx: object, *args: object, **kwargs: object) -> object:
+        events.publish(ctx, "calendar.changed", {})  # pyright: ignore[reportArgumentType]
+        return real(ctx, *args, **kwargs)  # pyright: ignore[reportArgumentType]
+
+    monkeypatch.setattr(service, "get_preferences", publishing)
+    with pytest.raises(RuntimeError, match=r"published while serving a GET"):
+        await client.get("/me/preferences")

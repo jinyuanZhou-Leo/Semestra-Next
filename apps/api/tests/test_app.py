@@ -193,3 +193,19 @@ def test_loading_a_kind_imports_its_sdk_off_the_event_loop() -> None:
         [sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60
     )
     assert out.stdout.splitlines()[-1] == "[False] True False"
+
+
+async def test_preflight_is_cached_for_the_longest_browsers_allow(
+    client: AsyncClient, settings: Settings
+) -> None:
+    origin = settings.cors_origins[0]
+    r = await client.options(
+        "/healthz",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "x-request-id",
+        },
+    )
+    assert r.status_code == 200
+    assert r.headers["access-control-max-age"] == "7200"
