@@ -7,7 +7,7 @@ import {
   createRoute,
   createRouter,
 } from '@tanstack/react-router'
-import { render } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { setupServer } from 'msw/node'
 import type { ReactElement } from 'react'
 import { afterEach } from 'vitest'
@@ -31,13 +31,28 @@ afterEach(() => {
   if (found.length > 0) throw new Error(`Requests without a handler:\n${found.join('\n')}`)
 })
 
+/**
+ * The clients the test made, emptied after it: a request still going stops then (`forQueryFn`)
+ * instead of reaching the next test's handlers.
+ */
+const clients = new Set<QueryClient>()
+afterEach(() => {
+  // Unmounted first (`cleanup` runs again in test-setup, doing nothing then): a query emptied
+  // while a component still reads it would be fetched again.
+  cleanup()
+  for (const client of clients) client.clear()
+  clients.clear()
+})
+
 export function newQueryClient() {
-  return new QueryClient({
+  const client = new QueryClient({
     defaultOptions: {
       queries: { ...QUERY_DEFAULTS.queries, retry: false },
       mutations: { retry: false },
     },
   })
+  clients.add(client)
+  return client
 }
 
 export function renderWithQuery(ui: ReactElement, queryClient = newQueryClient()) {

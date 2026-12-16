@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
-import { useQuery } from '@tanstack/react-query'
+import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
@@ -153,6 +153,32 @@ describe('reads kept between visits', () => {
     await visit('u1')
     expect(await screen.findByText('failed')).toBeInTheDocument()
     expect(await stored()).toBe(0)
+  })
+
+  // Review of #754: the app reads through this persister, not the default one, so the page-switch
+  // fix (`forQueryFn`) has to hold here too.
+  it('keeps a request going when the view reading it is replaced by one reading the same', async () => {
+    const log = { reads: 0, aborted: 0 }
+    let release = () => {}
+    const held = new Promise<void>((resolve) => (release = resolve))
+    server.use(
+      http.get(`${API}/courses/:id`, async ({ request }) => {
+        log.reads += 1
+        request.signal.addEventListener('abort', () => (log.aborted += 1))
+        await held
+        return HttpResponse.json({ code: 'Algebra' })
+      }),
+    )
+    const view = await visit('u1', { claimed: true })
+    await waitFor(() => expect(log.reads).toBe(1))
+    view.rerender(
+      <QueryClientProvider client={view.queryClient}>
+        <Course key="next" />
+      </QueryClientProvider>,
+    )
+    release()
+    expect(await screen.findByText('Algebra')).toBeInTheDocument()
+    expect(log).toEqual({ reads: 1, aborted: 0 })
   })
 })
 
