@@ -5,17 +5,6 @@ export type SortKey = 'manual' | 'due' | 'category' | 'weight' | 'title' | 'scor
 export type SortPref = { key: SortKey; dir: 'asc' | 'desc' }
 export const DEFAULT_SORT: SortPref = { key: 'manual', dir: 'asc' }
 
-export type SortValue = string | number | null
-
-/** Ascending order; items without a value come last. */
-export function compareValues(a: SortValue, b: SortValue): number {
-  if (a === b) return 0
-  if (a === null) return 1
-  if (b === null) return -1
-  if (typeof a === 'number' && typeof b === 'number') return a - b
-  return String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
-}
-
 export type AssessmentGroup<T> = { category: AssessmentCategory | null; items: T[] }
 
 /** A group's key in the set of collapsed groups. */

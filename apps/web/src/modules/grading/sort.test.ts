@@ -1,11 +1,6 @@
 import { expect, test } from 'vitest'
 import { assessment, category } from './test-data'
-import { compareValues, groupByCategory } from './sort'
-
-test('values without a number sort last', () => {
-  expect([3, null, 1].toSorted(compareValues)).toEqual([1, 3, null])
-  expect(['b', 'a10', 'a2'].toSorted(compareValues)).toEqual(['a2', 'a10', 'b'])
-})
+import { groupByCategory } from './sort'
 
 test('groups follow the categories order, loose items come last, empty groups are left out', () => {
   const categories = [

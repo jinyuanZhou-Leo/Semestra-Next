@@ -36,6 +36,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
+import { sortableByValue } from '@/lib/sort-value'
 import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
 import { quizRef } from '@/modules/lms/assignment/queries'
@@ -288,23 +289,6 @@ function StatusCell({ row }: CellProps) {
   )
 }
 
-/**
- * A sortable column sorts by its accessor's value, `undefined` when the assignment has none (no
- * due date, not graded): `sortUndefined: 'last'` keeps those last in both directions.
- */
-function bySortValue(
-  a: TableRowModel<typeof features, Row>,
-  b: TableRowModel<typeof features, Row>,
-  id: string,
-) {
-  const x = a.getValue<string | number>(id)
-  const y = b.getValue<string | number>(id)
-  if (typeof x === 'number' && typeof y === 'number') return x - y
-  return String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' })
-}
-
-const sortable = { sortFn: bySortValue, sortUndefined: 'last' } as const
-
 /** The score as a share of the points, so 9 / 10 sorts above 15 / 20. */
 function scoreRatio({ assignment: a }: Row): number | undefined {
   const score = a.submission?.score
@@ -322,19 +306,19 @@ const columns = column.columns([
     id: 'name',
     header: () => m.canvas_tab_column_name(),
     cell: NameCell,
-    ...sortable,
+    ...sortableByValue,
   }),
   column.accessor((r) => r.assignment.due_at ?? undefined, {
     id: 'due',
     header: () => m.canvas_tab_column_due(),
     cell: DueCell,
-    ...sortable,
+    ...sortableByValue,
   }),
   column.accessor(scoreRatio, {
     id: 'score',
     header: () => m.canvas_tab_column_score(),
     cell: ScoreCell,
-    ...sortable,
+    ...sortableByValue,
   }),
   column.display({
     id: 'submission',

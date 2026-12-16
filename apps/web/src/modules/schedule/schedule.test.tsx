@@ -1002,14 +1002,20 @@ test('on a phone the week strip opens another day, and "Today" comes back', asyn
   // Only the weeks around the shown one are slides, however far it browses.
   const slides = () => document.querySelectorAll('[data-slot=carousel-item]').length
   expect(slides()).toBeLessThanOrEqual(5)
-  for (const week of ['January 18', 'January 25', 'February 1', 'February 8']) {
-    await userEvent.click(screen.getByRole('button', { name: 'Next week' }))
-    await waitFor(() =>
+  const shows = (week: string) =>
+    waitFor(() =>
       expect(
         screen.getByRole('button', { name: new RegExp(`${week},`) }).closest('[inert]'),
       ).toBeNull(),
     )
+  // Five weeks on goes once round the five slides, past the seam where the last wraps to the
+  // first; one back crosses it the other way.
+  for (const week of ['January 18', 'January 25', 'February 1', 'February 8', 'February 15']) {
+    await userEvent.click(screen.getByRole('button', { name: 'Next week' }))
+    await shows(week)
   }
+  await userEvent.click(screen.getByRole('button', { name: 'Previous week' }))
+  await shows('February 8')
   await userEvent.click(screen.getByRole('button', { name: /February 10/ }))
   expect(await screen.findByRole('heading', { name: 'February 10' })).toBeInTheDocument()
   expect(slides()).toBeLessThanOrEqual(5)

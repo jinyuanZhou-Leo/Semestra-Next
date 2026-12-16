@@ -1,6 +1,5 @@
 import type { Assessment, AssessmentCategory } from '@semestra/api-client'
 import {
-  type Row,
   createColumnHelper,
   createSortedRowModel,
   rowSortingFeature,
@@ -9,6 +8,7 @@ import {
 import { MoreHorizontal } from 'lucide-react'
 import { createContext, useContext } from 'react'
 import { SelectAllCheckbox, SelectCheckbox } from '@/components/row-selection'
+import { sortableByValue } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -21,7 +21,6 @@ import {
 import { dueText, percentText } from '../display'
 import { useHideGrades } from './GradeValue'
 import { scoreText } from '../score'
-import { type SortValue, compareValues } from '../sort'
 import type { AssessmentAction, AssessmentColumn } from '../types'
 import type { WhatIf } from '../whatif'
 import { CategoryBadge } from './CategoryBadge'
@@ -68,20 +67,6 @@ function useActions(): TableActions {
   if (!actions) throw new Error('AssessmentTable cells render inside AssessmentTable')
   return actions
 }
-
-/**
- * A sortable column sorts by its accessor's value, `undefined` when the assessment has none (no
- * due date, not graded): `sortUndefined: 'last'` keeps those last in both directions.
- */
-function bySortValue(
-  a: Row<typeof features, AssessmentRow>,
-  b: Row<typeof features, AssessmentRow>,
-  id: string,
-) {
-  return compareValues(a.getValue<SortValue>(id), b.getValue<SortValue>(id))
-}
-
-const sortable = { sortFn: bySortValue, sortUndefined: 'last' } as const
 
 function CategoryCell({ a }: { a: Assessment }) {
   const { categories } = useActions()
@@ -225,7 +210,7 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => a.title, {
     id: 'title',
     header: () => m.grading_assessment_title(),
-    ...sortable,
+    ...sortableByValue,
     cell: ({ row }) => (
       <span className="block truncate font-medium" title={row.original.title}>
         {row.original.title}
@@ -236,7 +221,7 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => a.categoryRank ?? undefined, {
     id: 'category',
     header: () => m.grading_assessment_category(),
-    ...sortable,
+    ...sortableByValue,
     sortDescFirst: false,
     cell: ({ row }) => <CategoryCell a={row.original} />,
   }),
@@ -244,21 +229,21 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => (a.due_at === null ? undefined : Date.parse(a.due_at)), {
     id: 'due',
     header: () => m.grading_assessment_due(),
-    ...sortable,
+    ...sortableByValue,
     sortDescFirst: false,
     cell: ({ row }) => dueText(row.original),
   }),
   column.accessor((a) => a.weight, {
     id: 'weight',
     header: () => m.grading_assessment_weight(),
-    ...sortable,
+    ...sortableByValue,
     cell: ({ row }) => <WeightCell a={row.original} />,
   }),
   // By the share of the points, so 9/10 sorts above 15/20.
   column.accessor((a) => a.score_percentage ?? undefined, {
     id: 'score',
     header: () => m.grading_assessment_score(),
-    ...sortable,
+    ...sortableByValue,
     cell: ({ row }) => <ScoreCell a={row.original} />,
   }),
 ])

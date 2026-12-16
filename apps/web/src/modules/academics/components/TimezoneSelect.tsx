@@ -26,15 +26,16 @@ export function detectTimezone(): string {
 type Zone = { value: string; label: string; offset: string; search: string }
 type ZoneGroup = { value: string; items: Zone[] }
 
-function zones(current: string): string[] {
-  let all: string[] = []
+function zones(): string[] {
   try {
-    all = Intl.supportedValuesOf('timeZone')
+    return Intl.supportedValuesOf('timeZone')
   } catch {
-    // Older engines: offer at least the current value.
+    // Older engines: the browser's zone and the current value are still offered.
+    return []
   }
-  return all.includes(current) ? all : [current, ...all]
 }
+
+const regionOf = (tz: string) => (tz.includes('/') ? tz.slice(0, tz.indexOf('/')) : 'Other')
 
 /** "UTC−4", "UTC+5:30". */
 function formatOffset(minutes: number): string {
@@ -55,25 +56,30 @@ function toZone(tz: string, locale: string, now = new Date()): Zone {
   }
 }
 
+type ZoneList = { groups: ZoneGroup[]; values: ReadonlySet<string> }
+
 /**
  * Every zone, grouped by region after the browser's own. Each offset takes a formatter of its own
- * (some 420), so this is built when the list first opens, not when the box is drawn.
+ * (some 420), so this is built once, when the list first opens, and does not depend on the value.
  */
-function buildGroups(current: string, locale: string): ZoneGroup[] {
+function buildList(locale: string): ZoneList {
   const now = new Date()
   const browser = detectTimezone()
+  const all = zones()
   const regions = new Map<string, Zone[]>()
-  for (const tz of zones(current)) {
+  for (const tz of all) {
     if (tz === browser) continue
-    const region = tz.includes('/') ? tz.slice(0, tz.indexOf('/')) : 'Other'
-    const list = regions.get(region) ?? []
+    const list = regions.get(regionOf(tz)) ?? []
     list.push(toZone(tz, locale, now))
-    regions.set(region, list)
+    regions.set(regionOf(tz), list)
   }
-  return [
-    { value: m.academics_timezone_browser(), items: [toZone(browser, locale, now)] },
-    ...[...regions].map(([value, items]) => ({ value, items })),
-  ]
+  return {
+    groups: [
+      { value: m.academics_timezone_browser(), items: [toZone(browser, locale, now)] },
+      ...[...regions].map(([value, items]) => ({ value, items })),
+    ],
+    values: new Set([browser, ...all]),
+  }
 }
 
 export function TimezoneSelect({
@@ -89,15 +95,22 @@ export function TimezoneSelect({
   'aria-label'?: string
 }) {
   const { locale } = useLocale()
-  // Closed, the box only shows the current zone; the list is built on the first open and kept.
-  const [opened, setOpened] = useState(false)
-  const groups = opened ? buildGroups(value, locale) : []
+  // Closed, the box only shows the current zone. The list is built on the first open and kept:
+  // choosing a zone does not build it again (a new language remounts the app, and this with it).
+  const [list, setList] = useState<ZoneList | null>(null)
   const selected = toZone(value, locale)
+  // A value this browser does not list (an id from another engine) is still offered, on its own.
+  const groups =
+    !list || list.values.has(value)
+      ? (list?.groups ?? [])
+      : [{ value: regionOf(value), items: [selected] }, ...list.groups]
   return (
     <Combobox
       items={groups}
       value={selected}
-      onOpenChange={(open) => open && setOpened(true)}
+      onOpenChange={(open) => {
+        if (open && !list) setList(buildList(locale))
+      }}
       onValueChange={(next) => next && onChange(next.value)}
       itemToStringLabel={(zone) => `${zone.label} (${zone.offset})`}
       isItemEqualToValue={(a, b) => a.value === b.value}

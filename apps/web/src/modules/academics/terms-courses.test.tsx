@@ -486,3 +486,29 @@ test('a course without a code goes last whichever way the codes sort', async () 
   await userEvent.click(screen.getByRole('button', { name: 'Code' }))
   expect(order()).toEqual(['Year-long design', 'Computer Fundamentals', 'Linear Algebra'])
 })
+
+test('grades that arrive after the table is sorted by grade still put it in order', async () => {
+  // The sort keys come with the rows: the rows must change when the grades do, not only the courses.
+  let release = () => {}
+  gradesGate = new Promise<void>((resolve) => (release = resolve))
+  courseGrades.items = [
+    grade(courseById('c1'), { percentage: 70, points: 2.7, letter: 'B-' }),
+    grade(courseById('c2'), { percentage: 81, points: 3.7, letter: 'A-' }),
+    grade(courseById('c3'), { percentage: 92, points: 4, letter: 'A+' }),
+  ]
+  mount('/p/p1/academics?term=all', [grading])
+  await screen.findByRole('link', { name: 'Linear Algebra' })
+  await settle()
+  const order = () =>
+    screen
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('link')[0]?.textContent)
+  const before = order()
+  await userEvent.click(screen.getByRole('button', { name: 'Grade' }))
+  expect(order()).toEqual(before)
+  release()
+  await waitFor(() =>
+    expect(order()).toEqual(['Year-long design', 'Linear Algebra', 'Computer Fundamentals']),
+  )
+})

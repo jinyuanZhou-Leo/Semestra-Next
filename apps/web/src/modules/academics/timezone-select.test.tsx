@@ -10,7 +10,7 @@ function Picker() {
   return <TimezoneSelect aria-label="Time zone" value={value} onChange={setValue} />
 }
 
-test('the list of every zone is built when it first opens, not when the box is drawn', async () => {
+test('the list of every zone is built once, when it first opens, not when the box is drawn', async () => {
   const zones = vi.spyOn(Intl, 'supportedValuesOf')
   render(
     <LocaleProvider>
@@ -25,6 +25,13 @@ test('the list of every zone is built when it first opens, not when the box is d
   await userEvent.clear(box)
   await userEvent.type(box, 'tokyo')
   await userEvent.click(await screen.findByRole('option', { name: /Tokyo/ }))
-  expect(zones).toHaveBeenCalled()
   expect(box).toHaveValue('Tokyo (UTC+9)')
+
+  // Choosing again uses the same list: it does not depend on the value.
+  await userEvent.click(box)
+  await userEvent.clear(box)
+  await userEvent.type(box, 'singapore')
+  await userEvent.click(await screen.findByRole('option', { name: /Singapore/ }))
+  expect(box).toHaveValue('Singapore (UTC+8)')
+  expect(zones).toHaveBeenCalledTimes(1)
 })
