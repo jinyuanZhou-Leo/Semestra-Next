@@ -1,6 +1,6 @@
 import { settingsPreferenceGetOptions } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { isPhone } from '@/app/mobile/phone'
+import { isPhone } from '@/app/device'
 import { startPagePath } from '@/modules/academics/start-page'
 import { requireSignIn } from '@/modules/auth/redirect'
 

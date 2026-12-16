@@ -13,7 +13,7 @@ import {
   type SettingsLevel,
   preloadable,
 } from '../extensions'
-import { PHONE_QUERY } from '../mobile/phone'
+import { PHONE_QUERY } from '@/app/device'
 import { ModuleRegistry } from '../registry'
 import { SettingsDialog } from './SettingsDialog'
 

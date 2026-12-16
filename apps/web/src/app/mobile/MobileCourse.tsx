@@ -17,7 +17,7 @@ import { m } from '@/paraglide/messages'
 import { Skeleton } from '@/ui/skeleton'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { DesktopOnly } from './MobileShell'
-import { onPhone } from './phone'
+import { onPhone } from '../device'
 
 /**
  * A course on a phone (M17 §4.1): its name, a segmented row of the course pages that have a

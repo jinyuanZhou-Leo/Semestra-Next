@@ -28,7 +28,7 @@ import { useUiPref } from '../ui-pref'
 import { setPalette, usePaletteState } from './bus'
 import { useCommandContext } from './context'
 import { type PinyinInitials, usePinyinInitials } from './pinyin'
-import { type Matchable, pushRecent, rank } from './rank'
+import { type Matchable, couldBePinyin, hasHan, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
 const RECENT_KEY = 'commands.recent'
@@ -139,7 +139,11 @@ function commandEntries(
     }))
 }
 
-/** The second list of a command (e.g. "Switch term →"); its hook runs only while it is open. */
+/**
+ * The second list of a command (e.g. "Switch term →"); its hook runs only while it is open. Its
+ * entries are the Program's courses and terms or interface text, which the first list also has,
+ * so the dictionary the palette loads for that list covers them.
+ */
 function ChildEntries({
   command,
   ctx,
@@ -195,7 +199,6 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   const ctx = useCommandContext()
   const modules = useModules()
   const [recent, setRecent] = useUiPref<string[]>(RECENT_KEY, [])
-  const initials = usePinyinInitials()
   const [query, setQuery] = useState(initialQuery)
   const [child, setChild] = useState<CommandContribution | null>(null)
   const slash = !child && query.startsWith('/')
@@ -219,6 +222,12 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     })),
   })
   const assistant = modules.find((module) => module.assistant)?.assistant
+  // The pinyin dictionary loads only when some entry is Chinese. Until it is in, a Latin query
+  // that could be pinyin initials shows the loading state instead of offering to ask Sem, so
+  // Enter in that moment does not send the course's initials to Sem (M10 §5.4).
+  const wantsPinyin = hasHan(navigation) || hasHan(actions)
+  const initials = usePinyinInitials(wantsPinyin)
+  const awaitingPinyin = wantsPinyin && !initials && !slash && couldBePinyin(text)
 
   const choose = (entry: Entry) => {
     setRecent(pushRecent(recent, entry.key))
@@ -264,7 +273,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     ? []
     : rank(navigation, text, recent, initials).slice(0, text ? MAX_PER_GROUP : SUGGESTED_NAVIGATION)
   const actionsShown = rank(actions, text, recent, initials).slice(0, MAX_PER_GROUP)
-  const asking = assistant && text && !slash ? assistant : null
+  const asking = assistant && text && !slash && !awaitingPinyin ? assistant : null
   // Until the user picks a line (arrow keys, pointer) for what is typed, the first line is
   // selected, also when search results arrive after "Ask Sem" was the only line: Enter then opens
   // the best match, not the question. A line the user picked stays picked as more results arrive.
@@ -287,7 +296,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     setSelected(value)
     if (value !== firstKey) setPicked(true)
   }
-  const loading = searching && results.some((r) => r.isFetching)
+  const loading = awaitingPinyin || (searching && results.some((r) => r.isFetching))
 
   return (
     <Command

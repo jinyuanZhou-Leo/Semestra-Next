@@ -11,8 +11,10 @@ const listeners = new Set<() => void>()
 
 /**
  * Loads the pinyin dictionary (`pinyin-pro`, ~140 KB gzip) once. It is only needed when Latin
- * letters are typed to find a Chinese name, so it is not part of any preload: the palette and
- * Sem's `@`/`/` menus start it when they open. A failed load is tried again on the next call.
+ * letters are typed to find a Chinese name, so it loads when the palette or Sem's `@`/`/` menus
+ * open with Chinese entries (`hasHan`), and on a settled desktop page when the interface is in
+ * Chinese (`CommandCenter`), where the palette's own commands are. A failed load is tried again
+ * on the next call.
  */
 export function loadPinyin(): Promise<PinyinInitials> {
   loading ??= import('pinyin-pro').then(
@@ -48,11 +50,11 @@ function subscribe(listener: () => void): () => void {
 }
 
 /**
- * The pinyin initials once the dictionary is in; starts loading it while `wanted`. Until then
- * Chinese names match only by their characters (M10 §5.4), and the caller renders again when it
- * arrives: pass the result to `rank`.
+ * The pinyin initials once the dictionary is in; starts loading it while `wanted` (the entries
+ * have Chinese characters, `hasHan`). Until then Chinese names match only by their characters
+ * (M10 §5.4), and the caller renders again when it arrives: pass the result to `rank`.
  */
-export function usePinyinInitials(wanted = true): PinyinInitials | undefined {
+export function usePinyinInitials(wanted: boolean): PinyinInitials | undefined {
   useEffect(() => {
     if (wanted) loadPinyin().catch(() => undefined)
   }, [wanted])

@@ -8,7 +8,7 @@ import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } fr
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { ModuleManifest } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
-import { PHONE_QUERY } from '@/app/mobile/phone'
+import { PHONE_QUERY } from '@/app/device'
 import academics from '@/modules/academics/manifest'
 import { type World, academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import auth from '@/modules/auth/manifest'

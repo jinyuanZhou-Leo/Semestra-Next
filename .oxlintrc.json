@@ -68,7 +68,7 @@
             "patterns": [
               {
                 "group": ["**/mobile/*"],
-                "message": "Desktop code does not use the phone UI (M17). Only manifests (`mobile.component`), the Program route, the registry, and the settings dialog and command center (what to preload on this device) load it."
+                "message": "Desktop code does not use the phone UI (M17). Only manifests (`mobile.component`) and the Program route load it; the device check is @/app/device."
               },
               {
                 "group": ["@/hooks/use-mobile"],
@@ -100,7 +100,7 @@
             "patterns": [
               {
                 "group": ["**/mobile/*"],
-                "message": "Desktop code does not use the phone UI (M17). Only manifests (`mobile.component`), the Program route, the registry, and the settings dialog and command center (what to preload on this device) load it."
+                "message": "Desktop code does not use the phone UI (M17). Only manifests (`mobile.component`) and the Program route load it; the device check is @/app/device."
               },
               {
                 "group": ["@/hooks/use-mobile"],
@@ -121,10 +121,6 @@
       "files": [
         "apps/web/src/modules/*/manifest.ts",
         "apps/web/src/routes/_authed.p.$programId.tsx",
-        "apps/web/src/routes/_authed.p.$programId.index.tsx",
-        "apps/web/src/app/registry.ts",
-        "apps/web/src/app/settings/SettingsDialog.tsx",
-        "apps/web/src/app/commands/CommandCenter.tsx",
         "apps/web/src/**/*.test.{ts,tsx}"
       ],
       "rules": {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 import { loadPinyin } from './pinyin'
-import { matchScore, pushRecent, rank } from './rank'
+import { couldBePinyin, hasHan, matchScore, pushRecent, rank } from './rank'
 
 const items = [
   { key: 'a', title: 'Linear Algebra', subtitle: 'MAT223' },
@@ -12,29 +12,49 @@ const items = [
 
 describe('palette ranking', () => {
   test('prefix beats word prefix beats substring', () => {
-    expect(rank(items, 'alg').map((i) => i.key)).toEqual(['d', 'a', 'e'])
-    expect(rank(items, 'gebra').map((i) => i.key)).toEqual(['a', 'e'])
+    expect(rank(items, 'alg', [], undefined).map((i) => i.key)).toEqual(['d', 'a', 'e'])
+    expect(rank(items, 'gebra', [], undefined).map((i) => i.key)).toEqual(['a', 'e'])
   })
 
   test('subtitle and keywords match below the title at the same tier', () => {
-    expect(rank(items, 'mat').map((i) => i.key)).toEqual(['a', 'b'])
-    expect(matchScore(items[1]!, 'calc')).toBeGreaterThan(matchScore(items[1]!, 'mat137'))
+    expect(rank(items, 'mat', [], undefined).map((i) => i.key)).toEqual(['a', 'b'])
+    expect(matchScore(items[1]!, 'calc', undefined)).toBeGreaterThan(
+      matchScore(items[1]!, 'mat137', undefined),
+    )
   })
 
   test('Chinese titles match their pinyin initials once the dictionary is in', async () => {
     // Without it (still loading) only the characters match.
-    expect(rank(items, 'gdsx').map((i) => i.key)).toEqual([])
-    expect(rank(items, '数学').map((i) => i.key)).toEqual(['c'])
+    expect(rank(items, 'gdsx', [], undefined).map((i) => i.key)).toEqual([])
+    expect(rank(items, '数学', [], undefined).map((i) => i.key)).toEqual(['c'])
     const initials = await loadPinyin()
     expect(initials('高等数学')).toBe('gdsx')
     expect(rank(items, 'gdsx', [], initials).map((i) => i.key)).toEqual(['c'])
     expect(rank(items, 'sx', [], initials).map((i) => i.key)).toEqual(['c'])
   })
 
+  test('the dictionary is wanted only for Chinese entries and a Latin query', () => {
+    expect(hasHan(items)).toBe(true)
+    expect(hasHan(items.filter((i) => i.key !== 'c'))).toBe(false)
+    expect(hasHan([{ title: 'Calculus', keywords: ['微积分'] }])).toBe(true)
+    expect(couldBePinyin(' GDSX ')).toBe(true)
+    expect(couldBePinyin('mat137')).toBe(false)
+    expect(couldBePinyin('数学')).toBe(false)
+  })
+
   test('recently used entries come first without a query and among equals', () => {
-    expect(rank(items, '', ['c', 'a']).map((i) => i.key)).toEqual(['c', 'a', 'b', 'd', 'e'])
-    expect(rank(items, 'alg', ['e']).map((i) => i.key)).toEqual(['d', 'e', 'a'])
-    expect(rank([items[0]!, items[4]!], 'algebra', ['e']).map((i) => i.key)).toEqual(['e', 'a'])
+    expect(rank(items, '', ['c', 'a'], undefined).map((i) => i.key)).toEqual([
+      'c',
+      'a',
+      'b',
+      'd',
+      'e',
+    ])
+    expect(rank(items, 'alg', ['e'], undefined).map((i) => i.key)).toEqual(['d', 'e', 'a'])
+    expect(rank([items[0]!, items[4]!], 'algebra', ['e'], undefined).map((i) => i.key)).toEqual([
+      'e',
+      'a',
+    ])
   })
 
   test('recent list keeps the newest first without duplicates', () => {

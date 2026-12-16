@@ -9,7 +9,7 @@ import {
   useContext,
   useMemo,
 } from 'react'
-import { isPhone, onPhone, usePhone } from './mobile/phone'
+import { isPhone, onPhone, usePhone } from './device'
 import { loadCardSettings } from './board/settings'
 import academics from '@/modules/academics/manifest'
 import ai from '@/modules/ai/manifest'
