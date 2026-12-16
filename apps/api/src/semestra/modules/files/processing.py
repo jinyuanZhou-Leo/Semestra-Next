@@ -340,7 +340,7 @@ def retry(ctx: SyncCtx, inp: RetryInput) -> Retried:
     ]
     service.request_reads(ctx, again, "user")
     for row in again:
-        service.item_updated(ctx, row)
+        service.item_updated(ctx, row, fields=service.READ_FIELDS)
     ctx.db.flush()
     return Retried(retried=len(again))
 
@@ -381,6 +381,6 @@ def reread_outdated(ctx: SyncCtx) -> Retried:
     rows = _outdated(ctx)
     service.request_reads(ctx, rows, "user")
     for row in rows:
-        service.item_updated(ctx, row)
+        service.item_updated(ctx, row, fields=service.READ_FIELDS)
     ctx.db.flush()
     return Retried(retried=len(rows))

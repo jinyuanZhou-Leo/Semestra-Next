@@ -2,7 +2,6 @@ import type { FolderOut, ItemOut } from '@semestra/api-client'
 import {
   filesFolderCreateMutation,
   filesFolderUpdateMutation,
-  filesItemUpdateMutation,
   filesLinkCreateMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -10,7 +9,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { FieldError } from '@/ui/field'
-import { useDeleteTargets } from '../actions'
+import { useDeleteTargets, useUpdateItem } from '../actions'
 import { type Target, folderTree, itemsInside, targetName } from '../folders'
 import { invalidateFiles } from '../queries'
 import { InfoDialog } from './InfoDialog'
@@ -126,7 +125,7 @@ export function ItemDialogs({
   /** After a move or delete went through (the page clears its selection). */
   onDone?: () => void
 } & Shown) {
-  const updateItem = useMutation({ ...useFilesMutation(filesItemUpdateMutation()) })
+  const updateItem = useUpdateItem()
   const updateFolder = useMutation({ ...useFilesMutation(filesFolderUpdateMutation()) })
   const createFolder = useMutation({ ...useFilesMutation(filesFolderCreateMutation()) })
   const createLink = useMutation({ ...useFilesMutation(filesLinkCreateMutation()) })

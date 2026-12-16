@@ -349,7 +349,7 @@ def mark_seen(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
     if row.unseen:
         row.unseen = False
         ctx.db.flush()
-        service.item_updated(ctx, row)
+        service.item_updated(ctx, row, fields=("unseen",))
     return service.item_out(ctx, row)
 
 

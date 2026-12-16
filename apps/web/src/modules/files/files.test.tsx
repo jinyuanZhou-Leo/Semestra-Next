@@ -361,6 +361,61 @@ test('uploading many files fetches the list once, and each file shows as soon as
   stop()
 })
 
+test('pinning and renaming a file change its row in place, with no other request, echo included', async () => {
+  let saved = item()
+  server.use(
+    // As the API: the change's event, naming the request (`origin`) and what changed, comes
+    // before its answer.
+    http.patch(`${API}/files/i1`, async ({ request }) => {
+      const body = (await request.json()) as Partial<ItemOut>
+      saved = { ...saved, ...body, updated_at: '2026-01-11T12:00:00Z' }
+      FakeEventSource.last().emit({
+        type: 'files.item.updated',
+        data: { item_id: 'i1', course_id: 'c1', sourced: false, fields: Object.keys(body) },
+        origin: request.headers.get('X-Request-ID') ?? undefined,
+      })
+      return HttpResponse.json(saved)
+    }),
+  )
+  const { queryClient } = mount()
+  const stop = connectRealtime(queryClient, { modules: [files, lms] }, '/stream')
+  const user = userEvent.setup()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  const sent: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    sent.push(`${request.method} ${decodeURIComponent(new URL(request.url).pathname)}`)
+  }
+  server.events.on('request:start', listen)
+  const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2)))
+  try {
+    const row = () => screen.getByRole('row', { name: /syllabus\.pdf|outline\.pdf/ })
+    await user.click(within(row()).getByRole('button', { name: 'Pin to top' }))
+    expect(await within(row()).findByRole('button', { name: 'Unpin' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await settled()
+    expect(sent).toEqual(['PATCH /files/i1'])
+
+    await user.click(screen.getByRole('button', { name: 'Actions for syllabus.pdf' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    const name = await screen.findByRole('textbox', { name: 'Name' })
+    await user.clear(name)
+    await user.type(name, 'outline.pdf{Enter}')
+    expect(await screen.findByRole('button', { name: 'outline.pdf' })).toBeInTheDocument()
+    await settled()
+  } finally {
+    server.events.removeListener('request:start', listen)
+    stop()
+  }
+  // A rename may change what an organizing plan shows: that is organizing's own rule.
+  expect(sent.filter((request) => !request.endsWith(':organize'))).toEqual([
+    'PATCH /files/i1',
+    'PATCH /files/i1',
+  ])
+})
+
 test('files dropped on a folder go into it, once', async () => {
   server.use(
     http.get(`${API}/courses/c1/files`, () =>

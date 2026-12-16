@@ -35,11 +35,7 @@ const TASK_EVENTS = [
  * a course's own fields (name, code, color, how many terms it spans) change no task's term and no
  * task read; its terms change with `terms_changed`, and rows show the course from the course list.
  */
-const TERM_EVENTS = [
-  'academics.term.created',
-  'academics.term.updated',
-  'academics.course.terms_changed',
-]
+const TERM_EVENTS = ['academics.term.created', 'academics.course.terms_changed']
 /** The Program's term views and counts (and their overdue answers). */
 const programViews = (data: Readonly<Record<string, unknown>>) =>
   (['tasksItemQuery', 'tasksItemCount'] as const).map((_id) => ({
@@ -218,6 +214,17 @@ export default defineModule({
     ...TASK_EVENTS.map((event) => [event, TASK_QUERIES]),
     ['calendar.changed', CALENDAR_QUERIES],
     ...TERM_EVENTS.map((event) => [event, [programViews]]),
+    // Only a term's dates move tasks between terms; its name and breaks do not.
+    [
+      'academics.term.updated',
+      [
+        (data: Readonly<Record<string, unknown>>) =>
+          Array.isArray(data.fields) &&
+          data.fields.some((field) => field === 'start_date' || field === 'end_date')
+            ? programViews(data)
+            : [],
+      ],
+    ],
     // The Program's day moved: what is due today and overdue (M05 §3).
     [
       'academics.program.updated',

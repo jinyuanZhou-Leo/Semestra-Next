@@ -10,7 +10,12 @@ import {
   Sun,
   Tags,
 } from 'lucide-react'
-import { type CalendarOpenAction, defineModule, preloadable } from '@/app/extensions'
+import {
+  type CalendarOpenAction,
+  defineModule,
+  preloadable,
+  type QueryKeyPrefix,
+} from '@/app/extensions'
 import { coursePath } from '@/modules/academics/paths'
 import { MOBILE_OVERVIEW_SECTIONS, type MobileOverviewSection } from '@/modules/academics/types'
 import { m } from '@/paraglide/messages'
@@ -27,44 +32,62 @@ const OPEN_COURSE_SCHEDULE: CalendarOpenAction = {
 }
 
 const CALENDAR_QUERIES = ['calendarOccurrenceList', 'calendarTodayGet'] as const
-const SCHEDULE_QUERIES = [
+const SECTION_QUERIES = [
   'scheduleSectionList',
   'scheduleSectionListForTerm',
-  'scheduleEventList',
-  'scheduleEventGet',
-  'scheduleEventTypeList',
   'scheduleConflictList',
-  'scheduleFeedGet',
 ] as const
-
-/** Each of these comes with `calendar.changed`, which refreshes the calendar queries. */
-const SCHEDULE_EVENTS = [
-  'schedule.section.created',
-  'schedule.section.updated',
-  'schedule.section.deleted',
-  'schedule.exception.upserted',
-  'schedule.exception.deleted',
-  'schedule.event.created',
-  'schedule.event.updated',
-  'schedule.event.deleted',
-  'schedule.event_type.created',
-  'schedule.event_type.updated',
-  'schedule.event_type.deleted',
-] as const
+const EVENT_QUERIES = ['scheduleEventList', 'scheduleEventGet'] as const
+const TYPED_QUERIES = [...SECTION_QUERIES, ...EVENT_QUERIES, 'scheduleEventTypeList'] as const
 
 /**
- * Academics changes that move or remove calendar items (course colors, terms, deletions); a new
- * term takes the to-dos without a course due in its dates (M05 §3).
+ * What each schedule change shows in (each also comes with `calendar.changed`, which refreshes
+ * the calendar queries): a section or one of its dates changes the sections and their clashes, a
+ * one-off event the events. Moving an event on the calendar so refetches no event types; a type
+ * renamed, recoloured or deleted shows in both.
+ */
+const SCHEDULE_EVENTS: Record<string, readonly QueryKeyPrefix[]> = {
+  'schedule.section.created': SECTION_QUERIES,
+  'schedule.section.updated': SECTION_QUERIES,
+  'schedule.section.deleted': SECTION_QUERIES,
+  'schedule.exception.upserted': SECTION_QUERIES,
+  'schedule.exception.deleted': SECTION_QUERIES,
+  'schedule.event.created': EVENT_QUERIES,
+  'schedule.event.updated': EVENT_QUERIES,
+  'schedule.event.deleted': EVENT_QUERIES,
+  'schedule.event_type.created': ['scheduleEventTypeList'],
+  'schedule.event_type.updated': TYPED_QUERIES,
+  'schedule.event_type.deleted': TYPED_QUERIES,
+}
+
+/**
+ * Academics changes that move or remove calendar items (course colors, terms, deletions) and the
+ * sections' clashes, whose shared dates follow the terms; a new term takes the to-dos without a
+ * course due in its dates (M05 §3).
  */
 const ACADEMICS_EVENTS = [
   'academics.program.updated',
   'academics.term.created',
-  'academics.term.updated',
   'academics.term.deleted',
   'academics.course.updated',
   'academics.course.deleted',
   'academics.course.terms_changed',
 ] as const
+
+/**
+ * A term's dates and breaks move its classes and the dates two sections share (their clashes);
+ * its name shows only on the today page (`fields`, M00 §4.7).
+ */
+const termUpdated = (data: Readonly<Record<string, unknown>>): QueryKeyPrefix[] => {
+  const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
+  const has = (...names: string[]) => names.some((name) => fields.includes(name))
+  return [
+    ...(has('start_date', 'end_date', 'breaks', 'count_break_weeks')
+      ? [...CALENDAR_QUERIES, ...SECTION_QUERIES]
+      : []),
+    ...(has('name') ? ['calendarTodayGet' as const] : []),
+  ]
+}
 
 /**
  * M04 课表与日历: event types, sections with their weekly times and exceptions, one-off events, the term calendar
@@ -226,11 +249,9 @@ export default defineModule({
   },
   realtimeInvalidations: Object.fromEntries([
     ['calendar.changed', CALENDAR_QUERIES],
-    ...SCHEDULE_EVENTS.map((event) => [event, SCHEDULE_QUERIES]),
-    ...ACADEMICS_EVENTS.map((event) => [
-      event,
-      [...CALENDAR_QUERIES, 'scheduleSectionList', 'scheduleSectionListForTerm'],
-    ]),
+    ...Object.entries(SCHEDULE_EVENTS),
+    ...ACADEMICS_EVENTS.map((event) => [event, [...CALENDAR_QUERIES, ...SECTION_QUERIES]]),
+    ['academics.term.updated', [termUpdated]],
     ['schedule.feed.created', ['scheduleFeedGet']],
     ['schedule.feed.updated', ['scheduleFeedGet']],
     ['schedule.feed.revoked', ['scheduleFeedGet']],

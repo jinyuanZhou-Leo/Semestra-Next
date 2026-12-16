@@ -63,6 +63,11 @@ data; `core.resync` means "refetch everything". Events only the server acts on (
 stream accepts a session cookie or an access token, not an API token, and is not part of the
 OpenAPI schema.
 
+The `academics.*.updated` and `files.item.updated` events name what changed in `fields` (a
+renamed term sends `["name"]`), so a client refetches only what shows those fields. `fields`
+leaves out timestamps such as `updated_at` and `modified_at`, which change with any edit. A
+`files.item.updated` without `fields` may have changed anything about the file.
+
 ## Background jobs
 
 Long operations (file parsing, AI extraction, exports) return a job. Poll `GET /jobs/{job_id}`
