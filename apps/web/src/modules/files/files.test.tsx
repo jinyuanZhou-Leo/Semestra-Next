@@ -9,7 +9,8 @@ import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { searchTerms, snippetParts, textRanges } from './highlight'
-import { Citation } from './components/Citation'
+import { PreviewDialog } from './components/PreviewDialog'
+import { useCitationOpen } from './citation-open'
 import { DocumentText } from './components/DocumentText'
 import { type Target, canMoveInto, canMoveIntoNewFolder, folderTree } from './folders'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
@@ -17,7 +18,6 @@ import CourseFilesMobile from './mobile/CourseFilesMobile'
 import CourseFilesPage from './pages/CourseFilesPage'
 import TermFilesPage from './pages/TermFilesPage'
 import { pageTarget } from './page-target'
-import { PreviewHereContext } from './preview-here'
 import { Toaster } from '@/ui/sonner'
 import { planUpload } from './upload'
 import { COALESCE_MS, connectRealtime } from '@/app/realtime'
@@ -760,30 +760,42 @@ test('search terms are found across the elements a layout cut a word into', () =
   ])
 })
 
-test('a citation names the file and pages and opens the preview there', async () => {
-  renderWithRouter(<Citation id="i1:p4-5" />)
-  const chip = await screen.findByRole('button', { name: /syllabus\.pdf\s*pp\. 4–5/ })
-  await userEvent.click(chip)
-  expect(await screen.findByText('PDF page 4')).toBeInTheDocument()
-})
-
-test('beside the preview of its file, a citation turns that preview to its page', async () => {
-  const open = vi.fn<(page: number, terms?: readonly string[]) => void>()
-  renderWithRouter(
-    <PreviewHereContext value={{ itemId: 'i1', open }}>
-      <Citation id="i1:p4-5" terms={['midterm']} />
-    </PreviewHereContext>,
+/**
+ * A source of a file (`<item>:p<from>-<to>`) outside any preview of it, opened by a click the way
+ * a source in Sem's answer is: through `useCitationOpen`, which opens a preview there at the
+ * cited page (M07 §6.4).
+ */
+function SourceOpener({ citation }: { citation: string }) {
+  const { open, preview } = useCitationOpen(citation)
+  return (
+    <>
+      <button type="button" onClick={open ?? undefined}>
+        Open {citation}
+      </button>
+      {preview.target ? <PreviewDialog target={preview.target} {...preview.props} /> : null}
+    </>
   )
-  await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf\s*pp\. 4–5/ }))
-  expect(open).toHaveBeenCalledWith(4, ['midterm'])
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-})
+}
 
-const openPreview = async () => {
-  renderWithRouter(<Citation id="i1:p1-1" />, undefined, { path: '/p/$programId', at: '/p/p1' })
-  await userEvent.click(await screen.findByRole('button', { name: /syllabus\.(pdf|docx)/ }))
+/** Opens the preview of a source and returns the dialog. */
+const openSource = async (citation: string) => {
+  renderWithRouter(<SourceOpener citation={citation} />, undefined, {
+    path: '/p/$programId',
+    at: '/p/p1',
+  })
+  await userEvent.click(await screen.findByRole('button', { name: `Open ${citation}` }))
   return screen.findByRole('dialog')
 }
+
+/** Opens the preview of `itemId` at `page` (or part, or slide) and returns the dialog. */
+const openFile = (itemId: string, page = 1) => openSource(`${itemId}:p${page}-${page}`)
+
+const openPreview = () => openFile('i1')
+
+test('a preview opened at a page shows that page', async () => {
+  await openFile('i1', 4)
+  expect(await screen.findByText('PDF page 4')).toBeInTheDocument()
+})
 
 test('an opened PDF takes the keyboard, so the arrow keys scroll it at once', async () => {
   const dialog = await openPreview()
@@ -844,12 +856,7 @@ test.each(['nobookmarks', 'badbookmarks'])(
   'a PDF with %s lists the headings read from it',
   async (id) => {
     items = [item({ id })]
-    renderWithRouter(<Citation id={`${id}:p1-1`} />, undefined, {
-      path: '/p/$programId',
-      at: '/p/p1',
-    })
-    await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf/ }))
-    const dialog = await screen.findByRole('dialog')
+    const dialog = await openFile(id)
     const sidebar = within(dialog).getByRole('group', { name: 'Show in the sidebar' })
     await userEvent.click(within(sidebar).getByRole('button', { name: 'Contents' }))
     const contents = await within(dialog).findByRole('navigation', { name: 'Contents' })
@@ -912,7 +919,7 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   // The dialog's own close button comes last (Sem's panel has one too).
   await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  await userEvent.click(screen.getByRole('button', { name: /syllabus\.docx/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Open i1:p1-1' }))
   const again = await screen.findByRole('dialog')
   const semAgain = await within(again).findByRole('region', { name: 'Sem' })
   // Open along with the file, it leaves the focus where it was, for reading with the keyboard.
@@ -1093,6 +1100,17 @@ test('a run that fails to read shows on its own pages and can be read again', as
   await userEvent.click(retry)
   expect(await screen.findByText('Text of page 31')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  restore()
+})
+
+test('a source of a file opens a preview there at the first cited page', async () => {
+  items = [item({ display_name: 'notes.txt', original_name: 'notes.txt', mime_type: 'text/plain' })]
+  const reads = serveDocumentText(100)
+  const restore = scrollable()
+  await openSource('i1:p70-95')
+  // Page 70 is shown, so its run is read; the run of the source's last page is not reached.
+  await waitFor(() => expect(reads).toContain(61))
+  expect(reads).not.toContain(91)
   restore()
 })
 
@@ -1693,16 +1711,6 @@ test('on a phone a new file is marked in its folder and is not new once opened',
   await waitFor(() => expect(seen).toHaveBeenCalledWith('n1'))
 })
 
-/** Opens the preview of `id` from a citation of its first page (or part, or slide). */
-const openFile = async (id: string, name: string, at = 1) => {
-  renderWithRouter(<Citation id={`${id}:p${at}-${at}`} />, undefined, {
-    path: '/p/$programId',
-    at: '/p/p1',
-  })
-  await userEvent.click(await screen.findByRole('button', { name: new RegExp(name) }))
-  return screen.findByRole('dialog')
-}
-
 test('a text file Semestra has read opens at a cited part, is shown as written, and can be found in', async () => {
   items = [item({ display_name: 'notes.txt', original_name: 'notes.txt', mime_type: 'text/plain' })]
   server.use(
@@ -1723,11 +1731,7 @@ test('a text file Semestra has read opens at a cited part, is shown as written, 
       }),
     ),
   )
-  renderWithRouter(<Citation id="i1:p2-2" />, undefined, { path: '/p/$programId', at: '/p/p1' })
-  // A text file has parts, not pages.
-  const chip = await screen.findByRole('button', { name: /notes\.txt\s*Part 2/ })
-  await userEvent.click(chip)
-  const dialog = await screen.findByRole('dialog')
+  const dialog = await openFile('i1', 2)
   // Its signs stay as written, not read as Markdown.
   expect(await within(dialog).findByText('Lab *two* is due Friday')).toBeInTheDocument()
   expect(within(dialog).getByText('Part 2')).toBeInTheDocument()
@@ -1748,7 +1752,7 @@ test('the pages of slides are slides', async () => {
       mime_type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     }),
   ]
-  const dialog = await openFile('i1', 'week1\\.pptx')
+  const dialog = await openFile('i1')
   expect(await within(dialog).findByText('Slide 1')).toBeInTheDocument()
 })
 
@@ -1763,13 +1767,13 @@ test('an empty file says so', async () => {
     }),
   ]
   server.use(http.get(`${API}/files/:id/content`, () => new HttpResponse('')))
-  const dialog = await openFile('i1', 'empty\\.txt')
+  const dialog = await openFile('i1')
   expect(await within(dialog).findByText('This file is empty')).toBeInTheDocument()
 })
 
 test('a damaged PDF offers to download it, not to try again', async () => {
   items = [item({ id: 'broken1', display_name: 'broken.pdf', original_name: 'broken.pdf' })]
-  const dialog = await openFile('broken1', 'broken\\.pdf')
+  const dialog = await openFile('broken1')
   expect(await within(dialog).findByText(/It may be damaged/)).toBeInTheDocument()
   expect(within(dialog).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   // The header's download, and the one the error offers.
@@ -1786,7 +1790,7 @@ test('a picture shows a spinner until it arrives, zooms from the page bar, and s
       page_count: null,
     }),
   ]
-  const dialog = await openFile('i1', 'board\\.jpg')
+  const dialog = await openFile('i1')
   expect(within(dialog).getByRole('status', { name: 'Loading file' })).toBeInTheDocument()
   const picture = within(dialog).getByRole('img', { name: 'board.jpg' })
   fireEvent.load(picture)

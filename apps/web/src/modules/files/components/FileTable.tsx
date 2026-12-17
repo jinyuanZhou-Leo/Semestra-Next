@@ -14,11 +14,12 @@ import { memo } from 'react'
 import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
+import { sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { DROP_TARGET } from '../hooks'
-import { type Target, compareNames, targetKey } from '../folders'
+import { type Target, targetKey } from '../folders'
 import { NewDot, SelectBox, useFolderDnd, useHandlers } from './browser'
 import { useDragSource } from './FileDrag'
 import { FileIcon } from './FileIcon'
@@ -100,19 +101,19 @@ export const columns = column.columns([
   column.accessor((i) => i.display_name, {
     id: 'name',
     header: () => m.files_name(),
-    sortFn: (a, b) => compareNames(a.original.display_name, b.original.display_name),
+    ...sortableByValue,
     cell: NameCell,
   }),
   column.accessor((i) => i.size_bytes, {
     id: 'size',
     header: () => m.files_size(),
-    sortFn: (a, b) => a.original.size_bytes - b.original.size_bytes,
+    ...sortableByValue,
     cell: SizeCell,
   }),
   column.accessor((i) => i.modified_at, {
     id: 'updated',
     header: () => m.files_modified(),
-    sortFn: (a, b) => compareNames(a.original.modified_at, b.original.modified_at),
+    ...sortableByValue,
     cell: UpdatedCell,
   }),
   column.display({

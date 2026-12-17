@@ -15,6 +15,7 @@ import { Fragment, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
+import { sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
 import { FileIcon } from '@/modules/files/components/FileIcon'
@@ -48,10 +49,6 @@ function folderItems(count: number): string {
 const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
 const column = createColumnHelper<typeof features, FileMeta>()
 type CellProps = CellContext<typeof features, FileMeta>
-
-function compareText(a: string, b: string) {
-  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
-}
 
 /** The name opens the preview, as in the modules; a locked file's name is plain text. */
 function NameCell({ row }: CellProps) {
@@ -103,15 +100,14 @@ const columns = column.columns([
   column.accessor((f) => f.name, {
     id: 'name',
     header: () => m.canvas_tab_column_name(),
-    sortFn: (a, b) => compareText(a.original.name, b.original.name),
+    ...sortableByValue,
     cell: NameCell,
   }),
   // A file of unknown size (or never updated) has no value, and goes last either way.
   column.accessor((f) => f.size_bytes ?? undefined, {
     id: 'size',
     header: () => m.canvas_tab_column_size(),
-    sortUndefined: 'last',
-    sortFn: (a, b, id) => a.getValue<number>(id) - b.getValue<number>(id),
+    ...sortableByValue,
     cell: SizeCell,
   }),
   column.accessor((f) => f.updated_at ?? undefined, {
@@ -119,8 +115,7 @@ const columns = column.columns([
     header: () => m.canvas_tab_column_updated(),
     // The most recent first on the first click; dates are strings, which default to ascending.
     sortDescFirst: true,
-    sortUndefined: 'last',
-    sortFn: (a, b, id) => compareText(a.getValue<string>(id), b.getValue<string>(id)),
+    ...sortableByValue,
     cell: UpdatedCell,
   }),
   column.display({

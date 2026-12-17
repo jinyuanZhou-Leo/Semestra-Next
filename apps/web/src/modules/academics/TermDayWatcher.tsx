@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useParams } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { useTodayIn } from '@/modules/schedule/time'
-import { invalidateAcademics, useProgram } from './queries'
+import { invalidateAcademics, useProgramTimezone } from './queries'
 
 /**
  * Rendered once for the signed-in app (`overlays`). Which term is current and which week it is
@@ -16,7 +16,7 @@ export function TermDayWatcher() {
 
 export function TermDayWatch({ programId }: { programId: string }) {
   const queryClient = useQueryClient()
-  const day = useTodayIn(useProgram(programId).data?.timezone)
+  const day = useTodayIn(useProgramTimezone(programId))
   const seen = useRef(day)
   useEffect(() => {
     // The first day read ('' until the zone is known) is not a change.

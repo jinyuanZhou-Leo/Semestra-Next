@@ -1,15 +1,11 @@
 import type { Assessment, Gradebook } from '@semestra/api-client'
 import { HideGrades } from '../components/GradeValue'
-import { useQueryClient } from '@tanstack/react-query'
 import { Suspense, useState } from 'react'
-import { toast } from 'sonner'
 import type { PageProps } from '@/app/extensions'
-import { updateUiPref, useUiPref } from '@/app/ui-pref'
+import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { useRowSelection } from '@/components/row-selection'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { omitKey } from '@/lib/omit'
-import { m } from '@/paraglide/messages'
 import { AssessmentTable } from '../components/AssessmentTable'
 import type { BatchTarget } from '../components/BatchDialogs'
 import { GradebookToolbar } from '../components/GradebookToolbar'
@@ -22,7 +18,8 @@ import { useContributedColumns } from '../components/contributed'
 import { useGradebook } from '../queries'
 import { groupByCategory, isFolded } from '../sort'
 import { usePlanSimulation } from '../use-plan'
-import { DEFAULT_WHATIF, type WhatIf, activeScores } from '../whatif'
+import { useWhatIf } from '../use-what-if'
+import { DEFAULT_WHATIF, activeScores } from '../whatif'
 import { AssessmentDialog, BatchDialogs, preloadGradebookDialogs } from '../on-demand'
 
 /** The course's grades: summary, plan mode and the assessment table (M03 §5.1). */
@@ -41,9 +38,11 @@ export default function CourseGradesPage({ scope }: PageProps) {
 
 function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programId: string }) {
   const courseId = gradebook.course_id
-  const [whatIf, setWhatIf] = useUiPref<WhatIf>('grading.whatif', DEFAULT_WHATIF, {
-    scope: courseId,
-  })
+  const { whatIf, setWhatIf, setPlan, assume, clearAssumptions } = useWhatIf(
+    'grading.whatif',
+    courseId,
+    DEFAULT_WHATIF,
+  )
   const [grouped, setGrouped] = useUiPref('grading.group', false)
   const adding = useDialogTarget<true>()
   const [filter, setFilter] = useState<AssessmentFilter>('all')
@@ -58,7 +57,6 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
   )
   const highlighted = useHighlightedAssessment()
   const batch = useDialogTarget<BatchTarget>()
-  const queryClient = useQueryClient()
   const { result, summary, finished } = gradebook
   const canPlan = summary.weights_ok && !finished
   const planning = whatIf.plan && canPlan
@@ -89,23 +87,6 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
   const selection = useRowSelection(shown.map((a) => a.id))
 
   const assumed = activeScores(gradebook.assessments, whatIf.scores)
-  const assume = (assessmentId: string, percent: number | null) => {
-    const rest = omitKey(whatIf.scores, assessmentId)
-    setWhatIf({ ...whatIf, scores: percent === null ? rest : { ...rest, [assessmentId]: percent } })
-  }
-  const clearAssumptions = () => {
-    const before = whatIf.scores
-    setWhatIf({ ...whatIf, scores: {} })
-    // Undo brings back only the scores, on top of whatever changed since (target, plan mode,
-    // assumptions typed after clearing).
-    const undo = () =>
-      void updateUiPref<WhatIf>(queryClient, `grading.whatif.${courseId}`, (current) => ({
-        ...DEFAULT_WHATIF,
-        ...current,
-        scores: { ...before, ...current?.scores },
-      }))
-    toast(m.grading_plan_cleared(), { action: { label: m.common_undo(), onClick: undo } })
-  }
 
   return (
     <div
@@ -155,7 +136,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
               hasAssumptions={Object.keys(assumed).length > 0}
               onPlanningChange={(plan) => {
                 selection.clear()
-                setWhatIf({ ...whatIf, plan })
+                setPlan(plan)
               }}
               onClearAssumptions={clearAssumptions}
               grouped={grouped}

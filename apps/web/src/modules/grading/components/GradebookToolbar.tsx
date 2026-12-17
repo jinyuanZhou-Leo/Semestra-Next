@@ -26,7 +26,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { type AssessmentFilter, FILTERS, filterLabel } from '../filter'
 import { invalidateGrading } from '../queries'
 import { AddMenu } from './AddMenu'
-import { PlanBar } from './GradeTableCard'
+import { PlanBar } from './PlanBar'
 import { OfficialGradeDialog } from '../on-demand'
 import { BatchActions } from './BatchActions'
 

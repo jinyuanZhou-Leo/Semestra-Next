@@ -12,7 +12,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { useTaskActions } from '../actions'
 import { newTaskPlace } from '../new-task'
 import {
-  useProgramTimezone,
+  useTaskTimezone,
   useProgramToday,
   useTaskLists,
   useTaskSettings,
@@ -44,7 +44,7 @@ export default function TasksMobilePage({ scope }: PageProps) {
         : parsed
   // Not with the default list first: wait for the remembered one.
   const tasks = useTasks({ programId }, selection, { sort: 'due', completed: 'hide' }, keyLoaded)
-  const timezone = useProgramTimezone(programId)
+  const timezone = useTaskTimezone(programId)
   const today = useProgramToday(programId)
   const { actions } = useTaskActions()
   const items = tasks.data?.items

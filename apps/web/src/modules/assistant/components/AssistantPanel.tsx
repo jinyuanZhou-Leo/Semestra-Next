@@ -1,33 +1,15 @@
 import { useRouter } from '@tanstack/react-router'
 import { History, Maximize2, SquarePen, X } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { useCommandContext } from '@/app/commands/context'
+import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePageScope } from '../scope'
 import { panel, usePanel } from '../store'
 import { useSessionInfo } from '../session'
 import { Conversation } from './Conversation'
 import { ArchivedMark, SessionList, sessionTitle } from './SessionList'
-
-function HeaderButton({
-  label,
-  children,
-  ...props
-}: { label: string; children: ReactNode } & Omit<Parameters<typeof Button>[0], 'children'>) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button variant="ghost" size="icon-sm" aria-label={label} {...props} />}
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 /** The assistant docked on the right (M12 §6.1): one conversation, its history, new, expand. */
 export function AssistantPanel() {
@@ -49,24 +31,13 @@ export function AssistantPanel() {
           <span className="truncate">{title}</span>
           {session?.archived_at ? <ArchivedMark /> : null}
         </h2>
-        <HeaderButton label={m.assistant_new()} onClick={() => panel.show(null)}>
+        <IconAction label={m.assistant_new()} onClick={() => panel.show(null)}>
           <SquarePen />
-        </HeaderButton>
+        </IconAction>
         <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <PopoverTrigger
-                  render={
-                    <Button variant="ghost" size="icon-sm" aria-label={m.assistant_history()} />
-                  }
-                />
-              }
-            >
-              <History />
-            </TooltipTrigger>
-            <TooltipContent>{m.assistant_history()}</TooltipContent>
-          </Tooltip>
+          <IconAction label={m.assistant_history()} render={<PopoverTrigger />}>
+            <History />
+          </IconAction>
           <PopoverContent align="end" className="flex h-96 w-72 flex-col p-2">
             <SessionList
               activeId={state.sessionId}
@@ -87,7 +58,7 @@ export function AssistantPanel() {
           </PopoverContent>
         </Popover>
         {ctx.programId ? (
-          <HeaderButton
+          <IconAction
             label={m.assistant_expand()}
             onClick={() => {
               panel.close()
@@ -96,11 +67,11 @@ export function AssistantPanel() {
             }}
           >
             <Maximize2 />
-          </HeaderButton>
+          </IconAction>
         ) : null}
-        <HeaderButton label={m.assistant_close()} onClick={() => panel.close()}>
+        <IconAction label={m.assistant_close()} onClick={() => panel.close()}>
           <X />
-        </HeaderButton>
+        </IconAction>
       </header>
       <Conversation
         key={state.view}

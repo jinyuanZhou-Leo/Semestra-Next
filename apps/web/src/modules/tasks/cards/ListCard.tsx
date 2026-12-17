@@ -9,7 +9,7 @@ import { CompactTasks } from '../components/CompactTasks'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { NewTaskRow } from '../on-demand'
-import { useProgramTimezone, useProgramToday, useTaskSettings, useTasks } from '../queries'
+import { useTaskTimezone, useProgramToday, useTaskSettings, useTasks } from '../queries'
 import { parseSelection } from '../types'
 import type { ListCardSettings } from './schema'
 
@@ -21,7 +21,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
   const selection = parseSelection(settings.source)
   const tasks = useTasks(taskScope, selection, { sort: 'manual', completed: 'hide' })
   const { actions } = useTaskActions()
-  const timezone = useProgramTimezone(scope.programId)
+  const timezone = useTaskTimezone(scope.programId)
   const today = useProgramToday(scope.programId)
   const taskSettings = useTaskSettings(scope.programId)
   const openKey = useNewTaskOpen(instanceId)

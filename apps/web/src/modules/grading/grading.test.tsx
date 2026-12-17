@@ -216,6 +216,17 @@ test('undoing a clear brings back only the assumptions, not plan mode', async ()
   )
 })
 
+test('a plan saved without its assumptions opens in plan mode with none assumed', async () => {
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({ items: { 'grading.whatif.c1': { plan: true } } }),
+    ),
+  )
+  mount()
+  expect(await screen.findByRole('textbox', { name: 'Assumed score: Final exam' })).toHaveValue('')
+  expect(screen.getByRole('button', { name: 'Clear assumptions' })).toBeDisabled()
+})
+
 test('a known final grade is entered from the more menu', async () => {
   const results: unknown[] = []
   server.use(

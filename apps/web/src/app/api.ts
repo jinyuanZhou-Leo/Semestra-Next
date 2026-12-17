@@ -1,5 +1,5 @@
 import { client } from '@semestra/api-client'
-import type { QueryClient } from '@tanstack/react-query'
+import type { InvalidateOptions, QueryClient, QueryKey } from '@tanstack/react-query'
 import { isReauthPending, isSignedIn, requestReauth } from './session-expiry'
 import { randomId } from '@/lib/random-id'
 import { requestAnswered, requestSent } from './own-requests'
@@ -145,15 +145,41 @@ export async function fetchWithReauth(url: string, init: RequestInit = {}): Prom
 
 client.interceptors.error.use((error, response) => toApiError(error, response?.status ?? 0))
 
+/**
+ * The generated operation a cached query reads (`'academicsTermList'`): hey-api puts it in the
+ * key as `[{ _id, path, query }]`. Empty for a query of another kind.
+ */
+export function operationIdOf(queryKey: QueryKey): string {
+  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
+  const id = (queryKey[0] as { _id?: unknown } | undefined)?._id
+  return typeof id === 'string' ? id : ''
+}
+
 /** Refetches every cached query of these generated operations (e.g. `['layoutsBoardGet']`). */
 export function invalidateOperations(queryClient: QueryClient, operationIds: readonly string[]) {
   return queryClient.invalidateQueries({
-    predicate: (query) => {
-      const head = query.queryKey[0] as { _id?: unknown } | undefined
-      // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-      return operationIds.includes(head?._id as string)
-    },
+    predicate: (query) => operationIds.includes(operationIdOf(query.queryKey)),
   })
+}
+
+/**
+ * Refetches every cached query of the operations whose id starts with one of `prefixes`
+ * (`['academics']`: everything a module reads), after a change made from this tab.
+ */
+export function invalidateOperationPrefixes(
+  queryClient: QueryClient,
+  prefixes: readonly string[],
+  options?: InvalidateOptions,
+) {
+  return queryClient.invalidateQueries(
+    {
+      predicate: (query) => {
+        const id = operationIdOf(query.queryKey)
+        return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
+      },
+    },
+    options,
+  )
 }
 
 type ProgressOptions = {

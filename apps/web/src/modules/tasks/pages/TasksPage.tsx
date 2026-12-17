@@ -55,7 +55,7 @@ import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskLi
 import { newTaskPlace } from '../new-task'
 import { preloadTasksDialogs, TaskDetail } from '../on-demand'
 import {
-  useProgramTimezone,
+  useTaskTimezone,
   useProgramToday,
   useTaskCounts,
   useTaskLists,
@@ -144,7 +144,7 @@ export default function TasksPage({ scope }: PageProps) {
     { sort: 'created', completed: 'only', limit: doneOpen ? doneLimit : 1 },
     doneReady && !completedView,
   )
-  const timezone = useProgramTimezone(programId)
+  const timezone = useTaskTimezone(programId)
   const today = useProgramToday(programId)
   const listRef = useRef<HTMLElement>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)

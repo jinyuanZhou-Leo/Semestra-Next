@@ -58,7 +58,6 @@ import {
   selectColumn,
 } from './assessment-columns'
 import { CategoryBadge } from './CategoryBadge'
-import { GradeTableCard } from './GradeTableCard'
 
 /** Columns of figures: their headings line up with the figures on the right. */
 // The title takes what the other columns leave and is cut short, but keeps 10rem: the course page
@@ -247,95 +246,100 @@ export function AssessmentTable({
   return (
     <TableActionsContext value={actionsValue}>
       <RowSelectionContext value={selection}>
-        <GradeTableCard planning={whatIf.plan} toolbar={toolbar}>
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((group) => (
-                <TableRow key={group.id} className="hover:bg-transparent">
-                  {group.headers.map((h) => (
-                    <SortableHead
-                      key={h.id}
-                      column={h.column}
-                      showUnsorted
-                      className={cn('h-10 text-xs', h.column.id === 'title' && TITLE_COLUMN)}
-                      buttonClassName={cn(
-                        'h-8 font-normal',
-                        // A number column's heading ends where its figures end.
-                        NUMERIC.has(h.column.id) && 'float-right -mr-0.5 ml-0 flex-row-reverse',
-                        // The score's heading ends where the score ends, before its percent.
-                        h.column.id === 'score' && 'mr-13',
-                      )}
-                    >
-                      <table.FlexRender header={h} />
-                    </SortableHead>
-                  ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {assessments.length === 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={columnCount} className="whitespace-normal">
-                    <EmptyGradebook programId={programId} courseId={courseId} />
-                  </TableCell>
-                </TableRow>
-              ) : data.length === 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={columnCount} className="whitespace-normal">
-                    <Empty className="border-0 p-0">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <SearchX aria-hidden />
-                        </EmptyMedia>
-                        <EmptyTitle>{m.grading_assessments_filtered_empty()}</EmptyTitle>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button variant="link" size="sm" onClick={onClearFilter}>
-                          {m.common_clear_filters()}
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  </TableCell>
-                </TableRow>
-              ) : null}
-              {groups.map((group) => {
-                const groupId = groupKey(group.category)
-                const ids = group.items.map((row) => row.id)
-                const isCollapsed = grouped && isFolded(group.category, ids, collapsed, highlighted)
-                return (
-                  <Fragment key={groupId}>
-                    {grouped ? (
-                      <GroupRow
-                        category={group.category}
-                        count={group.items.length}
-                        ids={ids}
-                        selectable={!whatIf.plan}
-                        figures={figures.find(
-                          (f) => f.category_id === (group.category?.id ?? null),
+        {/* The toolbar is always 2rem high, so plan mode never moves the table. */}
+        <div className="min-w-0 space-y-3">
+          {toolbar}
+          <div className="rounded-2xl border border-border">
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((group) => (
+                  <TableRow key={group.id} className="hover:bg-transparent">
+                    {group.headers.map((h) => (
+                      <SortableHead
+                        key={h.id}
+                        column={h.column}
+                        showUnsorted
+                        className={cn('h-10 text-xs', h.column.id === 'title' && TITLE_COLUMN)}
+                        buttonClassName={cn(
+                          'h-8 font-normal',
+                          // A number column's heading ends where its figures end.
+                          NUMERIC.has(h.column.id) && 'float-right -mr-0.5 ml-0 flex-row-reverse',
+                          // The score's heading ends where the score ends, before its percent.
+                          h.column.id === 'score' && 'mr-13',
                         )}
-                        collapsed={isCollapsed}
-                        planning={whatIf.plan}
-                        trailing={contributed.length + 1}
-                        onToggle={() => onToggleGroup(groupId)}
-                      />
-                    ) : null}
-                    {isCollapsed
-                      ? null
-                      : group.items.map((row) => (
-                          <AssessmentCells
-                            key={row.id}
-                            id={row.id}
-                            cells={row.getAllCells()}
-                            dropped={row.original.dropped}
-                            highlighted={row.id === highlighted}
-                          />
-                        ))}
-                  </Fragment>
-                )
-              })}
-            </TableBody>
-          </Table>
-        </GradeTableCard>
+                      >
+                        <table.FlexRender header={h} />
+                      </SortableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {assessments.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={columnCount} className="whitespace-normal">
+                      <EmptyGradebook programId={programId} courseId={courseId} />
+                    </TableCell>
+                  </TableRow>
+                ) : data.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={columnCount} className="whitespace-normal">
+                      <Empty className="border-0 p-0">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <SearchX aria-hidden />
+                          </EmptyMedia>
+                          <EmptyTitle>{m.grading_assessments_filtered_empty()}</EmptyTitle>
+                        </EmptyHeader>
+                        <EmptyContent>
+                          <Button variant="link" size="sm" onClick={onClearFilter}>
+                            {m.common_clear_filters()}
+                          </Button>
+                        </EmptyContent>
+                      </Empty>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                {groups.map((group) => {
+                  const groupId = groupKey(group.category)
+                  const ids = group.items.map((row) => row.id)
+                  const isCollapsed =
+                    grouped && isFolded(group.category, ids, collapsed, highlighted)
+                  return (
+                    <Fragment key={groupId}>
+                      {grouped ? (
+                        <GroupRow
+                          category={group.category}
+                          count={group.items.length}
+                          ids={ids}
+                          selectable={!whatIf.plan}
+                          figures={figures.find(
+                            (f) => f.category_id === (group.category?.id ?? null),
+                          )}
+                          collapsed={isCollapsed}
+                          planning={whatIf.plan}
+                          trailing={contributed.length + 1}
+                          onToggle={() => onToggleGroup(groupId)}
+                        />
+                      ) : null}
+                      {isCollapsed
+                        ? null
+                        : group.items.map((row) => (
+                            <AssessmentCells
+                              key={row.id}
+                              id={row.id}
+                              cells={row.getAllCells()}
+                              dropped={row.original.dropped}
+                              highlighted={row.id === highlighted}
+                            />
+                          ))}
+                    </Fragment>
+                  )
+                })}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
 
         {editing.target ? (
           <Suspense fallback={null}>
