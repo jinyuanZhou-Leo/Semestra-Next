@@ -47,3 +47,20 @@ export function whenIdle(task: () => void): () => void {
   const idle = requestIdleCallback(task, { timeout: IDLE_TIMEOUT_MS })
   return () => cancelIdleCallback(idle)
 }
+
+/**
+ * Runs rendering work in the next idle moment (at most `IDLE_TIMEOUT_MS` away); returns a cancel
+ * function. For content that has to be on the page eventually (a long conversation's earlier
+ * messages, so find in page reaches them), not a preload: Save-Data does not stop it. What the
+ * content itself loads still loads: images in it are lazy, but a Sem answer's diagram loads its
+ * renderer (Mermaid) when it renders. Without `requestIdleCallback` (older
+ * Safari) it runs in a timeout, so work split into batches still runs one batch at a time.
+ */
+export function whenIdleToRender(task: () => void): () => void {
+  if (typeof requestIdleCallback !== 'function') {
+    const timer = setTimeout(task, 1)
+    return () => clearTimeout(timer)
+  }
+  const idle = requestIdleCallback(task, { timeout: IDLE_TIMEOUT_MS })
+  return () => cancelIdleCallback(idle)
+}

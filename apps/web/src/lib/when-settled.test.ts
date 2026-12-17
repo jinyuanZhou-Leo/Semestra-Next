@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { whenIdle, whenSettled } from './when-settled'
+import { whenIdle, whenIdleToRender, whenSettled } from './when-settled'
 
 afterEach(() => {
   vi.useRealTimers()
@@ -20,4 +20,27 @@ test.each([
   schedule(task)
   vi.advanceTimersByTime(60_000)
   expect(task).toHaveBeenCalledTimes(runs)
+})
+
+test.each([false, true])('whenIdleToRender runs rendering with Save-Data %s', (saveData) => {
+  vi.useFakeTimers()
+  vi.stubGlobal('navigator', { connection: { saveData } })
+  const task = vi.fn<() => void>()
+  whenIdleToRender(task)
+  vi.advanceTimersByTime(60_000)
+  expect(task).toHaveBeenCalledTimes(1)
+})
+
+test('whenIdleToRender without requestIdleCallback runs later, not at once, and can be cancelled', () => {
+  vi.useFakeTimers()
+  vi.stubGlobal('requestIdleCallback', undefined)
+  const task = vi.fn<() => void>()
+  whenIdleToRender(task)
+  expect(task).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(100)
+  expect(task).toHaveBeenCalledTimes(1)
+  const cancelled = vi.fn<() => void>()
+  whenIdleToRender(cancelled)()
+  vi.advanceTimersByTime(100)
+  expect(cancelled).not.toHaveBeenCalled()
 })
