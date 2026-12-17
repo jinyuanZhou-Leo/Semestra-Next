@@ -146,27 +146,50 @@ function mount(path: string, modules: readonly ModuleManifest[] = builtInModules
 }
 
 // First in the file: the dictionary, once imported, stays for the rest of it.
-test('the pinyin dictionary loads for a query of Latin letters, not for focusing or typing words', async () => {
-  mount('/?settings=account/account')
+test('the pinyin dictionary loads for a query of Latin letters, alongside the index, not for words', async () => {
+  // Whether another device is signed in decides whether a row is found: that read is held, so
+  // the index's sources are not in until the test lets it through.
+  let answer = () => {}
+  const sessions = new Promise<void>((resolve) => (answer = resolve))
+  server.use(
+    http.get(`${API}/account/sessions`, async () => {
+      await sessions
+      return HttpResponse.json({ items: [] })
+    }),
+  )
+  mount('/?settings=account/preferences')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
-  await userEvent.click(search)
-  await userEvent.type(search, '主题')
-  expect(await within(results()).findByRole('button', { name: /^Theme/ })).toBeInTheDocument()
-  expect(dictionary.imports).toBe(0)
-
-  // While the dictionary is on its way, the results say loading (to screen readers too), not
-  // that nothing matches.
-  dictionary.gate = new Promise<void>((resolve) => (dictionary.release = resolve))
-  await userEvent.clear(search)
-  await userEvent.type(search, 'zt')
-  await waitFor(() => expect(dictionary.imports).toBe(1))
+  expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeVisible()
   const status = within(search.closest<HTMLElement>('[data-slot=sidebar]')!).getByRole('status')
-  expect(status).toHaveTextContent('Loading')
-  expect(status).not.toHaveTextContent('No matching settings')
-  dictionary.release?.()
-  await waitFor(() => expect(status).toHaveTextContent('Results:'))
-  expect(within(results()).getByRole('button', { name: /^Theme/ })).toBeInTheDocument()
-  expect(status).toHaveTextContent('Results:')
+  // Time stands still from here (only the timers are faked; `vi.waitUntil` keeps real ones), so
+  // the held read is not given up on (`LOCAL_WAIT_MS`) and the index stays out.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    act(() => search.focus())
+    fireEvent.change(search, { target: { value: '主题' } })
+    expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
+    expect(dictionary.imports).toBe(0)
+
+    // A Latin query starts the dictionary at once, alongside the reads the index waits for, not
+    // after them. While either is on its way, the results say loading (to screen readers too),
+    // not that nothing matches: one loading state.
+    dictionary.gate = new Promise<void>((resolve) => (dictionary.release = resolve))
+    fireEvent.change(search, { target: { value: 'zt' } })
+    await vi.waitUntil(() => dictionary.imports === 1)
+    expect(status).toHaveTextContent('Loading')
+    answer()
+    // The index is in (found by the characters themselves), the dictionary still on its way.
+    fireEvent.change(search, { target: { value: '主题' } })
+    await vi.waitUntil(() => status.textContent?.includes('Results:'))
+    fireEvent.change(search, { target: { value: 'zt' } })
+    expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
+    expect(status).toHaveTextContent('Loading')
+    dictionary.release?.()
+    await vi.waitUntil(() => status.textContent?.includes('Results:'))
+    expect(within(results()).getByRole('button', { name: /^Theme/ })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('the settings dialog groups sections in a navigation and shows the chosen group', async () => {

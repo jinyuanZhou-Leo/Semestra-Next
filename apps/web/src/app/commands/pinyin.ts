@@ -94,15 +94,34 @@ export function usePinyinFailed(): boolean {
  * The one rule for matching Latin letters against Chinese names (M10 §5.4), used by the command
  * palette, Sem's `@`/`/` menu and the settings search. The dictionary loads only when some entry
  * has Chinese characters and the query could be pinyin initials (Latin letters). `awaiting` is
- * true while such a query waits for it (and the load has not failed): the caller keeps its list open with a loading row and
- * does not act on Enter (ask or send to Sem), because the entry the user means is not matchable
- * yet. Pass an empty `query` where the query is not matched against entries (a `/` command).
+ * true while such a query waits for it (and the load has not failed): the caller keeps its list
+ * open with a loading row and does not act on Enter (ask or send to Sem), because the entry the
+ * user means is not matchable yet. Pass an empty `query` where the query is not matched against
+ * entries (a `/` command).
  */
 export function usePinyinMatch(
   entries: readonly Matchable[],
   query: string,
 ): { initials: PinyinInitials | undefined; awaiting: boolean } {
-  const wanted = hasHan(entries) && couldBePinyin(query)
+  return usePinyinFor(hasHan(entries) && couldBePinyin(query))
+}
+
+/**
+ * `usePinyinMatch` for a list known to have Chinese entries before it is built: the settings
+ * index, where every label's Chinese text is among its keywords in any interface language. Only
+ * the query decides, so the dictionary loads alongside the list's own sources, not after them.
+ */
+export function usePinyinQuery(query: string): {
+  initials: PinyinInitials | undefined
+  awaiting: boolean
+} {
+  return usePinyinFor(couldBePinyin(query))
+}
+
+function usePinyinFor(wanted: boolean): {
+  initials: PinyinInitials | undefined
+  awaiting: boolean
+} {
   const loaded = usePinyinInitials(wanted)
   const loadFailed = usePinyinFailed()
   return { initials: loaded, awaiting: wanted && !loaded && !loadFailed }
