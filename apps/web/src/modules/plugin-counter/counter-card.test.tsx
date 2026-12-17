@@ -35,7 +35,7 @@ beforeEach(() => {
 // failed the run ("window is not defined", 2.19.0).
 afterEach(async () => {
   cleanup()
-  await vi.waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  await vi.waitUntil(() => queryClient.isMutating() === 0)
   server.resetHandlers()
 })
 afterAll(() => server.close())
