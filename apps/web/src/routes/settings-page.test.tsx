@@ -298,7 +298,16 @@ test('the index is built once for the levels listed, not again on every key', as
 test('a read that never answers holds search up for SHORT_WAIT_MS at most, then counts as shown', async () => {
   // Whether another device is signed in decides whether "Sign out all other devices" is found;
   // here that read never answers (a slow server, or offline: TanStack Query pauses it).
-  server.use(http.get(`${API}/account/sessions`, () => new Promise<never>(() => undefined)))
+  let asked = () => {}
+  const sessionsAsked = new Promise<void>((resolve) => {
+    asked = resolve
+  })
+  server.use(
+    http.get(`${API}/account/sessions`, () => {
+      asked()
+      return new Promise<never>(() => undefined)
+    }),
+  )
   mount('/?settings=account/preferences')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
   expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeVisible()
@@ -312,6 +321,9 @@ test('a read that never answers holds search up for SHORT_WAIT_MS at most, then 
     expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
     const sidebar = search.closest<HTMLElement>('[data-slot=sidebar]')!
     expect(within(sidebar).getByRole('status')).toHaveTextContent('Loading…')
+    // The clock moves only once the row's check has asked: the sections' rows and the checks
+    // before it are in by then (they load without timers), so only the unanswered read is cut.
+    await act(() => sessionsAsked)
     await act(() => vi.advanceTimersByTimeAsync(SHORT_WAIT_MS))
     // Not known: shown, so the result is there rather than nothing at all.
     expect(
