@@ -20,7 +20,8 @@ function setFailed(value: boolean) {
 /**
  * Loads the pinyin dictionary (`pinyin-pro`, ~140 KB gzip) once. It is only needed when Latin
  * letters are typed to find a Chinese name, so it loads through `usePinyinMatch` (Chinese
- * entries and a Latin query), and on a settled desktop page when the interface is in Chinese
+ * entries and a Latin query), through `usePinyinQuery` (settings search: any Latin query, its
+ * index always has Chinese), and on a settled desktop page when the interface is in Chinese
  * (`CommandCenter`), where the palette's own commands are. A failed load (offline, a chunk gone
  * after a deploy) is tried again on the next call; until then `usePinyinFailed` is true, so
  * callers stop waiting for it.

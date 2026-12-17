@@ -24,7 +24,8 @@ const HAN = /\p{Script=Han}/u
 
 /**
  * Whether any entry has Chinese characters, i.e. whether pinyin initials can match anything: the
- * dictionary (`usePinyinMatch`) is only loaded then.
+ * dictionary (`usePinyinMatch`) is only loaded then. Settings search does not ask: every entry of
+ * its index has Chinese keywords, so `usePinyinQuery` goes by the query alone.
  */
 export function hasHan(items: readonly Matchable[]): boolean {
   return items.some((item) =>
