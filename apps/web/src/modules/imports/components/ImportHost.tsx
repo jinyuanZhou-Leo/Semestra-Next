@@ -5,7 +5,7 @@ import { finishImport, openImport, useOpenImport } from '../launcher'
 import { isPastedText, pastedPage } from '../pasted'
 import { useUnfinishedImports } from '../unfinished'
 import type { ImportDialog as Dialog } from './ImportDialog'
-import { OnDemand } from '@/components/OnDemand'
+import { AppOnDemand } from '@/components/OnDemand'
 
 // The dialog (pickers, review, editors) loads the first time an import opens.
 const ImportDialog = preloadable<ComponentProps<typeof Dialog>>(() =>
@@ -43,8 +43,8 @@ export function ImportHost() {
   }, [wanted, programId, listed, pasted, pathname, searchStr, hash, router, navigate])
   if (!open) return null
   return (
-    <OnDemand open={true} onFailed={() => finishImport(null)}>
+    <AppOnDemand open={true} onFailed={() => finishImport(null)}>
       <ImportDialog key={open.id} request={open.request} onClose={finishImport} />
-    </OnDemand>
+    </AppOnDemand>
   )
 }

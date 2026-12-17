@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react'
-import { OnDemand } from '@/components/OnDemand'
+import { AppOnDemand } from '@/components/OnDemand'
 import { whenSettled } from '@/lib/when-settled'
 import { isPhone } from '@/app/device'
 import { m } from '@/paraglide/messages'
@@ -63,6 +63,10 @@ function HotkeysHelp({
   )
 }
 
+function closePalette() {
+  setPalette({ open: false, query: '' })
+}
+
 /**
  * The global shortcuts and what they open (M10 §5.5): the command palette, the assistant (when a
  * module provides one), "go to today", and this list (`?`). Mounted in the signed-in layout.
@@ -86,15 +90,11 @@ export function CommandCenter() {
     [],
   )
 
-  useHotkey(
-    'mod+k',
-    () => (palette.open ? setPalette({ open: false, query: '' }) : openCommandPalette()),
-    {
-      description: m.hotkeys_palette,
-      order: 10,
-      allowInInputs: true,
-    },
-  )
+  useHotkey('mod+k', () => (palette.open ? closePalette() : openCommandPalette()), {
+    description: m.hotkeys_palette,
+    order: 10,
+    allowInInputs: true,
+  })
   useHotkey('mod+j', () => assistant?.open(ctx), {
     enabled: assistant !== undefined,
     description: m.hotkeys_assistant,
@@ -113,10 +113,11 @@ export function CommandCenter() {
     <>
       {palette.open || settled ? (
         // A failed load (offline, a new deploy) leaves the page and is tried again the next time
-        // the palette opens.
-        <OnDemand open={palette.open} onFailed={() => setPalette({ open: false, query: '' })}>
+        // the palette opens. So is anything the palette throws (a module's command or search
+        // source): it closes instead of taking the app down.
+        <AppOnDemand open={palette.open} onFailed={closePalette}>
           <CommandPalette />
-        </OnDemand>
+        </AppOnDemand>
       ) : null}
       <HotkeysHelp open={helpOpen} onOpenChange={setHelpOpen} />
     </>

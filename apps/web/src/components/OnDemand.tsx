@@ -1,4 +1,4 @@
-import { Component, type ReactNode, Suspense } from 'react'
+import { Component, type ReactNode, Suspense, useState } from 'react'
 import { toast } from 'sonner'
 import { isLoadFailure, retryFailedLoads } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
@@ -49,4 +49,45 @@ export class OnDemand extends Component<Props, State> {
     if (this.state.failed) return null
     return <Suspense fallback={null}>{this.props.children}</Suspense>
   }
+}
+
+/** Where `AppOnDemand` catches what the opened code throws: nothing shows until the next opening. */
+class Opening extends Component<
+  { onFailed: () => void; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false }
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true }
+  }
+
+  componentDidCatch(error: unknown) {
+    console.error('on_demand_render_failed', error)
+    this.props.onFailed()
+  }
+
+  render() {
+    return this.state.failed ? null : this.props.children
+  }
+}
+
+/**
+ * `OnDemand` for what the whole app hosts rather than a page: the command palette and the
+ * manifests' `overlays` (the import dialog, "Add course", the assignment details). Above them is
+ * only the route's error page, so an error the opened code throws (a module's command, a bug in
+ * the dialog) is caught here too: it is logged, `onFailed` closes it, and the next opening starts
+ * afresh. Inside a page use `OnDemand`, whose other errors go to the page's boundary.
+ */
+export function AppOnDemand({ open, onFailed, children }: Props) {
+  // Counts the openings: each one gets a boundary of its own.
+  const [seen, setSeen] = useState({ open, opening: 0 })
+  if (seen.open !== open) setSeen({ open, opening: open ? seen.opening + 1 : seen.opening })
+  return (
+    <Opening key={seen.opening} onFailed={onFailed}>
+      <OnDemand open={open} onFailed={onFailed}>
+        {children}
+      </OnDemand>
+    </Opening>
+  )
 }
