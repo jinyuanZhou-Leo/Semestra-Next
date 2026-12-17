@@ -11,7 +11,7 @@ import { SidebarProvider } from '@/ui/sidebar'
 import { openCommandPalette } from './commands'
 import { CommandCenter } from './commands/CommandCenter'
 import type { ModuleManifest, Scope } from './extensions'
-import { CardGrid } from './host/CardGrid'
+import { Board } from './board/Board'
 import { orderPages, useSaveNav } from './host/nav'
 import { navOptions } from './host/nav-options'
 import { PageHeader } from './host/PageHeader'
@@ -80,7 +80,7 @@ test('a board edit that fails to save is rolled back', async () => {
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -116,7 +116,7 @@ test('a single-instance card removed while editing comes back when added again',
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -151,7 +151,7 @@ test('a single-instance card already on the board cannot be added again', async 
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -186,7 +186,7 @@ test('a card is added at the size chosen in "Add card"', async () => {
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -229,7 +229,7 @@ test('"Add card" draws the card live at every size, from one request', async () 
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -254,7 +254,7 @@ test('a selected card shows its toolbar; narrow boards cannot drag or resize by 
   )
   renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()
@@ -287,7 +287,7 @@ test('a board cannot be edited before the installed plugins are known', async ()
   renderWithRouter(
     <ModuleRegistry value={[plugins, template]}>
       <InstalledPluginsProvider>
-        <CardGrid scope={scope} />
+        <Board scope={scope} board="scope" />
       </InstalledPluginsProvider>
     </ModuleRegistry>,
   )
@@ -309,7 +309,7 @@ test('a board cannot be edited while it is refetched', async () => {
   )
   const { queryClient } = renderWithRouter(
     <ModuleRegistry value={[template]}>
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const edit = await screen.findByRole('button', { name: 'Edit cards' })
@@ -331,7 +331,7 @@ test('with a page header, "Edit cards" is an icon button there and the edit cont
   renderWithRouter(
     <ModuleRegistry value={[template]}>
       <PageHeader title="Fall 2026" subtitle="Sep 2 – Dec 4" />
-      <CardGrid scope={scope} />
+      <Board scope={scope} board="scope" />
     </ModuleRegistry>,
   )
   const user = userEvent.setup()

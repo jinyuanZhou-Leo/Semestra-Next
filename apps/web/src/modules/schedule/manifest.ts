@@ -106,7 +106,6 @@ export default defineModule({
       scopes: ['program'],
       title: m.schedule_today,
       icon: Sun,
-      component: preloadable(() => import('./pages/TodayPage')),
       board: 'today',
       headerSubtitle: TodaySubtitle,
       mobile: { component: preloadable(() => import('./mobile/TodayAgenda')), tab: { order: 0 } },

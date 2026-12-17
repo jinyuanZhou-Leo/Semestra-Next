@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { Ring } from '@/components/Ring'
-import { useCardSettings } from '../plugin-kit/useCardSettings'
+import { useCardSettings } from '@/app/board'
 import { formatSpan } from '../plugin-kit/duration'
 import type { PomodoroSettings } from './schema'
 import { formatClock, progressAt } from './timer'
@@ -67,7 +67,7 @@ export default function PomodoroCard({
   size,
   settings,
 }: CardProps<PomodoroSettings>) {
-  const { value: current, update } = useCardSettings(instanceId, settings, 300)
+  const { value: current, update } = useCardSettings(instanceId, settings, { delayMs: 300 })
   const timer = usePomodoro(instanceId, scope.programId, current)
   const today = usePomodoroToday(scope.programId)
   const { state, remaining } = timer

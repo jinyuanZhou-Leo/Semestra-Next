@@ -6,14 +6,14 @@ import type { CardProps } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Ring } from '@/components/Ring'
-import { useCardSettings } from '../plugin-kit/useCardSettings'
+import { useCardSettings } from '@/app/board'
 import { currentValue, ratio, stepped } from './counter'
 import { registerReset } from './resetBus'
 import type { CounterSettings } from './schema'
 
 /** Counter card (M14 §1): a count between a minimum and a maximum, optionally as a ring. */
 export default function CounterCard({ instanceId, size, settings }: CardProps<CounterSettings>) {
-  const { value: current, update } = useCardSettings(instanceId, settings, 300)
+  const { value: current, update } = useCardSettings(instanceId, settings, { delayMs: 300 })
   const initial = current.initial
   useEffect(
     () => registerReset(instanceId, () => update({ value: initial })),
