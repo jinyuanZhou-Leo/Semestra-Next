@@ -37,7 +37,16 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import { type RefObject, Suspense, memo, useEffect, useEffectEvent, useRef, useState } from 'react'
+import {
+  type RefObject,
+  Suspense,
+  memo,
+  startTransition,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -46,7 +55,7 @@ import { useCopy } from '@/hooks/use-copy'
 import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProgramTimezone } from '@/modules/academics/queries'
-import { whenSettled } from '@/lib/when-settled'
+import { whenIdleToRender, whenSettled } from '@/lib/when-settled'
 import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
 import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
 import { useHoliday } from '@/modules/academics/holidays/use-holiday'
@@ -543,8 +552,10 @@ function ScrollToEndOnSend({ sent }: { sent: number }) {
 }
 
 /**
- * While earlier messages are not rendered: once the first one shown comes within a screen of the
- * top, renders the ones before it, and the scroller keeps the view where it was as they are added
+ * While earlier messages are not rendered: renders the ones before the first one shown, a batch
+ * at a time. The next batch comes in the next idle moment, so the whole conversation ends up on
+ * the page (find in page needs that) whatever the scroll position; once the first one shown
+ * comes within a screen of the top it comes at once. The scroller keeps the view where it was as they are added
  * above. Remounted (`key`) after each, so it looks again whether the top is still near.
  *
  * Rendered with the messages, inside their `Suspense`: it watches only once they are on the page.
@@ -571,7 +582,11 @@ function EarlierMessages({
       { root, rootMargin: '100% 0px 0px 0px' },
     )
     observer.observe(first)
-    return () => observer.disconnect()
+    const cancelIdle = whenIdleToRender(() => startTransition(reach))
+    return () => {
+      observer.disconnect()
+      cancelIdle()
+    }
   }, [viewport])
   return null
 }
@@ -750,8 +765,8 @@ export function Conversation({
   }, [unseen, markSeen])
   const citations = detail ? citationsOf(detail) : NO_CITATIONS
   const attachmentsSent = detail?.attachments ?? NO_ATTACHMENTS
-  // A long conversation opens with its latest items; earlier ones render as the user scrolls up
-  // to them (`EarlierMessages`), so opening it is not one long render of every message. Counted
+  // A long conversation opens with its latest items; earlier ones follow in idle batches, sooner
+  // when the user scrolls up to them (`EarlierMessages`), so opening it is not one long render of every message. Counted
   // from the start, so answers added below do not push the first shown ones out.
   const [earlier, setEarlier] = useState<{ of: string; hidden: number } | null>(null)
   const viewport = useRef<HTMLDivElement>(null)
@@ -1001,7 +1016,14 @@ export function Conversation({
         <ScrollToEndOnSend sent={sent} />
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport ref={viewport} aria-label={m.assistant_messages_label()}>
-            <MessageScrollerContent className={cn('gap-6 px-4 py-4', contentClassName)}>
+            <MessageScrollerContent
+              className={cn('gap-6 px-4 py-4', contentClassName)}
+              // Screen readers announce what is added to the log (`role="log"`, polite): not the
+              // earlier messages filled in above. Changes while it is off are not announced, then
+              // or later (`aria-busy` would only hold them back). An answer that streams while
+              // they are filled in (a few idle moments after opening) is read from then on.
+              aria-live={hidden > 0 ? 'off' : undefined}
+            >
               {/* At the top, once the earliest messages are shown: the first element stays a message
                   while earlier ones are added above it, which keeps the view where it was. */}
               {sessionId && temporary && !chat.loading && hidden === 0 ? (
