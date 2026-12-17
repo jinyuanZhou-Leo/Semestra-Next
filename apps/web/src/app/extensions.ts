@@ -746,7 +746,7 @@ export type StatusItem = {
   Panel?: ComponentType<{ onClose: () => void }>
   /**
    * What its panel reads when it opens, when the line itself does not read it: fetched when the
-   * line is hovered or focused, and waited for (at most `PANEL_READY_MS`) before the panel opens,
+   * line is hovered or focused, and waited for (at most `LOCAL_WAIT_MS`) before the panel opens,
    * so the panel opens with its content instead of a spinner that then grows.
    */
   prefetch?: (queryClient: QueryClient) => Promise<unknown>

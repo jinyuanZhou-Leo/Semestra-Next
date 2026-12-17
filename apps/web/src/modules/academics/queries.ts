@@ -10,6 +10,7 @@ import {
 import { partialMatchKey, type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
 import { changedFields } from '@/app/changed-fields'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
 import {
   COURSE_COLUMNS,
@@ -190,14 +191,9 @@ export function prefetchTermsAndCourses(
 }
 
 /**
- * Longest the course info card waits for its extra rows' data (`CourseInfoRow.prefetch`, which
- * may read an LMS) before showing what it has: a slow platform must not hold up the course's facts.
- */
-const COURSE_INFO_ROWS_TIMEOUT_MS = 1000
-
-/**
  * Resolves once every extra row of the course info card has its code and data (or failed), after
- * `COURSE_INFO_ROWS_TIMEOUT_MS` at the latest. The card renders when this query has data; the
+ * `LOCAL_WAIT_MS` at the latest: the rows' data (`CourseInfoRow.prefetch`) may read an LMS, and a
+ * slow platform must not hold up the course's facts. The card renders when this query has data; the
  * board's prefetch starts the same query, so the rows load along with the card's code.
  */
 export function courseInfoRowsReadyOptions(
@@ -213,7 +209,7 @@ export function courseInfoRowsReadyOptions(
           ...rows.map((row) => row.prefetch?.(course, queryClient).catch(() => undefined)),
           ...rows.map((row) => preload(row.component)),
         ]),
-        new Promise((resolve) => setTimeout(resolve, COURSE_INFO_ROWS_TIMEOUT_MS)),
+        new Promise((resolve) => setTimeout(resolve, LOCAL_WAIT_MS)),
       ]).then(() => true),
     // Only the first showing waits; afterwards each row follows its own queries.
     staleTime: Infinity,

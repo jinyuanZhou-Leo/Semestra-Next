@@ -27,6 +27,7 @@ import { PanelRow } from '@/components/StatusPanel'
 import { jobIsWaiting, jobStageLabel, useJob } from '@/hooks/use-job'
 import { useSmoothedProgress } from '@/hooks/use-smoothed-progress'
 import { errorMessage } from '@/lib/errors'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
@@ -60,8 +61,6 @@ import { onStatusPanelRequest, openStatusPanel } from './status-panel'
 const FAILED_VISIBLE_MS = 7 * 24 * 3600 * 1000
 
 const ACTIVE = new Set(['pending', 'running'])
-// The longest a panel waits for what it reads (`StatusItem.prefetch`) before it opens anyway.
-export const PANEL_READY_MS = 1000
 
 const endOf = (job: JobOut) =>
   job.finished_at ? new Date(job.finished_at).getTime() : Number.NEGATIVE_INFINITY
@@ -478,11 +477,11 @@ function Contribution({
   useEffect(() => void preload(Panel), [Panel])
   const queryClient = useQueryClient()
   // What the panel reads (`StatusItem.prefetch`): fetched on hover or focus, and waited for when
-  // it opens, so it opens with its content.
+  // it opens (`LOCAL_WAIT_MS` at most, then it opens anyway), so it opens with its content.
   const prepare = () => item?.prefetch?.(queryClient).catch(() => undefined)
   const openPanel = async () => {
     const ready = prepare()
-    if (ready) await Promise.race([ready, new Promise((done) => setTimeout(done, PANEL_READY_MS))])
+    if (ready) await Promise.race([ready, new Promise((done) => setTimeout(done, LOCAL_WAIT_MS))])
     setOpen(true)
   }
   // What its panel listed as failed counts as seen once the panel closes (not on open: the line
