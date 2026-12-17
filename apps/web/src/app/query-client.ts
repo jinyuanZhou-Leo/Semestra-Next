@@ -15,6 +15,11 @@ declare module '@tanstack/react-query' {
        * to the previous text is no longer wanted). See `forQueryFn`.
        */
       cancelWhenUnused?: boolean
+      /**
+       * Wait for the server: never show the copy kept from the last visit (`kept-queries.ts`),
+       * for a read that decides something at once (where `/` goes) rather than only showing.
+       */
+      fresh?: boolean
     }
   }
 }

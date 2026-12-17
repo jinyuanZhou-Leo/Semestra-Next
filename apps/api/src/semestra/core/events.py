@@ -57,6 +57,12 @@ class Event:
     # that sent that request knows it, and skips refetching what it fetched again after the answer.
     origin: str | None = None
 
+    def changed(self, *fields: str) -> bool:
+        """Whether an `*.updated` event changed any of `fields`: its `fields` lists what it
+        changed, and an event without that list may have changed anything (M00 §4.7)."""
+        listed = self.data.get("fields")
+        return not isinstance(listed, list) or any(field in listed for field in fields)
+
 
 # Synchronous subscribers are entered with `Ctx.run`; asynchronous ones are for work that waits
 # on the network (M00 §3.8). `in_transaction` subscribers are synchronous: they run inside the

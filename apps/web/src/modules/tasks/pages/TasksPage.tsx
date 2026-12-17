@@ -105,6 +105,7 @@ export default function TasksPage({ scope }: PageProps) {
   const key = selectionKey(selection)
   const [viewPref, setViewPref, viewLoaded] = useUiPref(TASK_VIEW_PREF, DEFAULT_VIEW_PREF, {
     scope: taskViewPrefScope(scopeId, selection),
+    displayOnly: true,
   })
   const { settings, loaded: settingsLoaded } = useTaskSettingsState(programId)
   // The task queries' keys come from the remembered list and sort: wait for them, or a cold

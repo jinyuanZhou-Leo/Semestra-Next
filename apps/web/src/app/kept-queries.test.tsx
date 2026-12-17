@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto'
 import {
   academicsCourseGetOptions,
   academicsCourseListOptions,
+  calendarTodayGetOptions,
   lmsCourseLinkListOptions,
+  pluginsCatalogListOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
@@ -66,6 +68,11 @@ async function visit(userId: string, { claimed = false } = {}) {
   const claim = claimKeptQueries(userId, queryClient)
   if (claimed) await claim
   return renderWithQuery(<Course />, queryClient)
+}
+
+async function keptToday(): Promise<number> {
+  const all = await keys(createStore('semestra-kept-queries', 'queries'))
+  return all.filter((key) => String(key).includes('calendarTodayGet')).length
 }
 
 async function stored(): Promise<number> {
@@ -146,6 +153,55 @@ describe('reads kept between visits', () => {
       expect(screen.getByText('loading')).toBeInTheDocument()
       release()
       expect(await screen.findByText('Algebra 2')).toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes by the day where the Program is', async () => {
+    keepQueries([], { sameDay: ['calendarTodayGet'] })
+    const today = calendarTodayGetOptions({ path: { program_id: 'p1' } })
+    function Today() {
+      const read = useQuery(today)
+      return <p>{read.data?.day ?? 'loading'}</p>
+    }
+    /** Answers the today read with `date`, held until `release` when `held`. */
+    function serveToday(date: string, { held = false } = {}) {
+      let release = () => {}
+      const waiting = held ? new Promise<void>((resolve) => (release = resolve)) : null
+      server.use(
+        http.get(`${API}/programs/:id/today`, async () => {
+          await waiting
+          return HttpResponse.json({ day: date, timezone: 'Pacific/Kiritimati' })
+        }),
+      )
+      return { release }
+    }
+    function openToday() {
+      const queryClient = newQueryClient()
+      installKeptQueries(queryClient, ['calendarTodayGet'])
+      void loadKeptQueries()
+      void claimKeptQueries('u1', queryClient)
+      return renderWithQuery(<Today />, queryClient)
+    }
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // 09:00 UTC on the 14th is 23:00 on the 14th in Kiritimati (UTC+14).
+      vi.setSystemTime(new Date(Date.UTC(2026, 11, 14, 9, 0)))
+      serveToday('2026-12-14')
+      const first = openToday()
+      await screen.findByText('2026-12-14')
+      await waitFor(async () => expect(await keptToday()).toBe(1))
+      first.unmount()
+
+      // An hour later it is the 15th there, whatever the day here.
+      vi.setSystemTime(new Date(Date.UTC(2026, 11, 14, 10, 30)))
+      const { release } = serveToday('2026-12-15', { held: true })
+      openToday()
+      await waitFor(async () => expect(await keptToday()).toBe(0))
+      expect(screen.getByText('loading')).toBeInTheDocument()
+      release()
+      expect(await screen.findByText('2026-12-15')).toBeInTheDocument()
     } finally {
       vi.useRealTimers()
     }
@@ -239,6 +295,9 @@ describe("the Program's sidebar, opened again", () => {
   /** What the app keeps: the host's reads and the modules' (`keptQueries`). */
   const KEPT = [...HOST_KEPT_QUERIES, ...keptQueries().flatMap(({ operations }) => operations)]
 
+  /** The installed plugins, which decide which pages the sidebar lists. */
+  const CATALOG = { items: [] }
+
   /** One opening of the app, as the signed-in layout starts it, and the Program route's loader. */
   function openProgram(pathname = '/p/p1/today') {
     const queryClient = newQueryClient()
@@ -278,6 +337,7 @@ describe("the Program's sidebar, opened again", () => {
     server.use(
       ...academicsHandlers(defaultWorld()),
       http.get(`${API}/programs/:id/lms-links`, () => HttpResponse.json({ items: [] })),
+      http.get(`${API}/plugins/catalog`, () => HttpResponse.json(CATALOG)),
       http.get(`${API}/layouts/nav/:kind`, ({ params }) =>
         HttpResponse.json({ scope_type: params.kind, order: [], hidden: [] }),
       ),
@@ -314,6 +374,8 @@ describe("the Program's sidebar, opened again", () => {
     const { courses, links } = sidebarData(again.queryClient)
     expect(courses).toMatchObject({ items: [{ id: 'c1' }, { id: 'c2' }, { id: 'c3' }] })
     expect(links).toEqual({ items: [] })
+    // Which pages there are was decided with the plugins installed, not before they were known.
+    expect(again.queryClient.getQueryData(pluginsCatalogListOptions().queryKey)).toEqual(CATALOG)
     release()
     await waitFor(() => expect(again.queryClient.isFetching()).toBe(0))
   })
@@ -388,12 +450,12 @@ async function keptUiState(): Promise<boolean> {
 }
 
 function Seen() {
-  const [seen, , loaded] = useUiPref('tasks.seen', false, { confirmed: true })
+  const [seen, , loaded] = useUiPref('tasks.seen', false)
   return <p>{loaded ? `seen ${String(seen)}` : 'waiting'}</p>
 }
 
 describe('UI state kept between visits', () => {
-  it('counts as loaded for what acts once only after the server answered', async () => {
+  it('counts as loaded only after the server answered', async () => {
     serveUiState({ 'tasks.sort': 'due' })
     const first = open('u1')
     await screen.findByText('due')

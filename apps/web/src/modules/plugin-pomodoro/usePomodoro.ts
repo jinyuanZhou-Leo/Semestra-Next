@@ -168,8 +168,11 @@ export function usePomodoroToday(programId: string) {
  */
 export function usePomodoro(instanceId: string, programId: string, settings: PomodoroSettings) {
   const queryClient = useQueryClient()
-  const [state, setState] = useUiPref<TimerState>(stateKey(instanceId), INITIAL_STATE)
-  const [active, setActive] = useUiPref<ActiveTimer | null>(ACTIVE_KEY, null)
+  const [state, setState, stateLoaded] = useUiPref<TimerState>(stateKey(instanceId), INITIAL_STATE)
+  const [active, setActive, activeLoaded] = useUiPref<ActiveTimer | null>(ACTIVE_KEY, null)
+  // A phase ends only on the server's state: the one kept from the last visit may have been reset
+  // or ended on another device since.
+  const confirmed = stateLoaded && activeLoaded
   const { focus_min, short_break_min, long_break_min, long_break_every, auto_start_next } = settings
   const config = useMemo(
     () => ({ focus_min, short_break_min, long_break_min, long_break_every, auto_start_next }),
@@ -178,9 +181,9 @@ export function usePomodoro(instanceId: string, programId: string, settings: Pom
   const [now, setNow] = useState(() => Date.now())
   const { mutate: recordSession } = useRecordSession()
 
-  const latest = useRef({ state, config, settings, active })
+  const latest = useRef({ state, config, settings, active, confirmed })
   useEffect(() => {
-    latest.current = { state, config, settings, active }
+    latest.current = { state, config, settings, active, confirmed }
   })
 
   // The same timer may be open in another tab: when this tab comes back, take the latest state.
@@ -216,7 +219,7 @@ export function usePomodoro(instanceId: string, programId: string, settings: Pom
         shown = second
         setNow(t)
       }
-      if (!isFinished(current.state, t)) return
+      if (!isFinished(current.state, t) || !current.confirmed) return
       finishPhase({
         instanceId,
         path: here().path,
