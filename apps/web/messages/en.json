@@ -159,6 +159,7 @@
   "auth_signout_title": "Sign out?",
   "auth_signout_desc": "You will need to sign in again to use Semestra on this device.",
   "common_load_failed": "Couldn't load this",
+  "common_open_failed": "Couldn't open. Check your connection.",
   "common_empty": "Nothing here yet.",
   "host_page_unavailable_title": "Page unavailable",
   "host_page_unavailable_description": "This page doesn't exist here, or the plugin that provides it isn't installed.",

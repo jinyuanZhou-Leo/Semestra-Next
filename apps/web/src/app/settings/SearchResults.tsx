@@ -1,4 +1,4 @@
-import { type KeyboardEvent, use } from 'react'
+import type { KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { m } from '@/paraglide/messages'
 import {
@@ -25,8 +25,11 @@ import {
 const RESULT = 'data-search-result'
 
 type Props = {
-  /** The index's sources, loaded when the search box was focused. */
-  data: Promise<SearchData>
+  /**
+   * The index's sources, loaded when the search box was focused; undefined until they are in for
+   * the listed scopes.
+   */
+  data: SearchData | undefined
   /**
    * The Program, term and course the sidebar lists, by name (left out: not listed). Plain values,
    * so the index is built once for them and the data, not again on every key.
@@ -35,12 +38,17 @@ type Props = {
   term: string | undefined
   course: string | undefined
   query: string
+  /** The pinyin dictionary, once in (`usePinyinQuery` in `SettingsBody`). */
   initials: PinyinInitials | undefined
+  /** A Latin query waits for the dictionary. */
+  awaiting: boolean
   /** The result opened last, shown as the current one. */
   active?: string
   onOpen: (entry: SearchEntry) => void
   /** ↑ on the first result goes back to the search box. */
   onLeave: () => void
+  /** Esc on a result empties the search (the dialog stays open) and goes back to the box. */
+  onClear: () => void
   /** The live region (`role="status"`) that says how many results there are. */
   status: HTMLElement | null
 }
@@ -48,14 +56,15 @@ type Props = {
 /**
  * The settings search results in place of the sidebar's navigation (M11 §5.2): under the
  * sidebar's headings, each result is its name (the words found in the accent color) over where it
- * sits, or over its help line when only that holds the words. ↑ ↓ move, Enter opens.
+ * sits, or over its help line when only that holds the words. Like the sidebar it replaces, the
+ * list is one Tab stop (the result opened last, else the first); ↑ ↓ Home End move, Enter opens,
+ * Esc empties the search.
  */
 export function SearchResults({ data, program, term, course, ...props }: Props) {
   const modules = useModules()
-  const sources = use(data)
   const sections = modules.flatMap((module) => module.settingsSections ?? [])
   // Built here, apart from the query, so typing only matches it (M11 §5.2).
-  const index = buildIndex(searchRuns(sections, { program, term, course }), sources)
+  const index = data && buildIndex(searchRuns(sections, { program, term, course }), data)
   return <Results index={index} {...props} />
 }
 
@@ -63,18 +72,24 @@ function Results({
   index,
   query,
   initials,
+  awaiting,
   active,
   onOpen,
   onLeave,
+  onClear,
   status,
-}: Omit<Props, 'data' | 'program' | 'term' | 'course'> & { index: readonly SearchEntry[] }) {
+}: Omit<Props, 'data' | 'program' | 'term' | 'course'> & {
+  index: readonly SearchEntry[] | undefined
+}) {
   const words = searchWords(query)
-  const found = searchIndex(index, query, initials)
+  const found = index ? searchIndex(index, query, initials) : []
+  // One loading state, for the screen reader's count and the row alike: nothing found yet while
+  // the index's sources (a second at most) or the pinyin dictionary for a Latin query are on their
+  // way. What is found by the characters themselves shows meanwhile.
+  const empty = index === undefined || awaiting ? m.common_loading() : m.settings_search_empty()
   const count = status
     ? createPortal(
-        found.length === 0
-          ? m.settings_search_empty()
-          : m.settings_search_count({ count: found.length }),
+        found.length > 0 ? m.settings_search_count({ count: found.length }) : empty,
         status,
       )
     : null
@@ -82,11 +97,21 @@ function Results({
     return (
       <>
         {count}
-        <p className="px-4 py-2 text-xs text-muted-foreground">{m.settings_search_empty()}</p>
+        <p className="px-4 py-2 text-xs text-muted-foreground">{empty}</p>
       </>
     )
   }
   const headings = [...new Set(found.map((entry) => entry.heading))]
+  // The result that takes Tab: the one opened last while it is listed, else the first.
+  const tabStop = found.some((entry) => entry.key === active) ? active : found[0]?.key
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    // Like Esc in the box: it empties the search, and stops there so the dialog stays open.
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      onClear()
+    } else moveFocus(event, onLeave)
+  }
   return (
     <nav aria-label={m.settings_search_results()} className="pb-2">
       {count}
@@ -113,9 +138,10 @@ function Results({
                         size="lg"
                         isActive={entry.key === active}
                         aria-current={entry.key === active ? 'true' : undefined}
+                        tabIndex={entry.key === tabStop ? 0 : -1}
                         className="h-auto min-h-9 flex-col items-start justify-center gap-0.5 py-1.5"
                         onClick={() => onOpen(entry)}
-                        onKeyDown={(event) => moveFocus(event, onLeave)}
+                        onKeyDown={keys}
                       >
                         <span className="w-full truncate">
                           <Marked text={entry.title} words={words} />
@@ -157,7 +183,7 @@ function snippet(text: string, words: readonly string[]): string {
   return at > 16 ? `…${text.slice(at - 8)}` : text
 }
 
-/** ↑ ↓ Home End move between the results; ↑ on the first goes back to the search box. */
+/** ↑ ↓ Home End move between the results; ↑ on the first goes back to the search box; Tab leaves. */
 function moveFocus(event: KeyboardEvent<HTMLElement>, leave: () => void) {
   if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
   const nav = event.currentTarget.closest('nav')

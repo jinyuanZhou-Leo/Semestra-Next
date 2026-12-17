@@ -2826,6 +2826,10 @@ function watchMessages() {
 
 test('a long conversation opens with its latest messages and renders earlier ones near the top', async () => {
   const top = watchMessages()
+  // Idle moments also fill in earlier messages (conversation-window.test.tsx); here none comes,
+  // so only the top coming near does.
+  vi.stubGlobal('requestIdleCallback', () => 0)
+  vi.stubGlobal('cancelIdleCallback', () => {})
   srv.detail.messages = longConversation(25)
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
   const shown = () => document.querySelectorAll('[data-slot=message-scroller-item]').length

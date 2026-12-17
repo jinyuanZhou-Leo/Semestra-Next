@@ -1,6 +1,6 @@
 import { QueryClient } from '@tanstack/react-query'
 import { afterEach, expect, test, vi } from 'vitest'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { claimKeptQueries, forgetKeptQueries } from './kept-store'
 
 // A browser whose IndexedDB never answers (Safari on its first open, sometimes).
@@ -18,15 +18,15 @@ async function settledWithin(promise: Promise<unknown>, ms: number): Promise<boo
   return settled
 }
 
-test('forgetting what is kept unless it is the next account’s waits LOCAL_WAIT_MS at most in all', async () => {
+test('forgetting what is kept unless it is the next account’s waits SHORT_WAIT_MS at most in all', async () => {
   vi.useFakeTimers()
   // Reading the owner, then deleting: both within the one wait.
-  expect(await settledWithin(forgetKeptQueries('u2'), LOCAL_WAIT_MS)).toBe(true)
+  expect(await settledWithin(forgetKeptQueries('u2'), SHORT_WAIT_MS)).toBe(true)
 })
 
 test('once this visit found IndexedDB not answering, forgetting does not wait on it', async () => {
   vi.useFakeTimers()
   // Claiming the store for the signed-in account is what decides it.
-  expect(await settledWithin(claimKeptQueries('u1', new QueryClient()), LOCAL_WAIT_MS)).toBe(true)
+  expect(await settledWithin(claimKeptQueries('u1', new QueryClient()), SHORT_WAIT_MS)).toBe(true)
   expect(await settledWithin(forgetKeptQueries('u2'), 0)).toBe(true)
 })

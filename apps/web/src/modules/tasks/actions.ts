@@ -23,6 +23,7 @@ import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-q
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
+import { sendKeepalive } from '@/lib/keepalive'
 import { cancelCompletion, scheduleCompletion } from './completion'
 import { invalidateTasks, taskQueryKeys } from './queries'
 
@@ -207,11 +208,11 @@ export function useTaskActions(viewing?: ViewedTerm) {
         const options = { path: { task_id: taskId }, body: { completed } }
         scheduleCompletion(taskId, (unloading) =>
           unloading
-            ? // The page is going away: a plain request that outlives it, then fresh lists if
-              // the page comes back.
-              tasksItemComplete({ ...options, keepalive: true }).then(() =>
-                invalidateTasks(queryClient),
-              )
+            ? // The page is going away: a plain request that outlives it (within the page's
+              // shared keepalive budget), then fresh lists if the page comes back.
+              sendKeepalive(options.body, (keepalive) =>
+                tasksItemComplete({ ...options, keepalive }),
+              ).then(() => invalidateTasks(queryClient))
             : run.complete(options),
         )
         return

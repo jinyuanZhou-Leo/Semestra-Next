@@ -1,6 +1,11 @@
 import type { DuplicateCheckInputBody, FolderOut, ItemOut } from '@semestra/api-client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import {
+  filesItemListPinnedOptions,
+  filesItemSearchOptions,
+} from '@semestra/api-client/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -309,6 +314,25 @@ test('files dropped anywhere on the page are uploaded to the course', async () =
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
 })
 
+test('the modified column lists the most recent files first, then the oldest', async () => {
+  items = [
+    item({ id: 'a', display_name: 'old.pdf', modified_at: '2026-01-01T12:00:00Z' }),
+    item({ id: 'b', display_name: 'new.pdf', modified_at: '2026-03-01T12:00:00Z' }),
+    item({ id: 'c', display_name: 'mid.pdf', modified_at: '2026-02-01T12:00:00Z' }),
+  ]
+  mount()
+  await screen.findByRole('button', { name: 'old.pdf' })
+  const order = () =>
+    screen
+      .getAllByRole('button', { name: /^(old|mid|new)\.pdf$/ })
+      .map((cell) => cell.textContent)
+      .filter(Boolean)
+  await userEvent.click(screen.getByRole('button', { name: 'Modified' }))
+  expect(order()).toEqual(['new.pdf', 'mid.pdf', 'old.pdf'])
+  await userEvent.click(screen.getByRole('button', { name: 'Modified' }))
+  expect(order()).toEqual(['old.pdf', 'mid.pdf', 'new.pdf'])
+})
+
 test('uploading many files fetches the list once, and each file shows as soon as it is in', async () => {
   const fetches = { list: 0, usage: 0 }
   let sent = 0
@@ -413,6 +437,108 @@ test('pinning and renaming a file change its row in place, with no other request
     'PATCH /files/i1',
     'PATCH /files/i1',
   ])
+})
+
+/** The Program's pinned files, as a page listing them reads them. */
+function PinnedFiles() {
+  const pinned = useQuery(filesItemListPinnedOptions({ path: { program_id: 'p1' } })).data
+  return (
+    <ul aria-label="Pinned files">
+      {pinned?.items.map((file) => (
+        <li key={file.id}>{file.display_name}</li>
+      ))}
+    </ul>
+  )
+}
+
+test('a file pinned or unpinned shows in the pinned files with no event from the server', async () => {
+  let saved = item()
+  server.use(
+    // No `files.item.updated` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/files/i1`, async ({ request }) => {
+      saved = { ...saved, ...((await request.json()) as Partial<ItemOut>) }
+      return HttpResponse.json(saved)
+    }),
+    http.get(`${API}/programs/p1/pinned-files`, () =>
+      HttpResponse.json({ items: saved.pinned ? [saved] : [] }),
+    ),
+  )
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <PinnedFiles />
+    </>,
+  )
+  const user = userEvent.setup()
+  const pinned = await screen.findByRole('list', { name: 'Pinned files' })
+  const row = await screen.findByRole('row', { name: /syllabus\.pdf/ })
+  await user.click(within(row).getByRole('button', { name: 'Pin to top' }))
+  expect(await within(pinned).findByText('syllabus.pdf')).toBeInTheDocument()
+  await user.click(await within(row).findByRole('button', { name: 'Unpin' }))
+  await waitFor(() => expect(within(pinned).queryByText('syllabus.pdf')).toBeNull())
+})
+
+/** The Program's file search for "syl", as a search box reads it. */
+function SearchResults() {
+  const found = useQuery(
+    filesItemSearchOptions({ path: { program_id: 'p1' }, query: { query: 'syl' } }),
+  ).data
+  return (
+    <ul aria-label="Search results">
+      {found?.items.map((file) => (
+        <li key={file.id}>{file.display_name}</li>
+      ))}
+    </ul>
+  )
+}
+
+test('a renamed file shows its new name in search, and organizing reads its plan again, with no event from the server', async () => {
+  let name = 'syllabus.pdf'
+  let plans = 0
+  server.use(
+    // No `files.item.updated` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/files/i1`, async ({ request }) => {
+      name = ((await request.json()) as { display_name: string }).display_name
+      return HttpResponse.json(item({ display_name: name }))
+    }),
+    http.get(`${API}/programs/p1/file-names`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'i1',
+            course_id: 'c1',
+            folder_id: null,
+            display_name: name,
+            mime_type: 'application/pdf',
+            updated_at: '2026-01-10T12:00:00Z',
+          },
+        ],
+      }),
+    ),
+    // A plan under way names the files it would move.
+    http.get(`${API}/courses/c1/files\\:organize`, () => {
+      plans += 1
+      return HttpResponse.json({ job: null, plan: { moves: [], left: 1 } })
+    }),
+  )
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <SearchResults />
+    </>,
+  )
+  const user = userEvent.setup()
+  const results = await screen.findByRole('list', { name: 'Search results' })
+  expect(await within(results).findByText('syllabus.pdf')).toBeInTheDocument()
+  await waitFor(() => expect(plans).toBeGreaterThan(0))
+  const before = plans
+  await user.click(await screen.findByRole('button', { name: 'Actions for syllabus.pdf' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+  const field = await screen.findByRole('textbox', { name: 'Name' })
+  await user.clear(field)
+  await user.type(field, 'outline.pdf{Enter}')
+  expect(await within(results).findByText('outline.pdf')).toBeInTheDocument()
+  await waitFor(() => expect(plans).toBe(before + 1))
 })
 
 test('files dropped on a folder go into it, once', async () => {
