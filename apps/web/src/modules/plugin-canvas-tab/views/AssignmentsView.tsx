@@ -1,12 +1,6 @@
 import type { AssignmentOut, QuizOut } from '@semestra/api-client'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import {
-  type CellContext,
-  createColumnHelper,
-  FlexRender,
-  type Row as TableRowModel,
-  type SortingState,
-} from '@tanstack/react-table'
+import { FlexRender, type Row as TableRowModel, type SortingState } from '@tanstack/react-table'
 import {
   ChevronDown,
   ChevronRight,
@@ -32,7 +26,12 @@ import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
-import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import {
+  sortableFeatures,
+  useSortableTable,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
 import { sortableByDeadline } from '@/lib/sort-value'
 import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
@@ -117,8 +116,8 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly QuizOut
 }
 
 const features = sortableFeatures
-const column = createColumnHelper<typeof features, Row>()
-type CellProps = CellContext<typeof features, Row>
+const column = sortableColumnHelper<Row>()
+type CellProps = SortableCellProps<Row>
 
 /**
  * What the module-level cells read. The selection is not here: the checkboxes read it from

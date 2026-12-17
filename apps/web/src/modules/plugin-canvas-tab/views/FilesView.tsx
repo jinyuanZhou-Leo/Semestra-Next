@@ -1,13 +1,17 @@
 import type { FileMeta, Folder as FolderOut } from '@semestra/api-client'
 import { lmsFileSearchOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type CellContext, type SortingState, createColumnHelper } from '@tanstack/react-table'
+import { type SortingState } from '@tanstack/react-table'
 import { Folder, FolderOpen, Lock, Search } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import {
+  useSortableTable,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
 import { sortableByDate } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
@@ -39,9 +43,8 @@ function folderItems(count: number): string {
   return count === 1 ? m.canvas_tab_folder_item() : m.canvas_tab_folder_items({ count })
 }
 
-const features = sortableFeatures
-const column = createColumnHelper<typeof features, FileMeta>()
-type CellProps = CellContext<typeof features, FileMeta>
+const column = sortableColumnHelper<FileMeta>()
+type CellProps = SortableCellProps<FileMeta>
 
 /** The name opens the preview, as in the modules; a locked file's name is plain text. */
 function NameCell({ row }: CellProps) {

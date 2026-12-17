@@ -1,11 +1,15 @@
 import type { UsageRow, UsageSummary } from '@semestra/api-client'
 import { aiUsageSummarizeOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { type CellContext, type SortingState, createColumnHelper } from '@tanstack/react-table'
+import { type SortingState } from '@tanstack/react-table'
 import { BarChart3, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, createContext, use, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts'
-import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import {
+  useSortableTable,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
 import { SortableHead } from '@/components/SortableHead'
 import { useModules } from '@/app/registry'
 import { SettingsBlock, SettingsNote } from '@/app/settings'
@@ -302,11 +306,10 @@ function rowLabel(
   return key
 }
 
-const features = sortableFeatures
 /** A usage row with the name shown for its key (a module, a model, a purpose or a day). */
 type LabeledRow = UsageRow & { label: string }
 
-const column = createColumnHelper<typeof features, LabeledRow>()
+const column = sortableColumnHelper<LabeledRow>()
 
 /** The table's grouping, for the first column's header; the columns live outside the table. */
 const GroupingContext = createContext<Grouping>('purpose')
@@ -315,7 +318,7 @@ function KeyHeader() {
   return GROUP_TITLES[use(GroupingContext)]()
 }
 
-type CellProps = CellContext<typeof features, LabeledRow>
+type CellProps = SortableCellProps<LabeledRow>
 
 const KeyCell = ({ row }: CellProps) => <span className="font-medium">{row.original.label}</span>
 

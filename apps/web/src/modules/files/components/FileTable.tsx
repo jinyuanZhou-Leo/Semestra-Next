@@ -1,17 +1,15 @@
 import type { FolderOut, ItemOut } from '@semestra/api-client'
-import {
-  type CellContext,
-  FlexRender,
-  type Row,
-  type Table as TableInstance,
-  createColumnHelper,
-} from '@tanstack/react-table'
+import { FlexRender, type Row, type Table as TableInstance } from '@tanstack/react-table'
 import { Folder } from 'lucide-react'
 import { memo } from 'react'
 import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableFeatures } from '@/lib/sortable-table'
+import {
+  sortableFeatures,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
 import { sortableByDate } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -27,8 +25,8 @@ import { StatusCell } from './StatusCell'
 import { VirtualBody } from './VirtualBody'
 
 export const features = sortableFeatures
-const column = createColumnHelper<typeof features, ItemOut>()
-type CellProps = CellContext<typeof features, ItemOut>
+const column = sortableColumnHelper<ItemOut>()
+type CellProps = SortableCellProps<ItemOut>
 
 function NameCell({ row }: CellProps) {
   const { open } = useHandlers()

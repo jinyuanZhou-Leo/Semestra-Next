@@ -3,13 +3,7 @@ import {
   academicsCourseDeleteMutation,
   academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
-import {
-  type CellContext,
-  FlexRender,
-  type Row,
-  type SortingState,
-  createColumnHelper,
-} from '@tanstack/react-table'
+import { FlexRender, type Row, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { BookOpen, ChevronDown, Pin, PinOff, SearchX, Settings, Trash2 } from 'lucide-react'
@@ -34,7 +28,12 @@ import { toastError } from '@/lib/errors'
 import { formatCredits, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
-import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import {
+  sortableFeatures,
+  useSortableTable,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
 import { type SortValue } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -86,7 +85,7 @@ const features = sortableFeatures
  */
 type CourseEntry = { course: Course; sortKeys: Readonly<Record<string, SortValue | undefined>> }
 
-const column = createColumnHelper<typeof features, CourseEntry>()
+const column = sortableColumnHelper<CourseEntry>()
 
 const indexOrNone = (index: number) => (index < 0 ? undefined : index)
 
@@ -95,7 +94,7 @@ const indexOrNone = (index: number) => (index < 0 ? undefined : index)
  * inside the component would be a new function on every render, and `FlexRender` would remount
  * it, which drops keyboard focus from the checkbox or pin button that was just used.
  */
-type CellProps = CellContext<typeof features, CourseEntry>
+type CellProps = SortableCellProps<CourseEntry>
 
 type TableState = {
   programId: string
