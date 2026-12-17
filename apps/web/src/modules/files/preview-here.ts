@@ -7,7 +7,7 @@ import { createContext, use } from 'react'
  */
 export type PreviewHere = {
   itemId: string
-  open: (page: number, terms?: readonly string[]) => void
+  open: (page: number) => void
 }
 
 export const PreviewHereContext = createContext<PreviewHere | null>(null)

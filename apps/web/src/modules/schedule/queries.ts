@@ -313,7 +313,6 @@ export function useCalendarSettingsState(termId?: string): {
   return { settings: { ...DEFAULT_CALENDAR_SETTINGS, ...values }, isPending: query.isPending }
 }
 
-/** Refetch the calendar and schedule queries after a change made from this tab. */
 /**
  * Changes one item in every cached occurrence list (checking it off shows at once); the returned
  * function puts the lists back.
@@ -338,6 +337,7 @@ export function patchOccurrence(
   }
 }
 
+/** Refetch the calendar and schedule queries after a change made from this tab. */
 export function invalidateSchedule(queryClient: QueryClient) {
   return invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
 }

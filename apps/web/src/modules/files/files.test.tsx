@@ -10,8 +10,7 @@ import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { searchTerms, snippetParts, textRanges } from './highlight'
 import { PreviewDialog } from './components/PreviewDialog'
-import type { PreviewTarget } from './preview'
-import { useDialogTarget } from '@/lib/dialog-target'
+import { useCitationOpen } from './citation-open'
 import { DocumentText } from './components/DocumentText'
 import { type Target, canMoveInto, canMoveIntoNewFolder, folderTree } from './folders'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
@@ -762,30 +761,34 @@ test('search terms are found across the elements a layout cut a word into', () =
 })
 
 /**
- * Opens a file's preview by a click, at a page (or part, or slide), the way a source in Sem's
- * answer or an import's evidence does (`useDialogTarget`, M00 §4.8).
+ * A source of a file (`<item>:p<from>-<to>`) outside any preview of it, opened by a click the way
+ * a source in Sem's answer is: through `useCitationOpen`, which opens a preview there at the
+ * cited page (M07 §6.4).
  */
-function PreviewOpener({ target }: { target: PreviewTarget }) {
-  const preview = useDialogTarget<PreviewTarget>()
+function SourceOpener({ citation }: { citation: string }) {
+  const { open, preview } = useCitationOpen(citation)
   return (
     <>
-      <button type="button" onClick={() => preview.show(target)}>
-        Open {target.itemId}
+      <button type="button" onClick={open ?? undefined}>
+        Open {citation}
       </button>
       {preview.target ? <PreviewDialog target={preview.target} {...preview.props} /> : null}
     </>
   )
 }
 
-/** Opens the preview of `itemId` at `page` and returns the dialog. */
-const openFile = async (itemId: string, page = 1) => {
-  renderWithRouter(<PreviewOpener target={{ itemId, page }} />, undefined, {
+/** Opens the preview of a source and returns the dialog. */
+const openSource = async (citation: string) => {
+  renderWithRouter(<SourceOpener citation={citation} />, undefined, {
     path: '/p/$programId',
     at: '/p/p1',
   })
-  await userEvent.click(await screen.findByRole('button', { name: `Open ${itemId}` }))
+  await userEvent.click(await screen.findByRole('button', { name: `Open ${citation}` }))
   return screen.findByRole('dialog')
 }
+
+/** Opens the preview of `itemId` at `page` (or part, or slide) and returns the dialog. */
+const openFile = (itemId: string, page = 1) => openSource(`${itemId}:p${page}-${page}`)
 
 const openPreview = () => openFile('i1')
 
@@ -916,7 +919,7 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   // The dialog's own close button comes last (Sem's panel has one too).
   await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-  await userEvent.click(screen.getByRole('button', { name: 'Open i1' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Open i1:p1-1' }))
   const again = await screen.findByRole('dialog')
   const semAgain = await within(again).findByRole('region', { name: 'Sem' })
   // Open along with the file, it leaves the focus where it was, for reading with the keyboard.
@@ -1097,6 +1100,17 @@ test('a run that fails to read shows on its own pages and can be read again', as
   await userEvent.click(retry)
   expect(await screen.findByText('Text of page 31')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+  restore()
+})
+
+test('a source of a file opens a preview there at the first cited page', async () => {
+  items = [item({ display_name: 'notes.txt', original_name: 'notes.txt', mime_type: 'text/plain' })]
+  const reads = serveDocumentText(100)
+  const restore = scrollable()
+  await openSource('i1:p70-95')
+  // Page 70 is shown, so its run is read; the run of the source's last page is not reached.
+  await waitFor(() => expect(reads).toContain(61))
+  expect(reads).not.toContain(91)
   restore()
 })
 

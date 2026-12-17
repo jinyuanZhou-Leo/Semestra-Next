@@ -253,14 +253,17 @@ export function useTaskSettingsState(programId: string): {
   return { settings: { ...DEFAULT_TASK_SETTINGS, ...values }, loaded: !query.isPending }
 }
 
-/** This device's time zone: what the tasks module reads dates in until the Program has loaded. */
-export function deviceTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone
+/**
+ * The time zone the tasks module reads dates in: the Program's, and this device's until the
+ * Program has loaded.
+ */
+export function useTaskTimezone(programId: string): string {
+  return useProgramTimezone(programId) ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 }
 
 /** Today's date in the Program's time zone (the day the backend counts overdue by). */
 export function useProgramToday(programId: string): string {
-  return useTodayIn(useProgramTimezone(programId) ?? deviceTimeZone())
+  return useTodayIn(useTaskTimezone(programId))
 }
 
 /**

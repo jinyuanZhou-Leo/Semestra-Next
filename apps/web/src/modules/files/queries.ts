@@ -6,6 +6,7 @@ import {
   filesUsageGetOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, type QueryFilters, queryOptions, useQuery } from '@tanstack/react-query'
+import { operationIdOf } from '@/app/api'
 import { preload, type Scope } from '@/app/extensions'
 import { courseListOptions, coursesOfTerm } from '@/modules/academics/queries'
 import type { Target } from './folders'
@@ -97,7 +98,7 @@ export function useFilesUsage() {
   return useQuery(filesUsageGetOptions())
 }
 
-type FilesKey = { _id?: unknown; path?: { course_id?: unknown } }
+type FilesKey = { path?: { course_id?: unknown } }
 
 /**
  * What a change to one course's files made from this tab can affect: that course's list, and
@@ -106,10 +107,9 @@ type FilesKey = { _id?: unknown; path?: { course_id?: unknown } }
 export function filesOfCourse(courseId: string): QueryFilters {
   return {
     predicate: (query) => {
-      const key = query.queryKey[0] as FilesKey | undefined
-      // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-      const id = String(key?._id ?? '')
-      if (id === 'filesItemList') return key?.path?.course_id === courseId
+      const id = operationIdOf(query.queryKey)
+      if (id === 'filesItemList')
+        return (query.queryKey[0] as FilesKey | undefined)?.path?.course_id === courseId
       return id.startsWith('files')
     },
   }
