@@ -60,7 +60,7 @@ export default defineModule({
 ```
 
 - 所有重组件按需加载；页面的 `component`、卡片和设置分区的 `component` 用 `preloadable()`（`@/app/extensions`），路由和设置对话框才能提前拉代码、拉好后直接渲染，用普通 `lazy()` 每次首次显示都会闪一下占位（`registry.test.ts` 会拦下）；状态行的 hook 同样按需加载（`load`），由登录后的外壳加载；manifest 静态 import 的文件都会进首屏，所以常量和小函数从它自己的文件引入，不要从组件文件引入（`pnpm lint` 的 `entry:check` 会拦下并指出引入链）；`m.xxx` 传函数本身，不要在模块级调用（语言切换会重挂载）。
-- 只有点击才出现的东西（对话框、预览、编辑行）不进页面或卡片的静态依赖，否则每次打开页面都要先下载它：用 `preloadableNamed(() => import('./EditDialog'), 'EditDialog')` 引入，鼠标或焦点来到打开它的地方时 `preload(EditDialog)`，打开后才渲染（例如配合 `useDialogTarget` 写 `{editing.target ? <Suspense fallback={null}><EditDialog … /></Suspense> : null}`）。`entry:check` 从每个页面和卡片沿静态引入走一遍，碰到名为 `*Dialog.tsx` 的文件（`ConfirmDialog` 和只填一个 `ConfirmDialog` 的确认框除外）就失败。测试里点击时代码还没到的，代码到了就会显示，用 `findBy*` 等它。
+- 只有点击才出现的东西（对话框、预览、编辑行）不进页面或卡片的静态依赖，否则每次打开页面都要先下载它：用 `preloadableNamed(() => import('./EditDialog'), 'EditDialog')` 引入，鼠标或焦点来到打开它的地方时 `preload(EditDialog)`，打开后才渲染，外面包 `OnDemand`（`@/components/OnDemand`；例如配合 `useDialogTarget` 写 `{editing.target ? <OnDemand open={editing.open} onFailed={editing.close}><EditDialog … /></OnDemand> : null}`）。代码下载失败（断网、网络不稳）时页面不动，提示无法打开，`onFailed` 把它关上，再次打开会重新下载。`entry:check` 从每个页面和卡片沿静态引入走一遍，碰到名为 `*Dialog.tsx` 的文件（`ConfirmDialog` 和只填一个 `ConfirmDialog` 的确认框除外）就失败。测试里点击时代码还没到的，代码到了就会显示，用 `findBy*` 等它。
 - 新插件的 manifest 要加到 `app/registry.ts` 的列表里。
 - 卡片设置随卡片加载，不进首屏：`settings` 导入一个文件，它默认导出 `{ schema, component?, fields? } satisfies CardSettings`。`schema` 是 zod schema；`component`（自定义表单，用 `preloadable()`）可省，省略则按 schema 自动生成表单。
 - 有自己 `component` 且要读数据的设置分区，在 manifest 写 `prefetch: (scope, queryClient) => queryClient.ensureQueryData(...)`，用和分区里查询相同的 options。设置对话框会让上一个分组留在屏幕上，等新分组的代码和数据都到了再换上，不会先转圈再把页面撑高。用 `namespace` 的分区不用写，对话框会读它的 schema 和值。

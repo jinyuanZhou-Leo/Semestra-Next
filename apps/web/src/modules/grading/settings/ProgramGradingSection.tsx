@@ -9,7 +9,7 @@ import { gradingScaleUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
-import { Suspense, createContext, use, useId, useState } from 'react'
+import { createContext, use, useId, useState } from 'react'
 import { type Scope, type SettingsSectionProps, preload, preloadableNamed } from '@/app/extensions'
 import {
   ChoiceControl,
@@ -38,6 +38,7 @@ import { categoryColorValue } from '../display'
 import { presetOptions } from '../presets'
 import { invalidateGrading, useGradingScale, useScalePresets } from '../queries'
 import { forecastOptions } from './forecast-options'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Program "GPA and grades" settings (M03 §5.4): conversion table, year courses, defaults, privacy. */
 export function ProgramGradingSection({ scope }: SettingsSectionProps) {
@@ -337,9 +338,9 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
         columnClassName={BAND_COLUMN_CLASS}
       />
       {mounted ? (
-        <Suspense fallback={null}>
+        <OnDemand open={editing} onFailed={() => setEditing(false)}>
           <ScaleEditDialog scale={scale} open={editing} onOpenChange={setEditing} />
-        </Suspense>
+        </OnDemand>
       ) : null}
       <ConfirmDialog
         open={confirming && switching !== null}

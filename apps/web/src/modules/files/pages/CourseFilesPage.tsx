@@ -2,7 +2,7 @@ import { useMutation } from '@tanstack/react-query'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
 import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
-import { Fragment, Suspense, useDeferredValue, useEffect, useRef, useState } from 'react'
+import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -61,6 +61,7 @@ import { useFilesLocation, usePreviewLocation } from '../location'
 import { downloadTarget, useCourseFiles } from '../queries'
 import type { TermFiles } from '../term-files'
 import { downloadArchive } from '../download'
+import { OnDemand } from '@/components/OnDemand'
 
 /** The `files` page of a course (M07 §6.1). */
 export default function CourseFilesPage({ scope }: PageProps) {
@@ -493,7 +494,7 @@ export function CourseFiles({
           {shared ? null : uploads.dialog}
           {link.dialog}
           {action.target ? (
-            <Suspense fallback={null}>
+            <OnDemand open={action.open} onFailed={action.close}>
               <ItemDialogs
                 courseId={courseId}
                 folders={list.folders}
@@ -504,22 +505,22 @@ export function CourseFiles({
                 onClose={action.close}
                 onDone={clearSelection}
               />
-            </Suspense>
+            </OnDemand>
           ) : null}
           {preview.target ? (
-            <Suspense fallback={null}>
+            <OnDemand open={preview.props.open} onFailed={() => preview.props.onOpenChange(false)}>
               <PreviewDialog target={preview.target} {...preview.props} />
-            </Suspense>
+            </OnDemand>
           ) : null}
           {organizing.shown ? (
-            <Suspense fallback={null}>
+            <OnDemand open={organizing.open} onFailed={() => organizing.setOpen(false)}>
               <OrganizeDialog
                 courseId={courseId}
                 list={list}
                 open={organizing.open}
                 onOpenChange={organizing.setOpen}
               />
-            </Suspense>
+            </OnDemand>
           ) : null}
         </div>
       </FileDragArea>
