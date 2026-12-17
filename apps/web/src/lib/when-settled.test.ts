@@ -9,11 +9,11 @@ afterEach(() => {
 // Both ways into an idle preload skip it with Save-Data on (the settings dialog preloads its
 // other groups through `whenIdle` directly).
 test.each([
-  ['whenSettled', whenSettled, false, 1],
-  ['whenSettled', whenSettled, true, 0],
-  ['whenIdle', whenIdle, false, 1],
-  ['whenIdle', whenIdle, true, 0],
-])('%s with Save-Data %s runs a preload %i times', (_name, schedule, saveData, runs) => {
+  ['whenSettled', false, 1, whenSettled],
+  ['whenSettled', true, 0, whenSettled],
+  ['whenIdle', false, 1, whenIdle],
+  ['whenIdle', true, 0, whenIdle],
+])('%s with Save-Data %s runs a preload %i times', (_name, saveData, runs, schedule) => {
   vi.useFakeTimers()
   vi.stubGlobal('navigator', { connection: { saveData } })
   const task = vi.fn<() => void>()

@@ -27,7 +27,7 @@ import { useModules } from '../registry'
 import { useUiPref } from '../ui-pref'
 import { setPalette, usePaletteState } from './bus'
 import { useCommandContext } from './context'
-import { type PinyinInitials, usePinyinInitials } from './pinyin'
+import { type PinyinInitials, usePinyinFailed, usePinyinInitials } from './pinyin'
 import { type Matchable, couldBePinyin, hasHan, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
@@ -224,10 +224,12 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   const assistant = modules.find((module) => module.assistant)?.assistant
   // The pinyin dictionary loads only when some entry is Chinese. Until it is in, a Latin query
   // that could be pinyin initials shows the loading state instead of offering to ask Sem, so
-  // Enter in that moment does not send the course's initials to Sem (M10 §5.4).
+  // Enter in that moment does not send the course's initials to Sem (M10 §5.4). If the load
+  // fails it stops waiting: results by characters only, retried when the palette opens again.
   const wantsPinyin = hasHan(navigation) || hasHan(actions)
   const initials = usePinyinInitials(wantsPinyin)
-  const awaitingPinyin = wantsPinyin && !initials && !slash && couldBePinyin(text)
+  const pinyinFailed = usePinyinFailed()
+  const awaitingPinyin = wantsPinyin && !initials && !pinyinFailed && !slash && couldBePinyin(text)
 
   const choose = (entry: Entry) => {
     setRecent(pushRecent(recent, entry.key))
