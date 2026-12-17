@@ -7,7 +7,7 @@ import { http } from 'msw'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { keptQueries } from '@/app/registry'
 import { reloadOnceIfMissing } from '@/app/reload-once'
 import { API, newQueryClient, server, user } from '@/test-utils'
@@ -67,7 +67,7 @@ test('the Program route opens with the sidebar loading itself when its term code
   await loadKeptQueries()
   const loader = ProgramRoute.options.loader as unknown as Hook
   const loaded = loader({ context: { queryClient }, params: { programId: 'p1' }, location })
-  await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS)
+  await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS)
   await expect(loaded).resolves.toBeUndefined()
   expect(reloadOnceIfMissing).toHaveBeenCalledOnce()
 })

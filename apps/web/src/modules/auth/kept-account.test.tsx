@@ -14,7 +14,7 @@ import {
   installKeptQueries,
   loadKeptQueries,
 } from '@/app/kept-queries'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { isSignedIn, setSignedIn } from '@/app/session-expiry'
 import { prefetchUiPrefs, resetUiPrefs, updateUiPref, useUiPref } from '@/app/ui-pref'
 import { API, apiError, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
@@ -361,7 +361,7 @@ test('one slow call to IndexedDB is one read without it: what changes later is s
     .mockReturnValue({} as IDBRequest<unknown[]>)
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   const dropped = dropKeptQueries(queryClient, ['tasksItemQuery'], [{}])
-  await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS)
+  await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS)
   await dropped
   vi.useRealTimers()
   stalled.mockRestore()

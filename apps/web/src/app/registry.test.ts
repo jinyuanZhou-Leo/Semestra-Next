@@ -10,7 +10,7 @@ import {
   preloadPage,
   preloadProgramRoute,
 } from './registry'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { PHONE_QUERY } from './device'
 import { pageComponent, preloadable } from './extensions'
 import type { CardContribution, ModuleManifest } from './extensions'
@@ -210,7 +210,7 @@ test("preloadPage waits for the board's own code on a board page", async () => {
   }
 })
 
-test('preloadPage waits for the cards of a known board for LOCAL_WAIT_MS at most', async () => {
+test('preloadPage waits for the cards of a known board for SHORT_WAIT_MS at most', async () => {
   vi.useFakeTimers()
   try {
     const pending = () => new Promise<never>(() => {})
@@ -222,7 +222,7 @@ test('preloadPage waits for the cards of a known board for LOCAL_WAIT_MS at most
     void preloadPage(TERM, 'overview', queryClient, {
       modules: boardPage({ shown, notShown: pending, away: pending }),
     }).then(() => (done = true))
-    await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS - 1)
+    await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS - 1)
     expect(shown).toHaveBeenCalledTimes(1)
     expect(done).toBe(false)
     await vi.advanceTimersByTimeAsync(1)

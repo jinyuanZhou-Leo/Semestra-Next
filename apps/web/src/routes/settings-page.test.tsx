@@ -15,7 +15,7 @@ import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook, gradingScale } from '@/modules/grading/test-data'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { setLocale } from '@/paraglide/runtime'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 
@@ -295,7 +295,7 @@ test('the index is built once for the levels listed, not again on every key', as
   expect(read).toHaveBeenCalledTimes(once)
 })
 
-test('a read that never answers holds search up for LOCAL_WAIT_MS at most, then counts as shown', async () => {
+test('a read that never answers holds search up for SHORT_WAIT_MS at most, then counts as shown', async () => {
   // Whether another device is signed in decides whether "Sign out all other devices" is found;
   // here that read never answers (a slow server, or offline: TanStack Query pauses it).
   server.use(http.get(`${API}/account/sessions`, () => new Promise<never>(() => undefined)))
@@ -312,7 +312,7 @@ test('a read that never answers holds search up for LOCAL_WAIT_MS at most, then 
     expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
     const sidebar = search.closest<HTMLElement>('[data-slot=sidebar]')!
     expect(within(sidebar).getByRole('status')).toHaveTextContent('Loading…')
-    await act(() => vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS))
+    await act(() => vi.advanceTimersByTimeAsync(SHORT_WAIT_MS))
     // Not known: shown, so the result is there rather than nothing at all.
     expect(
       within(results()).getByRole('button', { name: /Sign out all other devices/ }),

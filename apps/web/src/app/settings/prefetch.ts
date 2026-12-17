@@ -5,7 +5,7 @@ import {
   type SettingsSectionContribution,
   preload,
 } from '../extensions'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { atMost } from '@/lib/short-wait'
 import { prefetchNamespaceForm } from './namespace-queries'
 
 /** Starts the code and the data of `sections`; resolves when both are in (or failed). */
@@ -29,7 +29,7 @@ export function loadSections(
 }
 
 /**
- * `loadSections`, but resolving after `LOCAL_WAIT_MS` at the latest: the dialog keeps the previous
+ * `loadSections`, but resolving after `SHORT_WAIT_MS` at the latest: the dialog keeps the previous
  * group up while the next one loads, and on a slow connection the group then shows with its
  * spinners rather than leaving the click without an answer.
  */
@@ -39,8 +39,5 @@ export function sectionsReady(
   queryClient: QueryClient,
   modules: readonly ModuleManifest[],
 ): Promise<void> {
-  return Promise.race([
-    loadSections(sections, scope, queryClient, modules),
-    new Promise<void>((resolve) => setTimeout(resolve, LOCAL_WAIT_MS)),
-  ])
+  return atMost(loadSections(sections, scope, queryClient, modules))
 }

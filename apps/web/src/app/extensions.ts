@@ -491,7 +491,7 @@ export type SettingsSectionContribution = SettingsSectionBase &
  * settings search box is focused. Read with `queryClient.ensureQueryData`, the options the
  * section's queries use (cached, so at once once the section has been opened) and `retry: false`:
  * `async (scope, queryClient) => (await queryClient.ensureQueryData({ ...x(…), retry: false }))
- * .available`. A check that fails or has not answered within `LOCAL_WAIT_MS` (`lib/local-wait.ts`)
+ * .available`. A check that fails or has not answered within `SHORT_WAIT_MS` (`lib/short-wait.ts`)
  * counts as shown: search waits for no read longer than that.
  */
 export type Availability = (scope: Scope | undefined, queryClient: QueryClient) => Promise<boolean>
@@ -746,7 +746,7 @@ export type StatusItem = {
   Panel?: ComponentType<{ onClose: () => void }>
   /**
    * What its panel reads when it opens, when the line itself does not read it: fetched when the
-   * line is hovered or focused, and waited for (at most `LOCAL_WAIT_MS`) before the panel opens,
+   * line is hovered or focused, and waited for (at most `SHORT_WAIT_MS`) before the panel opens,
    * so the panel opens with its content instead of a spinner that then grows.
    */
   prefetch?: (queryClient: QueryClient) => Promise<unknown>

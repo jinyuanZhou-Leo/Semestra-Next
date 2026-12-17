@@ -24,7 +24,7 @@ import {
   inLocale,
   isNavigable,
 } from './groups'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { atMost } from '@/lib/short-wait'
 import { namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
@@ -62,23 +62,6 @@ const declaredRows = (
     : (rows.get(section.id) ?? [])
 
 /**
- * `read`'s answer, or `otherwise` when it fails or has not answered within `LOCAL_WAIT_MS`: one
- * slow, failing or (offline) paused read must not hold up the whole index (M11 §5.2).
- */
-function capped<T>(read: Promise<T>, otherwise: T): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  return Promise.race([
-    read.catch(() => otherwise),
-    new Promise<T>((resolve) => {
-      timer = setTimeout(() => resolve(otherwise), LOCAL_WAIT_MS)
-    }),
-  ]).then((answer) => {
-    clearTimeout(timer)
-    return answer
-  })
-}
-
-/**
  * Whether a section or row shows, asked through its `available`. Not known (the check failed or
  * is slow): shown, so a result is never missing; opening a row that is not there highlights its
  * section's heading instead (`revealTarget`).
@@ -89,7 +72,7 @@ const shows = (
   queryClient: QueryClient,
 ): Promise<boolean> =>
   available
-    ? capped(
+    ? atMost(
         Promise.resolve().then(() => available(scope, queryClient)),
         true,
       )
@@ -99,7 +82,7 @@ const shows = (
  * Loads the custom sections' rows and the namespace schemas, then asks the sections and rows that
  * show only in some states whether they show for this user here (their `available`; a field under
  * a switch, from its form's values), to leave out what does not (M11 §5.2). Each of these loads
- * is given up on after `LOCAL_WAIT_MS` (`capped`): the rows and schemas, then what shows, so the
+ * is given up on after `SHORT_WAIT_MS` (`atMost`): the rows and schemas, then what shows, so the
  * index is there within two of them even when a read is slow, fails or waits for the connection
  * (offline, a query that has no data yet is paused until it is back).
  */
@@ -116,14 +99,14 @@ export async function loadSearchData(
       listed
         .filter((section) => section.search)
         .map(async (section) => {
-          const declared = await capped<readonly SettingsSearchRow[]>(
+          const declared = await atMost<readonly SettingsSearchRow[]>(
             Promise.resolve().then(() => section.search?.() ?? []),
             [],
           )
           return [section.id, declared] as const
         }),
     ),
-    capped(
+    atMost(
       queryClient
         .ensureQueryData({
           ...namespaceQueries('', { scope_type: 'account' }).schemas,
@@ -139,7 +122,7 @@ export async function loadSearchData(
   const valuesOf = (namespace: string, level: SettingsLevel, scope: Scope | undefined) => {
     const params = scopeParamsFor(level, scope)
     return params
-      ? capped<Readonly<Record<string, unknown>> | undefined>(
+      ? atMost<Readonly<Record<string, unknown>> | undefined>(
           queryClient
             .ensureQueryData({ ...namespaceQueries(namespace, params).values, retry: false })
             .then((data) => data.values),

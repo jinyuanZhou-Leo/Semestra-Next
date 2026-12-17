@@ -14,7 +14,7 @@ import {
 import { type UseStore, clear, createStore, del, get, promisifyRequest } from 'idb-keyval'
 import type { Program } from '@semestra/api-client'
 import { ApiError, operationIdOf } from './api'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS, atMost } from '@/lib/short-wait'
 import type { KeptQueryMatch } from './extensions'
 
 /**
@@ -37,14 +37,14 @@ function store(): UseStore {
 const NO_ANSWER = 'IndexedDB does not answer'
 
 /**
- * `call` to IndexedDB, failing once it has taken `LOCAL_WAIT_MS`. IndexedDB usually answers in
+ * `call` to IndexedDB, failing once it has taken `SHORT_WAIT_MS`. IndexedDB usually answers in
  * tens of ms, but can be slow or never answer (Safari on its first open). A read or write that
  * fails so is one read or write without the store (the server answers as usual); only reading
  * who owns the store and claiming it decide whether this visit keeps anything (`unavailable`).
  */
 function timed<T>(call: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(NO_ANSWER)), LOCAL_WAIT_MS)
+    const timer = setTimeout(() => reject(new Error(NO_ANSWER)), SHORT_WAIT_MS)
     call().then(
       (value) => {
         clearTimeout(timer)
@@ -59,7 +59,7 @@ function timed<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Set once reading who owns the store, or claiming it, took longer than `LOCAL_WAIT_MS`: this
+ * Set once reading who owns the store, or claiming it, took longer than `SHORT_WAIT_MS`: this
  * visit keeps nothing, and nothing more waits on IndexedDB (route loaders, signing in).
  */
 let unavailable = false
@@ -150,19 +150,6 @@ const storage: AsyncStorage<KeptCopy> = {
       [],
       { limit: false },
     ),
-}
-
-/** Waits for `promise` `LOCAL_WAIT_MS` at most (it goes on in the background). */
-function atMost(promise: Promise<unknown>): Promise<void> {
-  return new Promise<void>((resolve) => {
-    const timer = setTimeout(resolve, LOCAL_WAIT_MS)
-    void promise
-      .catch(() => undefined)
-      .then(() => {
-        clearTimeout(timer)
-        resolve()
-      })
-  })
 }
 
 /**
