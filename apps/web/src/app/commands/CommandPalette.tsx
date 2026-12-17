@@ -27,8 +27,8 @@ import { useModules } from '../registry'
 import { useUiPref } from '../ui-pref'
 import { setPalette, usePaletteState } from './bus'
 import { useCommandContext } from './context'
-import { type PinyinInitials, usePinyinFailed, usePinyinInitials } from './pinyin'
-import { type Matchable, couldBePinyin, hasHan, pushRecent, rank } from './rank'
+import { type PinyinInitials, usePinyinMatch } from './pinyin'
+import { type Matchable, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
 const RECENT_KEY = 'commands.recent'
@@ -226,10 +226,10 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   // that could be pinyin initials shows the loading state instead of offering to ask Sem, so
   // Enter in that moment does not send the course's initials to Sem (M10 §5.4). If the load
   // fails it stops waiting: results by characters only, retried when the palette opens again.
-  const wantsPinyin = hasHan(navigation) || hasHan(actions)
-  const initials = usePinyinInitials(wantsPinyin)
-  const pinyinFailed = usePinyinFailed()
-  const awaitingPinyin = wantsPinyin && !initials && !pinyinFailed && !slash && couldBePinyin(text)
+  const { initials, awaiting: awaitingPinyin } = usePinyinMatch(
+    [...navigation, ...actions],
+    slash ? '' : text,
+  )
 
   const choose = (entry: Entry) => {
     setRecent(pushRecent(recent, entry.key))

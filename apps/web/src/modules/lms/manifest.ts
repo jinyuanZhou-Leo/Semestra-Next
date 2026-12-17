@@ -1,3 +1,4 @@
+import { changedFields } from '@/app/changed-fields'
 import {
   ArrowDownToLine,
   ExternalLink,
@@ -472,10 +473,7 @@ export default defineModule({
       ]),
     ),
     'academics.course.updated': [
-      (data: { program_id?: unknown; fields?: unknown }) =>
-        Array.isArray(data.fields) && data.fields.includes('code')
-          ? [courseListTarget(data.program_id)]
-          : [],
+      (data) => (changedFields(data)('code') ? [courseListTarget(data.program_id)] : []),
     ],
     // A course's sync was switched, or the sync read its name, code and term afresh: its link,
     // the overview that shows them, the Program's list of links and what the sync covers.
@@ -497,20 +495,9 @@ export default defineModule({
         event,
         [
           // A delete names every course it took files from (`course_ids`).
-          (data: {
-            course_id?: unknown
-            course_ids?: unknown
-            sourced?: unknown
-            fields?: unknown
-          }) => {
+          (data: { course_id?: unknown; course_ids?: unknown; sourced?: unknown }) => {
             if (data.sourced === false) return []
-            if (
-              Array.isArray(data.fields) &&
-              !['stored', 'local_copy', 'source_kind'].some((field) =>
-                (data.fields as unknown[]).includes(field),
-              )
-            )
-              return []
+            if (!changedFields(data)('stored', 'local_copy', 'source_kind')) return []
             const courses = typeof data.course_id === 'string' ? [data.course_id] : data.course_ids
             return [
               ...(Array.isArray(courses)

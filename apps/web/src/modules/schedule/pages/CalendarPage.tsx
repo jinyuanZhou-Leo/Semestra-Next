@@ -10,7 +10,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Download, ChevronDown, ListFilter, Plus } from 'lucide-react'
-import { Suspense, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { type PageProps, preload } from '@/app/extensions'
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -63,9 +63,12 @@ import {
   type CalendarNav,
   type CalendarView,
   calendarAnchor,
+  EVENT_QUERIES,
+  invalidateCalendar,
   occurrenceOptions,
   occurrenceRange,
   patchOccurrence,
+  SECTION_QUERIES,
   stepPeriod,
   useCalendarInfo,
   useCalendarSettings,
@@ -76,6 +79,7 @@ import {
 } from '../queries'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
 import { hhmm, toWall, useTodayIn, wall } from '../time'
+import { OnDemand } from '@/components/OnDemand'
 
 // One empty list for every "not loaded yet", so the calendar's inputs keep their identity.
 const NONE: never[] = []
@@ -108,7 +112,10 @@ export default function CalendarPage({ scope }: PageProps) {
   // What decides the view, its days and so the toolbar: drawn before them, the toolbar would
   // change and wrap when they arrive (the page's prefetch has them unless the page is reloaded).
   const settings = useCalendarSettingsState(termId)
-  const [, , navReady] = useUiPref<CalendarNav | null>('calendar.nav', null, { scope: termId })
+  const [, , navReady] = useUiPref<CalendarNav | null>('calendar.nav', null, {
+    scope: termId,
+    displayOnly: true,
+  })
   if (!timezone || !term || settings.isPending || !navReady) return null
   return <TermCalendar programId={scope.programId} term={term} timezone={timezone} />
 }
@@ -191,9 +198,11 @@ function TermCalendar({
   const eventOf = (o: Occurrence) =>
     queryClient.fetchQuery(scheduleEventGetOptions({ path: { event_id: o.ref.id } }))
   const sourceOf = (o: Occurrence) => sources.find((s) => s.source === o.source)
-  // A change made here that went through comes back as `calendar.changed`, which refetches the
-  // calendar (M00 §4.7); one that failed is put back, and the days shown are read again in case
-  // the item changed meanwhile. Nothing else the page shows (event types, sections) is refetched.
+  // A change made here that went through reads again what it changed (`invalidateCalendar`:
+  // every period and the today page, and the sections or event it moved; M00 §4.7), so the item
+  // stays where it was put in other weeks too, whether or not its echo (`calendar.changed`)
+  // arrives; nothing else the page shows (event types) is refetched. One that failed is put back,
+  // and the days shown are read again in case the item changed meanwhile.
   const failed = (error: unknown, putBack: () => void) => {
     putBack()
     toastError(error)
@@ -204,7 +213,10 @@ function TermCalendar({
     const complete = sourceOf(o)?.complete
     if (!complete) return
     const undo = patchOccurrence(queryClient, o.id, { status: completed ? 'done' : null })
-    complete(o, completed, queryClient).catch((error: unknown) => failed(error, undo))
+    complete(o, completed, queryClient).then(
+      () => invalidateCalendar(queryClient),
+      (error: unknown) => failed(error, undo),
+    )
   }
   // A new item may be another source's (a to-do): its form starts loading with the dialog.
   const openNew = (slot: EventSlot) => {
@@ -293,7 +305,10 @@ function TermCalendar({
       // Dropped on the all-day row a to-do keeps its time (the week view lists timed ones there).
       const kept = o.all_day ? null : toWall(o.start_at, timezone).slice(11, 16)
       const due = { date: isoDay(start), time: info.event.allDay ? kept : hhmm(start) }
-      reschedule.save(o, due, queryClient).catch((error: unknown) => failed(error, info.revert))
+      reschedule.save(o, due, queryClient).then(
+        () => invalidateCalendar(queryClient),
+        (error: unknown) => failed(error, info.revert),
+      )
       return
     }
     if (isOneOff(o)) {
@@ -309,7 +324,10 @@ function TermCalendar({
               }
             : { start_at: wall(start), end_at: wall(end), all_day: false },
         },
-        { onError: (error) => failed(error, info.revert) },
+        {
+          onSuccess: () => invalidateCalendar(queryClient, EVENT_QUERIES),
+          onError: (error) => failed(error, info.revert),
+        },
       )
       return
     }
@@ -338,6 +356,7 @@ function TermCalendar({
     }
     try {
       await upsertException.mutateAsync(request)
+      void invalidateCalendar(queryClient, SECTION_QUERIES)
     } catch (error) {
       failed(error, drag.target.revert)
     }
@@ -352,6 +371,7 @@ function TermCalendar({
     }
     try {
       await updateMeeting.mutateAsync(request)
+      void invalidateCalendar(queryClient, SECTION_QUERIES)
     } catch (error) {
       failed(error, drag.target.revert)
     }
@@ -627,22 +647,22 @@ function TermCalendar({
       </div>
 
       {move.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={move.open} onFailed={move.close}>
           <MoveDialog target={move.target} {...move.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {meetingEdit.target && editingCourse ? (
-        <Suspense fallback={null}>
+        <OnDemand open={meetingEdit.open} onFailed={meetingEdit.close}>
           <MeetingDialog
             key={meetingEdit.target.meeting.id}
             section={meetingEdit.target.section}
             meeting={meetingEdit.target.meeting}
             {...meetingEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {eventEdit.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={eventEdit.open} onFailed={eventEdit.close}>
           <EventDialog
             programId={programId}
             timezone={timezone}
@@ -652,10 +672,10 @@ function TermCalendar({
             creators={sources}
             {...eventEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {drag.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={drag.open} onFailed={drag.close}>
           <DragChoiceDialog
             open={drag.open}
             onOpenChangeComplete={drag.props.onOpenChangeComplete}
@@ -668,10 +688,10 @@ function TermCalendar({
               drag.close()
             }}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {share.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={share.open} onFailed={share.close}>
           <ShareDialog
             kind={share.target}
             onKindChange={share.show}
@@ -690,7 +710,7 @@ function TermCalendar({
             settings={settings}
             {...share.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </div>
   )

@@ -215,7 +215,7 @@ def delete_routine(ctx: SyncCtx, routine_id: str) -> None:
 @events.subscribe("academics.program.updated")
 def on_program_updated(ctx: SyncCtx, event: Event) -> None:
     """Times are wall-clock in the Program's time zone: a new zone moves the next run."""
-    if "timezone" not in (event.data.get("fields") or []):
+    if not event.changed("timezone"):
         return
     rows = ctx.db.scalars(
         select(AgentRoutine).where(

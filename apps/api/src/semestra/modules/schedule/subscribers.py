@@ -53,11 +53,11 @@ def on_term_created(ctx: SyncCtx, event: Event) -> None:
 
 @events.subscribe("academics.term.updated")
 def on_term_updated(ctx: SyncCtx, event: Event) -> None:
-    if _TERM_CALENDAR_FIELDS & set(event.data.get("fields") or []):
+    if event.changed(*_TERM_CALENDAR_FIELDS):
         events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})
 
 
 @events.subscribe("academics.program.updated")
 def on_program_updated(ctx: SyncCtx, event: Event) -> None:
-    if "timezone" in (event.data.get("fields") or []):
+    if event.changed("timezone"):
         events.publish(ctx, CALENDAR_CHANGED, {"program_id": event.data["program_id"]})

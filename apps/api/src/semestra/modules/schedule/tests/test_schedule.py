@@ -10,9 +10,9 @@ from icalendar import Calendar
 from sqlalchemy import delete, event, func, select
 
 from semestra.core.capability import registry
-from semestra.core.context import SyncCtx, system_ctx
+from semestra.core.context import SyncCtx, run_as_system, system_ctx
 from semestra.core.errors import AppError
-from semestra.core.events import Event, events
+from semestra.core.events import Event, drain, events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourseTerm
 from semestra.modules.academics.schemas import CourseSetTermsInput, TermRef
@@ -701,6 +701,32 @@ async def test_a_new_term_refreshes_the_calendar(api: Api, app: FastAPI):
     assert {"type": "calendar.changed", "data": {"program_id": program_id}} in [
         {"type": m["type"], "data": m["data"]} for m in pushed
     ]
+
+
+@pytest.mark.parametrize(
+    ("fields", "refreshes"), [(["name"], False), (["breaks"], True), (None, True)]
+)
+async def test_a_term_update_refreshes_the_calendar_when_it_may_move_classes(
+    api: Api, app: FastAPI, fields: list[str] | None, refreshes: bool
+):
+    """A term's name moves no class, its breaks do; an update that does not list what it changed
+    may have changed anything (M00 §4.7)."""
+    program_id, term_id, _ = await api.setup()
+    user_id = (await api.call("GET", "/account/me"))["id"]
+    data: dict[str, Any] = {"term_id": term_id, "program_id": program_id}
+    if fields is not None:
+        data["fields"] = fields
+
+    def publish(ctx: SyncCtx) -> None:
+        events.publish(ctx, "academics.term.updated", data)
+
+    with collect_events(app, user_id) as pushed:
+        await run_as_system(app.state, user_id, publish)
+        await drain(app.state)
+    assert (
+        {"type": "calendar.changed", "data": {"program_id": program_id}}
+        in [{"type": m["type"], "data": m["data"]} for m in pushed]
+    ) == refreshes
 
 
 async def test_cleanup_on_course_and_term_changes(api: Api, app: FastAPI):

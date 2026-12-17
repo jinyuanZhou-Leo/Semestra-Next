@@ -3,7 +3,7 @@ import { code } from '@streamdown/code'
 import { createMathPlugin } from '@streamdown/math'
 import { useRouter } from '@tanstack/react-router'
 import 'katex/dist/katex.min.css'
-import { type ComponentProps, createContext, type ReactNode, Suspense, useContext } from 'react'
+import { type ComponentProps, createContext, type ReactNode, useContext } from 'react'
 import {
   type Components,
   defaultRehypePlugins,
@@ -25,6 +25,7 @@ import type { Citation } from '../stream'
 import { mermaid } from './lazy-mermaid'
 import { escapeCurrency } from './math-dollars'
 import { CITE_HREF, linkCitations, type MarkdownProps } from './Markdown'
+import { OnDemand } from '@/components/OnDemand'
 
 function citationTitle(citation: Citation): string {
   return citation.title ?? citation.name ?? m.assistant_citation_untitled()
@@ -82,9 +83,9 @@ function CitationBadge({ citation, children }: { citation: Citation; children: R
         </HoverCardContent>
       </HoverCard>
       {inPlace ? null : preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.props.open} onFailed={() => preview.props.onOpenChange(false)}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )
@@ -181,7 +182,7 @@ function Link({ href, children }: ComponentProps<'a'>) {
 function Image({ src, alt }: ComponentProps<'img'>) {
   const url = typeof src === 'string' ? src : ''
   if (url.startsWith('/') && !url.startsWith('//')) {
-    return <img src={url} alt={alt ?? ''} className="my-2 max-w-full rounded-lg" />
+    return <img src={url} alt={alt ?? ''} loading="lazy" className="my-2 max-w-full rounded-lg" />
   }
   return (
     <a href={url} className={LINK_CLASS} target="_blank" rel="noreferrer">

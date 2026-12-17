@@ -1,4 +1,3 @@
-import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
@@ -12,6 +11,7 @@ import { NewTaskRow } from '../on-demand'
 import { useTaskTimezone, useProgramToday, useTaskSettings, useTasks } from '../queries'
 import { parseSelection } from '../types'
 import type { ListCardSettings } from './schema'
+import { OnDemand } from '@/components/OnDemand'
 
 /** One list or smart list of the Program, term or course the card sits on (M05 §5.3). */
 export default function ListCard({ scope, instanceId, settings }: CardProps<ListCardSettings>) {
@@ -51,7 +51,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
                 />
               ) : null}
               {openKey === null ? null : (
-                <Suspense fallback={null}>
+                <OnDemand open={true} onFailed={() => closeNewTask(instanceId)}>
                   <NewTaskRow
                     origin={instanceId}
                     programId={scope.programId}
@@ -71,7 +71,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
                     hideCourse={Boolean(courseId)}
                     onAdd={(body) => actions.create(scope.programId, body)}
                   />
-                </Suspense>
+                </OnDemand>
               )}
             </>
           )

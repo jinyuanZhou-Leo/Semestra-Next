@@ -9,7 +9,7 @@ import {
   useTable,
 } from '@tanstack/react-table'
 import { BookOpen, Folder, Upload } from 'lucide-react'
-import { createContext, Suspense, use, useDeferredValue, useEffect, useState } from 'react'
+import { createContext, use, useDeferredValue, useEffect, useState } from 'react'
 import { type PageProps, preload } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -43,6 +43,7 @@ import { type FilesLocation, useFilesLocation, usePreviewLocation } from '../loc
 import { useCourseFiles } from '../queries'
 import { useTermFiles } from '../term-files'
 import { CourseFiles, type TermScope } from './CourseFilesPage'
+import { OnDemand } from '@/components/OnDemand'
 
 const NOOP = () => {}
 
@@ -450,9 +451,9 @@ function CourseFolders({
 
       {link.dialog}
       {preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.props.open} onFailed={() => preview.props.onOpenChange(false)}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </div>
   )

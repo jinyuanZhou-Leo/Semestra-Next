@@ -1,7 +1,6 @@
 import type { Evidence as EvidenceData } from '@semestra/api-client'
 import type { ImportItem } from '../types'
 import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
-import { Suspense } from 'react'
 import { apiUrl } from '@/lib/api-extras'
 import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -13,6 +12,7 @@ import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { trackEdit, useItemUpdate } from '../queries'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
 function sourceUrl(evidence: EvidenceData): string | null {
@@ -89,9 +89,9 @@ export function SourceQuote({ evidence }: { evidence: EvidenceData }) {
         </div>
       ) : null}
       {preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.open} onFailed={preview.close}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

@@ -22,7 +22,6 @@ export function HolidayMoment({ programId }: { programId: string }) {
   const key = holiday ? `${holiday.date}:${holiday.id}` : ''
   const [seen, setSeen, loaded] = useUiPref('academics.holiday_seen', '', {
     scope: programId,
-    confirmed: true,
   })
   const due = holiday !== null && !skip && loaded && seen !== key
   const [playing, setPlaying] = useState<string | null>(null)
