@@ -3,10 +3,11 @@ import {
   gradingAssessmentDeleteMutation,
   gradingAssessmentUpdateMutation,
 } from '@semestra/api-client/react-query'
-import { type Cell, FlexRender, type SortingState, useTable } from '@tanstack/react-table'
+import { type Cell, FlexRender, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
 import { Fragment, type ReactNode, memo } from 'react'
+import { useSortableTable } from '@/lib/sortable-table'
 import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -228,8 +229,7 @@ export function AssessmentTable({
     remove: deleting.show,
   }
 
-  const table = useTable({
-    features,
+  const table = useSortableTable({
     columns,
     data,
     getRowId: (a) => a.id,

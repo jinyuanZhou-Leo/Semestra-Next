@@ -95,9 +95,10 @@ export const courseColumns: CourseColumn[] = [
         </HideGrades>
       )
     },
+    canSort: available,
     sortValue: (course, data) => {
       const grade = gradeOf(course, data)
-      return grade && !gpaHidden(data) ? (grade.percentage ?? grade.current_percentage) : null
+      return grade ? (grade.percentage ?? grade.current_percentage) : null
     },
   },
   {
@@ -127,7 +128,8 @@ export const courseColumns: CourseColumn[] = [
           <GpaValue value={gradeOf(course, data)?.points} className="tabular-nums" />
         </HideGrades>
       ),
-    sortValue: (course, data) => (gpaHidden(data) ? null : (gradeOf(course, data)?.points ?? null)),
+    canSort: available,
+    sortValue: (course, data) => gradeOf(course, data)?.points ?? null,
     filter: [
       {
         id: 'grading.gpa_max',

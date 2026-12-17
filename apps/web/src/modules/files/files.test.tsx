@@ -314,6 +314,25 @@ test('files dropped anywhere on the page are uploaded to the course', async () =
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
 })
 
+test('the modified column lists the most recent files first, then the oldest', async () => {
+  items = [
+    item({ id: 'a', display_name: 'old.pdf', modified_at: '2026-01-01T12:00:00Z' }),
+    item({ id: 'b', display_name: 'new.pdf', modified_at: '2026-03-01T12:00:00Z' }),
+    item({ id: 'c', display_name: 'mid.pdf', modified_at: '2026-02-01T12:00:00Z' }),
+  ]
+  mount()
+  await screen.findByRole('button', { name: 'old.pdf' })
+  const order = () =>
+    screen
+      .getAllByRole('button', { name: /^(old|mid|new)\.pdf$/ })
+      .map((cell) => cell.textContent)
+      .filter(Boolean)
+  await userEvent.click(screen.getByRole('button', { name: 'Modified' }))
+  expect(order()).toEqual(['new.pdf', 'mid.pdf', 'old.pdf'])
+  await userEvent.click(screen.getByRole('button', { name: 'Modified' }))
+  expect(order()).toEqual(['old.pdf', 'mid.pdf', 'new.pdf'])
+})
+
 test('uploading many files fetches the list once, and each file shows as soon as it is in', async () => {
   const fetches = { list: 0, usage: 0 }
   let sent = 0
