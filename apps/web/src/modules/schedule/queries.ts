@@ -22,6 +22,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addMonths } from 'date-fns'
+import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'
@@ -312,12 +313,6 @@ export function useCalendarSettingsState(termId?: string): {
   return { settings: { ...DEFAULT_CALENDAR_SETTINGS, ...values }, isPending: query.isPending }
 }
 
-function operationId(queryKey: readonly unknown[]): string {
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  return String((queryKey[0] as { _id?: unknown } | undefined)?._id ?? '')
-}
-
-/** Refetch the calendar and schedule queries after a change made from this tab. */
 /**
  * Changes one item in every cached occurrence list (checking it off shows at once); the returned
  * function puts the lists back.
@@ -328,7 +323,7 @@ export function patchOccurrence(
   patch: Partial<Occurrence>,
 ): () => void {
   const snapshot = queryClient.getQueriesData<Occurrences>({
-    predicate: (query) => operationId(query.queryKey) === 'calendarOccurrenceList',
+    predicate: (query) => operationIdOf(query.queryKey) === 'calendarOccurrenceList',
   })
   for (const [key, data] of snapshot) {
     if (!data) continue
@@ -342,11 +337,7 @@ export function patchOccurrence(
   }
 }
 
+/** Refetch the calendar and schedule queries after a change made from this tab. */
 export function invalidateSchedule(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({
-    predicate: (query) => {
-      const id = operationId(query.queryKey)
-      return id.startsWith('schedule') || id.startsWith('calendar')
-    },
-  })
+  return invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
 }

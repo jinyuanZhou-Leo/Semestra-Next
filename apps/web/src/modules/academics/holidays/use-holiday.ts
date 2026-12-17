@@ -1,6 +1,6 @@
 import { usePreferences } from '@/app/preferences'
 import { useTodayIn } from '@/modules/schedule/time'
-import { useProgram, useTerms } from '../queries'
+import { useProgramTimezone, useTerms } from '../queries'
 import { holidayOn, type HolidayId } from './holidays'
 
 export type Holiday = { id: HolidayId; date: string }
@@ -12,7 +12,7 @@ export type Holiday = { id: HolidayId; date: string }
 export function useHoliday(programId: string): Holiday | null {
   const on = usePreferences().data?.holiday_touches ?? false
   // Nothing more is read while they are turned off.
-  const timeZone = useProgram(on && programId ? programId : undefined).data?.timezone
+  const timeZone = useProgramTimezone(on && programId ? programId : undefined)
   const terms = useTerms(on ? programId : '').data?.items
   const date = useTodayIn(timeZone)
   if (!on || !date || !terms) return null

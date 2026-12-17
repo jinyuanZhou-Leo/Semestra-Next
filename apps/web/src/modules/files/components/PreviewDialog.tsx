@@ -723,14 +723,7 @@ export function PreviewDialog({
           <PreviewHereContext
             value={{
               itemId: data.id,
-              open: (to, words) => {
-                // A source chip's words go into the find field too.
-                if (words) {
-                  setSearch(words.join(' '))
-                  setHitIndex(null)
-                }
-                go(to)
-              },
+              open: go,
             }}
           >
             {loaded === panel.id ? (

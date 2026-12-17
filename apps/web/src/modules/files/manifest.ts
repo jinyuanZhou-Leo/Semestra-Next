@@ -192,7 +192,8 @@ const putStatus: RealtimeUpdate = (data, queryClient) => putItem(queryClient, da
 
 /**
  * M07 文件与文档管线: course files and links, previews, and the document pipeline that makes them
- * searchable. Other modules show sources with `<Citation>` (`./components/Citation`).
+ * searchable. Other modules open a cited page with `useCitationOpen` (`./citation-open`) and the
+ * preview from `./preview`.
  */
 export default defineModule({
   id: 'files',

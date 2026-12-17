@@ -8,7 +8,7 @@ import { usePreviewHere } from './preview-here'
  * it turns that preview to the cited page; anywhere else it opens a preview there, which the
  * caller renders from `preview`. `open` is null for a source that is not a file page.
  */
-export function useCitationOpen(id: string, terms?: readonly string[]) {
+export function useCitationOpen(id: string) {
   const parsed = parseCitation(id)
   const here = usePreviewHere()
   const preview = useDialogTarget<PreviewTarget>()
@@ -16,8 +16,8 @@ export function useCitationOpen(id: string, terms?: readonly string[]) {
   const open = parsed
     ? () =>
         inPlace
-          ? here.open(parsed.from, terms)
-          : preview.show({ itemId: parsed.itemId, page: parsed.from, terms })
+          ? here.open(parsed.from)
+          : preview.show({ itemId: parsed.itemId, page: parsed.from })
     : null
   return { parsed, open, inPlace, preview }
 }

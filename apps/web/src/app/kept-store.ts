@@ -11,7 +11,7 @@ import type {
   QueryKey,
 } from '@tanstack/react-query'
 import { type UseStore, clear, createStore, del, entries, get, set } from 'idb-keyval'
-import { ApiError } from './api'
+import { ApiError, operationIdOf } from './api'
 import type { KeptQueryMatch } from './extensions'
 
 /**
@@ -80,7 +80,7 @@ const persister = experimental_createQueryPersister<PersistedQuery>({
   }),
   deserialize: (copy) => {
     // Throwing drops the copy (the persister deletes what it cannot read).
-    if (sameDay.has(operationOfKey(copy.queryKey) ?? '') && !today(copy.state.dataUpdatedAt)) {
+    if (sameDay.has(operationIdOf(copy.queryKey)) && !today(copy.state.dataUpdatedAt)) {
       throw new Error('read on an earlier day')
     }
     return copy
@@ -97,20 +97,8 @@ const kept = new Set<string>()
 /** Of those, the ones that depend on today's date (`KeptQueries.sameDay`). */
 const sameDay = new Set<string>()
 
-function operationOfKey(queryKey: QueryKey): string | undefined {
-  const head = queryKey[0] as { _id?: unknown } | undefined
-  // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-  const id = head?._id
-  return typeof id === 'string' ? id : undefined
-}
-
-function operationOf(query: Query): string | undefined {
-  return operationOfKey(query.queryKey)
-}
-
 function isKept(query: Query): boolean {
-  const id = operationOf(query)
-  return id !== undefined && kept.has(id)
+  return kept.has(operationIdOf(query.queryKey))
 }
 
 /** Queries showing a kept copy that the server has not answered for yet. */
@@ -148,7 +136,7 @@ export function keptQueryFn<T>(
       return data as T
     })
   }
-  if (complete || query.state.data !== undefined || operationOf(query) === undefined) {
+  if (complete || query.state.data !== undefined || operationIdOf(query.queryKey) === '') {
     unconfirmed.delete(query)
     return Promise.resolve(queryFn(context))
   }
@@ -271,7 +259,7 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
     for (const [name, copy] of keptValues)
       void set(VALUE_PREFIX + name, copy, store()).catch(() => undefined)
     for (const query of queryClient.getQueryCache().findAll({ predicate: isKept })) {
-      if (replaced && operationOf(query) !== ACCOUNT) {
+      if (replaced && operationIdOf(query.queryKey) !== ACCOUNT) {
         // Shown from another account's copy: read again (the store is theirs now, and empty).
         void queryClient.resetQueries({ queryKey: query.queryKey, exact: true })
       } else if (query.state.status === 'success' && !unconfirmed.has(query)) {

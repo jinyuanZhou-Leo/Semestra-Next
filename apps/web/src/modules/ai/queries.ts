@@ -6,6 +6,7 @@ import {
   filesOutdatedCountOptions,
 } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
+import { invalidateOperations } from '@/app/api'
 import { readUiPref } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
 
@@ -18,13 +19,7 @@ export const AI_QUERIES = [
 ]
 
 export function invalidateAi(queryClient: QueryClient) {
-  return queryClient.invalidateQueries({
-    predicate: (query) => {
-      // oxlint-disable-next-line no-underscore-dangle -- hey-api's query key field
-      const id = (query.queryKey[0] as { _id?: unknown } | undefined)?._id
-      return typeof id === 'string' && AI_QUERIES.includes(id)
-    },
-  })
+  return invalidateOperations(queryClient, AI_QUERIES)
 }
 
 /** The usage page's range: today, the last 7 or 30 days, or all time (UI state `ai.usage_range`). */

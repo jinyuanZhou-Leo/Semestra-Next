@@ -18,7 +18,7 @@ import { WeekdayPicker } from '@/components/WeekdayPicker'
 import type { DialogTargetProps } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { TIME_INPUT } from '@/lib/time-input'
-import { useProgram } from '@/modules/academics/queries'
+import { useProgramTimezone } from '@/modules/academics/queries'
 import { todayIn } from '@/modules/schedule/time'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -184,7 +184,7 @@ function RoutineForm({
 }) {
   const fid = useId()
   const queryClient = useQueryClient()
-  const timezone = useProgram(programId).data?.timezone
+  const timezone = useProgramTimezone(programId)
   const [draft, setDraft] = useState(() =>
     draftOf(
       routine ?? preset,

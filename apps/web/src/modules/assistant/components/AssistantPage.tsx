@@ -1,8 +1,8 @@
 import { History, MoreHorizontal, SquarePen } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import { useState } from 'react'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
+import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -18,23 +18,6 @@ import {
   sessionTitle,
   useSessionEditing,
 } from './SessionList'
-
-function ToolbarButton({
-  label,
-  children,
-  ...props
-}: { label: string; children: ReactNode } & Omit<Parameters<typeof Button>[0], 'children'>) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={<Button variant="ghost" size="icon-sm" aria-label={label} {...props} />}
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 /**
  * The assistant as a page (M12 §6.1), laid out like the tasks page: the conversations in a column
@@ -90,20 +73,9 @@ export function AssistantPage({
               (by the content's width in CSS, so the page is drawn at once in its final layout). */}
           <div className="flex items-center gap-0.5 @page-lg/main:hidden">
             <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <PopoverTrigger
-                      render={
-                        <Button variant="ghost" size="icon-sm" aria-label={m.assistant_history()} />
-                      }
-                    />
-                  }
-                >
-                  <History />
-                </TooltipTrigger>
-                <TooltipContent>{m.assistant_history()}</TooltipContent>
-              </Tooltip>
+              <IconAction label={m.assistant_history()} render={<PopoverTrigger />}>
+                <History />
+              </IconAction>
               <PopoverContent align="end" className="flex h-96 w-72 flex-col p-2">
                 <SessionList
                   activeId={sessionId}
@@ -116,30 +88,18 @@ export function AssistantPage({
                 />
               </PopoverContent>
             </Popover>
-            <ToolbarButton label={m.assistant_new()} onClick={() => onNavigate(null)}>
+            <IconAction label={m.assistant_new()} onClick={() => onNavigate(null)}>
               <SquarePen />
-            </ToolbarButton>
+            </IconAction>
           </div>
           {session ? (
             <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          aria-label={m.assistant_history_actions({ title })}
-                        />
-                      }
-                    />
-                  }
-                >
-                  <MoreHorizontal />
-                </TooltipTrigger>
-                <TooltipContent>{m.assistant_history_actions({ title })}</TooltipContent>
-              </Tooltip>
+              <IconAction
+                label={m.assistant_history_actions({ title })}
+                render={<DropdownMenuTrigger />}
+              >
+                <MoreHorizontal />
+              </IconAction>
               <DropdownMenuContent align="end">
                 <SessionMenuItems session={session} editing={editing} />
               </DropdownMenuContent>

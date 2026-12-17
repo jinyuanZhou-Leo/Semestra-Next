@@ -51,7 +51,7 @@ import { useDialogTarget } from '@/lib/dialog-target'
 import { errorText, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
-import { useCourses, useProgram } from '@/modules/academics/queries'
+import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
@@ -400,7 +400,7 @@ function UnreadDot({ label }: { label: string }) {
 
 function RoutineList({ programId, navigate }: { programId: string; navigate: Navigate }) {
   const list = useQuery(agentRoutineListOptions({ query: { program_id: programId } }))
-  const timezone = useProgram(programId).data?.timezone
+  const timezone = useProgramTimezone(programId)
   const actions = useRoutineActions(programId, {
     created: (r) => navigate.routine(r.id),
     started: navigate.session,
@@ -558,7 +558,7 @@ function RoutineDetail({
 }) {
   const query = useQuery(agentRoutineGetOptions({ path: { id: routineId } }))
   const runs = useQuery(agentRoutineRunListOptions({ path: { id: routineId } }))
-  const timezone = useProgram(programId).data?.timezone
+  const timezone = useProgramTimezone(programId)
   const actions = useRoutineActions(programId, {
     deleted: () => navigate.routine(null),
     started: navigate.session,

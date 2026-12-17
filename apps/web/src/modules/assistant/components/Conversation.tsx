@@ -37,16 +37,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
-import {
-  type ComponentProps,
-  type RefObject,
-  Suspense,
-  memo,
-  useEffect,
-  useEffectEvent,
-  useRef,
-  useState,
-} from 'react'
+import { type RefObject, Suspense, memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { USAGE_LIMIT_CODE, UsageLimitNotice } from '@/components/AiRequired'
 import { FileDropOverlay } from '@/components/FileDropOverlay'
@@ -54,7 +45,7 @@ import { useAiStatus } from '@/hooks/use-ai-status'
 import { useCopy } from '@/hooks/use-copy'
 import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
-import { useProgram } from '@/modules/academics/queries'
+import { useProgramTimezone } from '@/modules/academics/queries'
 import { whenSettled } from '@/lib/when-settled'
 import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
 import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
@@ -146,24 +137,21 @@ const NO_ATTACHMENTS: readonly AgentAttachmentOut[] = []
  * One look for every action under a message, the user's and Sem's: the same button size, the same
  * icon size and weight, so a copy icon and a retry icon sit as a matching pair.
  */
-function MessageAction(props: ComponentProps<typeof IconAction>) {
-  return (
-    <IconAction
-      {...props}
-      className={cn('text-muted-foreground [&_svg:not([class*="size-"])]:size-4', props.className)}
-    />
-  )
-}
+const MESSAGE_ACTION = 'text-muted-foreground [&_svg:not([class*="size-"])]:size-4'
 
 function CopyAction({ text }: { text: string }) {
   const { copied, copy } = useCopy()
   return (
-    <MessageAction label={copied ? m.common_copied() : m.common_copy()} onClick={() => copy(text)}>
+    <IconAction
+      className={MESSAGE_ACTION}
+      label={copied ? m.common_copied() : m.common_copy()}
+      onClick={() => copy(text)}
+    >
       {/* lucide's Copy fills more of its box than the other icons; 15px makes the pair look even.
           Check takes the same size so the icon does not jump when copying succeeds. Revisit when
           the icon or lucide changes. */}
       {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
-    </MessageAction>
+    </IconAction>
   )
 }
 
@@ -203,7 +191,7 @@ const UserMessage = memo(function UserMessage({
   const editing = opened !== null
   const editor = useRef<PromptEditorHandle>(null)
   // A routine's run is told in the Program's time, as on the routines page.
-  const timezone = useProgram(item.routine || item.previous ? programId : undefined).data?.timezone
+  const timezone = useProgramTimezone(item.routine || item.previous ? programId : undefined)
   const savable = (value: PromptValue | null): value is PromptValue =>
     value !== null &&
     (value.text.trim() !== item.text.trim() ||
@@ -232,9 +220,14 @@ const UserMessage = memo(function UserMessage({
   const actions = (
     <div className={cn('flex shrink-0 gap-0.5', hoverActions)}>
       {item.text ? <CopyAction text={item.text} /> : null}
-      <MessageAction label={m.assistant_edit()} disabled={!canEdit} onClick={open}>
+      <IconAction
+        className={MESSAGE_ACTION}
+        label={m.assistant_edit()}
+        disabled={!canEdit}
+        onClick={open}
+      >
         <Pencil />
-      </MessageAction>
+      </IconAction>
     </div>
   )
 
@@ -414,12 +407,13 @@ const AssistantMessage = memo(function AssistantMessage({
             <div className={cn('flex gap-0.5', active && 'invisible')}>
               {item.answer ? <CopyAction text={item.answer} /> : null}
               {regenerable && !retryable ? (
-                <MessageAction
+                <IconAction
+                  className={MESSAGE_ACTION}
                   label={m.assistant_regenerate()}
                   onClick={() => actions.regenerate(item.id)}
                 >
                   <RotateCcw />
-                </MessageAction>
+                </IconAction>
               ) : null}
               {paused ? <PausedNotice onContinue={actions.resume} /> : null}
             </div>

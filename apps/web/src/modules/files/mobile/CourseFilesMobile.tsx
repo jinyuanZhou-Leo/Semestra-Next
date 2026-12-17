@@ -15,9 +15,10 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { Skeleton } from '@/ui/skeleton'
 import { FileIcon } from '../components/FileIcon'
 import { NewDot } from '../components/browser'
-import { compareNames, freshFolders } from '../folders'
+import { freshFolders } from '../folders'
 import { contentUrl, useCourseFiles } from '../queries'
 import { matchNames } from '../search-names'
+import { compareNatural } from '@/lib/compare'
 
 /**
  * A course's files on a phone (M17 §4.1), read only: its folders one level at a time
@@ -57,12 +58,12 @@ export default function CourseFilesMobile({ scope }: PageProps) {
     ? found.folders.map((f) => f.entry)
     : data.folders
         .filter((f) => f.parent_id === (folder?.id ?? null))
-        .toSorted((a, b) => compareNames(a.name, b.name))
+        .toSorted((a, b) => compareNatural(a.name, b.name))
   const items = found
     ? found.items.map((f) => f.entry)
     : data.items
         .filter((i) => i.folder_id === (folder?.id ?? null))
-        .toSorted((a, b) => compareNames(a.display_name, b.display_name))
+        .toSorted((a, b) => compareNatural(a.display_name, b.display_name))
   const empty = data.folders.length === 0 && data.items.length === 0
   const fresh = freshFolders(data.folders, data.items)
   return (

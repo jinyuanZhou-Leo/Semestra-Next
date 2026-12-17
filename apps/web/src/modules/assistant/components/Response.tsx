@@ -32,8 +32,8 @@ function citationTitle(citation: Citation): string {
 
 /**
  * A quoted source in the sentence (AI Elements "Inline Citation"): its title and words on hover.
- * A file's badge opens the file at the cited page, as the files module's `Citation` does; a
- * conversation's goes to the app.
+ * A file's badge opens the file at the cited page (`useCitationOpen`); a conversation's goes to
+ * the app.
  */
 function CitationBadge({ citation, children }: { citation: Citation; children: ReactNode }) {
   const snippet = citation.snippet ?? citation.text

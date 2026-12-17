@@ -15,9 +15,9 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/collap
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
-import { compareNames } from '../folders'
 import { courseFilesOptions } from '../queries'
 import { FileIcon } from './FileIcon'
+import { compareNatural } from '@/lib/compare'
 
 /** Courses with up to this many files open with every folder expanded. */
 const EXPAND_ALL_UP_TO = 15
@@ -46,7 +46,7 @@ function buildBranch(
   const files: string[] = []
   for (const folder of folders
     .filter((f) => f.parent_id === parent)
-    .toSorted((a, b) => compareNames(a.name, b.name))) {
+    .toSorted((a, b) => compareNatural(a.name, b.name))) {
     const inner = buildBranch(folders, items, folder.id, [...path, folder.name], needle)
     // A folder with nothing to pick in it is left out.
     if (inner.files.length === 0) continue
@@ -61,7 +61,7 @@ function buildBranch(
   }
   for (const item of items
     .filter((i) => i.folder_id === parent)
-    .toSorted((a, b) => compareNames(a.display_name, b.display_name))) {
+    .toSorted((a, b) => compareNatural(a.display_name, b.display_name))) {
     // A search matches the file's name or a folder it is in.
     if (needle && ![...path, item.display_name].some((n) => n.toLowerCase().includes(needle)))
       continue

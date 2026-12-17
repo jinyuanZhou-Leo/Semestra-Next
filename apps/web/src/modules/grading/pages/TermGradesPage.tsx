@@ -1,16 +1,12 @@
 import type { CourseGrade, TermGrades } from '@semestra/api-client'
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table'
-import { useQueryClient } from '@tanstack/react-query'
 import { BookOpen, Calculator, SearchX } from 'lucide-react'
 import { createContext, useContext, useState } from 'react'
-import { toast } from 'sonner'
 import type { PageProps } from '@/app/extensions'
-import { updateUiPref, useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { HistoryLink } from '@/components/HistoryLink'
 import { SearchInput } from '@/components/SearchInput'
 import { formatCredits } from '@/lib/format'
-import { omitKey } from '@/lib/omit'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
@@ -24,7 +20,7 @@ import { courseColor, courseLabel } from '@/modules/academics/color'
 import { coursePath } from '@/modules/academics/paths'
 import { useCourses } from '@/modules/academics/queries'
 import { GpaValue, HideGrades, PercentValue, useHideGrades } from '../components/GradeValue'
-import { GradeTableCard, PlanBar } from '../components/GradeTableCard'
+import { PlanBar } from '../components/PlanBar'
 import { InlineInput } from '../components/InlineInput'
 import { CourseStatusBadge } from '../components/PassFailResult'
 import { TermComposition } from '../components/TermComposition'
@@ -32,6 +28,7 @@ import { TermTargetCard } from '../components/TermTargetCard'
 import { parseScore } from '../score'
 import { useTermGrades } from '../queries'
 import { useTermPlanSimulation } from '../use-plan'
+import { useWhatIf } from '../use-what-if'
 
 const features = tableFeatures({})
 const column = createColumnHelper<typeof features, CourseGrade>()
@@ -209,12 +206,12 @@ export default function TermGradesPage({ scope }: PageProps) {
 
 function TermGradesView({ term, programId }: { term: TermGrades; programId: string }) {
   const termId = term.term_id
-  const queryClient = useQueryClient()
-  const [stored, setWhatIf] = useUiPref<TermWhatIf>('grading.term.whatif', DEFAULT_TERM_WHAT_IF, {
-    scope: termId,
-  })
-  // Saved before plan mode existed, a what-if has no `plan` yet.
-  const whatIf = { ...DEFAULT_TERM_WHAT_IF, ...stored }
+  // Saved before plan mode existed, a what-if has no `plan` yet: `useWhatIf` fills it in.
+  const { whatIf, setWhatIf, setPlan, assume, clearAssumptions } = useWhatIf(
+    'grading.term.whatif',
+    termId,
+    DEFAULT_TERM_WHAT_IF,
+  )
   const courses = useCourses(programId, termId).data?.items ?? []
   const colors = new Map(courses.map((c) => [c.id, courseColor(c)]))
 
@@ -238,36 +235,18 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
       (!query || `${c.code ?? ''} ${c.title} ${c.alias ?? ''}`.toLocaleLowerCase().includes(query)),
   )
 
-  const assume = (courseId: string, text: string): boolean => {
-    const parsed = parseScore(text)
-    if (parsed.kind === 'invalid' || parsed.kind === 'points') return false
-    const rest = omitKey(scores, courseId)
-    setWhatIf({
-      ...whatIf,
-      scores: parsed.kind === 'clear' ? rest : { ...rest, [courseId]: parsed.value },
-    })
-    return true
-  }
-  const clearAssumptions = () => {
-    const before = whatIf.scores
-    setWhatIf({ ...whatIf, scores: {} })
-    // Undo brings back only the scores, on top of whatever changed since.
-    const undo = () =>
-      void updateUiPref<TermWhatIf>(queryClient, `grading.term.whatif.${termId}`, (current) => ({
-        ...DEFAULT_TERM_WHAT_IF,
-        ...current,
-        scores: { ...before, ...current?.scores },
-      }))
-    toast(m.grading_plan_cleared(), { action: { label: m.common_undo(), onClick: undo } })
-  }
-
   const cells: TermCells = {
     programId,
     termId,
     planning,
     colors,
     scores,
-    assume,
+    assume: (courseId, text) => {
+      const parsed = parseScore(text)
+      if (parsed.kind === 'invalid' || parsed.kind === 'points') return false
+      assume(courseId, parsed.kind === 'clear' ? null : parsed.value)
+      return true
+    },
   }
 
   const table = useTable({
@@ -280,97 +259,96 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
   return (
     <TermCellsContext value={cells}>
       <div className="grid items-start gap-6 @page-lg/main:grid-cols-[minmax(0,1fr)_20rem]">
-        <GradeTableCard
-          planning={planning}
-          toolbar={
-            planning ? (
-              <PlanBar
-                hint={m.grading_term_plan_hint()}
-                hasAssumptions={Object.keys(scores).length > 0}
-                onClearAssumptions={clearAssumptions}
-                onExit={() => setWhatIf({ ...whatIf, plan: false })}
-              />
-            ) : (
-              <TermToolbar
-                filter={filter}
-                onFilterChange={setFilter}
-                search={search}
-                onSearchChange={setSearch}
-                canPlan={canPlan}
-                finished={term.ended}
-                onPlan={() => setWhatIf({ ...whatIf, plan: true })}
-              />
-            )
-          }
-        >
-          <Table>
-            <TableHeader>
-              {table.getHeaderGroups().map((group) => (
-                <TableRow key={group.id} className="hover:bg-transparent">
-                  {group.headers.map((h) => (
-                    <TableHead
-                      key={h.id}
-                      scope="col"
-                      className="h-10 text-xs text-muted-foreground"
-                    >
-                      <table.FlexRender header={h} />
-                    </TableHead>
-                  ))}
-                </TableRow>
-              ))}
-            </TableHeader>
-            <TableBody>
-              {term.courses.length === 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={courseColumns.length} className="whitespace-normal">
-                    <Empty className="border-0 p-0">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <BookOpen aria-hidden />
-                        </EmptyMedia>
-                        <EmptyTitle>{m.grading_term_empty()}</EmptyTitle>
-                      </EmptyHeader>
-                    </Empty>
-                  </TableCell>
-                </TableRow>
-              ) : shown.length === 0 ? (
-                <TableRow className="hover:bg-transparent">
-                  <TableCell colSpan={courseColumns.length} className="whitespace-normal">
-                    <Empty className="border-0 p-0">
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <SearchX aria-hidden />
-                        </EmptyMedia>
-                        <EmptyTitle>{m.grading_courses_filtered_empty()}</EmptyTitle>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button
-                          variant="link"
-                          size="sm"
-                          onClick={() => {
-                            setFilter('all')
-                            setSearch('')
-                          }}
-                        >
-                          {m.common_clear_filters()}
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  </TableCell>
-                </TableRow>
-              ) : null}
-              {table.getRowModel().rows.map((row) => (
-                <TableRow key={row.id}>
-                  {row.getAllCells().map((cell) => (
-                    <TableCell key={cell.id} className="h-12 py-1.5">
-                      <table.FlexRender cell={cell} />
+        {/* The toolbar is always 2rem high, so plan mode never moves the table. */}
+        <div className="min-w-0 space-y-3">
+          {planning ? (
+            <PlanBar
+              hint={m.grading_term_plan_hint()}
+              hasAssumptions={Object.keys(scores).length > 0}
+              onClearAssumptions={clearAssumptions}
+              onExit={() => setPlan(false)}
+            />
+          ) : (
+            <TermToolbar
+              filter={filter}
+              onFilterChange={setFilter}
+              search={search}
+              onSearchChange={setSearch}
+              canPlan={canPlan}
+              finished={term.ended}
+              onPlan={() => setPlan(true)}
+            />
+          )}
+          <div className="rounded-2xl border border-border">
+            <Table>
+              <TableHeader>
+                {table.getHeaderGroups().map((group) => (
+                  <TableRow key={group.id} className="hover:bg-transparent">
+                    {group.headers.map((h) => (
+                      <TableHead
+                        key={h.id}
+                        scope="col"
+                        className="h-10 text-xs text-muted-foreground"
+                      >
+                        <table.FlexRender header={h} />
+                      </TableHead>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableHeader>
+              <TableBody>
+                {term.courses.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={courseColumns.length} className="whitespace-normal">
+                      <Empty className="border-0 p-0">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <BookOpen aria-hidden />
+                          </EmptyMedia>
+                          <EmptyTitle>{m.grading_term_empty()}</EmptyTitle>
+                        </EmptyHeader>
+                      </Empty>
                     </TableCell>
-                  ))}
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </GradeTableCard>
+                  </TableRow>
+                ) : shown.length === 0 ? (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={courseColumns.length} className="whitespace-normal">
+                      <Empty className="border-0 p-0">
+                        <EmptyHeader>
+                          <EmptyMedia variant="icon">
+                            <SearchX aria-hidden />
+                          </EmptyMedia>
+                          <EmptyTitle>{m.grading_courses_filtered_empty()}</EmptyTitle>
+                        </EmptyHeader>
+                        <EmptyContent>
+                          <Button
+                            variant="link"
+                            size="sm"
+                            onClick={() => {
+                              setFilter('all')
+                              setSearch('')
+                            }}
+                          >
+                            {m.common_clear_filters()}
+                          </Button>
+                        </EmptyContent>
+                      </Empty>
+                    </TableCell>
+                  </TableRow>
+                ) : null}
+                {table.getRowModel().rows.map((row) => (
+                  <TableRow key={row.id}>
+                    {row.getAllCells().map((cell) => (
+                      <TableCell key={cell.id} className="h-12 py-1.5">
+                        <table.FlexRender cell={cell} />
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
         {/* On narrow screens the summary comes first. */}
         <aside className="-order-1 grid gap-4 @page-sm/main:grid-cols-2 @page-lg/main:sticky @page-lg/main:top-4 @page-lg/main:order-none @page-lg/main:grid-cols-1">
           <TermComposition term={term} colors={colors} label={courseLabel} />
