@@ -36,8 +36,8 @@ export async function pendingAnnouncement(
   current: string,
 ): Promise<Announcement> {
   const [seen, tourDone] = await Promise.all([
-    readUiPref<string>(queryClient, LAST_SEEN_KEY, { confirmed: true }),
-    readUiPref<boolean>(queryClient, TOUR_DONE_KEY, { confirmed: true }),
+    readUiPref<string>(queryClient, LAST_SEEN_KEY),
+    readUiPref<boolean>(queryClient, TOUR_DONE_KEY),
   ])
   if (seen && compareVersions(seen, current) >= 0) return { releases: [], more: 0 }
   const releases =
@@ -58,9 +58,7 @@ export async function pendingAnnouncement(
 export function WhatsNew({ version = SEMESTRA_VERSION }: { version?: string }) {
   const queryClient = useQueryClient()
   const { pathname, searchStr } = useLocation()
-  const [tourDone, , tourKnown] = useUiPref<boolean | null>(TOUR_DONE_KEY, null, {
-    confirmed: true,
-  })
+  const [tourDone, , tourKnown] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
   const onboarding = pathname.startsWith('/onboarding')
   const { data } = useQuery({
     queryKey: ['whats-new', version],

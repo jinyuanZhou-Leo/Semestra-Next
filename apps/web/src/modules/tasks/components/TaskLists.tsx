@@ -79,6 +79,7 @@ import { ListDialog } from '../on-demand'
 export function useTaskSelection(scopeId: string) {
   const [pref, setPref, loaded] = useUiPref(TASK_SELECTION_PREF, DEFAULT_SELECTION_PREF, {
     scope: scopeId,
+    displayOnly: true,
   })
   const selection = parseSelection(pref)
   return [selection, (next: Selection) => setPref(selectionKey(next)), loaded] as const
