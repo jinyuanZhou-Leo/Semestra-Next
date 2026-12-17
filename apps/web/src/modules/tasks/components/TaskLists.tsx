@@ -27,7 +27,7 @@ import {
   MoreHorizontal,
   Plus,
 } from 'lucide-react'
-import { type CSSProperties, type ReactNode, Suspense, useState } from 'react'
+import { type CSSProperties, type ReactNode, useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -74,6 +74,7 @@ import {
   selectionKey,
 } from '../types'
 import { ListDialog } from '../on-demand'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Which list a tasks page shows, remembered per Program, term or course. */
 export function useTaskSelection(scopeId: string) {
@@ -131,7 +132,7 @@ function useListEditing({
   const dialogs = (
     <>
       {creating.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={creating.open} onFailed={creating.close}>
           <ListDialog
             {...creating.props}
             title={m.tasks_list_new()}
@@ -146,17 +147,17 @@ function useListEditing({
               return created
             }}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {renamingList ? (
-        <Suspense fallback={null}>
+        <OnDemand open={renaming.open} onFailed={renaming.close}>
           <ListDialog
             {...renaming.props}
             title={m.tasks_list_rename()}
             initialName={renamingList.name}
             onSubmit={({ name }) => actions.renameList(renamingList.id, name)}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       <ConfirmDialog
         {...deleting.props}

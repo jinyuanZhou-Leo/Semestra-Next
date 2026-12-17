@@ -2,7 +2,6 @@ import type { Assessment, AssessmentCategory, CourseResult } from '@semestra/api
 import { gradingCourseResultUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Calculator, Flag, MoreHorizontal, X } from 'lucide-react'
-import { Suspense } from 'react'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
@@ -29,6 +28,7 @@ import { AddMenu } from './AddMenu'
 import { PlanBar } from './PlanBar'
 import { OfficialGradeDialog } from '../on-demand'
 import { BatchActions } from './BatchActions'
+import { OnDemand } from '@/components/OnDemand'
 
 /**
  * The header bar of the gradebook table; in plan mode it is the `PlanBar`, and while assessments
@@ -235,9 +235,9 @@ function MoreMenu({
         </DropdownMenuContent>
       </DropdownMenu>
       {official.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={official.open} onFailed={official.close}>
           <OfficialGradeDialog result={result} {...official.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

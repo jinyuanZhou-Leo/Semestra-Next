@@ -10,7 +10,7 @@ import {
   PictureInPicture2,
   Settings,
 } from 'lucide-react'
-import { Suspense, useState, useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { openCommandPalette } from '@/app/commands'
 import { useCommandContext } from '@/app/commands/context'
 import {
@@ -66,6 +66,7 @@ import { HolidayTile } from '../holidays/HolidayTile'
 import { useHoliday } from '../holidays/use-holiday'
 import { SidebarPins } from './SidebarPins'
 import { SidebarProgramLinks, SidebarWork } from './SidebarWork'
+import { OnDemand } from '@/components/OnDemand'
 
 // Only the Program menu opens it: the form loads with the menu, not with every page.
 const CreateProgramDialog = preloadableNamed(
@@ -147,9 +148,9 @@ function ProgramHeader({ programs, current }: { programs: Program[]; current: Pr
         </DropdownMenu>
       </SidebarMenuItem>
       {created ? (
-        <Suspense fallback={null}>
+        <OnDemand open={creating} onFailed={() => setCreating(false)}>
           <CreateProgramDialog open={creating} onOpenChange={setCreating} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </SidebarMenu>
   )

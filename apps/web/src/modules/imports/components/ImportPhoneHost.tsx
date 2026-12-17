@@ -1,5 +1,6 @@
 import { useLocation, useRouter } from '@tanstack/react-router'
-import { type ComponentType, Suspense, useState } from 'react'
+import { type ComponentType, useState } from 'react'
+import { OnDemand } from '@/components/OnDemand'
 
 export type ImportNoticeProps = { open: boolean; onClose: () => void }
 
@@ -24,9 +25,9 @@ export function importPhoneHost(Notice: ComponentType<ImportNoticeProps>) {
       router.history.replace(`${pathname}${query ? `?${query}` : ''}${hash ? `#${hash}` : ''}`)
     }
     return (
-      <Suspense fallback={null}>
+      <OnDemand open={open} onFailed={close}>
         <Notice open={open} onClose={close} />
-      </Suspense>
+      </OnDemand>
     )
   }
 }

@@ -10,7 +10,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { ChevronLeft, ChevronRight, Download, ChevronDown, ListFilter, Plus } from 'lucide-react'
-import { Suspense, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { type PageProps, preload } from '@/app/extensions'
 import { useCalendarSources } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
@@ -76,6 +76,7 @@ import {
 } from '../queries'
 import { dayDate, isoDay, isoWeekday, plusDays } from '@/lib/day'
 import { hhmm, toWall, useTodayIn, wall } from '../time'
+import { OnDemand } from '@/components/OnDemand'
 
 // One empty list for every "not loaded yet", so the calendar's inputs keep their identity.
 const NONE: never[] = []
@@ -627,22 +628,22 @@ function TermCalendar({
       </div>
 
       {move.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={move.open} onFailed={move.close}>
           <MoveDialog target={move.target} {...move.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {meetingEdit.target && editingCourse ? (
-        <Suspense fallback={null}>
+        <OnDemand open={meetingEdit.open} onFailed={meetingEdit.close}>
           <MeetingDialog
             key={meetingEdit.target.meeting.id}
             section={meetingEdit.target.section}
             meeting={meetingEdit.target.meeting}
             {...meetingEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {eventEdit.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={eventEdit.open} onFailed={eventEdit.close}>
           <EventDialog
             programId={programId}
             timezone={timezone}
@@ -652,10 +653,10 @@ function TermCalendar({
             creators={sources}
             {...eventEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {drag.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={drag.open} onFailed={drag.close}>
           <DragChoiceDialog
             open={drag.open}
             onOpenChangeComplete={drag.props.onOpenChangeComplete}
@@ -668,10 +669,10 @@ function TermCalendar({
               drag.close()
             }}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {share.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={share.open} onFailed={share.close}>
           <ShareDialog
             kind={share.target}
             onKindChange={share.show}
@@ -690,7 +691,7 @@ function TermCalendar({
             settings={settings}
             {...share.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </div>
   )

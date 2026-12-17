@@ -1,10 +1,11 @@
 import { useLocation, useNavigate, useParams, useRouter } from '@tanstack/react-router'
-import { type ComponentProps, Suspense, useEffect } from 'react'
+import { type ComponentProps, useEffect } from 'react'
 import { preloadable } from '@/app/extensions'
 import { finishImport, openImport, useOpenImport } from '../launcher'
 import { isPastedText, pastedPage } from '../pasted'
 import { useUnfinishedImports } from '../unfinished'
 import type { ImportDialog as Dialog } from './ImportDialog'
+import { OnDemand } from '@/components/OnDemand'
 
 // The dialog (pickers, review, editors) loads the first time an import opens.
 const ImportDialog = preloadable<ComponentProps<typeof Dialog>>(() =>
@@ -42,8 +43,8 @@ export function ImportHost() {
   }, [wanted, programId, listed, pasted, pathname, searchStr, hash, router, navigate])
   if (!open) return null
   return (
-    <Suspense fallback={null}>
+    <OnDemand open={true} onFailed={() => finishImport(null)}>
       <ImportDialog key={open.id} request={open.request} onClose={finishImport} />
-    </Suspense>
+    </OnDemand>
   )
 }

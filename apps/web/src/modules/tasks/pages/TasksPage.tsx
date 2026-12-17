@@ -19,7 +19,7 @@ import { tasksItemGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, ChevronRight, CircleCheck, ListChecks, Plus } from 'lucide-react'
-import { Suspense, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { useLinkedTask } from '../linked'
 import type { PageProps } from '@/app/extensions'
 import { useHotkey } from '@/app/hotkeys'
@@ -78,6 +78,7 @@ import {
   parseSelection,
   selectionKey,
 } from '../types'
+import { OnDemand } from '@/components/OnDemand'
 
 const SORT_NAMES: Record<SortKey, () => string> = {
   manual: m.tasks_sort_manual,
@@ -582,7 +583,7 @@ export default function TasksPage({ scope }: PageProps) {
         </AsyncBoundary>
       </section>
       {detail ? (
-        <Suspense fallback={null}>
+        <OnDemand open={details.open} onFailed={details.close}>
           <TaskDetail
             key={detail.id}
             task={detail}
@@ -593,7 +594,7 @@ export default function TasksPage({ scope }: PageProps) {
             onOpenChange={(next) => !next && details.close()}
             onOpenChangeComplete={details.props.onOpenChangeComplete}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       <ConfirmDialog
         {...deleting.props}

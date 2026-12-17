@@ -2,7 +2,7 @@ import { type CourseOverview, lmsCourseRefresh } from '@semestra/api-client'
 import { lmsCourseOverviewOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import { type PageProps, preload, preloadableNamed } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
@@ -52,6 +52,7 @@ import { ModulesView } from './views/ModulesView'
 import { OtherTabView } from './views/OtherTabView'
 import { PagesView } from './views/PagesView'
 import { SyllabusView } from './views/SyllabusView'
+import { OnDemand } from '@/components/OnDemand'
 
 // A file's preview (pdf.js, Markdown, KaTeX) opens on a click: it loads when the pointer or focus
 // comes into the tab, and mounts while a file is open.
@@ -144,9 +145,9 @@ function CanvasCourse({ programId, courseId }: { programId: string; courseId: st
           </CanvasBoundary>
         </div>
         {file.target ? (
-          <Suspense fallback={null}>
+          <OnDemand open={file.open} onFailed={file.close}>
             <FilePreviewDialog fileId={file.target} {...file.props} />
-          </Suspense>
+          </OnDemand>
         ) : null}
       </LmsContentContext>
     </CanvasPageContext>
