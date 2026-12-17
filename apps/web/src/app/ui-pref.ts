@@ -11,6 +11,7 @@ import { keepValue, readKeptValue } from './kept-queries'
  * Reads share the TanStack Query cache (one entry per key). Keys requested in the same tick are
  * fetched in a single request, and the prefixes modules declare (`uiPrefPrefixes`) are
  * prefetched when the signed-in layout loads. Writes update the cache at once and are sent 300 ms after the last change.
+ * A read never undoes a change made here while it was out (`newerHere`, for every read path).
  *
  * What the prefetch returned is kept in the browser with the kept reads (`kept-queries.ts`), so a
  * page opened again does not wait for it (which term is viewed decides most of what a page
@@ -97,6 +98,27 @@ export function cachedUiPref<T>(queryClient: QueryClient, key: string): T | unde
   return entry?.found ? (entry.value as T) : undefined
 }
 
+/** How often each of `keys` was written here so far, taken when a read goes out. */
+function writesOf(store: Store, keys: Iterable<string>): Map<string, number> {
+  return new Map([...keys].map((key) => [key, store.writes.get(key) ?? 0]))
+}
+
+/**
+ * The one rule for every read's answer (a key's own read, the prefetch, a refresh): a change made
+ * here while the request was out is newer than the answer, even if it has been saved since. Then
+ * the answer is dropped and the value this tab shows stays; undefined when the answer applies.
+ */
+function newerHere(
+  queryClient: QueryClient,
+  key: string,
+  writesBefore: ReadonlyMap<string, number>,
+): Entry | undefined {
+  const store = storeOf(queryClient)
+  if (store.pending.has(key)) return { found: true, value: store.pending.get(key) }
+  if ((store.writes.get(key) ?? 0) === (writesBefore.get(key) ?? 0)) return undefined
+  return queryClient.getQueryData<Entry>(queryKeyFor(key))
+}
+
 async function sendBatch(queryClient: QueryClient) {
   const store = storeOf(queryClient)
   const batch = [...store.waiting]
@@ -104,13 +126,17 @@ async function sendBatch(queryClient: QueryClient) {
   store.batchScheduled = false
   for (let i = 0; i < batch.length; i += MAX_KEYS_PER_REQUEST) {
     const chunk = batch.slice(i, i + MAX_KEYS_PER_REQUEST)
+    const keys = chunk.map(([key]) => key)
+    const before = writesOf(store, keys)
     try {
-      const { data } = await settingsUiStateGetMany({
-        body: { keys: chunk.map(([key]) => key) },
-        throwOnError: true,
-      })
+      const { data } = await settingsUiStateGetMany({ body: { keys }, throwOnError: true })
       for (const [key, waiters] of chunk) {
-        for (const w of waiters) w.resolve({ found: key in data.items, value: data.items[key] })
+        // The answer becomes the query's data, so a newer change here must be what it resolves to.
+        const entry = newerHere(queryClient, key, before) ?? {
+          found: key in data.items,
+          value: data.items[key],
+        }
+        for (const w of waiters) w.resolve(entry)
       }
     } catch (error) {
       for (const [, waiters] of chunk) for (const w of waiters) w.reject(error)
@@ -195,14 +221,13 @@ export function prefetchUiPrefs(
 ): Promise<void> {
   const store = storeOf(queryClient)
   if (store.prefetch) return store.prefetch
-  const writes = new Map(store.writes)
+  // Every key may be under the prefixes, so take all writes so far.
+  const before = new Map(store.writes)
   const answer = settingsUiStateGetMany({
     body: { prefixes: [...prefixes] },
     throwOnError: true,
   }).then(({ data }) => {
-    // A change made here while the request was out is newer than the answer.
-    const changed = (key: string) =>
-      store.pending.has(key) || store.writes.get(key) !== writes.get(key)
+    const changed = (key: string) => newerHere(queryClient, key, before) !== undefined
     for (const [key, value] of Object.entries(data.items)) {
       if (!changed(key)) queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value })
     }
@@ -310,13 +335,11 @@ export async function refreshUiPrefs(
   const store = storeOf(queryClient)
   const stale = keys.filter((key) => !store.pending.has(key))
   if (stale.length === 0) return
-  const before = new Map(stale.map((key) => [key, store.writes.get(key) ?? 0]))
+  const before = writesOf(store, stale)
   try {
     const { data } = await settingsUiStateGetMany({ body: { keys: stale }, throwOnError: true })
     for (const key of stale) {
-      // A change made here while the request was out is newer than the answer, even if it has
-      // been saved since.
-      if (store.pending.has(key) || (store.writes.get(key) ?? 0) !== before.get(key)) continue
+      if (newerHere(queryClient, key, before)) continue
       const found = key in data.items
       const entry = { found, value: found ? data.items[key] : undefined }
       queryClient.setQueryData<Entry>(queryKeyFor(key), entry)
