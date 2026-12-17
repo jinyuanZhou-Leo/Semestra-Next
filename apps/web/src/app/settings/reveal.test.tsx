@@ -50,3 +50,32 @@ test('a block is placed by its heading, not by the long list under it', () => {
   revealTarget(viewport, 'grades.round')()
   expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
 })
+
+test('a row that is not there highlights its section, and nothing moves when the row comes later', async () => {
+  const { viewport, section, row } = pane(600, 400)
+  row.remove()
+  section.id = 'grades'
+  const header = document.createElement('header')
+  section.prepend(header)
+  const button = document.createElement('button')
+  document.body.append(button)
+  button.focus()
+
+  const cleanup = revealTarget(viewport, 'grades.round')
+  expect(section.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
+  expect(header).toHaveAttribute('data-search-target')
+
+  // The row shows up afterwards (its data came in, a provider was added): it is not scrolled
+  // to, highlighted or focused.
+  const control = document.createElement('input')
+  row.append(control)
+  section.append(row)
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await new Promise((resolve) => requestAnimationFrame(resolve))
+  expect(row.scrollIntoView).not.toHaveBeenCalled()
+  expect(row).not.toHaveAttribute('data-search-target')
+  expect(document.activeElement).toBe(button)
+  expect(section.scrollIntoView).toHaveBeenCalledTimes(1)
+  cleanup()
+  expect(header).not.toHaveAttribute('data-search-target')
+})

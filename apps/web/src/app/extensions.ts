@@ -429,11 +429,18 @@ export type SettingsSectionContribution = SettingsSectionBase &
          * focused: `() => import('./settings/search').then((s) => s.appearance)` (named exports,
          * one per section). Each row's component passes the same `id` as `searchId`, which makes
          * it the target of a result; a row not to be found passes `searchId={null}`. A namespace
-         * form the section shows is declared as `{ namespace, fields }` and found from its schema.
+         * form the section shows is declared as `{ namespace, fields, params }` and found from
+         * its schema.
          * `null` when the section has no rows of its own to find (a list of the user's data, a
          * single action): its title and description are still found.
          */
         search: (() => Promise<readonly SettingsSearchRow[]>) | null
+        /**
+         * Whether the section shows anything for this user here (a feature this server has turned
+         * off, CalDAV say): settings search leaves out a section that does not, rows and all.
+         * Left out: always.
+         */
+        available?: Availability
         namespace?: undefined
         fields?: undefined
       }
@@ -444,8 +451,18 @@ export type SettingsSectionContribution = SettingsSectionBase &
         prefetch?: undefined
         /** Found from the namespace's schema and texts. */
         search?: undefined
+        available?: undefined
       }
   )
+
+/**
+ * Whether a settings section or a row of it shows for this user here (M11 §5.2), asked when the
+ * settings search box is focused. Read with `queryClient.ensureQueryData` and the options the
+ * section's queries use (cached, so at once once the section has been opened):
+ * `async (scope, queryClient) => (await queryClient.ensureQueryData(…)).available`. A read that
+ * fails counts as not shown.
+ */
+export type Availability = (scope: Scope | undefined, queryClient: QueryClient) => Promise<boolean>
 
 /**
  * What settings search finds in a custom section (M11 §5.2): a row the section declares, or a
@@ -465,10 +482,10 @@ export type DeclaredSearchRow = {
   /** Other words for it, in any language. */
   keywords?: readonly string[]
   /**
-   * Shown only in some states (a field under a switch that is off, a row of one platform): the
-   * consistency test does not expect it on screen.
+   * Whether the row shows for this user here (an AI task's row once a provider is there, a row
+   * of a linked course): search leaves it out when it does not. Left out: the row always shows.
    */
-  conditional?: boolean
+  available?: Availability
   namespace?: undefined
 }
 
@@ -481,8 +498,11 @@ export type NamespaceSearchRows = {
   fields?: FieldOverrides
   /** Values its texts take (`{provider}`); the index has no platform, so a generic name. */
   params?: Readonly<Record<string, string>>
-  /** The whole form shows only in some states. Fields under a switch always count as such. */
-  conditional?: boolean
+  /**
+   * Whether the form shows (as a row's `available`). Its fields under a switch (`fields.when`)
+   * are found only while the switch is on, from the form's values.
+   */
+  available?: Availability
 }
 
 export type CommandContext = {

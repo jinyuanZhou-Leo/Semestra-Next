@@ -8,6 +8,8 @@ import type {
   DeclaredSearchRow,
   FieldOverrides,
   Message,
+  Availability,
+  Scope,
   SettingsGroup,
   SettingsLevel,
   SettingsSearchRow,
@@ -20,8 +22,9 @@ import {
   clusterNavigation,
   groupTitle,
   inLocale,
+  isNavigable,
 } from './groups'
-import { namespaceQueries } from './namespace-queries'
+import { namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
 import { type TextParams, fieldDescription, fieldLabel, optionLabel } from './texts'
@@ -32,33 +35,109 @@ import { type TextParams, fieldDescription, fieldLabel, optionLabel } from './te
 // rows from its schema and texts, a custom section's from its `search` rows (and the namespace
 // forms it declares there, again from their schemas).
 
-/** What the index is built from, loaded when the search box is focused. */
+/** What the index is built from, loaded each time the search box is focused. */
 export type SearchData = {
   /** The rows each custom section declares, by section id. */
   rows: ReadonlyMap<string, readonly SettingsSearchRow[]>
   /** The namespaces' schemas, the same list (and query) the generated forms read. */
   schemas: readonly SettingsSchemaOut[]
+  /**
+   * What does not show for this user here, left out of the index: sections by id, rows as
+   * `<section>.<row>` (`available`, and fields under a switch that is off).
+   */
+  hidden: ReadonlySet<string>
 }
 
-/** Loads the custom sections' rows and the namespace schemas; parts that fail are left out. */
+/** The scope each level's sections get; a level without one is not listed. */
+export type LevelScopes = Readonly<Record<SettingsLevel, Scope | undefined>>
+
+/** A section's own rows: those it declares, or its namespace form. */
+const declaredRows = (
+  section: SettingsSectionContribution,
+  rows: ReadonlyMap<string, readonly SettingsSearchRow[]>,
+): readonly SettingsSearchRow[] =>
+  section.namespace !== undefined
+    ? [{ namespace: section.namespace, fields: section.fields }]
+    : (rows.get(section.id) ?? [])
+
+/** Whether a section or row shows, asked through its `available`; a read that fails: no. */
+const shows = (
+  available: Availability | undefined,
+  scope: Scope | undefined,
+  queryClient: QueryClient,
+): Promise<boolean> =>
+  available ? available(scope, queryClient).catch(() => false) : Promise.resolve(true)
+
+/**
+ * Loads the custom sections' rows and the namespace schemas, then asks the sections and rows that
+ * show only in some states whether they show for this user here (their `available`; a field under
+ * a switch, from its form's values), to leave out what does not (M11 §5.2).
+ */
 export async function loadSearchData(
   sections: readonly SettingsSectionContribution[],
+  scopes: LevelScopes,
   queryClient: QueryClient,
 ): Promise<SearchData> {
-  const custom = sections.filter((section) => section.search)
-  const [rows, schemas] = await Promise.all([
+  const listed = sections.filter(
+    (section) => isNavigable(section) && (section.level === 'account' || scopes[section.level]),
+  )
+  const [found, schemas] = await Promise.all([
     Promise.all(
-      custom.map(async (section) => {
-        const found = await section.search?.().catch(() => [])
-        return [section.id, found ?? []] as const
-      }),
+      listed
+        .filter((section) => section.search)
+        .map(async (section) => {
+          const declared = await section.search?.().catch(() => [])
+          return [section.id, declared ?? []] as const
+        }),
     ),
     queryClient
       .ensureQueryData(namespaceQueries('', { scope_type: 'account' }).schemas)
       .then((list) => list.items)
       .catch(() => []),
   ])
-  return { rows: new Map(rows), schemas }
+  const rows = new Map(found)
+  const hidden = new Set<string>()
+  /** The values of a form, for the fields under a switch. */
+  const valuesOf = (namespace: string, level: SettingsLevel, scope: Scope | undefined) => {
+    const params = scopeParamsFor(level, scope)
+    return params
+      ? queryClient
+          .ensureQueryData(namespaceQueries(namespace, params).values)
+          .then((data) => data.values)
+          .catch(() => undefined)
+      : Promise.resolve(undefined)
+  }
+  await Promise.all(
+    listed.map(async (section) => {
+      const scope = scopes[section.level]
+      if (!(await shows(section.available, scope, queryClient))) {
+        hidden.add(section.id)
+        return
+      }
+      await Promise.all(
+        declaredRows(section, rows).map(async (row) => {
+          const shown = await shows(row.available, scope, queryClient)
+          if (row.namespace === undefined) {
+            if (!shown) hidden.add(`${section.id}.${row.id}`)
+            return
+          }
+          const when = row.fields?.when ?? {}
+          const switched = Object.keys(when).length > 0
+          if (shown && !switched) return
+          const values = shown ? await valuesOf(row.namespace, section.level, scope) : undefined
+          const definition = schemas.find((item) => item.namespace === row.namespace)
+          if (!definition) return
+          for (const field of describeFields(definition.json_schema as JsonSchema, row.fields)) {
+            const under = when[field.key]
+            if (!shown || (under !== undefined && !values?.[under])) {
+              hidden.add(`${section.id}.${namespaceSearchId(row.namespace, field.key)}`)
+            }
+          }
+        }),
+      )
+    }),
+  )
+  return { rows, schemas, hidden }
 }
 
 /** The groups of one heading of the results, in the sidebar's order. */
@@ -116,8 +195,6 @@ export type SearchEntry = Matchable & {
   row?: string
   /** Where it sits ("General · Appearance"), the second line of a result. */
   place: string
-  /** A row shown only in some states (`SettingsSearchRow.conditional`). */
-  conditional?: boolean
 }
 
 const otherLocales = (): Locale[] => locales.filter((locale) => locale !== getLocale())
@@ -135,12 +212,11 @@ export type FoundRow = {
   title: string
   subtitle?: string
   keywords: string[]
-  conditional?: boolean
 }
 
 /**
  * The rows of a namespace form, from its schema: field names, help lines and choices, with the
- * `params` the form's texts take. Fields under a switch show only while it is on.
+ * `params` the form's texts take.
  */
 function namespaceRows(
   namespace: string,
@@ -163,7 +239,6 @@ function namespaceRows(
         field.options.map((option) => optionLabel(namespace, field.key, option, params, locale)),
       ),
     ].filter(Boolean),
-    conditional: fields?.when?.[field.key] !== undefined,
   }))
 }
 
@@ -178,22 +253,20 @@ const declaredRow = (row: DeclaredSearchRow): FoundRow => ({
     ...(row.options ?? []).flatMap(everywhere),
     ...(row.keywords ?? []),
   ],
-  conditional: row.conditional,
 })
 
-/** The rows a section has: its namespace's, or those it declares (namespace forms expanded). */
+/**
+ * The rows of a section that show for this user here: its namespace's, or those it declares
+ * (namespace forms expanded), without those `data.hidden` leaves out.
+ */
 export function sectionRows(section: SettingsSectionContribution, data: SearchData): FoundRow[] {
-  if (section.namespace !== undefined) {
-    return namespaceRows(section.namespace, section.fields, undefined, data.schemas)
-  }
-  return (data.rows.get(section.id) ?? []).flatMap((row) =>
-    row.namespace === undefined
-      ? [declaredRow(row)]
-      : namespaceRows(row.namespace, row.fields, row.params, data.schemas).map((found) => ({
-          ...found,
-          conditional: found.conditional || row.conditional,
-        })),
-  )
+  return declaredRows(section, data.rows)
+    .flatMap((row) =>
+      row.namespace === undefined
+        ? [declaredRow(row)]
+        : namespaceRows(row.namespace, row.fields, row.params, data.schemas),
+    )
+    .filter((row) => !data.hidden.has(`${section.id}.${row.id}`))
 }
 
 /**
@@ -226,6 +299,7 @@ export function buildIndex(runs: readonly SearchRun[], data: SearchData): Search
         place: scope.join(' · '),
       })
       for (const section of group.sections) {
+        if (data.hidden.has(section.id)) continue
         if (!section.untitled) {
           entries.push({
             key: `${level}:${section.id}`,
@@ -348,53 +422,43 @@ function scrollToRow(element: HTMLElement) {
 }
 
 /**
- * Shows the target of `#<id>` once it is in `root` (a group's sections may fill in after it
- * shows). A section is scrolled to the top; a row a search result opens (`<section>.<row>`) is
- * scrolled into view under its section's heading (`scrollToRow`), highlighted for a moment
- * (`data-search-target`, styled in `theme.css`) and its control focused. Returns the cleanup.
+ * Shows the target of `#<id>` in `root`, looking once, when its group has rendered. A section is
+ * scrolled to the top; a row a search result opens (`<section>.<row>`) is scrolled into view under
+ * its section's heading (`scrollToRow`), highlighted for a moment (`data-search-target`, styled in
+ * `theme.css`) and its control focused. A row that is not there (its data still loading, or not
+ * shown in this state) leaves its section's heading highlighted at the top instead; nothing
+ * happens later, when the row comes. Returns the cleanup.
  */
 export function revealTarget(root: HTMLElement, id: string): () => void {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  let frame = 0
-  let shown: HTMLElement | undefined
-  const show = (element: HTMLElement) => {
-    if (!id.includes('.')) {
-      element.scrollIntoView()
-      return
-    }
-    shown = element
-    scrollToRow(element)
-    element.setAttribute('data-search-target', '')
-    timer = setTimeout(() => element.removeAttribute('data-search-target'), HIGHLIGHT_MS)
-    // A frame later: a control's own roving focus (a radio group's checked choice) is set by then.
-    frame = requestAnimationFrame(() => {
-      const control = [element, ...element.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
-        (candidate) =>
-          candidate.matches(FOCUSABLE) &&
-          candidate.tabIndex >= 0 &&
-          !candidate.hasAttribute('disabled') &&
-          candidate.getAttribute('type') !== 'hidden',
-      )
-      control?.focus({ preventScroll: true })
-    })
+  const document = root.ownerDocument
+  const element = document.getElementById(id)
+  if (!id.includes('.')) {
+    element?.scrollIntoView()
+    return () => undefined
   }
-  const find = () => root.ownerDocument.getElementById(id) ?? undefined
-  let observer: MutationObserver | undefined
-  const found = find()
-  if (found) show(found)
-  else {
-    observer = new MutationObserver(() => {
-      const element = find()
-      if (!element) return
-      observer?.disconnect()
-      show(element)
-    })
-    observer.observe(root, { childList: true, subtree: true })
-  }
+  const section = element ? undefined : document.getElementById(id.slice(0, id.indexOf('.')))
+  const marked = element ?? section?.querySelector<HTMLElement>(':scope > header')
+  if (!marked) return () => undefined
+  if (element) scrollToRow(element)
+  else section?.scrollIntoView({ block: 'start' })
+  marked.setAttribute('data-search-target', '')
+  const timer = setTimeout(() => marked.removeAttribute('data-search-target'), HIGHLIGHT_MS)
+  // A frame later: a control's own roving focus (a radio group's checked choice) is set by then.
+  const frame = element
+    ? requestAnimationFrame(() => {
+        const control = [element, ...element.querySelectorAll<HTMLElement>(FOCUSABLE)].find(
+          (candidate) =>
+            candidate.matches(FOCUSABLE) &&
+            candidate.tabIndex >= 0 &&
+            !candidate.hasAttribute('disabled') &&
+            candidate.getAttribute('type') !== 'hidden',
+        )
+        control?.focus({ preventScroll: true })
+      })
+    : 0
   return () => {
-    observer?.disconnect()
     clearTimeout(timer)
     cancelAnimationFrame(frame)
-    shown?.removeAttribute('data-search-target')
+    marked.removeAttribute('data-search-target')
   }
 }

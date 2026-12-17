@@ -1,3 +1,8 @@
+import {
+  accountProfileGetOptions,
+  accountSessionListOptions,
+  authConfigOptions,
+} from '@semestra/api-client/react-query'
 import type { SettingsSearchRow } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
@@ -12,11 +17,32 @@ export const profile: readonly SettingsSearchRow[] = [
 export const signIn: readonly SettingsSearchRow[] = [
   { id: 'email', label: m.auth_account_email_row },
   { id: 'password', label: m.auth_account_password_row },
-  // Only on servers that offer Google sign-in.
-  { id: 'google', label: m.auth_account_google_row, conditional: true },
+  {
+    id: 'google',
+    label: m.auth_account_google_row,
+    // On servers that offer Google sign-in, or for an account already linked to Google.
+    available: async (_scope, queryClient) => {
+      const [config, user] = await Promise.all([
+        queryClient.ensureQueryData(authConfigOptions()),
+        queryClient.ensureQueryData(accountProfileGetOptions()),
+      ])
+      return (
+        Boolean(config.google_client_id) ||
+        user.identities.some((identity) => identity.provider === 'google')
+      )
+    },
+  },
 ]
 
 export const sessions: readonly SettingsSearchRow[] = [
-  { id: 'sign-out-others', label: m.auth_account_sessions_revoke_others, conditional: true },
+  {
+    id: 'sign-out-others',
+    label: m.auth_account_sessions_revoke_others,
+    // While another device is signed in.
+    available: async (_scope, queryClient) =>
+      (await queryClient.ensureQueryData(accountSessionListOptions())).items.some(
+        (session) => !session.current,
+      ),
+  },
   { id: 'sign-out', label: m.auth_account_signout },
 ]

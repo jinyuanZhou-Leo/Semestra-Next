@@ -1,4 +1,5 @@
 import { act, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { Info } from 'lucide-react'
 import type { ReactElement } from 'react'
@@ -148,4 +149,33 @@ test('switching groups keeps the shown group until the next one has its data', a
   release()
   expect(await screen.findByText('preferences form')).toBeInTheDocument()
   expect(screen.queryByText('account form')).not.toBeInTheDocument()
+})
+
+test("an open dialog loads only its own level's groups; another level's load when picked", async () => {
+  // The account group shows once its data is in, by then with the Program's groups listed below.
+  let release = () => {}
+  const data = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const { module, loads } = demoModule(
+    ['account', 'preferences', 'general', 'tasks'],
+    { account: () => data },
+    { general: 'program', tasks: 'program' },
+  )
+  const { router } = renderWithRouter(
+    <AuthProvider>
+      <ModuleRegistry value={[module]}>
+        <SettingsDialog />
+      </ModuleRegistry>
+    </AuthProvider>,
+  )
+  await act(() => router.navigate({ to: '/', search: { settings: 'account' } as never }))
+  const tasks = await screen.findByRole('button', { name: 'Tasks' })
+  release()
+  expect(await screen.findByText('account form')).toBeInTheDocument()
+  await waitFor(() => expect(loads.preferences).toHaveBeenCalledTimes(1))
+  expect(loads.tasks).not.toHaveBeenCalled()
+  // Hovering its entry starts it.
+  await userEvent.hover(tasks)
+  await waitFor(() => expect(loads.tasks).toHaveBeenCalledTimes(1))
 })

@@ -3,7 +3,6 @@ import { useLocation } from '@tanstack/react-router'
 import {
   type CSSProperties,
   type KeyboardEvent,
-  Suspense,
   useEffect,
   useEffectEvent,
   useId,
@@ -112,15 +111,45 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
 
   // Search (M11 §5.2) matches an index of every level in the sidebar, built from the sections'
   // declarations: typing mounts no section and sends no request. Its sources (the custom
-  // sections' rows, the namespace schemas, the pinyin dictionary) load when the box is focused.
+  // sections' rows, the namespace schemas, what decides which sections and rows show here, the
+  // pinyin dictionary) load when the box is focused, and again on every focus and when the
+  // sections or the listed scopes change (a plugin installed, a provider added, the path known):
+  // the index follows what the dialog shows. The results shown stay until the new ones are in.
   const [query, setQuery] = useState('')
-  const [searchData, setSearchData] = useState<Promise<SearchData>>()
+  const [searchData, setSearchData] = useState<SearchData>()
   const [focused, setFocused] = useState(false)
   const initials = usePinyinInitials(focused)
   const searching = searchWords(query).length > 0
+  const [focuses, setFocuses] = useState(0)
   const startSearch = () => {
     setFocused(true)
-    if (!searchData) setSearchData(loadSearchData(contributions, queryClient))
+    setFocuses((count) => count + 1)
+  }
+  const searchScopes = {
+    account: undefined,
+    program: groups.program.length > 0 ? scopes.program : undefined,
+    term: groups.term.length > 0 ? scopes.term : undefined,
+    course: groups.course.length > 0 ? scopes.course : undefined,
+  }
+  const searchKey = [
+    ...LEVELS.map((l) => (groups[l].length > 0 ? (scopeIdAt(l, path) ?? l) : '')),
+    ...contributions.map((section) => section.id),
+  ].join(' ')
+  const loadSearch = useEffectEvent(() => loadSearchData(contributions, searchScopes, queryClient))
+  const searchLoad = focuses === 0 ? undefined : `${focuses} ${searchKey}`
+  useEffect(() => {
+    if (searchLoad === undefined) return
+    let live = true
+    void loadSearch().then((data) => {
+      if (live) setSearchData(data)
+    })
+    return () => {
+      live = false
+    }
+  }, [searchLoad])
+  const clearSearch = () => {
+    setQuery('')
+    searchBox.current?.querySelector('input')?.focus()
   }
   // The levels search covers, as the sidebar lists them (a level's name; left out: not listed).
   const listedName = (l: SettingsLevel) =>
@@ -192,11 +221,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // A group of a course, term or Program that is gone (deleted here) is not kept up.
   const kept = shown && scopeIdAt(shown.level, path) === shown.scopeId ? shown : undefined
 
-  // Once a group shows, the code of the other groups loads in an idle moment; their data loads
-  // when the group's entry is hovered or focused, like a page's on a link (M11 §5.2).
+  // Once a group shows, the code of the other groups of its level loads in an idle moment; their
+  // data, and the code of the other levels' groups, load when a group's entry is hovered or
+  // focused, like a page's on a link (M11 §5.2).
   const preloadOthers = useEffectEvent(() => {
-    for (const l of LEVELS)
-      for (const group of groups[l]) for (const s of group.sections) void preload(s.component)
+    for (const group of shown ? groups[shown.level] : [])
+      for (const s of group.sections) void preload(s.component)
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
   useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
@@ -243,9 +273,10 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
           {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
           <SidebarContent className="overflow-hidden">
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
-              {searching && searchData ? (
+              {searching ? (
                 <div ref={results} id={resultsId}>
-                  <Suspense fallback={null}>
+                  {/* Until the index's sources are in (a moment, when first focused), nothing. */}
+                  {searchData ? (
                     <SearchResults
                       data={searchData}
                       program={listedName('program')}
@@ -257,8 +288,9 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                       active={opened}
                       onOpen={openResult}
                       onLeave={() => searchBox.current?.querySelector('input')?.focus()}
+                      onClear={clearSearch}
                     />
-                  </Suspense>
+                  ) : null}
                 </div>
               ) : (
                 <SettingsNav

@@ -77,6 +77,6 @@ test('every entry of the index has its own key, at every level', async () => {
   )
   const schemas = schemasFromTexts(await sectionNamespaces())
   const runs = searchRuns(sections, { program: 'P', term: 'T', course: 'C' })
-  const keys = buildIndex(runs, { rows, schemas }).map((entry) => entry.key)
+  const keys = buildIndex(runs, { rows, schemas, hidden: new Set() }).map((entry) => entry.key)
   expect(keys.filter((key, at) => keys.indexOf(key) !== at)).toEqual([])
 })

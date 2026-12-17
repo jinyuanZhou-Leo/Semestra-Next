@@ -1,17 +1,19 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { http, HttpResponse, type HttpHandler } from 'msw'
 import { Settings2 } from 'lucide-react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { type ModuleManifest, defineModule, preloadable } from '@/app/extensions'
 import { ModuleRegistry, builtInModules } from '@/app/registry'
-import { buildNavigation } from '@/app/settings/groups'
+import type { SettingsSchemaOut } from '@semestra/api-client'
+import { buildNavigation, isNavigable } from '@/app/settings/groups'
 import { loadSearchData, sectionRows } from '@/app/settings/search'
 import { schemasFromTexts, sectionNamespaces } from '@/app/settings/test-schemas'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook, gradingScale } from '@/modules/grading/test-data'
+import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
@@ -26,7 +28,6 @@ beforeAll(async () => {
   ])
 }, 60_000)
 afterEach(() => {
-  server.resetHandlers()
   localStorage.clear()
   sessionStorage.clear()
   setLocale('en', { reload: false })
@@ -212,8 +213,12 @@ test('search lists the rows of custom and generated sections without rendering a
   mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
   expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible()
-  // Focusing loads what the index is built from (the sections' rows, the namespace schemas).
+  // Focusing loads what the index is built from (the sections' rows, the namespace schemas,
+  // whether the sections and rows that show only in some states show); then the results show.
   await userEvent.click(search)
+  await userEvent.type(search, 'f')
+  await screen.findByRole('navigation', { name: 'Search results' })
+  await userEvent.clear(search)
 
   const typed = await requestsDuring(async () => {
     // A row of a custom section, with where it sits under its name.
@@ -349,43 +354,172 @@ test('the arrow keys move from the search box through the results, Enter opens o
   expect(within(results()).getByRole('button', { current: true }).textContent).toBe(first)
 })
 
+test('the results are one Tab stop, like the navigation they replace', async () => {
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'time')
+  const found = await within(results()).findAllByRole('button')
+  expect(found.length).toBeGreaterThan(1)
+  // Tab (past the box's clear button) goes to the first result, and Tab again leaves the list;
+  // the arrows move inside it.
+  expect(found.filter((button) => button.tabIndex === 0)).toEqual([found[0]])
+  await userEvent.tab()
+  expect(document.activeElement).toHaveAccessibleName('Clear search')
+  await userEvent.tab()
+  expect(document.activeElement).toBe(found[0])
+  await userEvent.tab()
+  expect(results()).not.toContainElement(document.activeElement as HTMLElement)
+  // Once one is opened, it is the one Tab goes to.
+  await userEvent.click(found[1]!)
+  await waitFor(() => expect(found[1]).toHaveAttribute('aria-current', 'true'))
+  expect(
+    within(results())
+      .getAllByRole('button')
+      .filter((b) => b.tabIndex === 0),
+  ).toEqual([found[1]])
+})
+
+test('Esc on a result empties the search and goes back to the box; the dialog stays open', async () => {
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'theme')
+  await within(results()).findAllByRole('button')
+  await userEvent.keyboard('{ArrowDown}')
+  expect(results()).toContainElement(document.activeElement as HTMLElement)
+
+  await userEvent.keyboard('{Escape}')
+  expect(search).toHaveValue('')
+  expect(document.activeElement).toBe(search)
+  expect(screen.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toBeInTheDocument()
+})
+
+test('search leaves out the rows that do not show here: without a provider, no AI task', async () => {
+  // No provider and no model of the server's (the handlers above): the models section lists no
+  // task, so a word only a task's row holds finds nothing.
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'handwritten')
+  expect(await screen.findByText('No matching settings', { selector: 'p' })).toBeVisible()
+  // The section itself is still found.
+  await userEvent.clear(search)
+  await userEvent.type(search, 'models')
+  expect(await within(results()).findByRole('button', { name: /^Models/ })).toBeInTheDocument()
+})
+
+test('a plugin installed while settings are open is found without opening them again', async () => {
+  const plugin = defineModule({
+    id: 'probe',
+    kind: 'core',
+    name: () => 'Probe',
+    description: () => 'Probe',
+    icon: Settings2,
+    settingsSections: [
+      {
+        id: 'probe',
+        level: 'account',
+        group: 'preferences',
+        title: () => 'Probe',
+        icon: Settings2,
+        order: 99,
+        component: preloadable(async () => ({ default: () => null })),
+        search: async () => [{ id: 'zebra', label: () => 'Zebra crossing' }],
+      },
+    ],
+  })
+  const queryClient = newQueryClient()
+  const router = createRouter({
+    routeTree,
+    context: { queryClient },
+    history: createMemoryHistory({ initialEntries: ['/?settings=account/account'] }),
+  })
+  const app = (modules: readonly ModuleManifest[]) => (
+    <ModuleRegistry value={modules}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ModuleRegistry>
+  )
+  const { rerender } = render(app(builtInModules))
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'zebra')
+  expect(await screen.findByText('No matching settings', { selector: 'p' })).toBeVisible()
+
+  rerender(app([...builtInModules, plugin]))
+  expect(await screen.findByRole('button', { name: /Zebra crossing/ })).toBeInTheDocument()
+})
+
+const lmsConnection = (programIds: string[]) => ({
+  id: 'k1',
+  provider: 'canvas',
+  display_name: 'U of T Quercus',
+  config: {},
+  credentials_hint: {},
+  has_credentials: true,
+  account_name: 'Ada Student',
+  status: 'connected',
+  last_checked_at: null,
+  last_error_code: null,
+  program_ids: programIds,
+  link_count: programIds.length,
+  created_at: '2026-09-01T10:00:00Z',
+  updated_at: '2026-09-01T10:00:00Z',
+})
+
+const caldav = (available: boolean) =>
+  http.get(`${API}/programs/p1/caldav-connections`, () =>
+    HttpResponse.json({
+      available,
+      server_url: available ? 'https://example.test/caldav/' : '',
+      username: available ? 'ada' : '',
+      items: [],
+      task_notifications: false,
+    }),
+  )
+
+/** What the Program, term and course sections read in both states below. */
+const gradingHandlers = (basis: 'percentage' | 'pass_fail') => [
+  http.get(`${API}/programs/:id/imports`, () =>
+    HttpResponse.json({ items: [], next_cursor: null }),
+  ),
+  http.get(`${API}/programs/p1/grading-scale`, () => HttpResponse.json(gradingScale())),
+  http.get(`${API}/grading/scale-presets`, () => HttpResponse.json({ items: [] })),
+  http.get(`${API}/courses/c1/gradebook`, () =>
+    HttpResponse.json(gradebook({ result: { ...gradebook().result, basis } })),
+  ),
+]
+
+/** Every switch of every form on, so what sits under one shows. */
+const everySwitchOn = (schemas: readonly SettingsSchemaOut[]) =>
+  http.get(`${API}/me/settings/:namespace`, ({ params, request }) => {
+    const search = new URL(request.url).searchParams
+    const schema = schemas.find((item) => item.namespace === params.namespace)
+    const properties = (schema?.json_schema.properties ?? {}) as Record<string, { type: string }>
+    return HttpResponse.json({
+      namespace: params.namespace,
+      scope_type: search.get('scope_type') ?? 'account',
+      scope_id: search.get('scope_id'),
+      values: Object.fromEntries(
+        Object.entries(properties)
+          .filter(([, field]) => field.type === 'boolean')
+          .map(([key]) => [key, true]),
+      ),
+      sources: {},
+      inherited: {},
+    })
+  })
+
 /**
- * What the Program, term and course sections read in the test below: a Program bound to a
- * platform, a course linked to it and syncing (its own rows and the materials form both show).
+ * One state for the test below: no Google sign-in, no AI provider, a graded course, the Program
+ * bound to a platform and the course linked and syncing (its own rows and the materials form both
+ * show), no CalDAV server, a browser without notifications, every switch on.
  */
-function boundToAPlatform() {
-  const connection = {
-    id: 'k1',
-    provider: 'canvas',
-    display_name: 'U of T Quercus',
-    config: {},
-    credentials_hint: {},
-    has_credentials: true,
-    account_name: 'Ada Student',
-    status: 'connected',
-    last_checked_at: null,
-    last_error_code: null,
-    program_ids: ['p1'],
-    link_count: 1,
-    created_at: '2026-09-01T10:00:00Z',
-    updated_at: '2026-09-01T10:00:00Z',
-  }
+function boundToAPlatform(schemas: readonly SettingsSchemaOut[]) {
+  const connection = lmsConnection(['p1'])
   return [
-    http.get(`${API}/programs/:id/imports`, () =>
-      HttpResponse.json({ items: [], next_cursor: null }),
-    ),
-    http.get(`${API}/programs/p1/grading-scale`, () => HttpResponse.json(gradingScale())),
-    http.get(`${API}/grading/scale-presets`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/courses/c1/gradebook`, () => HttpResponse.json(gradebook())),
-    http.get(`${API}/programs/p1/caldav-connections`, () =>
-      HttpResponse.json({
-        available: false,
-        server_url: '',
-        username: '',
-        items: [],
-        task_notifications: false,
-      }),
-    ),
+    everySwitchOn(schemas),
+    ...gradingHandlers('percentage'),
+    caldav(false),
     http.get(`${API}/programs/p1/lms/courses`, () =>
       HttpResponse.json({ connection_id: 'k1', provider: 'canvas', truncated: false, items: [] }),
     ),
@@ -421,21 +555,151 @@ function boundToAPlatform() {
   ]
 }
 
-test('every row of every level is declared for search or marked as left out, and found where it is', async () => {
+/**
+ * The other state, showing what the first does not: Google sign-in, another signed-in device, an
+ * AI provider, a pass/fail course, a Program not bound to the platform it could be, materials
+ * left from an earlier sync, a backup waiting to be restored, a CalDAV server, a browser that can
+ * get notifications (`withNotifications`), every switch off.
+ */
+function theOtherState() {
+  const session = (id: string, here: boolean) => ({
+    id,
+    kind: 'web',
+    user_agent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0 Safari/537.36',
+    ip: '1.2.3.4',
+    created_at: '2026-01-01T00:00:00Z',
+    last_used_at: '2026-01-02T10:00:00Z',
+    expires_at: '2026-02-01T00:00:00Z',
+    current: here,
+  })
+  const provider = {
+    id: 'pv1',
+    kind: 'anthropic',
+    display_name: 'Anthropic',
+    base_url: null,
+    key_hint: 'sk-ant-…a1b2',
+    capabilities: ['chat', 'tools', 'vision', 'structured'],
+    capabilities_editable: false,
+    enabled: true,
+    max_concurrency: null,
+    prompt_cache: '5m',
+    last_checked_at: '2026-01-15T12:00:00Z',
+    last_error_code: null,
+    created_at: '2026-01-15T12:00:00Z',
+    updated_at: '2026-01-15T12:00:00Z',
+  }
+  const backup = {
+    id: 'i1',
+    status: 'uploaded',
+    size_bytes: 1000,
+    preview: {
+      exported_at: '2026-01-10T08:00:00Z',
+      app_version: '0.1.0',
+      include_files: false,
+      files_bytes: 0,
+      counts: {},
+      programs: [{ id: 'p1', name: 'Engineering', term_count: 1, course_count: 1 }],
+      quota_exceeded: false,
+      unknown_modules: [],
+    },
+    report: null,
+    error_code: null,
+    job_id: null,
+    created_at: '2026-01-15T12:00:00Z',
+    expires_at: '2026-01-16T12:00:00Z',
+  }
+  return [
+    http.get(`${API}/auth/config`, () => HttpResponse.json({ google_client_id: 'cid' })),
+    http.get(`${API}/account/sessions`, () =>
+      HttpResponse.json({ items: [session('s1', true), session('s2', false)] }),
+    ),
+    http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [provider] })),
+    http.get(`${API}/ai/providers/:id/models`, () =>
+      HttpResponse.json({ items: [], manual_entry: true }),
+    ),
+    http.get(`${API}/ai/assignments`, () =>
+      HttpResponse.json({
+        items: AI_PURPOSES.map((purpose) => ({
+          purpose,
+          provider_id: null,
+          model: null,
+          params: {},
+          recommended: null,
+        })),
+      }),
+    ),
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({ items: { 'portability.restore': 'i1' } }),
+    ),
+    http.get(`${API}/me/imports/:id`, () => HttpResponse.json(backup)),
+    http.get(`${API}/me/lms/materials/held`, () =>
+      HttpResponse.json({ courses: 1, local: 2, online: 0 }),
+    ),
+    ...gradingHandlers('pass_fail'),
+    caldav(true),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [lmsConnection([])] })),
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({ program_id: 'p1', connection_id: null, connection: null, link_count: 0 }),
+    ),
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({
+        course_id: 'c1',
+        program_connection_id: null,
+        materials: null,
+        link: null,
+      }),
+    ),
+  ]
+}
+
+/** Runs `run` in a browser that can get notifications, not asked yet (jsdom has no Web Push). */
+async function withNotifications<T>(run: () => Promise<T>): Promise<T> {
+  const pending = new Promise<never>(() => {})
+  Object.defineProperty(navigator, 'serviceWorker', {
+    configurable: true,
+    value: {
+      register: () => pending,
+      ready: pending,
+      addEventListener() {},
+      removeEventListener() {},
+    },
+  })
+  vi.stubGlobal('PushManager', {})
+  vi.stubGlobal('Notification', { permission: 'default' })
+  try {
+    return await run()
+  } finally {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, 'serviceWorker')
+  }
+}
+
+/**
+ * Opens every group of every level in one state and compares the index with the pane: what the
+ * index offers is there to open, and every row on screen is in the index (or says it is left
+ * out). Returns the problems and the rows the index offered.
+ */
+async function compareIndexWithPane(state: readonly HttpHandler[]) {
   const namespaces = await sectionNamespaces()
-  const schemas = schemasFromTexts(namespaces)
   // The namespaces the sections read: a form of one search is not told about has no schema
   // here and shows nothing, so it is caught by its read instead.
   const read = new Set<string>()
   server.use(
-    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: schemas })),
     http.get(`${API}/me/settings/:namespace`, ({ params }) => {
       read.add(String(params.namespace))
     }),
-    ...boundToAPlatform(),
+    ...state,
+    http.get(`${API}/me/settings-schemas`, () =>
+      HttpResponse.json({ items: schemasFromTexts(namespaces) }),
+    ),
     ...academicsHandlers(defaultWorld()),
   )
-  const scopes = { account: undefined, program: 'p1', term: 't2', course: 'c1' } as const
+  const scopes = {
+    account: undefined,
+    program: { kind: 'program', programId: 'p1' },
+    term: { kind: 'term', programId: 'p1', termId: 't2' },
+    course: { kind: 'course', programId: 'p1', courseId: 'c1' },
+  } as const
   // Onboarding that made its Program stays on screen: a page with little of its own to load.
   sessionStorage.setItem(
     'semestra.onboarding',
@@ -445,14 +709,19 @@ test('every row of every level is declared for search or marked as left out, and
   await screen.findByRole('navigation', { name: 'Settings' })
   const contributions = builtInModules.flatMap((module) => module.settingsSections ?? [])
   const queryClient = newQueryClient()
-  const data = await loadSearchData(contributions, queryClient)
+  const data = await loadSearchData(contributions, scopes, queryClient)
+  const offered = new Set<string>()
   const problems: string[] = []
   for (const level of ['account', 'program', 'term', 'course'] as const) {
     for (const group of buildNavigation(contributions, level)) {
       const scope = scopes[level]
+      const scopeId =
+        scope?.kind === 'program'
+          ? scope.programId
+          : scope && (scope.kind === 'term' ? scope.termId : scope.courseId)
       await act(() =>
         router.history.replace(
-          `/onboarding?settings=${level}/${group.id}${scope ? `&scope=${scope}` : ''}`,
+          `/onboarding?settings=${level}/${group.id}${scopeId ? `&scope=${scopeId}` : ''}`,
         ),
       )
       const pane = await waitFor(() => {
@@ -460,12 +729,15 @@ test('every row of every level is declared for search or marked as left out, and
         expect(found).toBeTruthy()
         return found!
       })
-      // Forward: what the index offers is there to open (unless it shows only in some states).
-      const expected = group.sections.flatMap((section) =>
-        sectionRows(section, data)
-          .filter((row) => !row.conditional)
-          .map((row) => ({ id: `${section.id}.${row.id}`, title: row.title })),
+      const sections = group.sections.filter((section) => !data.hidden.has(section.id))
+      // Forward: what the index offers is there to open.
+      const expected = sections.flatMap((section) =>
+        sectionRows(section, data).map((row) => ({
+          id: `${section.id}.${row.id}`,
+          title: row.title,
+        })),
       )
+      for (const { id } of expected) offered.add(id)
       const missing = () => expected.filter(({ id }) => document.getElementById(id) === null)
       // Waits until all are there; what is still missing after that is reported below.
       await waitFor(() => {
@@ -477,12 +749,20 @@ test('every row of every level is declared for search or marked as left out, and
         if (text != null && !text.includes(title)) problems.push(`${id}: not "${title}"`)
       }
       for (const section of group.sections) {
+        const element = document.getElementById(section.id)
+        // A section the index leaves out shows nothing (`SectionFrame` hides it when empty).
+        if (data.hidden.has(section.id)) {
+          if (element?.querySelector(':scope > div:not(:empty)')) {
+            problems.push(`${section.id}: left out of the index, but shows`)
+          }
+          continue
+        }
+        offered.add(section.id)
         const rows = sectionRows(section, data)
         // Backward: a searchable section's every row and block is in the index, or says it is
         // left out; a row inside a block or row that does is covered by it (a scale's bands). A
         // section with `search: null` leaves out all of its own.
         if (section.search === null) continue
-        const element = document.getElementById(section.id)
         for (const row of element?.querySelectorAll('[data-settings-row], [data-settings-block]') ??
           []) {
           const id = row.getAttribute('data-search-id')
@@ -490,7 +770,7 @@ test('every row of every level is declared for search or marked as left out, and
           if (id === null && !row.hasAttribute('data-search-skip') && !covered) {
             problems.push(`${section.id}: "${row.textContent?.slice(0, 40)}" has no searchId`)
           } else if (id !== null && !rows.some((found) => found.id === id)) {
-            problems.push(`${section.id}.${id}: not declared`)
+            problems.push(`${section.id}.${id}: not in the index`)
           }
         }
       }
@@ -504,8 +784,30 @@ test('every row of every level is declared for search or marked as left out, and
   for (const namespace of read) {
     if (!namespaces.includes(namespace)) problems.push(`${namespace}: a form not declared`)
   }
-  expect(problems).toEqual([])
-}, 60_000)
+  cleanup()
+  sessionStorage.clear()
+  return { problems, offered, data }
+}
+
+test('in two states between them showing every row, the index offers exactly what the pane shows', async () => {
+  const schemas = schemasFromTexts(await sectionNamespaces())
+  const first = await compareIndexWithPane(boundToAPlatform(schemas))
+  const second = await withNotifications(() => compareIndexWithPane(theOtherState()))
+  expect(first.problems).toEqual([])
+  expect(second.problems).toEqual([])
+  // Every section and row that shows only in some states shows in one of the two, so each
+  // `available` above was checked against the pane at least once.
+  const everything = { ...first.data, hidden: new Set<string>() }
+  const all = builtInModules
+    .flatMap((module) => module.settingsSections ?? [])
+    .filter(isNavigable)
+    .flatMap((section) => [
+      section.id,
+      ...sectionRows(section, everything).map((row) => `${section.id}.${row.id}`),
+    ])
+  const neither = all.filter((id) => !first.offered.has(id) && !second.offered.has(id))
+  expect(neither).toEqual([])
+}, 120_000)
 
 test('an unknown group shows the first one instead of an empty dialog', async () => {
   mount('/?settings=account/nope')
