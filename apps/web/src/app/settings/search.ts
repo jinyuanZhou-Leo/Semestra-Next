@@ -24,6 +24,7 @@ import {
   inLocale,
   isNavigable,
 } from './groups'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
@@ -60,18 +61,47 @@ const declaredRows = (
     ? [{ namespace: section.namespace, fields: section.fields }]
     : (rows.get(section.id) ?? [])
 
-/** Whether a section or row shows, asked through its `available`; a read that fails: no. */
+/**
+ * `read`'s answer, or `otherwise` when it fails or has not answered within `LOCAL_WAIT_MS`: one
+ * slow, failing or (offline) paused read must not hold up the whole index (M11 §5.2).
+ */
+function capped<T>(read: Promise<T>, otherwise: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return Promise.race([
+    read.catch(() => otherwise),
+    new Promise<T>((resolve) => {
+      timer = setTimeout(() => resolve(otherwise), LOCAL_WAIT_MS)
+    }),
+  ]).then((answer) => {
+    clearTimeout(timer)
+    return answer
+  })
+}
+
+/**
+ * Whether a section or row shows, asked through its `available`. Not known (the check failed or
+ * is slow): shown, so a result is never missing; opening a row that is not there highlights its
+ * section's heading instead (`revealTarget`).
+ */
 const shows = (
   available: Availability | undefined,
   scope: Scope | undefined,
   queryClient: QueryClient,
 ): Promise<boolean> =>
-  available ? available(scope, queryClient).catch(() => false) : Promise.resolve(true)
+  available
+    ? capped(
+        Promise.resolve().then(() => available(scope, queryClient)),
+        true,
+      )
+    : Promise.resolve(true)
 
 /**
  * Loads the custom sections' rows and the namespace schemas, then asks the sections and rows that
  * show only in some states whether they show for this user here (their `available`; a field under
- * a switch, from its form's values), to leave out what does not (M11 §5.2).
+ * a switch, from its form's values), to leave out what does not (M11 §5.2). Each of these loads
+ * is given up on after `LOCAL_WAIT_MS` (`capped`): the rows and schemas, then what shows, so the
+ * index is there within two of them even when a read is slow, fails or waits for the connection
+ * (offline, a query that has no data yet is paused until it is back).
  */
 export async function loadSearchData(
   sections: readonly SettingsSectionContribution[],
@@ -86,25 +116,35 @@ export async function loadSearchData(
       listed
         .filter((section) => section.search)
         .map(async (section) => {
-          const declared = await section.search?.().catch(() => [])
-          return [section.id, declared ?? []] as const
+          const declared = await capped<readonly SettingsSearchRow[]>(
+            Promise.resolve().then(() => section.search?.() ?? []),
+            [],
+          )
+          return [section.id, declared] as const
         }),
     ),
-    queryClient
-      .ensureQueryData(namespaceQueries('', { scope_type: 'account' }).schemas)
-      .then((list) => list.items)
-      .catch(() => []),
+    capped(
+      queryClient
+        .ensureQueryData({
+          ...namespaceQueries('', { scope_type: 'account' }).schemas,
+          retry: false,
+        })
+        .then((list) => list.items),
+      [],
+    ),
   ])
   const rows = new Map(found)
   const hidden = new Set<string>()
-  /** The values of a form, for the fields under a switch. */
+  /** The values of a form, for the fields under a switch; undefined: not known. */
   const valuesOf = (namespace: string, level: SettingsLevel, scope: Scope | undefined) => {
     const params = scopeParamsFor(level, scope)
     return params
-      ? queryClient
-          .ensureQueryData(namespaceQueries(namespace, params).values)
-          .then((data) => data.values)
-          .catch(() => undefined)
+      ? capped<Readonly<Record<string, unknown>> | undefined>(
+          queryClient
+            .ensureQueryData({ ...namespaceQueries(namespace, params).values, retry: false })
+            .then((data) => data.values),
+          undefined,
+        )
       : Promise.resolve(undefined)
   }
   await Promise.all(
@@ -129,7 +169,8 @@ export async function loadSearchData(
           if (!definition) return
           for (const field of describeFields(definition.json_schema as JsonSchema, row.fields)) {
             const under = when[field.key]
-            if (!shown || (under !== undefined && !values?.[under])) {
+            // Values not known: the fields under a switch are found too, like the others.
+            if (!shown || (under !== undefined && values !== undefined && !values[under])) {
               hidden.add(`${section.id}.${namespaceSearchId(row.namespace, field.key)}`)
             }
           }

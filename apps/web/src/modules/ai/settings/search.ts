@@ -17,9 +17,9 @@ import { PURPOSE_HINTS, PURPOSE_TITLES } from '../labels'
  */
 async function lists(purpose: string, queryClient: QueryClient): Promise<boolean> {
   const [providers, status, assignments] = await Promise.all([
-    queryClient.ensureQueryData(aiProviderListOptions()),
-    queryClient.ensureQueryData(aiStatusGetOptions()),
-    queryClient.ensureQueryData(aiAssignmentGetOptions()),
+    queryClient.ensureQueryData({ ...aiProviderListOptions(), retry: false }),
+    queryClient.ensureQueryData({ ...aiStatusGetOptions(), retry: false }),
+    queryClient.ensureQueryData({ ...aiAssignmentGetOptions(), retry: false }),
   ])
   const nothing =
     providers.items.length === 0 &&

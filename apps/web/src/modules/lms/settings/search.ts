@@ -18,15 +18,18 @@ const PARAMS = { provider: 'LMS' }
 
 /** The connections of the account, to choose one from. */
 const connections = (queryClient: QueryClient) =>
-  queryClient.ensureQueryData(lmsConnectionListOptions()).then((list) => list.items)
+  queryClient
+    .ensureQueryData({ ...lmsConnectionListOptions(), retry: false })
+    .then((list) => list.items)
 
 /** There are connections, and the Program uses none of them. */
 async function choosing(scope: Scope | undefined, queryClient: QueryClient): Promise<boolean> {
   const [items, binding] = await Promise.all([
     connections(queryClient),
-    queryClient.ensureQueryData(
-      lmsProgramBindingGetOptions({ path: { program_id: scope?.programId ?? '' } }),
-    ),
+    queryClient.ensureQueryData({
+      ...lmsProgramBindingGetOptions({ path: { program_id: scope?.programId ?? '' } }),
+      retry: false,
+    }),
   ])
   return items.length > 0 && !items.some((connection) => connection.id === binding.connection_id)
 }
@@ -48,9 +51,10 @@ export const materials: readonly SettingsSearchRow[] = [
     label: m.lms_materials_held_label,
     // Materials left from a sync that was turned off.
     available: async (scope, queryClient) => {
-      const held = await queryClient.ensureQueryData(
-        lmsMaterialCountLeftOptions({ query: { program_id: scope?.programId ?? '' } }),
-      )
+      const held = await queryClient.ensureQueryData({
+        ...lmsMaterialCountLeftOptions({ query: { program_id: scope?.programId ?? '' } }),
+        retry: false,
+      })
       return held.local + held.online > 0
     },
   },
@@ -59,9 +63,10 @@ export const materials: readonly SettingsSearchRow[] = [
 /** The course's link, in a Program with a connection (undefined: the Program has none). */
 async function linkState(scope: Scope | undefined, queryClient: QueryClient) {
   const courseId = scope?.kind === 'course' ? scope.courseId : ''
-  const state = await queryClient.ensureQueryData(
-    lmsCourseLinkGetOptions({ path: { course_id: courseId } }),
-  )
+  const state = await queryClient.ensureQueryData({
+    ...lmsCourseLinkGetOptions({ path: { course_id: courseId } }),
+    retry: false,
+  })
   return state.program_connection_id ? state : undefined
 }
 

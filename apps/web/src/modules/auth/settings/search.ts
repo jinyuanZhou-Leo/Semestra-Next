@@ -23,8 +23,8 @@ export const signIn: readonly SettingsSearchRow[] = [
     // On servers that offer Google sign-in, or for an account already linked to Google.
     available: async (_scope, queryClient) => {
       const [config, user] = await Promise.all([
-        queryClient.ensureQueryData(authConfigOptions()),
-        queryClient.ensureQueryData(accountProfileGetOptions()),
+        queryClient.ensureQueryData({ ...authConfigOptions(), retry: false }),
+        queryClient.ensureQueryData({ ...accountProfileGetOptions(), retry: false }),
       ])
       return (
         Boolean(config.google_client_id) ||
@@ -40,9 +40,9 @@ export const sessions: readonly SettingsSearchRow[] = [
     label: m.auth_account_sessions_revoke_others,
     // While another device is signed in.
     available: async (_scope, queryClient) =>
-      (await queryClient.ensureQueryData(accountSessionListOptions())).items.some(
-        (session) => !session.current,
-      ),
+      (
+        await queryClient.ensureQueryData({ ...accountSessionListOptions(), retry: false })
+      ).items.some((session) => !session.current),
   },
   { id: 'sign-out', label: m.auth_account_signout },
 ]

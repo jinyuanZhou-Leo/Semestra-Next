@@ -1,6 +1,6 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import { Settings2 } from 'lucide-react'
@@ -15,6 +15,7 @@ import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook, gradingScale } from '@/modules/grading/test-data'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { setLocale } from '@/paraglide/runtime'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 
@@ -292,6 +293,35 @@ test('the index is built once for the levels listed, not again on every key', as
   await userEvent.type(search, 'robe')
   expect(within(results()).getByRole('button', { name: /^Probe/ })).toBeInTheDocument()
   expect(read).toHaveBeenCalledTimes(once)
+})
+
+test('a read that never answers holds search up for LOCAL_WAIT_MS at most, then counts as shown', async () => {
+  // Whether another device is signed in decides whether "Sign out all other devices" is found;
+  // here that read never answers (a slow server, or offline: TanStack Query pauses it).
+  server.use(http.get(`${API}/account/sessions`, () => new Promise<never>(() => undefined)))
+  mount('/?settings=account/preferences')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeVisible()
+  // From here time stands still until the test moves it (only the timers are faked, so the
+  // page's own work goes on; no userEvent or findBy: they wait on timers themselves).
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  try {
+    act(() => search.focus())
+    fireEvent.change(search, { target: { value: 'other devices' } })
+    // While the index's sources are not in: a loading line, also for screen readers.
+    expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
+    const sidebar = search.closest<HTMLElement>('[data-slot=sidebar]')!
+    expect(within(sidebar).getByRole('status')).toHaveTextContent('Loading…')
+    await act(() => vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS))
+    // Not known: shown, so the result is there rather than nothing at all.
+    expect(
+      within(results()).getByRole('button', { name: /Sign out all other devices/ }),
+    ).toBeInTheDocument()
+    fireEvent.change(search, { target: { value: 'theme' } })
+    expect(within(results()).getByRole('button', { name: /^Theme/ })).toBeInTheDocument()
+  } finally {
+    vi.useRealTimers()
+  }
 })
 
 test('search matches the other language and pinyin initials too', async () => {
@@ -808,6 +838,46 @@ test('in two states between them showing every row, the index offers exactly wha
   const neither = all.filter((id) => !first.offered.has(id) && !second.offered.has(id))
   expect(neither).toEqual([])
 }, 120_000)
+
+test("another course picked while typing: its results wait for its own data, not the last one's", async () => {
+  // APS105 (c1) is graded pass/fail, so it has a pass mark; MAT188 (c2) is graded on percentages,
+  // and its gradebook answers when the test says so.
+  let answer = () => undefined as void
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  server.use(
+    http.get(`${API}/courses/c2/gradebook`, async () => {
+      await answered
+      return HttpResponse.json(gradebook())
+    }),
+    http.get(`${API}/courses/c2/lms-link`, () =>
+      HttpResponse.json({
+        course_id: 'c2',
+        program_connection_id: null,
+        materials: null,
+        link: null,
+      }),
+    ),
+    ...theOtherState(),
+    ...academicsHandlers(defaultWorld()),
+  )
+  sessionStorage.setItem(
+    'semestra.onboarding',
+    JSON.stringify({ userId: user.id, step: 'welcome', programId: 'p1' }),
+  )
+  const router = mount('/onboarding?settings=course/general&scope=c1')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'pass mark')
+  expect(await within(results()).findByRole('button', { name: /Pass mark/ })).toBeInTheDocument()
+
+  await act(() => router.history.replace('/onboarding?settings=course/general&scope=c2'))
+  // What shows in APS105 says nothing about MAT188: no pass mark from it, a loading line instead.
+  expect(screen.queryByRole('button', { name: /Pass mark/ })).not.toBeInTheDocument()
+  expect(screen.getByText('Loading…', { selector: 'p' })).toBeVisible()
+  answer()
+  expect(await screen.findByText('No matching settings', { selector: 'p' })).toBeVisible()
+})
 
 test('an unknown group shows the first one instead of an empty dialog', async () => {
   mount('/?settings=account/nope')

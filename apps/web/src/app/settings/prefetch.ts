@@ -5,13 +5,8 @@ import {
   type SettingsSectionContribution,
   preload,
 } from '../extensions'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { prefetchNamespaceForm } from './namespace-queries'
-
-/**
- * Longest the dialog keeps the previous group up while the next one loads: on a slow connection
- * the group then shows with its spinners rather than leaving the click without an answer.
- */
-export const READY_TIMEOUT_MS = 1000
 
 /** Starts the code and the data of `sections`; resolves when both are in (or failed). */
 export function loadSections(
@@ -33,7 +28,11 @@ export function loadSections(
   ).then(() => undefined)
 }
 
-/** `loadSections`, but resolving after `READY_TIMEOUT_MS` at the latest. */
+/**
+ * `loadSections`, but resolving after `LOCAL_WAIT_MS` at the latest: the dialog keeps the previous
+ * group up while the next one loads, and on a slow connection the group then shows with its
+ * spinners rather than leaving the click without an answer.
+ */
 export function sectionsReady(
   sections: readonly SettingsSectionContribution[],
   scope: Scope | undefined,
@@ -42,6 +41,6 @@ export function sectionsReady(
 ): Promise<void> {
   return Promise.race([
     loadSections(sections, scope, queryClient, modules),
-    new Promise<void>((resolve) => setTimeout(resolve, READY_TIMEOUT_MS)),
+    new Promise<void>((resolve) => setTimeout(resolve, LOCAL_WAIT_MS)),
   ])
 }

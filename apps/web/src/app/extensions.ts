@@ -457,10 +457,11 @@ export type SettingsSectionContribution = SettingsSectionBase &
 
 /**
  * Whether a settings section or a row of it shows for this user here (M11 §5.2), asked when the
- * settings search box is focused. Read with `queryClient.ensureQueryData` and the options the
- * section's queries use (cached, so at once once the section has been opened):
- * `async (scope, queryClient) => (await queryClient.ensureQueryData(…)).available`. A read that
- * fails counts as not shown.
+ * settings search box is focused. Read with `queryClient.ensureQueryData`, the options the
+ * section's queries use (cached, so at once once the section has been opened) and `retry: false`:
+ * `async (scope, queryClient) => (await queryClient.ensureQueryData({ ...x(…), retry: false }))
+ * .available`. A check that fails or has not answered within `LOCAL_WAIT_MS` (`lib/local-wait.ts`)
+ * counts as shown: search waits for no read longer than that.
  */
 export type Availability = (scope: Scope | undefined, queryClient: QueryClient) => Promise<boolean>
 

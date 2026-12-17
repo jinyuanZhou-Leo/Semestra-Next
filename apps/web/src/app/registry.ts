@@ -78,7 +78,7 @@ export const builtInModules: readonly ModuleManifest[] = [
 
 /**
  * Longest a page switch waits for its cards' code, as the settings dialog does for a group
- * (`READY_TIMEOUT_MS`): one slow card then shows its skeleton rather than holding up the page.
+ * (`LOCAL_WAIT_MS`): one slow card then shows its skeleton rather than holding up the page.
  */
 export const CARDS_WAIT_MS = 1000
 

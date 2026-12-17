@@ -33,9 +33,10 @@ export const programGrading: readonly SettingsSearchRow[] = [
 /** Whether the course is graded pass/fail. */
 async function passFail(scope: Scope | undefined, queryClient: QueryClient): Promise<boolean> {
   const courseId = scope?.kind === 'course' ? scope.courseId : ''
-  const gradebook = await queryClient.ensureQueryData(
-    gradingGradebookGetOptions({ path: { course_id: courseId } }),
-  )
+  const gradebook = await queryClient.ensureQueryData({
+    ...gradingGradebookGetOptions({ path: { course_id: courseId } }),
+    retry: false,
+  })
   return gradebook.result.basis === 'pass_fail'
 }
 

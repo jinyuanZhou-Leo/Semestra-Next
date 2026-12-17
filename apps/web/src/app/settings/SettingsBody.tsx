@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
@@ -114,9 +115,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // sections' rows, the namespace schemas, what decides which sections and rows show here, the
   // pinyin dictionary) load when the box is focused, and again on every focus and when the
   // sections or the listed scopes change (a plugin installed, a provider added, the path known):
-  // the index follows what the dialog shows. The results shown stay until the new ones are in.
+  // the index follows what the dialog shows. The results shown stay until the new ones are in,
+  // unless the listed scopes changed (another course picked while typing): what shows in one
+  // course says nothing about another, so the results wait for the new data ("Loading…"). Each
+  // read deciding what shows is given up on after `LOCAL_WAIT_MS`, so that is a moment at most.
   const [query, setQuery] = useState('')
-  const [searchData, setSearchData] = useState<SearchData>()
+  const [loaded, setLoaded] = useState<{ scopes: string; data: SearchData }>()
   const [focused, setFocused] = useState(false)
   const initials = usePinyinInitials(focused)
   const searching = searchWords(query).length > 0
@@ -131,22 +135,27 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
     term: groups.term.length > 0 ? scopes.term : undefined,
     course: groups.course.length > 0 ? scopes.course : undefined,
   }
-  const searchKey = [
-    ...LEVELS.map((l) => (groups[l].length > 0 ? (scopeIdAt(l, path) ?? l) : '')),
-    ...contributions.map((section) => section.id),
-  ].join(' ')
-  const loadSearch = useEffectEvent(() => loadSearchData(contributions, searchScopes, queryClient))
+  const scopesKey = LEVELS.map((l) => (groups[l].length > 0 ? (scopeIdAt(l, path) ?? l) : '')).join(
+    ' ',
+  )
+  const searchKey = [scopesKey, ...contributions.map((section) => section.id)].join(' ')
+  const loadSearch = useEffectEvent(() => ({
+    scopes: scopesKey,
+    data: loadSearchData(contributions, searchScopes, queryClient),
+  }))
   const searchLoad = focuses === 0 ? undefined : `${focuses} ${searchKey}`
   useEffect(() => {
     if (searchLoad === undefined) return
     let live = true
-    void loadSearch().then((data) => {
-      if (live) setSearchData(data)
+    const { scopes: loading, data } = loadSearch()
+    void data.then((sources) => {
+      if (live) setLoaded({ scopes: loading, data: sources })
     })
     return () => {
       live = false
     }
   }, [searchLoad])
+  const searchData = loaded?.scopes === scopesKey ? loaded.data : undefined
   const clearSearch = () => {
     setQuery('')
     searchBox.current?.querySelector('input')?.focus()
@@ -275,7 +284,6 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
               {searching ? (
                 <div ref={results} id={resultsId}>
-                  {/* Until the index's sources are in (a moment, when first focused), nothing. */}
                   {searchData ? (
                     <SearchResults
                       data={searchData}
@@ -290,7 +298,15 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                       onLeave={() => searchBox.current?.querySelector('input')?.focus()}
                       onClear={clearSearch}
                     />
-                  ) : null}
+                  ) : (
+                    // Until the index's sources for these scopes are in: a second at most.
+                    <>
+                      {status ? createPortal(m.common_loading(), status) : null}
+                      <p className="px-4 py-2 text-xs text-muted-foreground">
+                        {m.common_loading()}
+                      </p>
+                    </>
+                  )}
                 </div>
               ) : (
                 <SettingsNav
