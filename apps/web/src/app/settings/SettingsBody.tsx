@@ -3,13 +3,13 @@ import { useLocation } from '@tanstack/react-router'
 import {
   type CSSProperties,
   type KeyboardEvent,
-  Suspense,
   useEffect,
   useEffectEvent,
   useId,
   useRef,
   useState,
 } from 'react'
+import { createPortal } from 'react-dom'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
@@ -48,6 +48,9 @@ import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 export type Params = { programId?: string; termId?: string; courseId?: string }
 
 const LEVELS = ['account', 'program', 'term', 'course'] as const
+
+/** The index's data when loading it failed: every group and section, no rows read from data. */
+const NO_SEARCH_DATA: SearchData = { rows: new Map(), schemas: [], hidden: new Set() }
 
 /** The group in the pane, which follows the one picked once its code and data are in. */
 type Shown = {
@@ -112,15 +115,61 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
 
   // Search (M11 §5.2) matches an index of every level in the sidebar, built from the sections'
   // declarations: typing mounts no section and sends no request. Its sources (the custom
-  // sections' rows, the namespace schemas, the pinyin dictionary) load when the box is focused.
+  // sections' rows, the namespace schemas, what decides which sections and rows show here, the
+  // pinyin dictionary) load when the box is focused, and again on every focus and when the
+  // sections or the listed scopes change (a plugin installed, a provider added, the path known):
+  // the index follows what the dialog shows. The results shown stay until the new ones are in,
+  // unless the listed scopes changed (another course picked while typing): what shows in one
+  // course says nothing about another, so the results wait for the new data ("Loading…"). The
+  // reads deciding what shows end within `SHORT_WAIT_MS` together (`loadSearchData`), so that is
+  // a moment at most.
   const [query, setQuery] = useState('')
-  const [searchData, setSearchData] = useState<Promise<SearchData>>()
+  const [loaded, setLoaded] = useState<{ scopes: string; data: SearchData }>()
   const [focused, setFocused] = useState(false)
   const initials = usePinyinInitials(focused)
   const searching = searchWords(query).length > 0
+  const [focuses, setFocuses] = useState(0)
   const startSearch = () => {
     setFocused(true)
-    if (!searchData) setSearchData(loadSearchData(contributions, queryClient))
+    setFocuses((count) => count + 1)
+  }
+  const searchScopes = {
+    account: undefined,
+    program: groups.program.length > 0 ? scopes.program : undefined,
+    term: groups.term.length > 0 ? scopes.term : undefined,
+    course: groups.course.length > 0 ? scopes.course : undefined,
+  }
+  const scopesKey = LEVELS.map((l) => (groups[l].length > 0 ? (scopeIdAt(l, path) ?? l) : '')).join(
+    ' ',
+  )
+  const searchKey = [scopesKey, ...contributions.map((section) => section.id)].join(' ')
+  const loadSearch = useEffectEvent(() => ({
+    scopes: scopesKey,
+    data: loadSearchData(contributions, searchScopes, queryClient),
+  }))
+  const searchLoad = focuses === 0 ? undefined : `${focuses} ${searchKey}`
+  useEffect(() => {
+    if (searchLoad === undefined) return
+    let live = true
+    const { scopes: loading, data } = loadSearch()
+    void data
+      .catch((error: unknown) => {
+        // A load that throws (a broken schema): the index has the groups and sections, without
+        // the rows read from what failed, rather than loading forever.
+        console.error('settings_search_load_failed', error)
+        return NO_SEARCH_DATA
+      })
+      .then((sources) => {
+        if (live) setLoaded({ scopes: loading, data: sources })
+      })
+    return () => {
+      live = false
+    }
+  }, [searchLoad])
+  const searchData = loaded?.scopes === scopesKey ? loaded.data : undefined
+  const clearSearch = () => {
+    setQuery('')
+    searchBox.current?.querySelector('input')?.focus()
   }
   // The levels search covers, as the sidebar lists them (a level's name; left out: not listed).
   const listedName = (l: SettingsLevel) =>
@@ -192,11 +241,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // A group of a course, term or Program that is gone (deleted here) is not kept up.
   const kept = shown && scopeIdAt(shown.level, path) === shown.scopeId ? shown : undefined
 
-  // Once a group shows, the code of the other groups loads in an idle moment; their data loads
-  // when the group's entry is hovered or focused, like a page's on a link (M11 §5.2).
+  // Once a group shows, the code of the other groups of its level loads in an idle moment; their
+  // data, and the code of the other levels' groups, load when a group's entry is hovered or
+  // focused, like a page's on a link (M11 §5.2).
   const preloadOthers = useEffectEvent(() => {
-    for (const l of LEVELS)
-      for (const group of groups[l]) for (const s of group.sections) void preload(s.component)
+    for (const group of shown ? groups[shown.level] : [])
+      for (const s of group.sections) void preload(s.component)
   })
   const shownPane = shown ? `${shown.level}:${shown.scopeId ?? ''}` : undefined
   useEffect(() => (shownPane === undefined ? undefined : whenIdle(preloadOthers)), [shownPane])
@@ -236,16 +286,16 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 onValueChange={setQuery}
                 onFocus={startSearch}
                 onKeyDown={searchKeys}
-                controls={searching && searchData ? resultsId : undefined}
+                controls={searching ? resultsId : undefined}
               />
             </div>
           </SidebarHeader>
           {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
           <SidebarContent className="overflow-hidden">
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
-              {searching && searchData ? (
+              {searching ? (
                 <div ref={results} id={resultsId}>
-                  <Suspense fallback={null}>
+                  {searchData ? (
                     <SearchResults
                       data={searchData}
                       program={listedName('program')}
@@ -257,8 +307,17 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                       active={opened}
                       onOpen={openResult}
                       onLeave={() => searchBox.current?.querySelector('input')?.focus()}
+                      onClear={clearSearch}
                     />
-                  </Suspense>
+                  ) : (
+                    // Until the index's sources for these scopes are in: a second at most.
+                    <>
+                      {status ? createPortal(m.common_loading(), status) : null}
+                      <p className="px-4 py-2 text-xs text-muted-foreground">
+                        {m.common_loading()}
+                      </p>
+                    </>
+                  )}
                 </div>
               ) : (
                 <SettingsNav

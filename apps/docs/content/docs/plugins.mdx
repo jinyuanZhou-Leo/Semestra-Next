@@ -95,6 +95,22 @@ export default defineModule({
   the section uses. The settings dialog keeps the previous group on screen until the new group's
   code and data are in, so it never shows spinners that then push the page down. Sections with a
   `namespace` need nothing: the dialog loads their schema and values.
+- Settings search finds a section's title and description, and the rows it declares. A section
+  with a `namespace` is found from its schema and texts with nothing to write. A section with its
+  own `component` must say what can be found in it (the type requires it): `search: () =>
+  import('./settings/search').then((s) => s.mySection)`, where `search.ts` exports one list per
+  section of `{ id, label, description?, options?, keywords? }`, or `search: null` when it has no
+  rows of its own to find (a list of the user's things, a single action). Each declared row passes
+  the same id as `searchId` on its `SettingRow`/`ActionRow`/`SettingsBlock`, which is where a
+  result opens; a row not to be found passes `searchId={null}`. A namespace form shown inside the
+  section is declared as `{ namespace, fields, params }` (the `fields` and `params` the section
+  passes `NamespaceForm`) and expanded from its schema. A section or row that shows only in some
+  states declares `available: async (scope, queryClient) => …`, read with `ensureQueryData`, the
+  section's own query options and `retry: false`; search leaves it out where it does not show, and
+  fields under a switch only show while it is on. A check that fails or takes more than a second
+  counts as shown, so one slow read never empties the search. Sections at the `account` level
+  with a `pluginId` live on the plugin's page, not in the settings navigation, so search does not
+  list them; sections at the Program, term or course level are searchable like any other.
 - Add the new plugin's manifest to the list in `app/registry.ts`.
 - Card settings load with the card, not with the app: `settings` imports a file whose default
   export is `{ schema, component?, fields? } satisfies CardSettings`. `schema` is a zod schema;

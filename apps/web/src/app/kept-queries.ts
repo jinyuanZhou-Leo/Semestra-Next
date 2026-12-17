@@ -116,7 +116,7 @@ function recordedRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContex
  * undefined when it has neither (a first visit). Starts the read like `ensureQueryData`, whose
  * request goes on. For a route loader, so that a view opened again renders with what was kept
  * instead of a moment before it. Never waits for the server, and for the store only as long as
- * one call to IndexedDB may take (`LOCAL_WAIT_MS`, `kept-store.ts`).
+ * one call to IndexedDB may take (`SHORT_WAIT_MS`, `kept-store.ts`).
  */
 export async function localQueryData<
   TQueryFnData,
@@ -220,7 +220,7 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
 
 /**
  * Deletes every kept read (on sign-out, or a session found gone), the owner first. Nothing more is
- * read or kept from the moment it is called. Resolves once deleted, or after `LOCAL_WAIT_MS` in
+ * read or kept from the moment it is called. Resolves once deleted, or after `SHORT_WAIT_MS` in
  * all (the deletion goes on), at once when this visit already found IndexedDB not answering, so a
  * caller may wait for it; a later claim on this browser comes after it. With `keepFor`, what is kept stays when it already belongs to that account (another page
  * claimed it for them): for a page about to reload as them (`claimAccount`).

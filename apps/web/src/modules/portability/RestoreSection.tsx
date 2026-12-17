@@ -248,7 +248,9 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
           </AlertDescription>
         </Alert>
       ) : null}
+      {/* What this backup holds, not a setting: search finds the section. */}
       <SettingsBlock
+        searchId={null}
         title={m.portability_restore_contents()}
         description={m.portability_restore_exported_at({
           time: formatDateTime(preview.exported_at),
@@ -260,7 +262,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
         />
       </SettingsBlock>
       {preview.programs.length > 0 ? (
-        <SettingsBlock title={m.portability_restore_programs()}>
+        <SettingsBlock searchId={null} title={m.portability_restore_programs()}>
           <SettingsGroup>
             {preview.programs.map((program) => (
               <Item key={program.id}>

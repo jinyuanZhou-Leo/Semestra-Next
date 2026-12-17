@@ -152,6 +152,14 @@ export default defineModule({
         queryClient.ensureQueryData(
           caldavConnectionListOptions({ path: { program_id: scope?.programId ?? '' } }),
         ),
+      // Only on servers that run the CalDAV server (`SEMESTRA_CALDAV`).
+      available: async (scope, queryClient) =>
+        (
+          await queryClient.ensureQueryData({
+            ...caldavConnectionListOptions({ path: { program_id: scope?.programId ?? '' } }),
+            retry: false,
+          })
+        ).available,
     },
   ],
   calendarSources: [

@@ -6,7 +6,7 @@ import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
-import { LOCAL_WAIT_MS } from '@/lib/local-wait'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { LoginFlow } from '@/modules/auth/components/LoginFlow'
@@ -16,7 +16,7 @@ import { API, newQueryClient, renderWithRouter, server, user } from '@/test-util
 
 // A browser whose IndexedDB never answers (as Safari's sometimes does on its first open). The
 // visit goes on without kept reads once reading who owns them, or claiming them, has taken
-// `LOCAL_WAIT_MS`: nothing waits on IndexedDB for longer than that. The clock is a fake one
+// `SHORT_WAIT_MS`: nothing waits on IndexedDB for longer than that. The clock is a fake one
 // moved past the wait, so these take no real second each.
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
@@ -38,7 +38,7 @@ async function open(): Promise<QueryClient> {
 /** Moves the fake clock past the wait on IndexedDB, until `check` passes. */
 const pastTheWait = (check: () => void) =>
   vi.waitFor(async () => {
-    await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS)
+    await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS)
     check()
   })
 
