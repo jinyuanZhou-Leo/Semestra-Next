@@ -11,8 +11,8 @@ import { LOCAL_WAIT_MS, localQueryData } from '@/app/kept-queries'
 import { isPhone, usePhone } from '@/app/device'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
+import { reloadOnceIfMissing } from '@/app/reload-once'
 import { CourseView, ProgramView, TermView } from '@/modules/academics/scope-views'
-import { prefetchSidebarTerm } from '@/modules/academics/viewing-term'
 import { useLeaveDeletedScope } from '@/modules/academics/leave-deleted'
 
 // Phones get their own shell and pages (M17), desktops theirs; each loads only on its device.
@@ -40,16 +40,25 @@ export const Route = createFileRoute('/_authed/p/$programId')({
         localQueryData(queryClient, academicsTermListOptions({ path })),
         localQueryData(queryClient, navOptions('program')),
         localQueryData(queryClient, navOptions('term')),
-        prefetchSidebarTerm(queryClient, programId, {
-          pathname: location.pathname,
-          fromTerm: typeof fromTerm === 'string' ? fromTerm : undefined,
-          pages: isPhone()
-            ? undefined
-            : async (scope) => {
-                const { availabilityQueries, installedModules } = await registry
-                return availabilityQueries(scope, installedModules(queryClient))
-              },
-        }),
+        // Imported here, not at the top: its date code (date-fns) is not for the sign-in page,
+        // which loads this file's loader (`loginBudget` in vite.config.ts). It cannot fail the
+        // route: a chunk missing after a deploy reloads the page once (as `loadRegistry` does),
+        // otherwise the sidebar shows its own loading state.
+        import('@/modules/academics/viewing-term').then(
+          ({ prefetchSidebarTerm }) =>
+            prefetchSidebarTerm(queryClient, programId, {
+              pathname: location.pathname,
+              fromTerm: typeof fromTerm === 'string' ? fromTerm : undefined,
+              pages: isPhone()
+                ? undefined
+                : async (scope) => {
+                    const { availabilityQueries, installedModules } = await registry
+                    return availabilityQueries(scope, installedModules(queryClient))
+                  },
+            }),
+          (error: unknown) =>
+            reloadOnceIfMissing(error) ? new Promise<never>(() => {}) : undefined,
+        ),
       ]),
       new Promise((resolve) => setTimeout(resolve, LOCAL_WAIT_MS)),
     ])

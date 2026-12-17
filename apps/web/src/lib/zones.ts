@@ -1,4 +1,5 @@
-import { getFormatPreferences, intl } from '@/lib/format'
+import { intl } from '@/lib/format'
+import { getFormatPreferences } from '@/lib/format-preferences'
 import enZoneNames from './zone-names.en.json'
 import zhZoneNames from './zone-names.zh.json'
 
