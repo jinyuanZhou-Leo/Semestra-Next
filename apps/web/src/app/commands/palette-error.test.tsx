@@ -5,12 +5,15 @@ import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { defineModule } from '@/app/extensions'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { toast } from 'sonner'
+import { Toaster } from '@/ui/sonner'
 import { ModuleRegistry } from '../registry'
 import { openCommandPalette, setPalette, usePaletteState } from './bus'
 import { CommandCenter } from './CommandCenter'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
+  toast.dismiss()
   server.resetHandlers()
   vi.restoreAllMocks()
 })
@@ -52,6 +55,7 @@ test('a command that throws while the palette is open closes the palette, not th
       <h1>Today</h1>
       <PaletteOpen />
       <CommandCenter />
+      <Toaster />
     </ModuleRegistry>,
   )
 
@@ -63,6 +67,7 @@ test('a command that throws while the palette is open closes the palette, not th
     expect.objectContaining({ message: 'a bug in a module' }),
   )
   expect(screen.getByRole('heading', { name: 'Today' })).toBeInTheDocument()
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
 
   // The next opening starts afresh.
   broken.fail = false

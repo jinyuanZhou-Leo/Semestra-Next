@@ -64,6 +64,8 @@ class Opening extends Component<
 
   componentDidCatch(error: unknown) {
     console.error('on_demand_render_failed', error)
+    // Said out loud: the user asked for something and it closed.
+    toast.error(m.error_unknown())
     this.props.onFailed()
   }
 
