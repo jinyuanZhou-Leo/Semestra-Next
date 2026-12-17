@@ -1,5 +1,6 @@
 import type {
   EnsureQueryDataOptions,
+  FetchQueryOptions,
   Query,
   QueryClient,
   QueryFunction,
@@ -110,17 +111,12 @@ function recordedRead<T>(queryFn: QueryFunction<T>, context: QueryFunctionContex
 }
 
 /**
- * How long a route loader waits for what this browser kept (`localQueryData`, `localUiPref`) at
- * most: IndexedDB usually answers in tens of ms, but can be slow or never answer (Safari).
- */
-export const LOCAL_WAIT_MS = 1000
-
-/**
  * What this browser already has for a read, without waiting for the server: the cache's data, or
  * the copy kept from the last visit once the store has restored it (IndexedDB: tens of ms);
  * undefined when it has neither (a first visit). Starts the read like `ensureQueryData`, whose
  * request goes on. For a route loader, so that a view opened again renders with what was kept
- * instead of a moment before it.
+ * instead of a moment before it. Never waits for the server, and for the store only as long as
+ * one call to IndexedDB may take (`LOCAL_WAIT_MS`, `kept-store.ts`).
  */
 export async function localQueryData<
   TQueryFnData,
@@ -136,6 +132,31 @@ export async function localQueryData<
   if (!query) return undefined
   if (query.state.data !== undefined) return query.state.data as TData
   return (await local.get(query)?.done) as TData | undefined
+}
+
+/**
+ * The server's answer for a read, read now: never the copy kept from the last visit, nor a cached
+ * answer however recent. For a read that decides something at once rather than only showing
+ * (where `/` goes, whether a remembered term or course is still there): the one way to say a read
+ * must be fresh (rather than `staleTime: 0`, which a kept copy would still answer). Asks with
+ * `meta: { fresh: true }`; a read already showing a kept copy (or restoring one when this is
+ * called) is read again.
+ */
+export async function serverQueryData<TQueryFnData, TError, TQueryKey extends QueryKey = QueryKey>(
+  queryClient: QueryClient,
+  options: FetchQueryOptions<TQueryFnData, TError, TQueryFnData, TQueryKey>,
+): Promise<TQueryFnData> {
+  const data = await queryClient.fetchQuery({
+    ...options,
+    staleTime: 0,
+    meta: { ...options.meta, fresh: true },
+  })
+  if (!isKeptCopy(queryClient, options.queryKey)) return data
+  await queryClient.refetchQueries(
+    { queryKey: options.queryKey, exact: true },
+    { throwOnError: true },
+  )
+  return queryClient.getQueryData(options.queryKey) as TQueryFnData
 }
 
 /** Called at startup, before any query runs, with the host's own kept reads. */
@@ -197,10 +218,16 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
   return loaded ? loaded.claimKeptQueries(userId, queryClient) : false
 }
 
-/** Deletes every kept read (on sign-out, or a session found gone). */
-export async function forgetKeptQueries(): Promise<void> {
-  const loaded = await loadKeptQueries()
-  await loaded?.forgetKeptQueries()
+/**
+ * Deletes every kept read (on sign-out, or a session found gone), the owner first. Nothing more is
+ * read or kept from the moment it is called. Resolves once deleted, or after `LOCAL_WAIT_MS` in
+ * all (the deletion goes on), at once when this visit already found IndexedDB not answering, so a
+ * caller may wait for it; a later claim on this browser comes after it. With `keepFor`, what is kept stays when it already belongs to that account (another page
+ * claimed it for them): for a page about to reload as them (`claimAccount`).
+ */
+export function forgetKeptQueries(keepFor?: string): Promise<void> {
+  if (store) return store.forgetKeptQueries(keepFor)
+  return loadKeptQueries().then((loaded) => loaded?.forgetKeptQueries(keepFor))
 }
 
 /**

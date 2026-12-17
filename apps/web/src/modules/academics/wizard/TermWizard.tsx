@@ -139,7 +139,6 @@ export function TermWizard(props: Props) {
   // The draft is read before the first render, so the form never starts empty and then fills.
   const [stored, , loaded] = useUiPref<Partial<WizardDraft> | null>(DRAFT_PREF, null, {
     scope: props.programId,
-    confirmed: true,
   })
   return loaded ? <Wizard {...props} initial={draftOf(stored)} /> : null
 }

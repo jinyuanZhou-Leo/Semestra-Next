@@ -111,7 +111,10 @@ export default function CalendarPage({ scope }: PageProps) {
   // What decides the view, its days and so the toolbar: drawn before them, the toolbar would
   // change and wrap when they arrive (the page's prefetch has them unless the page is reloaded).
   const settings = useCalendarSettingsState(termId)
-  const [, , navReady] = useUiPref<CalendarNav | null>('calendar.nav', null, { scope: termId })
+  const [, , navReady] = useUiPref<CalendarNav | null>('calendar.nav', null, {
+    scope: termId,
+    displayOnly: true,
+  })
   if (!timezone || !term || settings.isPending || !navReady) return null
   return <TermCalendar programId={scope.programId} term={term} timezone={timezone} />
 }
