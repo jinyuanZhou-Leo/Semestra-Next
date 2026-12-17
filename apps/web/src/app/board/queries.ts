@@ -3,7 +3,13 @@ import {
   layoutsBoardGetOptions,
   layoutsCardUpdateSettingsMutation,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { BoardKind, Scope } from '../extensions'
 import { markUpToDate, requestIdOf, withRequestId } from '../own-requests'
@@ -63,11 +69,16 @@ export type CardSettingsStatus = 'idle' | 'saving' | 'error'
  *
  * Every save changes the board cache at once and is rolled back if it fails, unless a newer save
  * of the card is on its way; saves reach the server one at a time, in the order made, so the
- * newest values are what it ends with. `value` keeps showing a change until its save has settled
- * (a refetch in between does not take it back); a failed save drops only what it carried, and
- * changes made meanwhile are kept and sent on their own. `hasUnsaved()` says, when it is called
- * (not as of the last render), whether changes are not saved yet; `status` is `error` after a
- * failed save until a later one succeeds.
+ * newest values are what it ends with. Each save of `update` carries every change of this hook
+ * whose save has not settled yet: a change whose delay runs out while an earlier save is still on
+ * its way is sent with that save's changes too, so if the earlier save fails, the later one retries
+ * them and nothing is reported. A failed save that no later save carries drops its change from
+ * `value` and sets `status` to `error`, until a later save succeeds; changes made while it was on
+ * its way are kept and sent on their own. `value` keeps showing a change until its save has
+ * settled (a refetch in between does not take it back). `hasUnsaved()` says, when it is called
+ * (not as of the last render), whether changes are not saved yet. `status` is `saving` while any
+ * save of the card is waiting or running, from this hook or another one of the same card (its
+ * settings dialog), so every hook of a card agrees.
  */
 export function useCardSettings<T extends object>(
   instanceId: string,
@@ -75,8 +86,8 @@ export function useCardSettings<T extends object>(
   { delayMs = 0 }: { delayMs?: number } = {},
 ) {
   const queryClient = useQueryClient()
-  const [status, setStatus] = useState<CardSettingsStatus>('idle')
-  const [error, setError] = useState<unknown>(null)
+  // The last failed save, until a later one succeeds (this hook's own).
+  const [failed, setFailed] = useState<{ error: unknown } | null>(null)
   // What `value` shows over `settings`: the changes not settled yet, in the order made.
   const [unsettled, setUnsettled] = useState<Partial<T> | null>(null)
   /** Changes whose save has started and not settled, oldest first. */
@@ -90,11 +101,14 @@ export function useCardSettings<T extends object>(
   })
   // One scope per card: TanStack Query runs its saves one after another, in the order made.
   const mutationKey = ['layouts.card_settings', instanceId]
-  const mutation = useMutation({
+  // `mutateAsync` is stable, so `update` and `save` change only with the card and the delay.
+  const { mutateAsync } = useMutation({
     ...withRequestId(layoutsCardUpdateSettingsMutation()),
     mutationKey,
     scope: { id: `layouts.card_settings.${instanceId}` },
   })
+  // Every hook of the card (the card, its settings dialog) sees the same saves.
+  const saving = useIsMutating({ mutationKey }) > 0
   // Whether no newer save of this card is still waiting or running.
   const isLatest = () => queryClient.isMutating({ mutationKey }) === 0
 
@@ -104,18 +118,15 @@ export function useCardSettings<T extends object>(
       previous = card.settings
       return { ...card, settings: { ...next } as Record<string, unknown> }
     })
-    setStatus('saving')
     try {
       const variables = {
         path: { instance_id: instanceId },
         body: { settings: next as Record<string, never> },
       }
-      await mutation.mutateAsync(variables)
+      await mutateAsync(variables)
       // The boards already show what this save wrote: its own event fetches nothing.
       markUpToDate(queryClient, requestIdOf(variables), { queryKey: BOARD_QUERIES })
-      if (!isLatest()) return
-      setStatus('idle')
-      setError(null)
+      setFailed(null)
     } catch (err) {
       // Only the newest save rolls back: an older failure must not undo a newer value.
       if (isLatest()) {
@@ -124,8 +135,7 @@ export function useCardSettings<T extends object>(
           patchCachedCard(queryClient, instanceId, (card) => ({ ...card, settings: restore }))
         }
         void queryClient.invalidateQueries({ queryKey: BOARD_QUERIES })
-        setStatus('error')
-        setError(err)
+        setFailed({ error: err })
       }
       throw err
     }
@@ -146,7 +156,13 @@ export function useCardSettings<T extends object>(
     sent.current.push(patch)
     const next = { ...received.current, ...Object.assign({}, ...sent.current) } as T
     void save(next)
-      .catch(() => undefined) // `status` reports it
+      .catch((err: unknown) => {
+        // A newer save of this hook carries this change and retries it. A newer save from
+        // elsewhere (the settings dialog) does not, so the change is lost: say so (`save`
+        // already has, if this one was the newest).
+        const retried = sent.current.indexOf(patch) < sent.current.length - 1
+        if (!retried && !isLatest()) setFailed({ error: err })
+      })
       .then(() => {
         // Settled: on success the cache has the values; on failure only this change goes.
         sent.current = sent.current.filter((p) => p !== patch)
@@ -180,7 +196,7 @@ export function useCardSettings<T extends object>(
     update,
     save,
     hasUnsaved,
-    status,
-    error,
+    status: (saving ? 'saving' : failed ? 'error' : 'idle') as CardSettingsStatus,
+    error: failed?.error ?? null,
   }
 }

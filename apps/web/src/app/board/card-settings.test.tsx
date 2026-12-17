@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import { useEffect } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
@@ -68,24 +69,56 @@ function NoteCard({ settings }: { settings: Settings }) {
   )
 }
 
-/** The card as the host shows it: its settings come from the cached board. */
-function Host({ shown = true }: { shown?: boolean }) {
-  const settings = useBoard(REF).data?.cards[0]?.settings as Settings | undefined
-  return shown && settings ? <NoteCard settings={settings} /> : null
+/** How many times the card's functions changed identity (1: never after the first render). */
+let identities = 0
+function Identities({ settings }: { settings: Settings }) {
+  const { update, save } = useCardSettings('n1', settings, { delayMs: DELAY })
+  useEffect(() => {
+    identities += 1
+  }, [update, save])
+  return null
 }
 
-function renderCard() {
+/** The card's settings dialog: a second hook of the same card, saving the settings it opened with. */
+function SettingsDialog() {
+  const opened: Settings = { text: 'a', other: 0 }
+  const { save, status } = useCardSettings('n1', opened)
+  return (
+    <div>
+      <output aria-label="dialog status">{status}</output>
+      <button type="button" onClick={() => void save({ ...opened, other: 9 }).catch(() => {})}>
+        Save
+      </button>
+    </div>
+  )
+}
+
+/** The card as the host shows it: its settings come from the cached board. */
+function Host({ shown = true, dialog = false }: { shown?: boolean; dialog?: boolean }) {
+  const settings = useBoard(REF).data?.cards[0]?.settings as Settings | undefined
+  if (!shown || !settings) return null
+  return (
+    <>
+      <NoteCard settings={settings} />
+      <Identities settings={settings} />
+      {dialog ? <SettingsDialog /> : null}
+    </>
+  )
+}
+
+function renderCard({ dialog = false }: { dialog?: boolean } = {}) {
+  identities = 0
   const queryClient = newQueryClient()
   queryClient.setQueryData(boardOptions(REF).queryKey, board({ text: 'a', other: 0 }) as never)
   const view = render(
     <QueryClientProvider client={queryClient}>
-      <Host />
+      <Host dialog={dialog} />
     </QueryClientProvider>,
   )
   const setShown = (shown: boolean) =>
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <Host shown={shown} />
+        <Host shown={shown} dialog={dialog} />
       </QueryClientProvider>,
     )
   const cached = () => queryClient.getQueryData(boardOptions(REF).queryKey)?.cards[0]?.settings
@@ -211,4 +244,70 @@ test('a change not saved yet stays shown over a newer board from the server', as
   await arrived(1)
   // Sent merged into the settings last received.
   expect(request(0).settings).toEqual({ text: 'a!', other: 5 })
+})
+
+test('a change whose delay runs out while an earlier save is out carries that save, and retries it if it fails', async () => {
+  renderCard()
+  press('Type')
+  await wait(DELAY)
+  await arrived(1)
+  // The second change's delay runs out while the first request is still out: it waits behind it,
+  // built with the first change in it.
+  press('Count')
+  await wait(DELAY)
+  expect(requests).toHaveLength(1)
+  await act(async () => request(0).answer(false))
+  await arrived(2)
+  expect(request(1).settings).toEqual({ text: 'a!', other: 1 })
+  // The first change is retried, not lost: nothing is reported.
+  expect(shown('status')).toBe('saving')
+  expect(shown('text')).toBe('a!')
+  await act(async () => request(1).answer(true))
+  await until(() => expect(shown('status')).toBe('idle'))
+  expect(shown('text')).toBe('a!')
+  expect(shown('other')).toBe('1')
+})
+
+test("the card and its settings dialog agree on whether the card's settings are saving", async () => {
+  renderCard({ dialog: true })
+  press('Count')
+  await wait(DELAY)
+  await arrived(1)
+  press('Save')
+  await until(() => expect(shown('dialog status')).toBe('saving'))
+  await act(async () => request(0).answer(true))
+  await arrived(2)
+  // The dialog's save is still out: both say so.
+  expect(shown('status')).toBe('saving')
+  expect(shown('dialog status')).toBe('saving')
+  await act(async () => request(1).answer(true))
+  await until(() => expect(shown('status')).toBe('idle'))
+  expect(shown('dialog status')).toBe('idle')
+})
+
+test('a failed change that a later save from the settings dialog does not carry is reported', async () => {
+  renderCard({ dialog: true })
+  press('Type')
+  await wait(DELAY)
+  await arrived(1)
+  // The dialog was opened before the change and saves what it showed.
+  press('Save')
+  await act(async () => request(0).answer(false))
+  await arrived(2)
+  expect(request(1).settings).toEqual({ text: 'a', other: 9 })
+  await act(async () => request(1).answer(true))
+  await until(() => expect(shown('status')).toBe('error'))
+  expect(shown('dialog status')).toBe('idle')
+  expect(shown('text')).toBe('a')
+})
+
+test("saving does not change the identity of the card's functions", async () => {
+  renderCard()
+  await until(() => expect(identities).toBe(1))
+  press('Count')
+  await wait(DELAY)
+  await arrived(1)
+  await act(async () => request(0).answer(true))
+  await until(() => expect(shown('status')).toBe('idle'))
+  expect(identities).toBe(1)
 })
