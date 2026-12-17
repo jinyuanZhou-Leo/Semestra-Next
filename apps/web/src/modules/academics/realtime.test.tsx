@@ -26,8 +26,8 @@ const KEYS: Record<string, QueryKey> = {
   tasks: [{ _id: 'tasksItemQuery', path: { program_id: 'p1' } }],
 }
 
-/** Which of `KEYS` a term change with these `fields` makes refetch. */
-function refetchedFor(fields: string[]) {
+/** Which of `KEYS` a term change with these `fields` (none: not listed) makes refetch. */
+function refetchedFor(fields?: string[]) {
   vi.useFakeTimers()
   const queryClient = new QueryClient()
   const close = connectRealtime(
@@ -38,7 +38,7 @@ function refetchedFor(fields: string[]) {
   for (const key of Object.values(KEYS)) queryClient.setQueryData(key, {})
   FakeEventSource.last().emit({
     type: 'academics.term.updated',
-    data: { term_id: 't1', program_id: 'p1', fields },
+    data: { term_id: 't1', program_id: 'p1', ...(fields && { fields }) },
   })
   vi.advanceTimersByTime(COALESCE_MS)
   close()
@@ -65,4 +65,8 @@ test("a term's dates also order the courses' terms, which grades and tasks follo
   expect(refetchedFor(['start_date'])).toEqual(
     Object.keys(KEYS).filter((name) => name !== 'program'),
   )
+})
+
+test('a term change that does not list its fields may have changed anything (M00 §4.7)', () => {
+  expect(refetchedFor()).toEqual(Object.keys(KEYS).filter((name) => name !== 'program'))
 })

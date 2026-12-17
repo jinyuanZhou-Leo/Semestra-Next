@@ -1,3 +1,4 @@
+import { changedFields } from '@/app/changed-fields'
 import { CalendarClock, ChartLine, GraduationCap, NotebookPen, Percent, Sigma } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import {
@@ -225,9 +226,9 @@ export default defineModule({
     // courses are finished; its name shows in the Program's GPA by term, its breaks in no grade.
     'academics.term.updated': [
       (data) => {
-        const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
-        if (fields.includes('start_date') || fields.includes('end_date')) return GRADING_QUERIES
-        return fields.includes('name') ? ['gradingSummaryProgram'] : []
+        const has = changedFields(data)
+        if (has('start_date', 'end_date')) return GRADING_QUERIES
+        return has('name') ? ['gradingSummaryProgram'] : []
       },
     ],
     // Whether unfinished courses count in term grades is a Program setting.
