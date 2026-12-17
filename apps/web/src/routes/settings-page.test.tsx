@@ -162,7 +162,7 @@ test('the pinyin dictionary loads for a query of Latin letters, alongside the in
   expect(await screen.findByRole('heading', { name: 'Appearance' })).toBeVisible()
   const status = within(search.closest<HTMLElement>('[data-slot=sidebar]')!).getByRole('status')
   // Time stands still from here (only the timers are faked; `vi.waitUntil` keeps real ones), so
-  // the held read is not given up on (`LOCAL_WAIT_MS`) and the index stays out.
+  // the held read is not given up on (`SHORT_WAIT_MS`) and the index stays out.
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   try {
     act(() => search.focus())
