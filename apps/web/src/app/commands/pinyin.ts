@@ -78,8 +78,9 @@ export function usePinyinInitials(wanted: boolean): PinyinInitials | undefined {
 }
 
 /**
- * Whether the last load of the dictionary failed. Callers that wait for it (the loading state) stop waiting and match Chinese names by their characters only; the next `loadPinyin`,
- * e.g. when Latin letters are typed again, retries.
+ * Whether the last load of the dictionary failed. Callers that wait for it (the loading state)
+ * stop waiting and match Chinese names by their characters only; the next `loadPinyin`, e.g. when
+ * Latin letters are typed again, retries.
  */
 export function usePinyinFailed(): boolean {
   return useSyncExternalStore(
@@ -92,8 +93,8 @@ export function usePinyinFailed(): boolean {
 /**
  * The one rule for matching Latin letters against Chinese names (M10 §5.4), used by the command
  * palette, Sem's `@`/`/` menu and the settings search. The dictionary loads only when some entry
- * has Chinese characters and the query could be pinyin initials (Latin letters). `awaiting` is true while a query that could be pinyin initials waits
- * for it (and the load has not failed): the caller keeps its list open with a loading row and
+ * has Chinese characters and the query could be pinyin initials (Latin letters). `awaiting` is
+ * true while such a query waits for it (and the load has not failed): the caller keeps its list open with a loading row and
  * does not act on Enter (ask or send to Sem), because the entry the user means is not matchable
  * yet. Pass an empty `query` where the query is not matched against entries (a `/` command).
  */

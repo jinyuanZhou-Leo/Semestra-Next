@@ -16,10 +16,16 @@ import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 
-// A pass-through mock: the dictionary is the real `pinyin-pro`; it only counts the first import.
-const dictionary = vi.hoisted(() => ({ imports: 0 }))
+// A pass-through mock: the dictionary is the real `pinyin-pro`; it counts the first import and
+// can hold it back until a test lets it through.
+const dictionary = vi.hoisted(() => ({
+  imports: 0,
+  release: undefined as (() => void) | undefined,
+  gate: undefined as Promise<void> | undefined,
+}))
 vi.mock('pinyin-pro', async (importOriginal) => {
   dictionary.imports += 1
+  await dictionary.gate
   return importOriginal()
 })
 
@@ -146,9 +152,19 @@ test('the pinyin dictionary loads for a query of Latin letters, not for focusing
   expect(await within(results()).findByRole('button', { name: /^Theme/ })).toBeInTheDocument()
   expect(dictionary.imports).toBe(0)
 
+  // While the dictionary is on its way, the results say loading (to screen readers too), not
+  // that nothing matches.
+  dictionary.gate = new Promise<void>((resolve) => (dictionary.release = resolve))
   await userEvent.clear(search)
   await userEvent.type(search, 'zt')
   await waitFor(() => expect(dictionary.imports).toBe(1))
+  const status = within(search.closest<HTMLElement>('[data-slot=sidebar]')!).getByRole('status')
+  expect(status).toHaveTextContent('Loading')
+  expect(status).not.toHaveTextContent('No matching settings')
+  dictionary.release?.()
+  await waitFor(() => expect(status).toHaveTextContent('Results:'))
+  expect(within(results()).getByRole('button', { name: /^Theme/ })).toBeInTheDocument()
+  expect(status).toHaveTextContent('Results:')
 })
 
 test('the settings dialog groups sections in a navigation and shows the chosen group', async () => {

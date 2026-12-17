@@ -423,7 +423,7 @@ export function PromptEditor({
     }
   }
   // Matched like the command palette: prefixes first, then substrings and pinyin initials (the
-  // dictionary loads when a menu with Chinese names first opens).
+  // dictionary loads when Latin letters are typed over Chinese names).
   const { initials, awaiting } = usePinyinMatch(
     [...commands, ...references, ...fileCandidates],
     menu?.query ?? '',

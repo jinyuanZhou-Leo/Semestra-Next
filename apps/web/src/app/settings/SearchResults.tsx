@@ -78,9 +78,11 @@ function Results({
   const found = searchIndex(index, query, initials)
   const count = status
     ? createPortal(
-        found.length === 0
-          ? m.settings_search_empty()
-          : m.settings_search_count({ count: found.length }),
+        found.length > 0
+          ? m.settings_search_count({ count: found.length })
+          : awaiting
+            ? m.common_loading()
+            : m.settings_search_empty(),
         status,
       )
     : null

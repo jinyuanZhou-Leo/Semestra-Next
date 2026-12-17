@@ -24,10 +24,12 @@ import { loadPinyin } from './pinyin'
 
 // The palette stays out of the first bundle: it loads the first time it opens, or once the page
 // has settled, whichever comes first. Not then on a phone, where only a hardware keyboard opens it
-// (⌘K/Ctrl+K). Its pinyin dictionary loads when it opens with Chinese entries
+// (⌘K/Ctrl+K). Its pinyin dictionary loads when a Latin query meets Chinese entries
 // (`usePinyinMatch`); with a Chinese interface the palette's own commands are Chinese, so every
-// first open would load it: it is preloaded with the palette then, and the first Latin query does
-// not wait for it.
+// such query would wait for it: it loads once the page has settled then (below), and the first
+// Latin query does not wait. In English, the first Latin letter typed over Chinese entries (files,
+// courses) shows a loading row until it arrives; that is kept: loading it up front would cost
+// every English user the download for entries few have.
 const loadPalette = () =>
   import('./CommandPalette').then((mod) => ({ default: mod.CommandPalette }))
 
