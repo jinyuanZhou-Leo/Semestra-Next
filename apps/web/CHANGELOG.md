@@ -1,5 +1,135 @@
 # @semestra/web
 
+## 2.19.0
+
+### Minor Changes
+
+- 4856ed1: <!-- area: settings -->
+  <!-- improved -->
+  <!-- en -->
+  Faster settings search with pinyin initials
+  <!-- zh -->
+  优化设置搜索：即时出结果，支持拼音首字母
+
+### Patch Changes
+
+- f893d7f: <!-- area: canvas -->
+  <!-- en -->
+  Fixed folded assignment groups still counting in the import selection
+  <!-- zh -->
+  修复折叠的作业分组仍计入导入勾选
+- 39cdf06: <!-- area: general -->
+  <!-- en -->
+  Pages and cards open faster
+  <!-- zh -->
+  优化页面与卡片的打开速度
+- 6ec3a16: <!-- area: general -->
+  <!-- en -->
+  Fixed request errors reported as server errors
+  <!-- zh -->
+  修复请求错误被误报为服务器出错
+- f893d7f: <!-- area: files -->
+  <!-- en -->
+  Fixed modified-time columns sorting oldest first on the first click
+  <!-- zh -->
+  修复修改时间列首次点击先显示最旧的文件
+- d320bcb: <!-- area: general -->
+  <!-- en -->
+  Switching pages and courses is faster
+  <!-- zh -->
+  优化切换页面和课程的速度
+- 410c05e: <!-- area: files -->
+  <!-- en -->
+  Typing in file name search is faster
+  <!-- zh -->
+  优化文件名搜索的输入速度
+- 440d55a: <!-- area: general -->
+  <!-- en -->
+  Fixed the sidebar and to-dos shifting when a page opens
+  <!-- zh -->
+  修复打开页面时侧边栏和待办跳动
+- f893d7f: <!-- area: grades -->
+  <!-- en -->
+  Fixed course grade columns being sortable while grades are hidden
+  <!-- zh -->
+  修复隐藏成绩时成绩列仍可排序
+- c246e05: <!-- area: general -->
+  <!-- en -->
+  Less background downloading
+  <!-- zh -->
+  优化后台下载量
+- 039405c: <!-- area: general -->
+  <!-- en -->
+  Reopening the app is faster
+  <!-- zh -->
+  优化再次打开应用的速度
+- 23eb7ad: <!-- area: general -->
+  <!-- en -->
+  Fixed a flaky connection breaking the whole app when opening settings or Sem
+  <!-- zh -->
+  修复网络不稳时打开设置或 Sem 导致整个应用出错
+- 3424baf: <!-- area: overview -->
+  <!-- en -->
+  Improved the week strip on the phone Today page
+  <!-- zh -->
+  优化手机“今天”页的周条
+- 55ba58d: <!-- area: general -->
+  <!-- en -->
+  Refreshing after edits is faster
+  <!-- zh -->
+  优化修改后的刷新
+- 7756790: <!-- area: general -->
+  <!-- en -->
+  Pages load faster
+  <!-- zh -->
+  优化页面加载速度
+- 831da96: <!-- area: general -->
+  <!-- en -->
+  Ticking rows in lists is more responsive
+  <!-- zh -->
+  优化列表勾选的响应速度
+- 375c328: <!-- area: sem -->
+  <!-- en -->
+  Long Sem conversations are smoother
+  <!-- zh -->
+  优化 Sem 长对话的流畅度
+- 4758c39: <!-- area: account -->
+  <!-- en -->
+  The sign-in page loads faster
+  <!-- zh -->
+  优化登录页加载速度
+- 3424baf: <!-- area: canvas -->
+  <!-- en -->
+  Fixed empty values sorting first in the Canvas tab
+  <!-- zh -->
+  修复 Canvas 标签页排序时空值排在最前
+- 3424baf: <!-- area: courses -->
+  <!-- en -->
+  Fixed sorting the course table by grade and GPA
+  <!-- zh -->
+  修复课程表按成绩和 GPA 排序
+- 3424baf: <!-- area: grades -->
+  <!-- en -->
+  Fixed ungraded assessments sorting first in the gradebook
+  <!-- zh -->
+  修复成绩册排序时未评分的考核排在最前
+- 902eec5: <!-- area: canvas -->
+  <!-- en -->
+  Improved refreshing while a large course syncs
+  <!-- zh -->
+  优化同步大课时的刷新
+- 3424baf: <!-- area: settings -->
+  <!-- en -->
+  Program settings open faster
+  <!-- zh -->
+  优化 Program 设置的打开速度
+- f893d7f: <!-- area: ai -->
+  <!-- en -->
+  Fixed unknown costs sorting first in the usage table
+  <!-- zh -->
+  修复用量表排序时未知费用排在最前
+- @semestra/api-client@2.19.0
+
 ## 2.18.0
 
 ### Minor Changes

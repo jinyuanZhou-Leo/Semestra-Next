@@ -3,6 +3,38 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.19.0 (2026-12-17)
+
+### Improved
+
+- **Settings:** Faster settings search with pinyin initials
+
+### Fixed
+
+- **General:** Pages and cards open faster
+- **General:** Fixed request errors reported as server errors
+- **General:** Switching pages and courses is faster
+- **General:** Fixed the sidebar and to-dos shifting when a page opens
+- **General:** Less background downloading
+- **General:** Reopening the app is faster
+- **General:** Fixed a flaky connection breaking the whole app when opening settings or Sem
+- **General:** Refreshing after edits is faster
+- **General:** Pages load faster
+- **General:** Ticking rows in lists is more responsive
+- **Sem:** Long Sem conversations are smoother
+- **Overview & Today:** Improved the week strip on the phone Today page
+- **Terms & courses:** Fixed sorting the course table by grade and GPA
+- **Grades:** Fixed course grade columns being sortable while grades are hidden
+- **Grades:** Fixed ungraded assessments sorting first in the gradebook
+- **Files:** Fixed modified-time columns sorting oldest first on the first click
+- **Files:** Typing in file name search is faster
+- **Canvas:** Fixed folded assignment groups still counting in the import selection
+- **Canvas:** Fixed empty values sorting first in the Canvas tab
+- **Canvas:** Improved refreshing while a large course syncs
+- **AI:** Fixed unknown costs sorting first in the usage table
+- **Settings:** Program settings open faster
+- **Account:** The sign-in page loads faster
+
 ## 2.18.0 (2026-12-14)
 
 ### New
