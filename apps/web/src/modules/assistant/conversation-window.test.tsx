@@ -1,5 +1,5 @@
 import type { AgentSessionDetail } from '@semestra/api-client'
-import { act, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
@@ -23,6 +23,8 @@ vi.mock('@streamdown/cjk', async (importOriginal) => {
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
+  // Unmounting cancels idle callbacks, which the stubs below must still answer.
+  cleanup()
   server.resetHandlers()
   vi.unstubAllGlobals()
 })
@@ -63,32 +65,21 @@ function detail(turns: number): AgentSessionDetail {
   }
 }
 
-test('earlier messages wait until the messages are shown, not while the renderer loads', async () => {
-  // While only the short loading state shows, the viewport is at its top: anything watched there
-  // is near it. Once the messages show, the scroller is at the end, far from the first of them.
-  let atTop = true
-  vi.stubGlobal(
-    'IntersectionObserver',
-    class {
-      constructor(private readonly callback: IntersectionObserverCallback) {}
-      observe(target: Element) {
-        if (!atTop) return
-        setTimeout(() =>
-          act(() =>
-            this.callback(
-              [{ isIntersecting: true, target } as IntersectionObserverEntry],
-              this as unknown as IntersectionObserver,
-            ),
-          ),
-        )
-      }
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return []
-      }
+function holdIdleCallbacks() {
+  const queue: IdleRequestCallback[] = []
+  vi.stubGlobal('requestIdleCallback', (callback: IdleRequestCallback) => queue.push(callback))
+  vi.stubGlobal('cancelIdleCallback', () => {})
+  return {
+    pending: () => queue.length,
+    /** Runs the idle callbacks that are waiting, and those they start, until none are left. */
+    async flush() {
+      while (queue.length > 0)
+        await act(async () => queue.splice(0).forEach((run) => run({} as IdleDeadline)))
     },
-  )
+  }
+}
+
+function serveConversation(): { fetched: () => boolean } {
   let fetched = false
   server.use(
     http.get(`${API}/ai/status`, () =>
@@ -120,8 +111,39 @@ test('earlier messages wait until the messages are shown, not while the renderer
     http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [] })),
     ...academicsHandlers(defaultWorld()),
   )
+  return { fetched: () => fetched }
+}
+
+test('earlier messages wait until the messages are shown, not while the renderer loads', async () => {
+  // While only the short loading state shows, the viewport is at its top: anything watched there
+  // is near it. Once the messages show, the scroller is at the end, far from the first of them.
+  const idle = holdIdleCallbacks()
+  let atTop = true
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        if (!atTop) return
+        setTimeout(() =>
+          act(() =>
+            this.callback(
+              [{ isIntersecting: true, target } as IntersectionObserverEntry],
+              this as unknown as IntersectionObserver,
+            ),
+          ),
+        )
+      }
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return []
+      }
+    },
+  )
+  const served = serveConversation()
   renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
-  await waitFor(() => expect(fetched).toBe(true))
+  await waitFor(() => expect(served.fetched()).toBe(true))
   await whenIdle()
   atTop = false
   renderer.arrive()
@@ -129,4 +151,31 @@ test('earlier messages wait until the messages are shown, not while the renderer
   await whenIdle()
   expect(document.querySelectorAll('[data-slot=message-scroller-item]')).toHaveLength(20)
   expect(screen.queryByText('Question 14')).not.toBeInTheDocument()
+  expect(idle.pending()).toBeGreaterThan(0)
+})
+
+test('earlier messages are filled in while the browser is idle, without scrolling', async () => {
+  const idle = holdIdleCallbacks()
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return []
+      }
+    },
+  )
+  const served = serveConversation()
+  renderer.arrive()
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await waitFor(() => expect(served.fetched()).toBe(true))
+  expect(await screen.findByText('Answer 24')).toBeInTheDocument()
+  // Opens with the latest 20 items only.
+  expect(screen.queryByText('Question 0')).not.toBeInTheDocument()
+  await idle.flush()
+  // Find in page can reach the first message although nothing was scrolled.
+  expect(screen.getByText('Question 0')).toBeInTheDocument()
+  expect(document.querySelectorAll('[data-slot=message-scroller-item]')).toHaveLength(50)
 })
