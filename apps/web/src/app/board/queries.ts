@@ -72,9 +72,11 @@ export type CardSettingsStatus = 'idle' | 'saving' | 'error'
  * newest values are what it ends with. Each save of `update` carries every change of this hook
  * whose save has not settled yet: a change whose delay runs out while an earlier save is still on
  * its way is sent with that save's changes too, so if the earlier save fails, the later one retries
- * them and nothing is reported. A failed save that no later save carries drops its change from
- * `value` and sets `status` to `error`, until a later save succeeds; changes made while it was on
- * its way are kept and sent on their own. `value` keeps showing a change until its save has
+ * them. Every failed save of this hook sets `status` to `error` (once no save of the card is on its
+ * way) until a later save of this hook succeeds, and drops its own change from `value`; changes
+ * made while it was on its way are kept. A failed change that only a save from elsewhere (the
+ * settings dialog) follows may be lost, and that save succeeding does not clear this hook's
+ * `error`. `value` keeps showing a change until its save has
  * settled (a refetch in between does not take it back). `hasUnsaved()` says, when it is called
  * (not as of the last render), whether changes are not saved yet. `status` is `saving` while any
  * save of the card is waiting or running, from this hook or another one of the same card (its
@@ -128,14 +130,15 @@ export function useCardSettings<T extends object>(
       markUpToDate(queryClient, requestIdOf(variables), { queryKey: BOARD_QUERIES })
       setFailed(null)
     } catch (err) {
-      // Only the newest save rolls back: an older failure must not undo a newer value.
+      // Every failure is reported until a later save succeeds; only the newest save rolls back,
+      // so an older failure does not undo a newer value.
+      setFailed({ error: err })
       if (isLatest()) {
         if (previous) {
           const restore = previous
           patchCachedCard(queryClient, instanceId, (card) => ({ ...card, settings: restore }))
         }
         void queryClient.invalidateQueries({ queryKey: BOARD_QUERIES })
-        setFailed({ error: err })
       }
       throw err
     }
@@ -155,14 +158,9 @@ export function useCardSettings<T extends object>(
     waiting.current = null
     sent.current.push(patch)
     const next = { ...received.current, ...Object.assign({}, ...sent.current) } as T
+    // `save` reports the failure; a later save of this hook carries this change again.
     void save(next)
-      .catch((err: unknown) => {
-        // A newer save of this hook carries this change and retries it. A newer save from
-        // elsewhere (the settings dialog) does not, so the change is lost: say so (`save`
-        // already has, if this one was the newest).
-        const retried = sent.current.indexOf(patch) < sent.current.length - 1
-        if (!retried && !isLatest()) setFailed({ error: err })
-      })
+      .catch(() => undefined)
       .then(() => {
         // Settled: on success the cache has the values; on failure only this change goes.
         sent.current = sent.current.filter((p) => p !== patch)

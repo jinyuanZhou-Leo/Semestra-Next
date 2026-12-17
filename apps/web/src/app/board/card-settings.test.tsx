@@ -26,8 +26,8 @@ beforeEach(() => {
   requests = []
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   server.use(
-    http.put(`${API}/layouts/cards/:id/settings`, async ({ request }) => {
-      const { settings } = (await request.json()) as { settings: Settings }
+    http.put(`${API}/layouts/cards/:id/settings`, async ({ request: req }) => {
+      const { settings } = (await req.json()) as { settings: Settings }
       const ok = await new Promise<boolean>((answer) => requests.push({ settings, answer }))
       return ok
         ? HttpResponse.json({ instance_id: 'n1', card_id: 'test.note', settings })
@@ -70,11 +70,11 @@ function NoteCard({ settings }: { settings: Settings }) {
 }
 
 /** How many times the card's functions changed identity (1: never after the first render). */
-let identities = 0
+let identities: unknown[] = []
 function Identities({ settings }: { settings: Settings }) {
   const { update, save } = useCardSettings('n1', settings, { delayMs: DELAY })
   useEffect(() => {
-    identities += 1
+    identities.push([update, save])
   }, [update, save])
   return null
 }
@@ -107,7 +107,7 @@ function Host({ shown = true, dialog = false }: { shown?: boolean; dialog?: bool
 }
 
 function renderCard({ dialog = false }: { dialog?: boolean } = {}) {
-  identities = 0
+  identities = []
   const queryClient = newQueryClient()
   queryClient.setQueryData(boardOptions(REF).queryKey, board({ text: 'a', other: 0 }) as never)
   const view = render(
@@ -259,7 +259,7 @@ test('a change whose delay runs out while an earlier save is out carries that sa
   await act(async () => request(0).answer(false))
   await arrived(2)
   expect(request(1).settings).toEqual({ text: 'a!', other: 1 })
-  // The first change is retried, not lost: nothing is reported.
+  // The first change is retried, not lost; the failure counts only until that save succeeds.
   expect(shown('status')).toBe('saving')
   expect(shown('text')).toBe('a!')
   await act(async () => request(1).answer(true))
@@ -303,11 +303,11 @@ test('a failed change that a later save from the settings dialog does not carry 
 
 test("saving does not change the identity of the card's functions", async () => {
   renderCard()
-  await until(() => expect(identities).toBe(1))
+  await until(() => expect(identities).toHaveLength(1))
   press('Count')
   await wait(DELAY)
   await arrived(1)
   await act(async () => request(0).answer(true))
   await until(() => expect(shown('status')).toBe('idle'))
-  expect(identities).toBe(1)
+  expect(identities).toHaveLength(1)
 })

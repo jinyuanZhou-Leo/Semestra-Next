@@ -138,8 +138,9 @@ export default defineModule({
   `update(patch)` shows the change at once in `value` and saves the whole settings object
   `delayMs` after the last change (right away without it); a change still waiting is sent when
   the card unmounts or the page is hidden. Each save carries every change not saved yet, so a
-  change saved while an earlier save is still on its way retries that save's changes if it fails;
-  a failed save no later save carries rolls back its change and sets `status` to `error`.
+  change saved while an earlier save is still on its way retries that save's changes if it fails.
+  Every failed save rolls back its own change and sets `status` to `error` once no save is on its
+  way, until a later save of the hook succeeds.
   `status` is `saving` while any save of the card is on its way, so the card and its settings
   dialog agree; `hasUnsaved()` says whether changes are not saved yet (the sticky note uses it to
   hold off a change made elsewhere). The counter uses 300 ms, the sticky note 800 ms. Do not
