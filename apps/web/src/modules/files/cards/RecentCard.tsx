@@ -1,6 +1,5 @@
 import type { ItemOut } from '@semestra/api-client'
 import { FileClock } from 'lucide-react'
-import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST, CARD_META, CARD_ROW } from '@/app/board/card-ui'
 import { Item, ItemGroup } from '@/ui/item'
@@ -15,6 +14,7 @@ import { useExternalLink } from '@/components/ExternalLink'
 import { PreviewDialog, type PreviewTarget } from '../preview'
 import { useCourseFiles } from '../queries'
 import { FileIcon } from '../components/FileIcon'
+import { OnDemand } from '@/components/OnDemand'
 
 const LIMIT = 5
 
@@ -68,9 +68,9 @@ export default function RecentCard({ scope }: CardProps) {
       </ItemGroup>
       {link.dialog}
       {preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.open} onFailed={preview.close}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

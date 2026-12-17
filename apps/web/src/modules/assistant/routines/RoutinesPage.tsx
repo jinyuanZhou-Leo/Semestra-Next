@@ -38,7 +38,7 @@ import {
   Trash2,
   Zap,
 } from 'lucide-react'
-import { type ReactNode, Suspense, useEffect, useEffectEvent, useState } from 'react'
+import { type ReactNode, useEffect, useEffectEvent, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations, toApiError } from '@/app/api'
 import { preload } from '@/app/extensions'
@@ -88,6 +88,7 @@ import { RoutineDialog } from '../on-demand'
 import { wallTime } from './schedule'
 import { triggerItemText } from './TriggerChips'
 import { presetTriggerText, triggerCount, triggerText } from './trigger'
+import { OnDemand } from '@/components/OnDemand'
 
 type Navigate = {
   /** A conversation, or null for a new one. */
@@ -209,7 +210,7 @@ function useRoutineActions(
     <>
       {started ? <OpenWhenStarted {...started} onOpen={on.started} /> : null}
       {edit.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={edit.open} onFailed={edit.close}>
           <RoutineDialog
             programId={programId}
             routine={edit.target.routine}
@@ -217,7 +218,7 @@ function useRoutineActions(
             onSaved={(saved) => !edit.target?.routine && on.created?.(saved)}
             {...edit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       <ConfirmDialog
         {...deleting.props}

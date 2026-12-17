@@ -7,9 +7,11 @@ import {
   academicsTermGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
+import { partialMatchKey, type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
-import { type ModuleManifest, type Scope, preload } from '@/app/extensions'
+import { changedFields } from '@/app/changed-fields'
+import { atMost } from '@/lib/short-wait'
+import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
 import {
   COURSE_COLUMNS,
   COURSE_INFO_FILLS,
@@ -81,6 +83,48 @@ export function invalidateAcademics(queryClient: QueryClient) {
   return invalidateOperationPrefixes(queryClient, ['academics'])
 }
 
+/**
+ * What a term's change shows in, of what this module reads (`fields`, M00 §4.7): its name shows
+ * in the term list and the term only; its dates and breaks also number its weeks, and its dates
+ * order each course's terms (`term_ids`, `end_term_id`). No Program reads anything of a term but
+ * how many it has. Both the change's event (`academics.term.updated`) and the tab that made it
+ * (`invalidateTermChange`) refresh these.
+ */
+export function termChangeTargets(data: Readonly<Record<string, unknown>>): QueryMatch[] {
+  const has = changedFields(data)
+  const term = { term_id: data.term_id }
+  const program = { program_id: data.program_id }
+  const targets: QueryMatch[] = [
+    { _id: 'academicsTermList', path: program },
+    { _id: 'academicsTermGet', path: term },
+  ]
+  if (has('start_date', 'end_date', 'breaks', 'count_break_weeks'))
+    targets.push({ _id: 'academicsTermGetWeeks', path: term })
+  if (has('start_date', 'end_date'))
+    targets.push({ _id: 'academicsCourseList', path: program }, { _id: 'academicsCourseGet' })
+  return targets
+}
+
+/**
+ * After this tab saved `fields` of a term, whose answer was written into the term's query:
+ * refetches the rest of what the change shows here at once, without waiting for its echo. Other
+ * modules' views of the term (calendar, grades, to-dos) follow the event, as for any change.
+ */
+export function invalidateTermChange(
+  queryClient: QueryClient,
+  term: Pick<Term, 'id' | 'program_id'>,
+  fields: readonly string[],
+) {
+  const targets = termChangeTargets({
+    term_id: term.id,
+    program_id: term.program_id,
+    fields,
+  }).filter(({ _id }) => _id !== 'academicsTermGet')
+  return queryClient.invalidateQueries({
+    predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
+  })
+}
+
 /** Courses of one term in the order of the term's list (the server already sorted them). */
 export function coursesOfTerm(courses: readonly Course[], termId: string): Course[] {
   return courses.filter((c) => c.term_ids.includes(termId))
@@ -147,14 +191,9 @@ export function prefetchTermsAndCourses(
 }
 
 /**
- * Longest the course info card waits for its extra rows' data (`CourseInfoRow.prefetch`, which
- * may read an LMS) before showing what it has: a slow platform must not hold up the course's facts.
- */
-const COURSE_INFO_ROWS_TIMEOUT_MS = 1000
-
-/**
  * Resolves once every extra row of the course info card has its code and data (or failed), after
- * `COURSE_INFO_ROWS_TIMEOUT_MS` at the latest. The card renders when this query has data; the
+ * `SHORT_WAIT_MS` at the latest: the rows' data (`CourseInfoRow.prefetch`) may read an LMS, and a
+ * slow platform must not hold up the course's facts. The card renders when this query has data; the
  * board's prefetch starts the same query, so the rows load along with the card's code.
  */
 export function courseInfoRowsReadyOptions(
@@ -165,13 +204,12 @@ export function courseInfoRowsReadyOptions(
   return {
     queryKey: ['academics', 'courseInfoRowsReady', course.courseId, rows.map((row) => row.id)],
     queryFn: () =>
-      Promise.race([
+      atMost(
         Promise.all([
           ...rows.map((row) => row.prefetch?.(course, queryClient).catch(() => undefined)),
           ...rows.map((row) => preload(row.component)),
         ]),
-        new Promise((resolve) => setTimeout(resolve, COURSE_INFO_ROWS_TIMEOUT_MS)),
-      ]).then(() => true),
+      ).then(() => true),
     // Only the first showing waits; afterwards each row follows its own queries.
     staleTime: Infinity,
   }

@@ -1,5 +1,5 @@
 import { GripVertical, Settings2, Trash2 } from 'lucide-react'
-import { type ComponentType, type KeyboardEvent, Suspense, useId, useRef } from 'react'
+import { type ComponentType, type KeyboardEvent, useId, useRef } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
@@ -23,6 +23,7 @@ import { CardSkeleton } from './CardSkeleton'
 import { SPANS } from './layout'
 import { useCardSettings } from './queries'
 import { parseCardSettings, useCardSettingsSpec } from './settings'
+import { OnDemand } from '@/components/OnDemand'
 
 // Opened by one button on a card: loads when the button is hovered or focused.
 const CardSettingsDialog = preloadableNamed(
@@ -366,7 +367,7 @@ export function CardDialog({
       />
       {contribution.settings && dialog === 'settings' ? (
         // Mounted by the first click on settings (the button preloads it); the card has loaded its settings to render.
-        <Suspense fallback={null}>
+        <OnDemand open={open && dialog === 'settings'} onFailed={onClose}>
           <CardSettingsDialog
             card={contribution}
             scope={scope}
@@ -375,7 +376,7 @@ export function CardDialog({
             onOpenChange={(next) => !next && onClose()}
             onSubmit={submitSettings}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

@@ -12,7 +12,6 @@ import {
   cloneElement,
   type PointerEvent,
   type ReactElement,
-  Suspense,
   useEffect,
   useRef,
   useState,
@@ -75,6 +74,7 @@ import {
 import { boardOptions, boardRef, type BoardRef, useBoard } from './queries'
 import { useElementWidth } from '@/hooks/use-element-size'
 import { loadCardSettings } from './settings'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Row height and gap of the grid in px. */
 const ROW = 160
@@ -657,7 +657,7 @@ function BoardView({
         </div>
       )}
       {editing || adding ? (
-        <Suspense fallback={null}>
+        <OnDemand open={adding} onFailed={() => setAdding(false)}>
           <AddCardDialog
             kind={kind}
             scope={scope}
@@ -666,7 +666,7 @@ function BoardView({
             onOpenChange={setAdding}
             onAdd={(card, size) => void addCard(card, size)}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {dialog && dialogContribution ? (
         <CardDialog

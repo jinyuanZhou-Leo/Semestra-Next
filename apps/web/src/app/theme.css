@@ -741,7 +741,8 @@
  * for a moment, then fading. The tint is the row's own background, so it has the row's corners;
  * in a settings list the row is squared and the list's rounded frame (`overflow: hidden`) clips
  * the first and last row to its corners, like a hover tint, so it never shows square corners or
- * runs past the frame. A block (a heading over its list) tints its heading.
+ * runs past the frame. A block (a heading over its list) tints its heading, and so does a section
+ * whose row is not there (it shows only in some states).
  */
 [data-search-target]:not([data-settings-block]),
 [data-settings-block][data-search-target] > :first-child {
@@ -750,7 +751,8 @@
 [data-settings-rows] [data-search-target] {
   border-radius: 0;
 }
-[data-settings-block][data-search-target] > :first-child {
+[data-settings-block][data-search-target] > :first-child,
+[data-settings-section] > header[data-search-target] {
   border-radius: var(--radius-md);
   animation-name: settings-search-target-block;
 }
@@ -784,11 +786,13 @@
   background-color: var(--search-target);
 }
 @media (prefers-reduced-motion: reduce) {
-  [data-settings-block][data-search-target] > :first-child {
+  [data-settings-block][data-search-target] > :first-child,
+  [data-settings-section] > header[data-search-target] {
     box-shadow: 0 0 0 0.375rem var(--search-target);
   }
 }
-[data-reduce-motion='on'] [data-settings-block][data-search-target] > :first-child {
+[data-reduce-motion='on'] [data-settings-block][data-search-target] > :first-child,
+[data-reduce-motion='on'] [data-settings-section] > header[data-search-target] {
   box-shadow: 0 0 0 0.375rem var(--search-target);
 }
 

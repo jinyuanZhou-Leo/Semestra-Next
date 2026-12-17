@@ -1,4 +1,3 @@
-import { Suspense } from 'react'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import { CARD_LIST } from '@/app/board/card-ui'
 import type { CardProps } from '@/app/extensions'
@@ -10,6 +9,7 @@ import { PastedImports, usePastedImports } from '../components/pasted/PastedImpo
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { NewTaskRow } from '../on-demand'
 import { useTaskTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Tasks due today and overdue ones; the header's add button adds one due today (M05 §5.3). */
 export default function TodayCard({ scope, instanceId }: CardProps) {
@@ -45,7 +45,7 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
                 />
               ) : null}
               {openKey === null ? null : (
-                <Suspense fallback={null}>
+                <OnDemand open={true} onFailed={() => closeNewTask(instanceId)}>
                   <NewTaskRow
                     origin={instanceId}
                     programId={scope.programId}
@@ -62,7 +62,7 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
                     smartParsing={settings.smart_parsing}
                     onAdd={(body) => actions.create(scope.programId, body)}
                   />
-                </Suspense>
+                </OnDemand>
               )}
             </>
           )
