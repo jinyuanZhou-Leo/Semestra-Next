@@ -1,3 +1,4 @@
+import { changedFields } from '@/app/changed-fields'
 import type {
   ItemOut,
   OrganizeState,
@@ -57,8 +58,7 @@ const ofItem =
 const ifChanged =
   (fields: readonly string[], ...targets: InvalidationTarget[]) =>
   (data: Data, queryClient: QueryClient): (QueryKeyPrefix | QueryMatch)[] =>
-    !Array.isArray(data.fields) ||
-    fields.some((field) => (data.fields as unknown[]).includes(field))
+    changedFields(data)(...fields)
       ? targets.flatMap((target) =>
           typeof target === 'function' ? target(data, queryClient) : [target],
         )

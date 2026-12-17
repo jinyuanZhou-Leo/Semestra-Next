@@ -63,9 +63,12 @@ import {
   type CalendarNav,
   type CalendarView,
   calendarAnchor,
+  EVENT_QUERIES,
+  invalidateCalendar,
   occurrenceOptions,
   occurrenceRange,
   patchOccurrence,
+  SECTION_QUERIES,
   stepPeriod,
   useCalendarInfo,
   useCalendarSettings,
@@ -191,9 +194,11 @@ function TermCalendar({
   const eventOf = (o: Occurrence) =>
     queryClient.fetchQuery(scheduleEventGetOptions({ path: { event_id: o.ref.id } }))
   const sourceOf = (o: Occurrence) => sources.find((s) => s.source === o.source)
-  // A change made here that went through comes back as `calendar.changed`, which refetches the
-  // calendar (M00 §4.7); one that failed is put back, and the days shown are read again in case
-  // the item changed meanwhile. Nothing else the page shows (event types, sections) is refetched.
+  // A change made here that went through reads again what it changed (`invalidateCalendar`:
+  // every period and the today page, and the sections or event it moved; M00 §4.7), so the item
+  // stays where it was put in other weeks too, whether or not its echo (`calendar.changed`)
+  // arrives; nothing else the page shows (event types) is refetched. One that failed is put back,
+  // and the days shown are read again in case the item changed meanwhile.
   const failed = (error: unknown, putBack: () => void) => {
     putBack()
     toastError(error)
@@ -204,7 +209,10 @@ function TermCalendar({
     const complete = sourceOf(o)?.complete
     if (!complete) return
     const undo = patchOccurrence(queryClient, o.id, { status: completed ? 'done' : null })
-    complete(o, completed, queryClient).catch((error: unknown) => failed(error, undo))
+    complete(o, completed, queryClient).then(
+      () => invalidateCalendar(queryClient),
+      (error: unknown) => failed(error, undo),
+    )
   }
   // A new item may be another source's (a to-do): its form starts loading with the dialog.
   const openNew = (slot: EventSlot) => {
@@ -293,7 +301,10 @@ function TermCalendar({
       // Dropped on the all-day row a to-do keeps its time (the week view lists timed ones there).
       const kept = o.all_day ? null : toWall(o.start_at, timezone).slice(11, 16)
       const due = { date: isoDay(start), time: info.event.allDay ? kept : hhmm(start) }
-      reschedule.save(o, due, queryClient).catch((error: unknown) => failed(error, info.revert))
+      reschedule.save(o, due, queryClient).then(
+        () => invalidateCalendar(queryClient),
+        (error: unknown) => failed(error, info.revert),
+      )
       return
     }
     if (isOneOff(o)) {
@@ -309,7 +320,10 @@ function TermCalendar({
               }
             : { start_at: wall(start), end_at: wall(end), all_day: false },
         },
-        { onError: (error) => failed(error, info.revert) },
+        {
+          onSuccess: () => invalidateCalendar(queryClient, EVENT_QUERIES),
+          onError: (error) => failed(error, info.revert),
+        },
       )
       return
     }
@@ -338,6 +352,7 @@ function TermCalendar({
     }
     try {
       await upsertException.mutateAsync(request)
+      void invalidateCalendar(queryClient, SECTION_QUERIES)
     } catch (error) {
       failed(error, drag.target.revert)
     }
@@ -352,6 +367,7 @@ function TermCalendar({
     }
     try {
       await updateMeeting.mutateAsync(request)
+      void invalidateCalendar(queryClient, SECTION_QUERIES)
     } catch (error) {
       failed(error, drag.target.revert)
     }

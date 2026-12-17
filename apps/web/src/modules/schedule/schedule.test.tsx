@@ -549,6 +549,43 @@ test('"whole section" moves the meeting itself; closing the question puts the cl
   expect(revert).toHaveBeenCalled()
 })
 
+test.each(['Only this class', 'Whole section'])(
+  'a class moved with "%s" shows at its new time with no event from the server',
+  async (choice) => {
+    const moved = { ...lecture, start_at: '2026-01-13T19:00:00Z', end_at: '2026-01-13T20:00:00Z' }
+    let saved = false
+    const save = () => {
+      saved = true
+      return HttpResponse.json({ ...meeting, exceptions: [] })
+    }
+    server.use(
+      // No `calendar.changed` arrives (the live connection lags, or is reconnecting).
+      http.put(`${API}/meetings/:id/exceptions/:date`, save),
+      http.patch(`${API}/meetings/:id`, save),
+      http.get(`${API}/programs/:id/calendar`, () =>
+        HttpResponse.json({
+          timezone: 'America/Toronto',
+          start: '2026-01-11',
+          end: '2026-01-18',
+          items: [saved ? moved : lecture],
+          weeks: [],
+          breaks: [],
+        }),
+      ),
+    )
+    await openCalendar()
+    dropLecture()
+    await userEvent.click(await screen.findByRole('button', { name: choice }))
+    await waitFor(() =>
+      expect(
+        calendar.props?.events.map(
+          (e) => (e.extendedProps?.occurrence as Occurrence | undefined)?.start_at,
+        ),
+      ).toContain(moved.start_at),
+    )
+  },
+)
+
 test('moving a class on the calendar refetches the calendar through its echo, and not the class types', async () => {
   server.use(
     // As the API: the change's events, naming the request (`origin`), come before its answer.

@@ -7,9 +7,10 @@ import {
   academicsTermGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
+import { partialMatchKey, type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
-import { type ModuleManifest, type Scope, preload } from '@/app/extensions'
+import { changedFields } from '@/app/changed-fields'
+import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
 import {
   COURSE_COLUMNS,
   COURSE_INFO_FILLS,
@@ -79,6 +80,48 @@ export function useCourse(courseId: string, { enabled = true } = {}) {
 /** Refetch everything the academics module shows, after a change made from this tab. */
 export function invalidateAcademics(queryClient: QueryClient) {
   return invalidateOperationPrefixes(queryClient, ['academics'])
+}
+
+/**
+ * What a term's change shows in, of what this module reads (`fields`, M00 §4.7): its name shows
+ * in the term list and the term only; its dates and breaks also number its weeks, and its dates
+ * order each course's terms (`term_ids`, `end_term_id`). No Program reads anything of a term but
+ * how many it has. Both the change's event (`academics.term.updated`) and the tab that made it
+ * (`invalidateTermChange`) refresh these.
+ */
+export function termChangeTargets(data: Readonly<Record<string, unknown>>): QueryMatch[] {
+  const has = changedFields(data)
+  const term = { term_id: data.term_id }
+  const program = { program_id: data.program_id }
+  const targets: QueryMatch[] = [
+    { _id: 'academicsTermList', path: program },
+    { _id: 'academicsTermGet', path: term },
+  ]
+  if (has('start_date', 'end_date', 'breaks', 'count_break_weeks'))
+    targets.push({ _id: 'academicsTermGetWeeks', path: term })
+  if (has('start_date', 'end_date'))
+    targets.push({ _id: 'academicsCourseList', path: program }, { _id: 'academicsCourseGet' })
+  return targets
+}
+
+/**
+ * After this tab saved `fields` of a term, whose answer was written into the term's query:
+ * refetches the rest of what the change shows here at once, without waiting for its echo. Other
+ * modules' views of the term (calendar, grades, to-dos) follow the event, as for any change.
+ */
+export function invalidateTermChange(
+  queryClient: QueryClient,
+  term: Pick<Term, 'id' | 'program_id'>,
+  fields: readonly string[],
+) {
+  const targets = termChangeTargets({
+    term_id: term.id,
+    program_id: term.program_id,
+    fields,
+  }).filter(({ _id }) => _id !== 'academicsTermGet')
+  return queryClient.invalidateQueries({
+    predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
+  })
 }
 
 /** Courses of one term in the order of the term's list (the server already sorted them). */

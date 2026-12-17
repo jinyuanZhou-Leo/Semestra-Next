@@ -1,6 +1,7 @@
 import { filesEntryDeleteMany, filesEntryMoveMany } from '@semestra/api-client'
 import { filesItemUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { invalidateOperations } from '@/app/api'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import type { Target } from './folders'
 import { invalidateFiles, itemQueries, putItem } from './queries'
@@ -8,9 +9,10 @@ import { invalidateFiles, itemQueries, putItem } from './queries'
 /**
  * Renames or pins one file: the answer is its new row, written where the row is cached
  * (`putItem`) instead of refetching the course's files, so the row changes in place and nothing
- * else is fetched (the storage used, the files being read, organizing stay as they are). Its
- * echo (`files.item.updated`, M00 §4.7) skips the course's list and the file's query; what else
- * the change shows (search results, the pinned files) it refetches if a page shows them.
+ * else is fetched (the storage used, the files being read, organizing stay as they are). What
+ * else the change shows is refetched at once where it is shown (M00 §4.7): a pin adds the file to
+ * the pinned files or takes it off, a new name shows in search results. Its echo
+ * (`files.item.updated`) then refetches none of these.
  */
 export function useUpdateItem() {
   const queryClient = useQueryClient()
@@ -18,8 +20,12 @@ export function useUpdateItem() {
     ...withRequestId(filesItemUpdateMutation()),
     onSuccess: (saved, variables) => {
       putItem(queryClient, saved)
-      const { list, own } = itemQueries(saved)
+      const { list, own, pinned } = itemQueries(saved)
       for (const filters of [list, own]) markUpToDate(queryClient, requestIdOf(variables), filters)
+      const { body } = variables
+      if (body.pinned != null) void queryClient.invalidateQueries(pinned)
+      if (body.display_name != null)
+        void invalidateOperations(queryClient, ['filesItemSearch', 'filesDocumentSearch'])
     },
   })
 }

@@ -986,7 +986,7 @@ test('new term dates that overlap another term are saved only after asking', asy
   )
 })
 
-test('renaming a term writes the answer and refetches only the term list, through its echo', async () => {
+test('renaming a term writes the answer and refetches only the term list, once, echo included', async () => {
   server.use(
     // As the API: the change's event, naming the request (`origin`) and what changed, comes
     // before its answer.
@@ -1021,6 +1021,25 @@ test('renaming a term writes the answer and refetches only the term list, throug
   }
   expect(gets).toEqual(['/programs/p1/terms'])
   expect(world.terms[1]?.name).toBe('Spring 2026')
+})
+
+test('a renamed term shows its new name outside the settings with no event from the server', async () => {
+  server.use(
+    // No `academics.term.updated` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/terms/t2`, async ({ request }) => {
+      const body = (await request.json()) as { name: string }
+      world.terms[1] = { ...world.terms[1]!, name: body.name }
+      return HttpResponse.json(world.terms[1])
+    }),
+  )
+  mount('/p/p1?settings=term/general')
+  const dialog = await settingsAt('Winter 2026')
+  const name = await termNameField(dialog)
+  fireEvent.change(name, { target: { value: 'Spring 2026' } })
+  fireEvent.blur(name)
+  await waitFor(() =>
+    expect(screen.getAllByText('Spring 2026').some((text) => !dialog.contains(text))).toBe(true),
+  )
 })
 
 test("search finds a setting of the page's course from the account settings, and opens it", async () => {

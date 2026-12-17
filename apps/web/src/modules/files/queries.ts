@@ -171,8 +171,8 @@ export function itemQueries(item: Pick<ItemOut, 'id' | 'course_id'>) {
 /**
  * A file's new row (an answer, or an event that carries it) written where it is cached
  * (`itemQueries`), with no request. A list that does not have the file is left alone (a pin
- * does not add it to the pinned files: their echo refetches them), and so is a row changed
- * after this one (`updated_at`).
+ * does not add it to the pinned files: they are refetched), and so is a row changed after this
+ * one (`updated_at`).
  */
 export function putItem(queryClient: QueryClient, item: ItemOut) {
   const { list, pinned, own } = itemQueries(item)

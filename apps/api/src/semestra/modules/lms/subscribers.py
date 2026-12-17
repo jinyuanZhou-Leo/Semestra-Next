@@ -31,7 +31,7 @@ def _sync_changed(ctx: SyncCtx, event: Event) -> None:
 def on_program_updated(ctx: SyncCtx, event: Event) -> None:
     """Imported deadlines read again in the Program's new zone (M09 §4.1), with the change of
     zone: they are the platform's moments, not changes from it."""
-    if "timezone" not in (event.data.get("fields") or []):
+    if not event.changed("timezone"):
         return
     if isinstance(pid := event.data.get("program_id"), str) and rezone_program(ctx, pid):
         _sync_changed(ctx, event)

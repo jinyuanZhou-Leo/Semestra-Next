@@ -1,6 +1,8 @@
 import type { DuplicateCheckInputBody, FolderOut, ItemOut } from '@semestra/api-client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { filesItemListPinnedOptions } from '@semestra/api-client/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
@@ -413,6 +415,45 @@ test('pinning and renaming a file change its row in place, with no other request
     'PATCH /files/i1',
     'PATCH /files/i1',
   ])
+})
+
+/** The Program's pinned files, as a page listing them reads them. */
+function PinnedFiles() {
+  const pinned = useQuery(filesItemListPinnedOptions({ path: { program_id: 'p1' } })).data
+  return (
+    <ul aria-label="Pinned files">
+      {pinned?.items.map((file) => (
+        <li key={file.id}>{file.display_name}</li>
+      ))}
+    </ul>
+  )
+}
+
+test('a file pinned or unpinned shows in the pinned files with no event from the server', async () => {
+  let saved = item()
+  server.use(
+    // No `files.item.updated` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/files/i1`, async ({ request }) => {
+      saved = { ...saved, ...((await request.json()) as Partial<ItemOut>) }
+      return HttpResponse.json(saved)
+    }),
+    http.get(`${API}/programs/p1/pinned-files`, () =>
+      HttpResponse.json({ items: saved.pinned ? [saved] : [] }),
+    ),
+  )
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <PinnedFiles />
+    </>,
+  )
+  const user = userEvent.setup()
+  const pinned = await screen.findByRole('list', { name: 'Pinned files' })
+  const row = await screen.findByRole('row', { name: /syllabus\.pdf/ })
+  await user.click(within(row).getByRole('button', { name: 'Pin to top' }))
+  expect(await within(pinned).findByText('syllabus.pdf')).toBeInTheDocument()
+  await user.click(await within(row).findByRole('button', { name: 'Unpin' }))
+  await waitFor(() => expect(within(pinned).queryByText('syllabus.pdf')).toBeNull())
 })
 
 test('files dropped on a folder go into it, once', async () => {

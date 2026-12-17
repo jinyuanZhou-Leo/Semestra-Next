@@ -22,7 +22,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addMonths } from 'date-fns'
-import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
+import { invalidateOperationPrefixes, invalidateOperations, operationIdOf } from '@/app/api'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'
@@ -338,6 +338,27 @@ export function patchOccurrence(
 }
 
 /** Refetch the calendar and schedule queries after a change made from this tab. */
+/** What shows calendar items: the term calendars and the today page. */
+export const CALENDAR_QUERIES = ['calendarOccurrenceList', 'calendarTodayGet'] as const
+/** What shows a section's weekly times and their changed dates, and the clashes between them. */
+export const SECTION_QUERIES = [
+  'scheduleSectionList',
+  'scheduleSectionListForTerm',
+  'scheduleConflictList',
+] as const
+/** What shows one-off events. */
+export const EVENT_QUERIES = ['scheduleEventList', 'scheduleEventGet'] as const
+
+/**
+ * After a change made in this tab moved or checked off calendar items (M00 §4.7): the calendars
+ * and the today page are read again where they are shown, the rest when next opened (an item
+ * moved to another week, today's classes), with `also`, what else the change shows in (a class's
+ * sections, a one-off's event). The change's echo then refetches nothing more.
+ */
+export function invalidateCalendar(queryClient: QueryClient, also: readonly string[] = []) {
+  return invalidateOperations(queryClient, [...CALENDAR_QUERIES, ...also])
+}
+
 export function invalidateSchedule(queryClient: QueryClient) {
   return invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
 }
