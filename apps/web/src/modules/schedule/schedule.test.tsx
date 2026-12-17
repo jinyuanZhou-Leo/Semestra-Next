@@ -18,7 +18,7 @@ import {
 import type { ModuleManifest } from '@/app/extensions'
 import { COALESCE_MS } from '@/app/realtime'
 import { ModuleRegistry } from '@/app/registry'
-import { PHONE_QUERY } from '@/app/mobile/phone'
+import { PHONE_QUERY } from '@/app/device'
 import academics from '@/modules/academics/manifest'
 import { type World, academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import auth from '@/modules/auth/manifest'

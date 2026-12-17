@@ -1,6 +1,6 @@
 import { settingsPreferenceGetOptions } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { isPhone } from '@/app/mobile/phone'
+import { isPhone } from '@/app/device'
 import { reloadOnceIfMissing } from '@/app/reload-once'
 import { requireSignIn } from '@/modules/auth/redirect'
 

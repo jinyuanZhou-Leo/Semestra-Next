@@ -24,11 +24,12 @@ function translateCode(code: string, params: Record<string, unknown>): string {
   const text = knownErrorText(code, params)
   if (text !== undefined) return text
   // Shown before the signed-in errors load, a code the sign-in page lacks would always read as
-  // unknown: it belongs in `SIGN_IN_ERRORS` (`scripts/message-groups.mjs`). Said in development,
+  // unknown: it belongs in `SIGN_IN_ERRORS` (`scripts/message-groups.mjs`), or, when it already
+  // matches a sign-in prefix there, it lacks its `error_<code>` message. Said in development,
   // where the console and Bombadil's no-console-error property see it.
   if (import.meta.env.DEV && signedInErrorMessages === undefined)
     console.error(
-      `Error code "${code}" shown before the signed-in errors loaded (lib/errors.ts): add it to SIGN_IN_ERRORS in scripts/message-groups.mjs.`,
+      `Error code "${code}" shown before the signed-in errors loaded (lib/errors.ts): add it to SIGN_IN_ERRORS in scripts/message-groups.mjs or add its error_ message.`,
     )
   return signInErrorMessages.error_unknown?.(params) ?? 'Error'
 }
