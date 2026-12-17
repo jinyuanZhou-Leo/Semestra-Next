@@ -29,7 +29,7 @@ export const Route = createFileRoute('/_authed/p/$programId')({
   // shell waits for what this browser kept of them from the last visit (IndexedDB, never the
   // server: a first visit shows the shell's own loading state), so a page opened again shows its
   // sidebar whole at once instead of in steps. IndexedDB that is slow or never answers (Safari)
-  // holds this up for `STORAGE_WAIT_MS` at most (`kept-store.ts`).
+  // holds this up for `LOCAL_WAIT_MS` at most (`kept-store.ts`).
   loader: async ({ context: { queryClient }, params: { programId }, location }) => {
     const path = { program_id: programId }
     const { fromTerm } = location.search as { fromTerm?: unknown }

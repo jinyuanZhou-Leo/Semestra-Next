@@ -1,32 +1,37 @@
 import type { UserOut } from '@semestra/api-client'
 import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { claimKeptQueries, forgetKeptQueries, stopKeeping } from '@/app/kept-queries'
+import { claimKeptQueries, forgetKeptQueries } from '@/app/kept-queries'
 import { resetUiPrefs } from '@/app/ui-pref'
 
 /**
- * The account each page has shown (by its query cache), from its first confirmed answer until it
- * signs out. Another one confirmed on the same page (signed out and in as someone else in another
- * tab) is a switch of accounts.
+ * The account each page has shown (by its query cache), from its first answer the server
+ * confirmed until it signs out. Another one confirmed on the same page (signed out and in as
+ * someone else in another tab, or in the session-expired dialog) is a switch of accounts. A copy
+ * kept from the last visit is not confirmed and never recorded: the server may answer with
+ * someone else, which is then the first account this page shows, not a switch.
  */
 const shown = new WeakMap<QueryClient, string>()
 
 /**
  * Makes what the browser keeps between visits this account's: reads and UI state another account
- * kept here are deleted, and what this page shows of them starts over. Called as soon as the
- * server says who is signed in: on opening the app, and on signing in, before going anywhere.
- * When this page already showed another account, everything it holds (the cache, UI state,
- * unsaved input) is that account's: it keeps nothing more and opens the app afresh, as the
- * session-expired dialog does when someone else signs in.
+ * kept here are deleted, and what this page shows of them starts over. Called with the server's
+ * answer for who is signed in (never a kept copy): on opening the app, and on signing in, before
+ * going anywhere. Once per account and page. When this page already showed another account,
+ * everything it holds (the cache, UI state, unsaved input) is that account's: it keeps nothing
+ * more, deletes what the browser kept unless it is already the new account's (waiting
+ * `LOCAL_WAIT_MS` at most), and opens the app afresh, which then shows the new account only.
  */
 export async function claimAccount(queryClient: QueryClient, userId: string): Promise<void> {
   const before = shown.get(queryClient)
-  if (before !== undefined && before !== userId) {
-    stopKeeping()
+  if (before === userId) return
+  shown.set(queryClient, userId)
+  if (before !== undefined) {
+    // Once: this page shows the new account's from the reload on.
+    await forgetKeptQueries(userId)
     window.location.assign('/')
     return
   }
-  shown.set(queryClient, userId)
   if (!(await claimKeptQueries(userId, queryClient))) return
   resetUiPrefs(queryClient)
   void queryClient.resetQueries({ queryKey: ['ui-pref'] })

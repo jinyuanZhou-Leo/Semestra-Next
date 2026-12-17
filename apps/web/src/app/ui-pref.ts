@@ -387,10 +387,11 @@ export async function localUiPref<T>(
  * `const [sort, setSort] = useUiPref('tasks.sort', 'due')`. Key naming: `<module>.<what>`,
  * plus `.<scopeId>` for per-scope state (pass `scope` to append it). The default is used while
  * loading and when nothing has been saved. The value may be the kept one at first (see above).
- * The third item says whether the server's value has been read (or failed to load, which keeps
- * the default), for what acts on the value; with `displayOnly` a kept value counts too, for what
- * only shows it, such as queries whose key depends on it (so they do not run once with the
- * default).
+ * The third item says whether the server's value has been read, for what acts on the value. A key
+ * that failed to load counts as read with the default, unless a value was kept for it: that one
+ * stays unread until the server answers (the next navigation asks again), so nothing acts on a
+ * kept value while offline. With `displayOnly` a kept value counts too, for what only shows it,
+ * such as queries whose key depends on it (so they do not run once with the default).
  */
 export function useUiPref<T>(
   key: string,

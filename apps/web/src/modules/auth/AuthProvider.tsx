@@ -41,11 +41,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user, dataUpdatedAt, error, queryClient, navigate])
   // Reads kept in the browser belong to one account: another one signing in here drops them first,
-  // and another one confirmed on this page reloads it (`claimAccount`).
+  // and another one confirmed on this page reloads it (`claimAccount`). Only the server's answer
+  // says who that is, never the copy kept from the last visit (another account's, when someone
+  // else signed in since): checked again with each answer (`dataUpdatedAt`).
   const userId = user?.id
   useEffect(() => {
-    if (userId) void claimAccount(queryClient, userId)
-  }, [userId, queryClient])
+    if (userId && dataUpdatedAt > 0 && !isKeptCopy(queryClient, accountProfileGetQueryKey()))
+      void claimAccount(queryClient, userId)
+  }, [userId, dataUpdatedAt, queryClient])
 
   // The React Compiler memoizes this; no manual useMemo.
   const value: AuthState = {

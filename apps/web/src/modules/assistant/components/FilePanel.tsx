@@ -66,9 +66,10 @@ export default function FilePanel({
   question?: { text: string; key: number } | null
   onClose: () => void
 }) {
+  // The server's value, not one kept from the last visit: a question from the find field is sent
+  // in the conversation it names, and a new conversation replaces it (`onCreated`).
   const [stored, setStored, loaded] = useUiPref<string | null>('assistant.file_session', null, {
     scope: item.id,
-    displayOnly: true,
   })
   const query = useSessionInfo(stored)
   // A conversation deleted since (from the history) leaves a new one here.

@@ -4,6 +4,7 @@ import {
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
+import { serverQueryData } from '@/app/kept-queries'
 import { readUiPref } from '@/app/ui-pref'
 import { programPath, termPath } from './paths'
 import { viewedTerm } from './viewing-term'
@@ -40,23 +41,27 @@ export function isLastPageCandidate(
   return page === undefined || programPageIds.includes(page) || PROGRAM_ENTRIES.includes(page)
 }
 
-/** Whether the term or course of a remembered page is still there (pages of the Program are). */
+/**
+ * Whether the term or course of a remembered page is still there (pages of the Program are), as
+ * the server says now (`serverQueryData`): one deleted a moment ago, or on another device, sends
+ * its pages to Today.
+ */
 async function stillThere(queryClient: QueryClient, programId: string, path: string) {
   const match = SIDEBAR_PAGE.exec(path)
   if (!match || match[1] !== programId) return false
   const [, , kind, id] = match
   if (kind === 't') {
-    const terms = await queryClient.fetchQuery({
-      ...academicsTermListOptions({ path: { program_id: programId } }),
-      staleTime: 0,
-    })
+    const terms = await serverQueryData(
+      queryClient,
+      academicsTermListOptions({ path: { program_id: programId } }),
+    )
     return terms.items.some((t) => t.id === id)
   }
   if (kind === 'c') {
-    const course = await queryClient.fetchQuery({
-      ...academicsCourseGetOptions({ path: { course_id: id! } }),
-      staleTime: 0,
-    })
+    const course = await serverQueryData(
+      queryClient,
+      academicsCourseGetOptions({ path: { course_id: id! } }),
+    )
     return course.program_id === programId
   }
   return true
@@ -76,10 +81,10 @@ export async function startPagePath(
   const base = programPath(programId)
   const today = `${base}/today`
   if (startPage === 'last') {
-    const last = await readUiPref<string>(queryClient, `${LAST_PAGE_KEY}.${programId}`).catch(
-      () => undefined,
-    )
-    // Fresh: a term or course deleted a moment ago sends its pages here.
+    // The kept value will do: where it points is checked with the server.
+    const last = await readUiPref<string>(queryClient, `${LAST_PAGE_KEY}.${programId}`, {
+      displayOnly: true,
+    }).catch(() => undefined)
     const there = last ? await stillThere(queryClient, programId, last).catch(() => false) : false
     return there ? last! : today
   }

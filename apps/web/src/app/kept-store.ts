@@ -11,9 +11,10 @@ import {
   type QueryKey,
   notifyManager,
 } from '@tanstack/react-query'
-import { type UseStore, clear, createStore, del, entries, get, set } from 'idb-keyval'
+import { type UseStore, clear, createStore, del, get, promisifyRequest } from 'idb-keyval'
 import type { Program } from '@semestra/api-client'
 import { ApiError, operationIdOf } from './api'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import type { KeptQueryMatch } from './extensions'
 
 /**
@@ -33,26 +34,17 @@ function store(): UseStore {
   return db
 }
 
+const NO_ANSWER = 'IndexedDB does not answer'
+
 /**
- * How long one call to IndexedDB may take. It usually answers in tens of ms, but can be slow or
- * never answer (Safari on its first open). A call that takes longer makes this visit one without
- * kept reads: nothing more is read or written, and reads go to the server as usual. Everything
- * waiting on the store (route loaders, signing in, signing out) so waits this long at most.
+ * `call` to IndexedDB, failing once it has taken `LOCAL_WAIT_MS`. IndexedDB usually answers in
+ * tens of ms, but can be slow or never answer (Safari on its first open). A read or write that
+ * fails so is one read or write without the store (the server answers as usual); only reading
+ * who owns the store and claiming it decide whether this visit keeps anything (`unavailable`).
  */
-export const STORAGE_WAIT_MS = 1000
-
-/** Set once IndexedDB took too long (`STORAGE_WAIT_MS`): nothing more is read or written. */
-let unavailable = false
-
-/** `call` to IndexedDB, failing when it takes too long or IndexedDB already did this visit. */
-function guarded<T>(call: () => Promise<T>): Promise<T> {
-  if (unavailable) return Promise.reject(new Error('IndexedDB does not answer'))
+function timed<T>(call: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      unavailable = true
-      owned = Promise.resolve(false)
-      reject(new Error('IndexedDB does not answer'))
-    }, STORAGE_WAIT_MS)
+    const timer = setTimeout(() => reject(new Error(NO_ANSWER)), LOCAL_WAIT_MS)
     call().then(
       (value) => {
         clearTimeout(timer)
@@ -66,32 +58,111 @@ function guarded<T>(call: () => Promise<T>): Promise<T> {
   })
 }
 
-// Whether an account owns the store: the one that signed in last on this browser, until the
-// server confirms or replaces it (`claimKeptQueries`). Without an owner nothing is read or written.
+/**
+ * Set once reading who owns the store, or claiming it, took longer than `LOCAL_WAIT_MS`: this
+ * visit keeps nothing, and nothing more waits on IndexedDB (route loaders, signing in).
+ */
+let unavailable = false
+
+/** `timed`, and a call that takes too long makes the store unavailable for this visit. */
+function deciding<T>(call: () => Promise<T>): Promise<T> {
+  if (unavailable) return Promise.reject(new Error(NO_ANSWER))
+  return timed(call).catch((error: unknown) => {
+    if (error instanceof Error && error.message === NO_ANSWER) unavailable = true
+    throw error
+  })
+}
+
+/**
+ * The account this page reads and keeps for: the store's owner as first read (the one that signed
+ * in last on this browser), then the one the server confirmed (`claimKeptQueries`). Another page
+ * may claim the store for someone else meanwhile (signed out and in as them in another tab): every
+ * read and write checks the owner in the same transaction, and this page stops keeping anything
+ * once it is not theirs.
+ */
+let account: string | undefined
+
+// Whether an account owns the store, until the server confirms or replaces it
+// (`claimKeptQueries`). Without an owner nothing is read or written.
 let owned: Promise<boolean> | null = null
 function ownership(): Promise<boolean> {
-  owned ??= guarded(() => get<string>(OWNER, store())).then(
-    (owner) => owner !== undefined,
+  owned ??= deciding(() => get<string>(OWNER, store())).then(
+    (owner) => {
+      account = owner
+      return owner !== undefined
+    },
     () => false, // private windows may refuse IndexedDB, or it does not answer: nothing is kept then
   )
   return owned
 }
 
 /**
- * `call` on the store once an account owns it; `fallback` when none does, or IndexedDB fails or
- * takes too long.
+ * `call` on the store's object store in one transaction, once the store is this page's account's
+ * (`account`) and still is when the transaction starts; `fallback` when it is not (this page
+ * stops keeping then), or IndexedDB fails or takes too long.
  */
-async function withStore<T>(call: (s: UseStore) => Promise<T>, fallback: T): Promise<T> {
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  call: (os: IDBObjectStore) => Promise<T>,
+  fallback: T,
+  { limit = true }: { limit?: boolean } = {},
+): Promise<T> {
   if (!(await ownership())) return fallback
-  return guarded(() => call(store())).catch(() => fallback)
+  const run = () =>
+    store()(mode, (os) =>
+      promisifyRequest(os.get(OWNER) as IDBRequest<string | undefined>).then((owner) => {
+        if (owner === account) return call(os)
+        stopKeeping()
+        return fallback
+      }),
+    )
+  return (limit ? timed(run) : run()).catch(() => fallback)
+}
+
+/** The copy kept under `key` (see `withStore`). */
+function read<T>(key: string): Promise<T | undefined> {
+  return withStore('readonly', (os) => promisifyRequest(os.get(key) as IDBRequest<T>), undefined)
+}
+
+/** Keeps `value` under `key` (see `withStore`). */
+function write(key: string, value: unknown): Promise<void> {
+  return withStore(
+    'readwrite',
+    (os) => promisifyRequest(os.put(value, key)).then(() => {}),
+    undefined,
+  )
 }
 
 /** IndexedDB holds the query as it is (structured clone), so there is nothing to serialize. */
 const storage: AsyncStorage<KeptCopy> = {
-  getItem: (key) => withStore((s) => get<KeptCopy>(key, s), undefined),
-  setItem: (key, value) => withStore((s) => set(key, value, s), undefined),
-  removeItem: (key) => withStore((s) => del(key, s), undefined),
-  entries: () => withStore((s) => entries<string, KeptCopy>(s), []),
+  getItem: (key) => read<KeptCopy>(key),
+  setItem: write,
+  removeItem: (key) =>
+    withStore('readwrite', (os) => promisifyRequest(os.delete(key)).then(() => {}), undefined),
+  // Walks every copy (cleaning up, dropping matches): as slow as there are copies, so not limited.
+  entries: () =>
+    withStore(
+      'readonly',
+      (os) =>
+        Promise.all([promisifyRequest(os.getAllKeys()), promisifyRequest(os.getAll())]).then(
+          ([keys, values]) => keys.map((key, i): [string, KeptCopy] => [String(key), values[i]]),
+        ),
+      [],
+      { limit: false },
+    ),
+}
+
+/** Waits for `promise` `LOCAL_WAIT_MS` at most (it goes on in the background). */
+function atMost(promise: Promise<unknown>): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, LOCAL_WAIT_MS)
+    void promise
+      .catch(() => undefined)
+      .then(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+  })
 }
 
 /**
@@ -282,10 +353,9 @@ export function watchKeptQueries(queryClient: QueryClient): void {
       action.error.status === 404
     ) {
       unconfirmed.delete(query)
-      void persister
-        .removeQueries({ queryKey: query.queryKey, exact: true })
-        .catch(() => undefined)
-        .then(() => queryClient.resetQueries({ queryKey: query.queryKey, exact: true }))
+      void atMost(persister.removeQueries({ queryKey: query.queryKey, exact: true })).then(() =>
+        queryClient.resetQueries({ queryKey: query.queryKey, exact: true }),
+      )
     }
   })
 }
@@ -303,7 +373,7 @@ const VALUE_PREFIX = 'value-'
  */
 export async function readKeptValue<T>(name: string): Promise<T | undefined> {
   if (typeof indexedDB === 'undefined') return undefined
-  const copy = await withStore((s) => get<KeptValue>(VALUE_PREFIX + name, s), undefined)
+  const copy = await read<KeptValue>(VALUE_PREFIX + name)
   if (!copy || copy.buster !== SEMESTRA_VERSION || Date.now() - copy.at > MAX_AGE) return undefined
   return copy.value as T
 }
@@ -316,7 +386,7 @@ export function keepValue(name: string, value: unknown): void {
   if (typeof indexedDB === 'undefined') return
   const copy: KeptValue = { buster: SEMESTRA_VERSION, at: Date.now(), value }
   keptValues.set(name, copy)
-  void withStore((s) => set(VALUE_PREFIX + name, copy, s), undefined)
+  void write(VALUE_PREFIX + name, copy)
 }
 
 /** See `claimKeptQueries` in `kept-queries.ts`. */
@@ -326,23 +396,30 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
   indexedDB.deleteDatabase('semestra-lms')
   let replaced = false
   owned = (async () => {
-    const s = store()
-    const owner = await guarded(() => get<string>(OWNER, s))
-    if (owner !== userId) {
-      await guarded(() => clear(s))
-      await guarded(() => set(OWNER, userId, s))
-      replaced = owner !== undefined
-      // This page's UI state was the other account's.
-      if (replaced) keptValues.clear()
-    }
+    // One transaction: of pages claiming at once, the last one's account owns what is kept.
+    const owner = await deciding(() =>
+      store()('readwrite', async (os) => {
+        const before = await promisifyRequest(os.get(OWNER) as IDBRequest<string | undefined>)
+        // From now on what this page keeps is theirs (`withStore` checks against it).
+        account = userId
+        if (before !== userId) {
+          os.clear()
+          os.put(userId, OWNER)
+          await promisifyRequest(os.transaction)
+        }
+        return before
+      }),
+    )
+    replaced = owner !== undefined && owner !== userId
+    // This page's UI state was the other account's.
+    if (replaced) keptValues.clear()
     return true
   })().catch(() => false) // private windows may refuse IndexedDB, or it does not answer
   void persister.persisterGc().catch(() => undefined)
   return owned.then((ok) => {
     if (!ok) return false
     // Kept before the store was theirs (or into the copy just cleared).
-    for (const [name, copy] of keptValues)
-      void withStore((s) => set(VALUE_PREFIX + name, copy, s), undefined)
+    for (const [name, copy] of keptValues) void write(VALUE_PREFIX + name, copy)
     for (const query of queryClient.getQueryCache().findAll({ predicate: isKept })) {
       if (replaced && operationIdOf(query.queryKey) !== ACCOUNT) {
         // Shown from another account's copy: read again (the store is theirs now, and empty).
@@ -365,10 +442,19 @@ export function stopKeeping(): void {
 }
 
 /** See `forgetKeptQueries` in `kept-queries.ts`. */
-export async function forgetKeptQueries(): Promise<void> {
+export async function forgetKeptQueries(keepFor?: string): Promise<void> {
   stopKeeping()
   if (typeof indexedDB === 'undefined') return
-  await guarded(() => clear(store())).catch(() => undefined)
+  const s = store()
+  if (keepFor !== undefined) {
+    const owner = await timed(() => get<string>(OWNER, s)).catch(() => undefined)
+    if (owner === keepFor) return
+  }
+  // The owner goes first, in its own transaction: when the page closes before the rest is
+  // deleted, the next visit finds no owner and shows none of it. (Both start now, in this order,
+  // so a claim after this one comes after both.)
+  const owner = del(OWNER, s)
+  await timed(() => Promise.all([owner, clear(s)])).catch(() => undefined)
 }
 
 /**
@@ -384,8 +470,6 @@ export async function dropKeptQueries(
 ): Promise<void> {
   const keys = operations.flatMap((id) => matches.map((match) => [{ ...match, _id: id }]))
   // The kept copies go first: a query that starts over before that is restored from its copy.
-  await Promise.all(
-    keys.map((queryKey) => persister.removeQueries({ queryKey }).catch(() => undefined)),
-  )
+  await atMost(Promise.all(keys.map((queryKey) => persister.removeQueries({ queryKey }))))
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })))
 }

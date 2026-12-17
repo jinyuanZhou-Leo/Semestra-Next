@@ -1,12 +1,12 @@
 import type { UserOut } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
-import { screen, waitFor } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
-import { STORAGE_WAIT_MS } from '@/app/kept-store'
+import { LOCAL_WAIT_MS } from '@/lib/local-wait'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { LoginFlow } from '@/modules/auth/components/LoginFlow'
@@ -15,12 +15,16 @@ import { Route as AuthedRoute } from '@/routes/_authed'
 import { API, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 
 // A browser whose IndexedDB never answers (as Safari's sometimes does on its first open). The
-// visit goes on without kept reads once one call has taken `STORAGE_WAIT_MS`: nothing waits on
-// IndexedDB for longer than that.
+// visit goes on without kept reads once reading who owns them, or claiming them, has taken
+// `LOCAL_WAIT_MS`: nothing waits on IndexedDB for longer than that. The clock is a fake one
+// moved past the wait, so these take no real second each.
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
+afterEach(() => {
+  server.resetHandlers()
+  vi.useRealTimers()
+})
 afterAll(() => server.close())
 
 /** One opening of the app, as `main.tsx` and the signed-in layout start it. */
@@ -31,14 +35,19 @@ async function open(): Promise<QueryClient> {
   return queryClient
 }
 
-/** Waits a little longer than one call to IndexedDB may take. */
-const PAST_THE_WAIT = { timeout: STORAGE_WAIT_MS + 2000 }
+/** Moves the fake clock past the wait on IndexedDB, until `check` passes. */
+const pastTheWait = (check: () => void) =>
+  vi.waitFor(async () => {
+    await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS)
+    check()
+  })
 
 test('the signed-in layout opens', async () => {
   server.use(
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),
     ...academicsHandlers(defaultWorld()),
   )
+  vi.useFakeTimers()
   const queryClient = await open()
   const loader = AuthedRoute.options.loader as unknown as (context: {
     context: { queryClient: QueryClient }
@@ -46,7 +55,7 @@ test('the signed-in layout opens', async () => {
   }) => Promise<unknown>
   let opened = false
   void loader({ context: { queryClient }, location: { href: '/' } }).then(() => (opened = true))
-  await waitFor(() => expect(opened).toBe(true), PAST_THE_WAIT)
+  await pastTheWait(() => expect(opened).toBe(true))
 })
 
 function SignOut() {
@@ -59,13 +68,16 @@ test('signing out leaves', async () => {
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),
     http.post(`${API}/auth/logout`, () => HttpResponse.json({ ok: true })),
   )
+  vi.useFakeTimers()
   const { router } = renderWithRouter(
     <AuthProvider>
       <SignOut />
     </AuthProvider>,
     await open(),
   )
-  await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }, PAST_THE_WAIT))
+  await pastTheWait(() => screen.getByRole('button', { name: 'Sign out' }))
+  vi.useRealTimers()
+  await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
   await waitFor(() => expect(router.state.location.pathname).toBe('/login'))
 })
 
@@ -82,6 +94,8 @@ test('signing in goes on', async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'Sign in with a password' }))
   await userEvent.type(await screen.findByLabelText('Email'), 'bob@example.com')
   await userEvent.type(screen.getByLabelText('Password'), 'hunter2hunter2')
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }))
-  await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(other), PAST_THE_WAIT)
+  // Typing above on the real clock; the sign-in and what it waits for on the fake one.
+  vi.useFakeTimers()
+  fireEvent.click(screen.getByRole('button', { name: 'Sign in' }))
+  await pastTheWait(() => expect(onSignedIn).toHaveBeenCalledWith(other))
 })

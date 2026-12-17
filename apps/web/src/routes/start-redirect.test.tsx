@@ -15,7 +15,10 @@ import {
 } from '@/app/kept-queries'
 import { academicsHandlers, defaultWorld, program } from '@/modules/academics/test-data'
 import { API, newQueryClient, server, user } from '@/test-utils'
+import { prefetchUiPrefs } from '@/app/ui-pref'
+import { startPagePath } from '@/modules/academics/start-page'
 import { Route } from './_authed.index'
+import { Route as OnboardingRoute } from './_authed.onboarding'
 
 // `/` decides where to go by the server's answers, never by what the browser kept of them from
 // the last visit (`app/kept-queries.ts`): a Program deleted or switched elsewhere meanwhile.
@@ -26,7 +29,7 @@ afterEach(async () => {
   await forgetKeptQueries()
 })
 
-const KEPT = [...HOST_KEPT_QUERIES, 'academicsProgramList']
+const KEPT = [...HOST_KEPT_QUERIES, 'academicsProgramList', 'academicsTermList']
 
 /** One opening of the app, as `main.tsx` and the signed-in layout start it. */
 async function open(): Promise<QueryClient> {
@@ -78,13 +81,25 @@ async function lastVisit() {
   )
   const queryClient = await open()
   expect(await start(queryClient)).toBe('/p/p1')
-  // Kept for the next visit.
+  await keptFor(queryClient, 'academicsProgramList')
+  return world
+}
+
+/** Once a read of `operation` is kept for the next visit, and the reads have settled. */
+async function keptFor(queryClient: QueryClient, operation: string) {
   await waitFor(async () => {
     const all = await keys(createStore('semestra-kept-queries', 'queries'))
-    expect(all.some((key) => String(key).includes('academicsProgramList'))).toBe(true)
+    expect(all.some((key) => String(key).includes(operation))).toBe(true)
   })
   await settled(queryClient)
-  return world
+}
+
+/** Answers as `world` says from now on. */
+function serve(world: ReturnType<typeof defaultWorld>) {
+  server.use(
+    http.get(`${API}/account/me`, () => HttpResponse.json(user)),
+    ...academicsHandlers(world),
+  )
 }
 
 test('does not open a Program deleted elsewhere since the last visit', async () => {
@@ -117,4 +132,58 @@ test('opens the Program last opened on another device', async () => {
     ...academicsHandlers(world),
   )
   expect(await startAgain()).toBe('/p/p2')
+})
+
+test('onboarding does not send back to `/` for Programs kept from the last visit', async () => {
+  const world = await lastVisit()
+  world.programs = []
+  world.activeProgramId = null
+  serve(world)
+  const queryClient = await open()
+  const beforeLoad = OnboardingRoute.options.beforeLoad as unknown as (context: {
+    context: { queryClient: QueryClient }
+    location: { href: string }
+  }) => Promise<unknown>
+  await expect(
+    beforeLoad({ context: { queryClient }, location: { href: '/onboarding' } }),
+  ).resolves.toBeUndefined()
+  await settled(queryClient)
+})
+
+test('the last page is not opened in a term deleted since the last visit', async () => {
+  const world = defaultWorld()
+  world.uiState = { 'academics.last_page.p1': '/p/p1/t/t1/calendar' }
+  serve(world)
+  const first = await open()
+  expect(await startPagePath(first, 'p1', 'last')).toBe('/p/p1/t/t1/calendar')
+  await keptFor(first, 'academicsTermList')
+
+  world.terms = world.terms.filter((t) => t.id !== 't1')
+  serve(world)
+  const queryClient = await open()
+  expect(await startPagePath(queryClient, 'p1', 'last')).toBe('/p/p1/today')
+  await settled(queryClient)
+})
+
+test('the start page goes by the UI state kept from the last visit, without waiting for it again', async () => {
+  const world = defaultWorld()
+  world.uiState = {
+    'academics.last_page.p1': '/p/p1/t/t1/calendar',
+    'academics.viewing_term.p1': 't1',
+  }
+  serve(world)
+  const first = await open()
+  await prefetchUiPrefs(first, ['academics.'])
+  await waitFor(async () => {
+    const all = await keys(createStore('semestra-kept-queries', 'queries'))
+    expect(all).toContain('value-ui-state')
+  })
+
+  // The UI state is slow to answer this time; where it points is still checked with the server.
+  serve(world)
+  server.use(http.post(`${API}/me/ui-state\\:get`, () => new Promise<never>(() => {})))
+  const queryClient = await open()
+  void prefetchUiPrefs(queryClient, ['academics.'])
+  expect(await startPagePath(queryClient, 'p1', 'last')).toBe('/p/p1/t/t1/calendar')
+  expect(await startPagePath(queryClient, 'p1', 'grades')).toBe('/p/p1/t/t1/grades')
 })

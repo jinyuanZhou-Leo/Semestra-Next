@@ -20,7 +20,7 @@ export const Route = createFileRoute('/_authed/')({
     const preferences = serverQueryData(queryClient, settingsPreferenceGetOptions()).catch(
       () => undefined,
     )
-    const listing = serverQueryData(queryClient, { ...academicsProgramListOptions(), staleTime: 0 })
+    const listing = serverQueryData(queryClient, academicsProgramListOptions())
     listing.catch(() => undefined)
     await signedIn
     const programs = await listing

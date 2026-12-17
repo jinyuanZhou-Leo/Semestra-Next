@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto'
 import type {
   ItemOut,
   AgentMessageOut,
@@ -29,6 +30,9 @@ import academics from '@/modules/academics/manifest'
 import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
+import { forgetKeptQueries, installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
+import { prefetchUiPrefs } from '@/app/ui-pref'
+import { createStore, set } from 'idb-keyval'
 import { SidebarProvider } from '@/ui/sidebar'
 import { AssistantPage } from './components/AssistantPage'
 import { Conversation } from './components/Conversation'
@@ -1133,6 +1137,57 @@ test('a conversation deleted from the history leaves a new one beside the file',
   )
   renderWithRouter(filePanel())
   expect(await messageInput()).toHaveTextContent(/^Syllabus.pdf\s*$/)
+})
+
+test('a question from the find field goes to the conversation the server names, not by a kept copy', async () => {
+  // Kept from the last visit: no conversation beside the file. One was started on another device
+  // since; the server's answer about it is slow.
+  const kept = createStore('semestra-kept-queries', 'queries')
+  await set('owner', signedIn.id, kept)
+  const items = {}
+  await set(
+    'value-ui-state',
+    { buster: SEMESTRA_VERSION, at: Date.now(), value: { prefixes: ['assistant.'], items } },
+    kept,
+  )
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  let asked = false
+  let created = false
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, async () => {
+      asked = true
+      await answered
+      return HttpResponse.json({ items: { 'assistant.file_session.f1': 's1' } })
+    }),
+    http.post(`${API}/agent/sessions`, () => {
+      created = true
+      return HttpResponse.json(srv.detail.session)
+    }),
+  )
+  srv.reply = () => sse([])
+  const queryClient = newQueryClient()
+  installKeptQueries(queryClient, [])
+  await loadKeptQueries()
+  void prefetchUiPrefs(queryClient, ['assistant.'])
+  renderWithRouter(
+    <FilePanel
+      item={syllabus}
+      programId="p1"
+      focusInput={false}
+      question={{ text: 'What is due?', key: 1 }}
+      onClose={() => {}}
+    />,
+    queryClient,
+  )
+  await waitFor(() => expect(asked).toBe(true))
+  await whenIdle()
+  answer()
+
+  await waitFor(() => expect(srv.sent).toHaveLength(1))
+  expect(srv.sent[0]?.body).toMatchObject({ text: 'What is due?' })
+  expect(created).toBe(false)
+  await forgetKeptQueries()
 })
 
 test('Chinese punctuation opens the menus, and @ works right after Chinese text', async () => {

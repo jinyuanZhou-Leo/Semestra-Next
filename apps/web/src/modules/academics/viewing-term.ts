@@ -110,8 +110,13 @@ export async function viewedTerm(
   const [terms, program, viewingId, chosenId, course] = await Promise.all([
     queryClient.ensureQueryData(academicsTermListOptions({ path: { program_id: programId } })),
     queryClient.ensureQueryData(academicsProgramGetOptions({ path: { program_id: programId } })),
-    readUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`),
-    readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`),
+    // Kept values will do: `termOf` takes them only for terms in the list.
+    readUiPref<string | null>(queryClient, `${VIEWING_TERM_KEY}.${programId}`, {
+      displayOnly: true,
+    }),
+    readUiPref<string | null>(queryClient, `${CURRENT_TERM_KEY}.${programId}`, {
+      displayOnly: true,
+    }),
     courseId
       ? queryClient
           .ensureQueryData(academicsCourseGetOptions({ path: { course_id: courseId } }))
