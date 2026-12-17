@@ -295,6 +295,46 @@ test('the index is built once for the levels listed, not again on every key', as
   expect(read).toHaveBeenCalledTimes(once)
 })
 
+test('a search index that cannot be built (a broken schema) still gives results, not endless loading', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  // A form under a switch, whose schema the server sends broken: reading it throws.
+  server.use(
+    http.get(`${API}/me/settings-schemas`, () =>
+      HttpResponse.json({
+        items: [{ namespace: 'probe', levels: ['account'], json_schema: null }],
+      }),
+    ),
+    http.get(`${API}/me/settings/probe`, () =>
+      HttpResponse.json({ namespace: 'probe', values: {}, scope_type: 'account' }),
+    ),
+  )
+  const probe = defineModule({
+    id: 'probe',
+    kind: 'core',
+    name: () => 'Probe',
+    description: () => 'Probe',
+    icon: Settings2,
+    settingsSections: [
+      {
+        id: 'probe',
+        level: 'account',
+        group: 'preferences',
+        title: () => 'Probe',
+        icon: Settings2,
+        order: 99,
+        component: preloadable(async () => ({ default: () => null })),
+        search: async () => [{ namespace: 'probe', fields: { when: { detail: 'enabled' } } }],
+      },
+    ],
+  })
+  mount('/?settings=account/account', [...builtInModules, probe])
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'probe')
+  const list = await screen.findByRole('navigation', { name: 'Search results' })
+  expect(await within(list).findByRole('button', { name: /^Probe/ })).toBeInTheDocument()
+  expect(screen.queryByText('Loading…', { selector: 'p' })).not.toBeInTheDocument()
+})
+
 test('a read that never answers holds search up for SHORT_WAIT_MS at most, then counts as shown', async () => {
   // Whether another device is signed in decides whether "Sign out all other devices" is found;
   // here that read never answers (a slow server, or offline: TanStack Query pauses it).

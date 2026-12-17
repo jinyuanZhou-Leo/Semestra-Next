@@ -49,6 +49,9 @@ export type Params = { programId?: string; termId?: string; courseId?: string }
 
 const LEVELS = ['account', 'program', 'term', 'course'] as const
 
+/** The index's data when loading it failed: every group and section, no rows read from data. */
+const NO_SEARCH_DATA: SearchData = { rows: new Map(), schemas: [], hidden: new Set() }
+
 /** The group in the pane, which follows the one picked once its code and data are in. */
 type Shown = {
   key: string
@@ -149,9 +152,16 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
     if (searchLoad === undefined) return
     let live = true
     const { scopes: loading, data } = loadSearch()
-    void data.then((sources) => {
-      if (live) setLoaded({ scopes: loading, data: sources })
-    })
+    void data
+      .catch((error: unknown) => {
+        // A load that throws (a broken schema): the index has the groups and sections, without
+        // the rows read from what failed, rather than loading forever.
+        console.error('settings_search_load_failed', error)
+        return NO_SEARCH_DATA
+      })
+      .then((sources) => {
+        if (live) setLoaded({ scopes: loading, data: sources })
+      })
     return () => {
       live = false
     }
@@ -276,7 +286,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 onValueChange={setQuery}
                 onFocus={startSearch}
                 onKeyDown={searchKeys}
-                controls={searching && searchData ? resultsId : undefined}
+                controls={searching ? resultsId : undefined}
               />
             </div>
           </SidebarHeader>
