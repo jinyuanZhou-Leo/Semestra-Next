@@ -31,15 +31,22 @@ import {
   useLayoutEffect,
   useState,
 } from 'react'
-import { usePinyinInitials } from '@/app/commands/pinyin'
-import { hasHan, rank } from '@/app/commands/rank'
+import { usePinyinMatch } from '@/app/commands/pinyin'
+import { rank } from '@/app/commands/rank'
 import { useDebounced } from '@/hooks/use-debounced'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { courseTermId } from '@/modules/academics/queries'
 import { fileIcon } from '@/modules/files/kinds'
 import { m } from '@/paraglide/messages'
-import { Command, CommandGroup, CommandItem, CommandList, CommandShortcut } from '@/ui/command'
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandItem,
+  CommandList,
+  CommandShortcut,
+} from '@/ui/command'
 import { skillTitle } from '../labels'
 import { skillIcon } from '../skill-icons'
 import { type Chip, chipNode, chipOf, type PromptValue, readPrompt } from '../prompt'
@@ -417,7 +424,10 @@ export function PromptEditor({
   }
   // Matched like the command palette: prefixes first, then substrings and pinyin initials (the
   // dictionary loads when a menu with Chinese names first opens).
-  const initials = usePinyinInitials(hasHan([...commands, ...references, ...fileCandidates]))
+  const { initials, awaiting } = usePinyinMatch(
+    [...commands, ...references, ...fileCandidates],
+    menu?.query ?? '',
+  )
   const ranked = (candidates: Candidate[], limit: number) =>
     menu
       ? rank(candidates, menu.query, [], initials)
@@ -431,6 +441,9 @@ export function PromptEditor({
     ...ranked(fileCandidates, PER_GROUP),
   ]
   const current = shown[Math.min(active, shown.length - 1)]
+  // Nothing to show yet because the dictionary is not in: the menu stays open with a loading row,
+  // and Enter does not send what was typed to Sem.
+  const waiting = Boolean(menu) && awaiting && shown.length === 0
 
   // Tiptap keeps the editable state it was created with.
   useEffect(() => {
@@ -499,6 +512,10 @@ export function PromptEditor({
       event.preventDefault()
       event.stopPropagation()
     }
+    if (waiting && (event.key === 'Enter' || event.key === 'Tab')) {
+      handled()
+      return
+    }
     if (shown.length > 0) {
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         handled()
@@ -537,7 +554,7 @@ export function PromptEditor({
       {/* Over the page, along the input box (the input group around it, or the editor's own box
           in a form): a message being edited sits in a list that cuts off what overflows it. Focus
           stays in the input. */}
-      <Popover.Root open={shown.length > 0}>
+      <Popover.Root open={shown.length > 0 || waiting}>
         <Popover.Portal>
           <Popover.Positioner
             anchor={() =>
@@ -561,6 +578,7 @@ export function PromptEditor({
                     menu?.char === '/' ? m.assistant_skills_menu() : m.assistant_mentions_menu()
                   }
                 >
+                  {waiting ? <CommandEmpty>{m.common_loading()}</CommandEmpty> : null}
                   {menu?.char === '/' ? (
                     <>
                       <MenuGroup

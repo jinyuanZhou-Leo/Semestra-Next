@@ -16,6 +16,13 @@ import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 
+// A pass-through mock: the dictionary is the real `pinyin-pro`; it only counts the first import.
+const dictionary = vi.hoisted(() => ({ imports: 0 }))
+vi.mock('pinyin-pro', async (importOriginal) => {
+  dictionary.imports += 1
+  return importOriginal()
+})
+
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 // The AI sections are loaded on demand. Loading them once here, not inside a test's wait, keeps
 // a cold transform on a busy runner from timing a test out.
@@ -129,6 +136,20 @@ function mount(path: string, modules: readonly ModuleManifest[] = builtInModules
   )
   return router
 }
+
+// First in the file: the dictionary, once imported, stays for the rest of it.
+test('the pinyin dictionary loads for a query of Latin letters, not for focusing or typing words', async () => {
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.click(search)
+  await userEvent.type(search, '主题')
+  expect(await within(results()).findByRole('button', { name: /^Theme/ })).toBeInTheDocument()
+  expect(dictionary.imports).toBe(0)
+
+  await userEvent.clear(search)
+  await userEvent.type(search, 'zt')
+  await waitFor(() => expect(dictionary.imports).toBe(1))
+})
 
 test('the settings dialog groups sections in a navigation and shows the chosen group', async () => {
   const router = mount('/?settings=account/preferences')

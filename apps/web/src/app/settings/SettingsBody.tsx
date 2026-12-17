@@ -19,7 +19,6 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
-import { usePinyinInitials } from '../commands/pinyin'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
 import { useModules } from '../registry'
 import {
@@ -112,14 +111,11 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
 
   // Search (M11 §5.2) matches an index of every level in the sidebar, built from the sections'
   // declarations: typing mounts no section and sends no request. Its sources (the custom
-  // sections' rows, the namespace schemas, the pinyin dictionary) load when the box is focused.
+  // sections' rows, the namespace schemas) load when the box is focused.
   const [query, setQuery] = useState('')
   const [searchData, setSearchData] = useState<Promise<SearchData>>()
-  const [focused, setFocused] = useState(false)
-  const initials = usePinyinInitials(focused)
   const searching = searchWords(query).length > 0
   const startSearch = () => {
-    setFocused(true)
     if (!searchData) setSearchData(loadSearchData(contributions, queryClient))
   }
   // The levels search covers, as the sidebar lists them (a level's name; left out: not listed).
@@ -253,7 +249,6 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                       course={listedName('course')}
                       status={status}
                       query={query}
-                      initials={initials}
                       active={opened}
                       onOpen={openResult}
                       onLeave={() => searchBox.current?.querySelector('input')?.focus()}

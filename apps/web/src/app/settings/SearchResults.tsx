@@ -9,7 +9,7 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/ui/sidebar'
-import type { PinyinInitials } from '../commands/pinyin'
+import { type PinyinInitials, usePinyinMatch } from '../commands/pinyin'
 import { useModules } from '../registry'
 import {
   type SearchData,
@@ -35,7 +35,6 @@ type Props = {
   term: string | undefined
   course: string | undefined
   query: string
-  initials: PinyinInitials | undefined
   /** The result opened last, shown as the current one. */
   active?: string
   onOpen: (entry: SearchEntry) => void
@@ -56,18 +55,25 @@ export function SearchResults({ data, program, term, course, ...props }: Props) 
   const sections = modules.flatMap((module) => module.settingsSections ?? [])
   // Built here, apart from the query, so typing only matches it (M11 §5.2).
   const index = buildIndex(searchRuns(sections, { program, term, course }), sources)
-  return <Results index={index} {...props} />
+  // The dictionary loads here, once the index shows there are Chinese entries (M10 §5.4).
+  const { initials, awaiting } = usePinyinMatch(index, props.query)
+  return <Results index={index} initials={initials} awaiting={awaiting} {...props} />
 }
 
 function Results({
   index,
   query,
   initials,
+  awaiting,
   active,
   onOpen,
   onLeave,
   status,
-}: Omit<Props, 'data' | 'program' | 'term' | 'course'> & { index: readonly SearchEntry[] }) {
+}: Omit<Props, 'data' | 'program' | 'term' | 'course'> & {
+  index: readonly SearchEntry[]
+  initials: PinyinInitials | undefined
+  awaiting: boolean
+}) {
   const words = searchWords(query)
   const found = searchIndex(index, query, initials)
   const count = status
@@ -82,7 +88,9 @@ function Results({
     return (
       <>
         {count}
-        <p className="px-4 py-2 text-xs text-muted-foreground">{m.settings_search_empty()}</p>
+        <p className="px-4 py-2 text-xs text-muted-foreground">
+          {awaiting ? m.common_loading() : m.settings_search_empty()}
+        </p>
       </>
     )
   }

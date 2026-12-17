@@ -24,7 +24,7 @@ const HAN = /\p{Script=Han}/u
 
 /**
  * Whether any entry has Chinese characters, i.e. whether pinyin initials can match anything: the
- * dictionary (`usePinyinInitials`) is only loaded then.
+ * dictionary (`usePinyinMatch`) is only loaded then.
  */
 export function hasHan(items: readonly Matchable[]): boolean {
   return items.some((item) =>
@@ -57,7 +57,7 @@ function ownScore(item: Matchable, query: string, initials: PinyinInitials | und
 
 /**
  * How well an entry matches (M10 §5.4): prefix > word prefix > substring > pinyin initials (once
- * `usePinyinInitials` has the dictionary; `undefined` until then, passed explicitly so a caller
+ * `usePinyinMatch` has the dictionary; `undefined` until then, passed explicitly so a caller
  * cannot forget it). The title counts more than the subtitle and keywords at the same tier; 0
  * means no match. A query of several words also matches when every word matches somewhere (the
  * entry's `context` too, as long as one word matches the entry itself), scored by its weakest
