@@ -114,7 +114,7 @@ export function useCardSettings<T extends object>(
   // Whether no newer save of this card is still waiting or running.
   const isLatest = () => queryClient.isMutating({ mutationKey }) === 0
 
-  async function save(next: T): Promise<void> {
+  async function save(next: T, unloading = false): Promise<void> {
     let previous: Record<string, unknown> | undefined
     patchCachedCard(queryClient, instanceId, (card) => {
       previous = card.settings
@@ -124,6 +124,8 @@ export function useCardSettings<T extends object>(
       const variables = {
         path: { instance_id: instanceId },
         body: { settings: next as Record<string, never> },
+        // The page is going away: the browser lets a keepalive request finish after it.
+        ...(unloading ? { keepalive: true } : {}),
       }
       await mutateAsync(variables)
       // The boards already show what this save wrote: its own event fetches nothing.
@@ -150,7 +152,7 @@ export function useCardSettings<T extends object>(
   }
 
   /** Sends the waiting changes now, if any. */
-  const flush = () => {
+  const flush = (unloading = false) => {
     clearTimeout(timer.current)
     timer.current = undefined
     const patch = waiting.current
@@ -159,7 +161,7 @@ export function useCardSettings<T extends object>(
     sent.current.push(patch)
     const next = { ...received.current, ...Object.assign({}, ...sent.current) } as T
     // `save` reports the failure; a later save of this hook carries this change again.
-    void save(next)
+    void save(next, unloading)
       .catch(() => undefined)
       .then(() => {
         // Settled: on success the cache has the values; on failure only this change goes.
@@ -172,14 +174,14 @@ export function useCardSettings<T extends object>(
     waiting.current = { ...waiting.current, ...patch }
     showUnsettled()
     clearTimeout(timer.current)
-    if (delayMs > 0) timer.current = setTimeout(flush, delayMs)
+    if (delayMs > 0) timer.current = setTimeout(() => flush(), delayMs)
     else flush()
   }
 
   // Waiting changes are not lost when the card goes away or the tab is closed.
-  const leave = useEffectEvent(flush)
+  const leave = useEffectEvent((unloading = false) => flush(unloading))
   useEffect(() => {
-    const onHide = () => leave()
+    const onHide = () => leave(true)
     addEventListener('pagehide', onHide)
     return () => {
       removeEventListener('pagehide', onHide)

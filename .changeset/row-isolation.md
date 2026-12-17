@@ -4,6 +4,6 @@
 
 <!-- area: general -->
 <!-- en -->
-Ticking rows in course, grade, file and assignment lists responds faster.
+Ticking rows in lists is more responsive
 <!-- zh -->
-优化课程、成绩、文件与作业列表的勾选响应速度。
+优化列表勾选的响应速度

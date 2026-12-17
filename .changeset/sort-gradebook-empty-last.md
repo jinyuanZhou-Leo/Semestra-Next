@@ -4,6 +4,6 @@
 
 <!-- area: grades -->
 <!-- en -->
-Fixed ungraded assessments jumping to the top when sorting the gradebook from high to low.
+Fixed ungraded assessments sorting first in the gradebook
 <!-- zh -->
-修复成绩册按得分从高到低排序时，未评分的考核排到最前面。
+修复成绩册排序时未评分的考核排在最前

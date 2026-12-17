@@ -4,6 +4,6 @@
 
 <!-- area: sem -->
 <!-- en -->
-Long conversations with Sem open faster and stay smooth while an answer is being written.
+Long Sem conversations are smoother
 <!-- zh -->
-优化 Sem 长对话：打开更快，回答生成时不再卡顿。
+优化 Sem 长对话的流畅度

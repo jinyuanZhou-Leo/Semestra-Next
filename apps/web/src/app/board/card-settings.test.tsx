@@ -13,6 +13,7 @@ beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   server.resetHandlers()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 afterAll(() => server.close())
 
@@ -22,8 +23,16 @@ const DELAY = 100
 
 /** What reached the server, and a way to answer each request when the test chooses. */
 let requests: { settings: Settings; answer: (ok: boolean) => void }[] = []
+/** `keepalive` of each save as the browser's fetch received it (msw's request drops the flag). */
+let keepalives: boolean[] = []
 beforeEach(() => {
   requests = []
+  keepalives = []
+  const realFetch = globalThis.fetch
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input instanceof Request && input.method === 'PUT') keepalives.push(input.keepalive)
+    return realFetch.call(globalThis, input, init)
+  })
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
   server.use(
     http.put(`${API}/layouts/cards/:id/settings`, async ({ request: req }) => {
@@ -216,6 +225,7 @@ test('a change still waiting is sent when the card goes away', async () => {
   setShown(false)
   await arrived(1)
   expect(request(0).settings).toEqual({ text: 'a!', other: 0 })
+  expect(keepalives).toEqual([false])
 })
 
 test('a change still waiting is sent when the page is hidden, and only then', async () => {
@@ -226,6 +236,8 @@ test('a change still waiting is sent when the page is hidden, and only then', as
   fireEvent(window, new Event('pagehide'))
   await arrived(1)
   expect(request(0).settings).toEqual({ text: 'a!', other: 0 })
+  // The browser may cancel an ordinary request when the page goes away.
+  expect(keepalives).toEqual([true])
   await wait(DELAY)
   expect(requests).toHaveLength(1)
 })
