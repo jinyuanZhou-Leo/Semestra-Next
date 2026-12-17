@@ -115,6 +115,8 @@ function mockApi({
       const found = posts.find((p) => p.external_id === params.id)!
       return HttpResponse.json({ ...found, unread: false })
     }),
+    // The phone's "Add to to-dos" reads the lists it offers.
+    http.get(`${API}/programs/:id/task-lists`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/programs/:id/lms/announcements/unread`, () =>
       HttpResponse.json({ items: [] }),
     ),
