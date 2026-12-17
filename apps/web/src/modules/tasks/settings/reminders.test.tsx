@@ -78,6 +78,7 @@ function mount({
         order: 0,
         title: () => 'Apple Reminders',
         component: RemindersSection,
+        search: null,
       }}
       scope={{ kind: 'program', programId: 'p1' }}
     />,

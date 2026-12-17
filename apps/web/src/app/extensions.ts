@@ -406,11 +406,46 @@ export type SettingsSectionContribution = SettingsSectionBase &
           queryClient: QueryClient,
           options: { modules: readonly ModuleManifest[] },
         ) => Promise<unknown>
+        /**
+         * The rows settings search finds in the section (M11 §5.2), loaded when the search box is
+         * focused: `() => import('./settings/search').then((s) => s.appearance)`. Each row's
+         * component passes the same `id` as `searchId`, which makes it the target of a result.
+         * `null` when the section has no rows of its own to find (a list of the user's data, a
+         * single action): its title and description are still found.
+         */
+        search: (() => Promise<readonly SettingsSearchRow[]>) | null
         namespace?: undefined
         fields?: undefined
       }
-    | { namespace: string; fields?: FieldOverrides; component?: undefined; prefetch?: undefined }
+    | {
+        namespace: string
+        fields?: FieldOverrides
+        component?: undefined
+        prefetch?: undefined
+        /** Found from the namespace's schema and texts. */
+        search?: undefined
+      }
   )
+
+/**
+ * A row of a custom settings section as settings search finds it (M11 §5.2). The texts are
+ * message functions, matched in every language; `keywords` are other words for it.
+ */
+export type SettingsSearchRow = {
+  /** The row's `searchId`; unique in its section, without dots. */
+  id: string
+  label: Message
+  description?: Message
+  /** The names of its choices (theme: System, Light, Dark), found in every language too. */
+  options?: readonly Message[]
+  /** Other words for it, in any language. */
+  keywords?: readonly string[]
+  /**
+   * Shown only in some states (a field under a switch that is off, a row of one platform): the
+   * consistency test does not expect it on screen.
+   */
+  conditional?: boolean
+}
 
 export type CommandContext = {
   /** The scope of the page the palette was opened on. */

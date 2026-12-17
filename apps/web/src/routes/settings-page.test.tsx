@@ -1,9 +1,11 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { builtInModules } from '@/app/registry'
+import { buildNavigation } from '@/app/settings/groups'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
@@ -57,7 +59,7 @@ beforeEach(() => {
       HttpResponse.json({ auto_approve: [], mcp_allow_destructive: false }),
     ),
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
-    // The rest of the account's sections, empty (search renders every one).
+    // The rest of the account's sections, empty.
     http.get(`${API}/ai/assignments`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/me/files/outdated`, () => HttpResponse.json({ count: 0 })),
     http.get(`${API}/ai/usage`, () =>
@@ -161,34 +163,168 @@ test('the sidebar is one Tab stop: the arrow keys move between its entries', asy
   expect(document.activeElement).toBe(entries[0])
 })
 
-test('searching shows the sections of every group whose text holds the words', async () => {
+/** The `calendar` namespace as the server describes it: one select. */
+const calendarSchema = {
+  namespace: 'calendar',
+  levels: ['account'],
+  json_schema: {
+    type: 'object',
+    properties: {
+      default_view: {
+        type: 'string',
+        enum: ['week', 'month', 'list', 'timetable'],
+        default: 'week',
+      },
+    },
+  },
+}
+
+/** The GET requests sent while `run` runs. */
+async function requestsDuring(run: () => Promise<void>): Promise<string[]> {
+  const sent: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === 'GET') sent.push(new URL(request.url).pathname)
+  }
+  server.events.on('request:start', listen)
+  try {
+    await run()
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
+  return sent
+}
+
+/** The search results in place of the sidebar's navigation. */
+const results = () => screen.getByRole('navigation', { name: 'Search results' })
+
+test('search lists the rows of custom and generated sections without rendering any section', async () => {
+  server.use(
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [calendarSchema] })),
+  )
   mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
   expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible()
+  // Focusing loads what the index is built from (the sections' rows, the namespace schemas).
+  await userEvent.click(search)
 
-  // A row inside a section is found, not only section titles.
-  await userEvent.type(search, 'first day')
-  expect(await screen.findByRole('heading', { name: 'Language and time' })).toBeVisible()
-  await waitFor(() =>
-    expect(screen.getByRole('heading', { name: 'Profile', hidden: true })).not.toBeVisible(),
-  )
-  // Only the matching row of the section shows (the others are marked, which hides them), under
-  // where it lives.
-  expect(screen.getByText('General', { selector: 'p' })).toBeVisible()
-  const clock = screen.getByText('Clock', { selector: 'label' }).closest('[data-settings-row]')
-  expect(clock).toHaveAttribute('data-search-miss')
-  // While searching, no entry of the sidebar is the one on screen.
-  const nav = screen.getByRole('navigation', { name: 'Settings' })
-  expect(within(nav).queryByRole('button', { current: 'page' })).not.toBeInTheDocument()
+  const typed = await requestsDuring(async () => {
+    // A row of a custom section, with where it sits under its name.
+    await userEvent.type(search, 'first day')
+    const week = await within(results()).findByRole('button', { name: /First day of the week/ })
+    expect(week).toHaveTextContent('General · Language and time')
+    // A field of a generated (namespace) form, found by one of its choices.
+    await userEvent.clear(search)
+    await userEvent.type(search, 'timetable')
+    expect(
+      await within(results()).findByRole('button', { name: /Default view/ }),
+    ).toBeInTheDocument()
+  })
+  // Typing sends nothing and mounts no section: the pane still shows the group it showed.
+  expect(typed).toEqual([])
+  expect(screen.queryByRole('heading', { name: 'Language and time' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Calendar' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Profile' })).toBeVisible()
+  // The navigation gives way to the results while there is a query.
+  expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument()
 
-  await userEvent.type(search, ' zzqq')
+  await userEvent.clear(search)
+  await userEvent.type(search, 'zzqq')
   expect(await screen.findByText('No matching settings')).toBeInTheDocument()
-
-  // Esc clears the search before it would close the dialog.
+  // Esc clears the search before it would close the dialog, and the navigation is back.
   await userEvent.keyboard('{Escape}')
   expect(search).toHaveValue('')
-  expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible()
+  expect(screen.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument()
 })
+
+test('search matches the other language and pinyin initials too', async () => {
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.click(search)
+  for (const query of ['theme', '主题', 'zt']) {
+    await userEvent.clear(search)
+    await userEvent.type(search, query)
+    expect(
+      await within(results()).findByRole('button', { name: /^Theme/ }, { timeout: 5000 }),
+    ).toBeInTheDocument()
+  }
+})
+
+test('opening a result shows its group, then highlights and focuses its row; the query stays', async () => {
+  const router = mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'theme')
+  await userEvent.click(await within(results()).findByRole('button', { name: /^Theme/ }))
+
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ settings: 'account/preferences' }),
+  )
+  expect(router.state.location.hash).toBe('appearance.theme')
+  const row = await waitFor(() => {
+    const element = document.getElementById('appearance.theme')
+    expect(element).toHaveAttribute('data-search-target')
+    return element!
+  })
+  expect(within(row).getByText('Theme')).toBeInTheDocument()
+  // Its control takes the focus: the selected theme.
+  await waitFor(() => expect(row).toContainElement(document.activeElement as HTMLElement))
+  expect(document.activeElement).toHaveAttribute('aria-checked', 'true')
+  expect(search).toHaveValue('theme')
+  expect(within(results()).getByRole('button', { name: /^Theme/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})
+
+test('the arrow keys move from the search box through the results, Enter opens one', async () => {
+  const router = mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'time')
+  const found = await within(results()).findAllByRole('button')
+  expect(found.length).toBeGreaterThan(1)
+
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(found[0])
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(found[1])
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+  expect(document.activeElement).toBe(search)
+
+  // Enter in the box opens the first result.
+  const first = found[0]!.textContent
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(router.state.location.hash).not.toBe(''))
+  expect(within(results()).getByRole('button', { current: true }).textContent).toBe(first)
+})
+
+test('every row an account section declares for search is on screen under its name, and only those', async () => {
+  const router = mount('/?settings=account/account')
+  await screen.findByRole('navigation', { name: 'Settings' })
+  const sections = builtInModules.flatMap((module) => module.settingsSections ?? [])
+  for (const group of buildNavigation(sections, 'account')) {
+    await act(() =>
+      router.history.replace(`${router.state.location.pathname}?settings=account/${group.id}`),
+    )
+    for (const section of group.sections) {
+      const declared = (await section.search?.()) ?? []
+      // Forward: what the index offers is there to open (unless it shows only in some states).
+      for (const row of declared.filter((r) => !r.conditional)) {
+        const id = `${section.id}.${row.id}`
+        const element = await waitFor(() => {
+          const found = document.getElementById(id)
+          expect({ id, found: found !== null }).toEqual({ id, found: true })
+          return found!
+        })
+        expect(element).toHaveTextContent(row.label())
+      }
+      // Backward: every row marked for search is in the index.
+      const marked = document.getElementById(section.id)?.querySelectorAll('[data-search-id]')
+      const unknown = [...(marked ?? [])]
+        .map((element) => element.getAttribute('data-search-id'))
+        .filter((id) => !declared.some((row) => row.id === id))
+      expect(unknown.map((id) => `${section.id}.${id}`)).toEqual([])
+    }
+  }
+}, 30_000)
 
 test('an unknown group shows the first one instead of an empty dialog', async () => {
   mount('/?settings=account/nope')

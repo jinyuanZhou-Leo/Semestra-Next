@@ -90,6 +90,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
     <div className="space-y-6">
       <SettingsGroup>
         <SettingRow
+          searchId="basis"
           label={m.grading_basis()}
           labelId={basisId}
           description={m.grading_basis_hint()}
@@ -135,6 +136,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
             passFail ? (
               <NumberRow
                 key="pass"
+                searchId="pass-line"
                 label={m.grading_pass_line()}
                 description={m.grading_pass_line_hint({
                   value: formatCredits(gradebook.scale.pass_line),
@@ -149,6 +151,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
             ) : (
               <SettingRow
                 key="gpa"
+                searchId="in-gpa"
                 label={m.grading_in_gpa()}
                 labelId={gpaId}
                 description={m.grading_in_gpa_hint()}
@@ -167,6 +170,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
             ),
             <SettingRow
               key="forecast"
+              searchId="forecast"
               label={m.grading_forecast_model()}
               labelId={forecastId}
               description={m.grading_forecast_model_hint()}
@@ -331,6 +335,7 @@ function Categories({ gradebook }: { gradebook: Gradebook }) {
   }
   return (
     <SettingsBlock
+      searchId="categories"
       title={m.grading_categories()}
       description={m.grading_categories_hint()}
       action={

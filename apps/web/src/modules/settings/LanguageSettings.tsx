@@ -46,6 +46,7 @@ function LanguageForm({
   return (
     <SettingsGroup>
       <SettingRow
+        searchId="language"
         label={m.settings_language_label()}
         labelId={`${id}-language`}
         htmlFor={`${id}-language-select`}
@@ -64,7 +65,11 @@ function LanguageForm({
           }}
         />
       </SettingRow>
-      <SettingRow label={m.settings_time_format_label()} labelId={`${id}-time`}>
+      <SettingRow
+        searchId="time-format"
+        label={m.settings_time_format_label()}
+        labelId={`${id}-time`}
+      >
         <ChoiceControl
           labelId={`${id}-time`}
           options={TIME_FORMATS.map((o) => ({ value: o.value, label: o.label() }))}
@@ -72,7 +77,11 @@ function LanguageForm({
           onChange={(time_format) => update({ time_format })}
         />
       </SettingRow>
-      <SettingRow label={m.settings_week_start_label()} labelId={`${id}-week`}>
+      <SettingRow
+        searchId="week-start"
+        label={m.settings_week_start_label()}
+        labelId={`${id}-week`}
+      >
         <ChoiceControl
           labelId={`${id}-week`}
           options={WEEK_STARTS.map((o) => ({ value: o.value, label: o.label() }))}

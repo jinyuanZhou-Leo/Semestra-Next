@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import type { SettingsSectionContribution } from '../extensions'
-import { buildNavigation, clusterNavigation, groupOf, isNavigable } from './groups'
+import { buildNavigation, clusterNavigation, groupOf, isNavigable, resolveGroup } from './groups'
 
 function section(
   id: string,
@@ -70,4 +70,13 @@ test('account groups are clustered under headings; scoped levels stay one run', 
   )
   expect(clusterNavigation(program, 'program')).toEqual([{ groups: program }])
   expect(clusterNavigation([], 'program')).toEqual([])
+})
+
+test('a link to a row of a section (a search result) opens the group of that section', () => {
+  const groups = buildNavigation(
+    [section('appearance', { group: 'preferences' }), section('profile', { group: 'account' })],
+    'account',
+  )
+  expect(resolveGroup(groups, 'account', 'appearance.theme')?.id).toBe('preferences')
+  expect(resolveGroup(groups, undefined, 'appearance')?.id).toBe('preferences')
 })

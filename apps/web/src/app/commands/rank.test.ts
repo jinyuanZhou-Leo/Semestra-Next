@@ -33,6 +33,24 @@ describe('palette ranking', () => {
     expect(rank(items, 'sx', [], initials).map((i) => i.key)).toEqual(['c'])
   })
 
+  test('a query of several words matches when every word does, wherever it sits', () => {
+    // "algebra linear" is not a substring of the title, but both words are in it.
+    expect(rank(items, 'algebra linear', [], undefined).map((i) => i.key)).toEqual(['a'])
+    expect(rank(items, 'linear mat223', [], undefined).map((i) => i.key)).toEqual(['a'])
+    expect(rank(items, 'linear zz', [], undefined)).toEqual([])
+  })
+
+  test('a word may match where the entry sits, but never on its own', () => {
+    const theme = { key: 't', title: 'Theme', context: ['General', 'Appearance'] }
+    expect(matchScore(theme, 'appearance', undefined)).toBe(0)
+    expect(matchScore(theme, 'appearance theme', undefined)).toBeGreaterThan(0)
+    expect(matchScore(theme, 'appearance general', undefined)).toBe(0)
+    // Matching the entry itself beats matching where it sits.
+    expect(matchScore(theme, 'theme', undefined)).toBeGreaterThan(
+      matchScore(theme, 'appearance theme', undefined),
+    )
+  })
+
   test('the dictionary is wanted only for Chinese entries and a Latin query', () => {
     expect(hasHan(items)).toBe(true)
     expect(hasHan(items.filter((i) => i.key !== 'c'))).toBe(false)

@@ -59,17 +59,20 @@ function ProgramBasics({ program }: { program: Program }) {
   return (
     <SettingsGroup>
       <TextRow
+        searchId="name"
         label={m.academics_program_name()}
         value={program.name}
         required
         onChange={(name) => queue({ name })}
       />
       <TextRow
+        searchId="institution"
         label={m.academics_program_institution()}
         value={program.institution ?? ''}
         onChange={(text) => queue({ institution: text.trim() || null })}
       />
       <SettingRow
+        searchId="timezone"
         label={m.academics_program_timezone()}
         description={m.academics_program_timezone_hint()}
       >
@@ -85,6 +88,7 @@ function ProgramBasics({ program }: { program: Program }) {
         )}
       </SettingRow>
       <NumberRow
+        searchId="default-credits"
         label={m.academics_program_default_credits()}
         description={m.academics_program_default_credits_hint()}
         value={program.default_course_credits}
@@ -92,6 +96,7 @@ function ProgramBasics({ program }: { program: Program }) {
         onChange={(value) => value !== null && queue({ default_course_credits: value })}
       />
       <NumberRow
+        searchId="credit-requirement"
         label={m.academics_program_credit_requirement()}
         description={m.academics_program_credit_requirement_hint()}
         value={program.credit_requirement}
@@ -135,6 +140,7 @@ function ProgramDanger({ program }: { program: Program }) {
     <>
       <DangerZone>
         <SettingRow
+          searchId="delete"
           label={m.academics_program_delete()}
           description={
             last ? m.academics_program_delete_last() : m.academics_program_delete_description()

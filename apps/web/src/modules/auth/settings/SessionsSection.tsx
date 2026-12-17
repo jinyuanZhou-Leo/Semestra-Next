@@ -130,11 +130,15 @@ export function SessionsSection() {
               footer={
                 <div className="divide-y">
                   {items.some((s) => !s.current) ? (
-                    <ActionRow destructive onClick={() => revoking.show({ kind: 'others' })}>
+                    <ActionRow
+                      searchId="sign-out-others"
+                      destructive
+                      onClick={() => revoking.show({ kind: 'others' })}
+                    >
                       {m.auth_account_sessions_revoke_others()}
                     </ActionRow>
                   ) : null}
-                  <ActionRow destructive onClick={() => setSigningOut(true)}>
+                  <ActionRow searchId="sign-out" destructive onClick={() => setSigningOut(true)}>
                     {m.auth_account_signout()}
                   </ActionRow>
                 </div>

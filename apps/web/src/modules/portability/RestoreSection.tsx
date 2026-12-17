@@ -291,6 +291,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
       ) : null}
       <SettingsGroup>
         <SettingRow
+          searchId="mode"
           label={m.portability_restore_mode()}
           description={m.portability_restore_mode_desc()}
           labelId={`${id}-mode`}
@@ -314,6 +315,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
           />
         </SettingRow>
         <SettingRow
+          searchId="preferences"
           label={m.portability_restore_preferences()}
           description={m.portability_restore_preferences_desc()}
           labelId={`${id}-prefs`}

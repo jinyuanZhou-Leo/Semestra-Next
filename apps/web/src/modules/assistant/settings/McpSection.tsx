@@ -23,6 +23,7 @@ export function McpSection() {
     <>
       <SettingsGroup>
         <SettingRow
+          searchId="endpoint"
           label={m.assistant_mcp_endpoint()}
           description={m.assistant_mcp_endpoint_description()}
           labelId={labelId}
@@ -46,6 +47,7 @@ export function McpSection() {
           </InputGroup>
         </SettingRow>
         <SettingRow
+          searchId="reference"
           label={m.assistant_mcp_reference()}
           description={m.assistant_mcp_reference_description()}
         >
@@ -75,18 +77,21 @@ export function McpPermissionsSection() {
     <div className="space-y-3">
       <SettingsGroup>
         <SettingRow
+          searchId="read"
           label={m.assistant_permissions_read()}
           description={m.assistant_mcp_read_description()}
         >
           {null}
         </SettingRow>
         <SettingRow
+          searchId="write"
           label={m.assistant_permissions_write()}
           description={m.assistant_mcp_write_description()}
         >
           {null}
         </SettingRow>
         <SettingRow
+          searchId="destructive"
           label={m.assistant_permissions_destructive()}
           description={m.assistant_mcp_destructive_description()}
         >

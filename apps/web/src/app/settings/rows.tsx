@@ -35,16 +35,18 @@ export function SettingsBlock({
   title,
   description,
   action,
+  searchId,
   children,
-}: {
+}: SearchIdProp & {
   title: string
   description?: string
   /** A control for the whole block, at the end of the heading (e.g. "Add"). */
   action?: ReactNode
   children: ReactNode
 }) {
+  const target = useSearchTarget(searchId)
   return (
-    <section aria-label={title} data-settings-block className="space-y-3">
+    <section aria-label={title} data-settings-block {...target} className="space-y-3">
       {/* A title without a description sits level with the action, not on its bottom edge. */}
       <div
         className={cn(
@@ -96,17 +98,37 @@ export function SettingsNote({ children }: { children: ReactNode }) {
   return <p className="text-xs text-muted-foreground">{children}</p>
 }
 
-type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> & {
-  label: string
-  description?: ReactNode
-  /** Extra line under the description, e.g. where an inherited value comes from. */
-  note?: ReactNode
-  /** The control points `aria-labelledby` at this id; generated when left out. */
-  labelId?: string
-  /** The id of the control, when the label should focus it on click. */
-  htmlFor?: string
-  children: ReactNode | ((labelId: string) => ReactNode)
+/** The id of the section around a row, which makes the rows' `searchId`s targets (`SectionFrame`). */
+export const SearchSectionContext = createContext<string | undefined>(undefined)
+
+/**
+ * The attributes that make a row the target of a settings search result (M11 §5.2): its DOM id is
+ * `<section>.<searchId>`, the `#hash` a result opens. Rows outside a settings section get none.
+ * The rows here take a `searchId`; spread it on a row built from `Item` directly.
+ */
+export function useSearchTarget(searchId: string | undefined) {
+  const section = use(SearchSectionContext)
+  if (!searchId || !section) return {}
+  return { id: `${section}.${searchId}`, 'data-search-id': searchId }
 }
+
+type SearchIdProp = {
+  /** The id of this row in its section's search rows (`SettingsSearchRow.id`). */
+  searchId?: string
+}
+
+type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> &
+  SearchIdProp & {
+    label: string
+    description?: ReactNode
+    /** Extra line under the description, e.g. where an inherited value comes from. */
+    note?: ReactNode
+    /** The control points `aria-labelledby` at this id; generated when left out. */
+    labelId?: string
+    /** The id of the control, when the label should focus it on click. */
+    htmlFor?: string
+    children: ReactNode | ((labelId: string) => ReactNode)
+  }
 
 const RowDescriptionContext = createContext<string | undefined>(undefined)
 
@@ -125,14 +147,16 @@ export function SettingRow({
   note,
   labelId,
   htmlFor,
+  searchId,
   children,
   ...props
 }: RowProps) {
+  const target = useSearchTarget(searchId)
   const generated = useId()
   const id = labelId ?? `${generated}-label`
   const descriptionId = description ? `${generated}-description` : undefined
   return (
-    <Item data-settings-row {...props}>
+    <Item data-settings-row {...props} {...target}>
       <ItemContent className="min-w-0 basis-40">
         <ItemTitle>
           <Label id={id} htmlFor={htmlFor}>
@@ -158,15 +182,19 @@ export function SettingRow({
 export function ActionRow({
   icon: Icon,
   destructive,
+  searchId,
   children,
   ...props
-}: ComponentProps<'button'> & {
-  icon?: LucideIcon
-  destructive?: boolean
-}) {
+}: ComponentProps<'button'> &
+  SearchIdProp & {
+    icon?: LucideIcon
+    destructive?: boolean
+  }) {
+  const target = useSearchTarget(searchId)
   return (
     <Item
       data-settings-row
+      {...target}
       render={<button type="button" {...props} />}
       className={cn(
         LIST_ROW,
@@ -191,7 +219,8 @@ export function TextRow({
   type = 'text',
   placeholder,
   invalid,
-}: {
+  searchId,
+}: SearchIdProp & {
   label: string
   description?: string
   value: string
@@ -219,6 +248,7 @@ export function TextRow({
   }
   return (
     <SettingRow
+      searchId={searchId}
       label={label}
       description={description}
       labelId={`${id}-label`}
@@ -246,7 +276,8 @@ export function NumberRow({
   max = 1000,
   nullable,
   placeholder,
-}: {
+  searchId,
+}: SearchIdProp & {
   label: string
   description?: string
   value: number | null
@@ -263,6 +294,7 @@ export function NumberRow({
     t.trim() === '' ? Boolean(nullable) : Number(t) >= min && Number(t) <= max
   return (
     <SettingRow
+      searchId={searchId}
       label={label}
       description={description}
       labelId={`${id}-label`}

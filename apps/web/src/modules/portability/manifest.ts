@@ -16,6 +16,9 @@ import { RESTORE_KEY } from './keys'
 const sections = () => import('./sections')
 
 /** M13 数据导出导入与账户删除: the "Data" group of the account settings. */
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./search')
+
 export default defineModule({
   id: 'portability',
   kind: 'core',
@@ -32,6 +35,8 @@ export default defineModule({
       icon: HardDrive,
       order: 5,
       component: preloadable(() => sections().then((s) => ({ default: s.StorageSection }))),
+      // Figures: found by the section's title.
+      search: null,
       prefetch: (_scope, queryClient) =>
         Promise.all([
           queryClient.ensureQueryData(coreStorageGetOptions()),
@@ -48,6 +53,7 @@ export default defineModule({
       icon: Download,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.ExportSection }))),
+      search: () => searchRows().then((s) => s.exportRows),
       prefetch: (_scope, queryClient) =>
         Promise.all([
           queryClient.ensureQueryData(coreStorageGetOptions()),
@@ -63,6 +69,7 @@ export default defineModule({
       icon: Upload,
       order: 20,
       component: preloadable(() => sections().then((s) => ({ default: s.RestoreSection }))),
+      search: () => searchRows().then((s) => s.restore),
       prefetch: async (_scope, queryClient) => {
         // A backup uploaded earlier is still waiting to be restored.
         const id = await readUiPref<string | null>(queryClient, RESTORE_KEY)
@@ -85,6 +92,7 @@ export default defineModule({
       component: preloadable(() =>
         import('./DeleteAccountSection').then((s) => ({ default: s.DeleteAccountSection })),
       ),
+      search: () => searchRows().then((s) => s.deleteAccount),
     },
   ],
   jobKinds: [

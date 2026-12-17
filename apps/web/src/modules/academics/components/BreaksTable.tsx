@@ -156,6 +156,7 @@ export function BreaksTable({
   }
   return (
     <SettingsBlock
+      searchId="breaks"
       title={m.academics_term_breaks()}
       action={
         <Button type="button" size="sm" variant={quiet ? 'outline' : 'default'} onClick={add}>

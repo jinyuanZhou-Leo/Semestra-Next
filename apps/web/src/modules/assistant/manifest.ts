@@ -24,6 +24,8 @@ import { MEMORY_QUERIES } from './memory'
 import { assistantPage, panel } from './store'
 
 const settings = () => import('./settings/sections')
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
 
 const preferences = (_scope: unknown, queryClient: QueryClient) =>
   queryClient.ensureQueryData(agentPreferenceGetOptions())
@@ -118,6 +120,7 @@ export default defineModule({
       icon: ListChecks,
       order: 20,
       component: preloadable(() => settings().then((s) => ({ default: s.ApprovalsSection }))),
+      search: () => searchRows().then((s) => s.approvals),
       prefetch: (_scope, queryClient) =>
         Promise.all([
           queryClient.ensureQueryData(agentToolListOptions()),
@@ -133,6 +136,7 @@ export default defineModule({
       icon: PlugZap,
       order: 30,
       component: preloadable(() => settings().then((s) => ({ default: s.McpPermissionsSection }))),
+      search: () => searchRows().then((s) => s.mcpPermissions),
       prefetch: preferences,
     },
     {
@@ -154,6 +158,8 @@ export default defineModule({
       icon: Bookmark,
       order: 40,
       component: preloadable(() => settings().then((s) => ({ default: s.MemorySection }))),
+      // The memories themselves are data: found by the section's title.
+      search: null,
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(agentMemoryListOptions()),
     },
     {
@@ -165,6 +171,7 @@ export default defineModule({
       icon: Trash2,
       order: 900,
       component: preloadable(() => settings().then((s) => ({ default: s.ClearMemoriesSection }))),
+      search: () => searchRows().then((s) => s.clearMemories),
     },
     {
       id: 'assistant-connections',
@@ -175,6 +182,8 @@ export default defineModule({
       icon: KeyRound,
       order: 10,
       component: preloadable(() => settings().then((s) => ({ default: s.ConnectionsSection }))),
+      // The user's connections: found by the section's title.
+      search: null,
       prefetch: (_scope, queryClient) =>
         Promise.all([
           queryClient.ensureQueryData(accountTokenListOptions()),
@@ -191,6 +200,7 @@ export default defineModule({
       icon: Plug,
       order: 20,
       component: preloadable(() => settings().then((s) => ({ default: s.McpSection }))),
+      search: () => searchRows().then((s) => s.mcp),
       prefetch: preferences,
     },
   ],

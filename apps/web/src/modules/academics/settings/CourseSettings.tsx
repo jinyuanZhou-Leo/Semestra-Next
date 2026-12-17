@@ -237,36 +237,41 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
     <>
       <SettingsGroup>
         <TextRow
+          searchId="code"
           label={m.academics_course_code()}
           value={course.code ?? ''}
           placeholder="APS105H1"
           onChange={(text) => queue({ code: text.trim() || null })}
         />
         <TextRow
+          searchId="title"
           label={m.academics_course_title()}
           value={course.title}
           required
           onChange={(title) => queue({ title })}
         />
         <TextRow
+          searchId="alias"
           label={m.academics_course_alias()}
           description={m.academics_course_alias_hint()}
           value={course.alias ?? ''}
           onChange={(text) => queue({ alias: text.trim() || null })}
         />
         <TextRow
+          searchId="subject"
           label={m.academics_course_subject()}
           description={m.academics_course_subject_hint()}
           value={course.subject_code}
           onChange={(text) => queue({ subject_code: text.trim().toUpperCase() })}
         />
         <NumberRow
+          searchId="credits"
           label={m.academics_course_credits()}
           value={course.credits}
           max={100}
           onChange={(value) => value !== null && queue({ credits: value })}
         />
-        <SettingRow label={m.academics_course_color()}>
+        <SettingRow searchId="color" label={m.academics_course_color()}>
           {() => (
             <ColorPicker
               label={m.academics_course_color()}
@@ -283,6 +288,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
           )}
         </SettingRow>
         <TextRow
+          searchId="website"
           label={m.academics_course_website()}
           type="url"
           value={course.website_url ?? ''}
@@ -290,6 +296,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
           onChange={(text) => queue({ website_url: text.trim() || null })}
         />
         <TextRow
+          searchId="description"
           label={m.academics_course_description()}
           multiline
           value={course.description ?? ''}
@@ -298,6 +305,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
       </SettingsGroup>
 
       <SettingsBlock
+        searchId="instructors"
         title={m.academics_course_instructors()}
         action={
           <Button size="sm" onClick={() => setInstructors([...instructors, { name: '' }])}>
@@ -330,7 +338,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         )}
       </SettingsBlock>
 
-      <SettingsBlock title={m.academics_course_terms()}>
+      <SettingsBlock searchId="terms" title={m.academics_course_terms()}>
         <CourseTerms
           terms={terms}
           termIds={course.term_ids}
@@ -370,6 +378,7 @@ function CourseDanger({ course }: { course: Course }) {
     <>
       <DangerZone>
         <SettingRow
+          searchId="delete"
           label={m.academics_course_delete()}
           description={m.academics_course_delete_description()}
         >
@@ -406,7 +415,7 @@ function CourseTerms({
 
   return (
     <SettingsGroup>
-      <SettingRow label={m.academics_course_terms_in()}>
+      <SettingRow searchId="terms-in" label={m.academics_course_terms_in()}>
         {(labelId) => (
           <Combobox
             multiple

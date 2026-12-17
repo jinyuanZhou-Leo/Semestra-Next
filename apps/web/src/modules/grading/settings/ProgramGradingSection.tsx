@@ -89,6 +89,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
       <ScaleBlock scale={scale} />
       <SettingsGroup>
         <SettingRow
+          searchId="year-rule"
           label={m.grading_year_rule()}
           labelId={attributionId}
           description={m.grading_year_rule_hint()}
@@ -104,6 +105,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
           />
         </SettingRow>
         <SettingRow
+          searchId="forecast"
           label={m.grading_default_forecast()}
           labelId={forecastId}
           description={m.grading_default_forecast_hint()}
@@ -119,6 +121,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
           />
         </SettingRow>
         <SettingRow
+          searchId="round"
           label={m.grading_round_before_lookup()}
           labelId={roundId}
           description={m.grading_round_before_lookup_hint()}
@@ -133,6 +136,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
           />
         </SettingRow>
         <SettingRow
+          searchId="hide-grades"
           label={m.grading_hide_grades()}
           labelId={hideId}
           description={m.grading_hide_grades_hint()}
@@ -281,6 +285,7 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
 
   return (
     <SettingsBlock
+      searchId="scale"
       title={m.grading_scale()}
       description={m.grading_scale_hint()}
       action={
@@ -461,6 +466,7 @@ function DefaultCategories({
   }
   return (
     <SettingsBlock
+      searchId="categories"
       title={m.grading_default_categories()}
       description={m.grading_default_categories_hint()}
       action={

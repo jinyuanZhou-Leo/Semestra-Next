@@ -9,6 +9,9 @@ import { defineModule, preloadable } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
 /** M01 认证与账户: its sections live in the "Account" group of the settings pages (M11). */
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
+
 export default defineModule({
   id: 'auth',
   kind: 'core',
@@ -34,6 +37,7 @@ export default defineModule({
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.ProfileSettings })),
       ),
+      search: () => searchRows().then((s) => s.profile),
     },
     {
       id: 'sign-in',
@@ -46,6 +50,7 @@ export default defineModule({
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.SignInMethodsSettings })),
       ),
+      search: () => searchRows().then((s) => s.signIn),
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(authConfigOptions()),
     },
     {
@@ -59,6 +64,8 @@ export default defineModule({
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.PasskeysSettings })),
       ),
+      // The user's passkeys: found by the section's title.
+      search: null,
       // The reauth status too: "Add passkey" opens on the confirmation when one is due.
       prefetch: (_scope, queryClient) =>
         Promise.all([
@@ -77,6 +84,7 @@ export default defineModule({
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.SessionsSettings })),
       ),
+      search: () => searchRows().then((s) => s.sessions),
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(accountSessionListOptions()),
     },
   ],

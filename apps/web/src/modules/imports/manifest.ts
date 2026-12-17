@@ -76,6 +76,8 @@ export default defineModule({
           default: s.ImportHistorySection,
         })),
       ),
+      // What was imported: found by the section's title.
+      search: null,
       prefetch: (scope, queryClient) =>
         queryClient.ensureQueryData(
           importsSessionListOptions({ path: { program_id: scope?.programId ?? '' } }),

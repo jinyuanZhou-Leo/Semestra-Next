@@ -103,8 +103,11 @@ export function useSettingsDialog() {
       settingsOpened: opened,
     })
   }
-  /** Another level, or another Program, term or course, keeping the group when it has one. */
-  const switchTo = (next: Omit<SettingsTarget, 'section'>) => {
+  /**
+   * Another level, or another Program, term or course, keeping the group when it has one; with a
+   * `section`, at that section (or `<section>.<row>`, a settings search result).
+   */
+  const switchTo = (next: SettingsTarget) => {
     router.history.replace(settingsHref(place, next), { settingsOpened: opened })
   }
   const close = () => {

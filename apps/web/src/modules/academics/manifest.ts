@@ -66,6 +66,8 @@ const termUpdated = (data: Readonly<Record<string, unknown>>) => {
 }
 
 const settings = () => import('./settings/sections')
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
 
 /**
  * M02 学业结构与导航: Programs, terms and courses, the navigation shell around them, the term
@@ -166,6 +168,7 @@ export default defineModule({
       icon: Info,
       order: 10,
       component: preloadable(() => settings().then((s) => ({ default: s.ProgramBasicsSection }))),
+      search: () => searchRows().then((s) => s.programBasics),
       prefetch: settingsPrefetch.program,
     },
     {
@@ -177,6 +180,8 @@ export default defineModule({
       icon: Palette,
       order: 20,
       component: preloadable(() => settings().then((s) => ({ default: s.SubjectColorsSection }))),
+      // The colors are the Program's subjects: data, found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.subjectColors,
     },
     {
@@ -187,6 +192,7 @@ export default defineModule({
       icon: Info,
       order: 10,
       component: preloadable(() => settings().then((s) => ({ default: s.TermBasicsSection }))),
+      search: () => searchRows().then((s) => s.termBasics),
       prefetch: settingsPrefetch.term,
     },
     {
@@ -197,6 +203,7 @@ export default defineModule({
       icon: Info,
       order: 10,
       component: preloadable(() => settings().then((s) => ({ default: s.CourseBasicsSection }))),
+      search: () => searchRows().then((s) => s.courseBasics),
       prefetch: settingsPrefetch.courseBasics,
     },
     {
@@ -208,6 +215,7 @@ export default defineModule({
       icon: Trash2,
       order: 900,
       component: preloadable(() => settings().then((s) => ({ default: s.ProgramDangerSection }))),
+      search: () => searchRows().then((s) => s.programDanger),
       prefetch: settingsPrefetch.programDanger,
     },
     {
@@ -219,6 +227,7 @@ export default defineModule({
       icon: Trash2,
       order: 900,
       component: preloadable(() => settings().then((s) => ({ default: s.TermDangerSection }))),
+      search: () => searchRows().then((s) => s.termDanger),
       prefetch: settingsPrefetch.term,
     },
     {
@@ -230,6 +239,7 @@ export default defineModule({
       icon: Trash2,
       order: 900,
       component: preloadable(() => settings().then((s) => ({ default: s.CourseDangerSection }))),
+      search: () => searchRows().then((s) => s.courseDanger),
       prefetch: settingsPrefetch.course,
     },
   ],

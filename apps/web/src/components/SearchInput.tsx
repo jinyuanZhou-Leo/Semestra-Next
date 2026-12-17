@@ -1,4 +1,5 @@
 import { Search, X } from 'lucide-react'
+import type { KeyboardEvent } from 'react'
 import { clearOnEscape, clearSearch } from '@/lib/search-input'
 import { m } from '@/paraglide/messages'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
@@ -15,6 +16,7 @@ export function SearchInput({
   inputClassName,
   maxLength,
   onFocus,
+  onKeyDown,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -25,6 +27,8 @@ export function SearchInput({
   inputClassName?: string
   maxLength?: number
   onFocus?: () => void
+  /** Keys besides Esc, e.g. ↓ into a list of results. */
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
 }) {
   const clear = () => onValueChange('')
   return (
@@ -38,7 +42,10 @@ export function SearchInput({
         placeholder={label}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
-        onKeyDown={clearOnEscape(value, clear)}
+        onKeyDown={(event) => {
+          clearOnEscape(value, clear)(event)
+          if (!event.defaultPrevented) onKeyDown?.(event)
+        }}
       />
       <InputGroupAddon>
         <Search aria-hidden />

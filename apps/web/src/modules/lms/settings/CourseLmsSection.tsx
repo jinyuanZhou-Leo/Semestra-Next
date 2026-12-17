@@ -308,6 +308,7 @@ function LinkedCourse({
           </ItemActions>
         </Item>
         <SettingRow
+          searchId="sync"
           label={m.lms_course_sync()}
           description={m.lms_course_sync_description({ provider })}
           htmlFor={syncId}
@@ -339,7 +340,7 @@ function LinkedCourse({
         </Alert>
       ) : null}
       {link.sync_enabled ? (
-        <SettingsBlock title={m.lms_materials_group()}>
+        <SettingsBlock searchId="materials" title={m.lms_materials_group()}>
           <NamespaceForm
             namespace={MATERIALS}
             level="course"

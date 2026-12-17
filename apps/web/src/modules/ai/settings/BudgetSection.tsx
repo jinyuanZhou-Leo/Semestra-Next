@@ -34,6 +34,7 @@ function LimitRow({ saved }: { saved: number | null }) {
   }
   return (
     <SettingRow
+      searchId="limit"
       label={m.ai_usage_limit()}
       description={m.ai_usage_limit_description()}
       htmlFor={id}
@@ -68,6 +69,7 @@ function SpentRow({ limit }: { limit: UsageLimit }) {
   const date = formatDate(limit.resets_on)
   return (
     <SettingRow
+      searchId="spent"
       label={m.ai_usage_spent()}
       description={limit.reached ? m.ai_usage_limit_reached({ date }) : m.ai_usage_resets({ date })}
     >

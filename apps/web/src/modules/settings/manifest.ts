@@ -7,6 +7,9 @@ import { m } from '@/paraglide/messages'
 import { aboutReleasesOptions } from './release-notes'
 import { WhatsNew } from './WhatsNew'
 
+/** The rows settings search finds in these sections, loaded when the search box is focused. */
+const searchRows = () => import('./search')
+
 /** "Change theme →" in the command palette: the three choices of Settings → Appearance. */
 const themeCommand: CommandContribution = {
   id: 'settings.theme',
@@ -42,6 +45,7 @@ export default defineModule({
       icon: Palette,
       order: 10,
       component: preloadable(() => import('./AppearanceSettings')),
+      search: () => searchRows().then((s) => s.appearance),
     },
     {
       id: 'language-time',
@@ -52,6 +56,7 @@ export default defineModule({
       icon: Languages,
       order: 20,
       component: preloadable(() => import('./LanguageSettings')),
+      search: () => searchRows().then((s) => s.languageTime),
     },
     {
       id: 'start',
@@ -62,6 +67,7 @@ export default defineModule({
       icon: DoorOpen,
       order: 30,
       component: preloadable(() => import('./StartSettings')),
+      search: () => searchRows().then((s) => s.start),
     },
     {
       id: 'about',
@@ -72,6 +78,7 @@ export default defineModule({
       icon: Info,
       order: 10,
       component: preloadable(() => import('./AboutSettings')),
+      search: () => searchRows().then((s) => s.about),
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(aboutReleasesOptions()),
     },
   ],

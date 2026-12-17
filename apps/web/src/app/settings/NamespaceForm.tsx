@@ -210,6 +210,7 @@ function Form({
         <SettingRow
           key={field.key}
           data-field={field.key}
+          searchId={field.key}
           label={fieldLabel(namespace, field.key)}
           labelId={labelId}
           htmlFor={id}

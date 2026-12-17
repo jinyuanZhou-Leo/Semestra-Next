@@ -44,6 +44,7 @@ export function ExportSection() {
     <div className="space-y-6">
       <SettingsGroup>
         <SettingRow
+          searchId="files"
           label={m.portability_export_files()}
           description={
             filesBytes > 0
@@ -60,6 +61,7 @@ export function ExportSection() {
           />
         </SettingRow>
         <SettingRow
+          searchId="export"
           label={m.portability_export_action_label()}
           description={m.portability_export_contents()}
         >

@@ -1023,12 +1023,21 @@ test('renaming a term writes the answer and refetches only the term list, throug
   expect(world.terms[1]?.name).toBe('Spring 2026')
 })
 
-test("search finds a setting of the page's course from the account settings, and names where it is", async () => {
-  mount('/p/p1/c/c1?settings=account')
+test("search finds a setting of the page's course from the account settings, and opens it", async () => {
+  const { router } = mount('/p/p1/c/c1?settings=account')
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
   await userEvent.type(await within(dialog).findByRole('searchbox'), 'runs in')
-  expect(await within(dialog).findByText(/APS105H1.* · General/)).toBeVisible()
-  expect(within(dialog).getByRole('combobox', { name: 'Runs in' })).toBeInTheDocument()
+  const results = within(dialog).getByRole('navigation', { name: 'Search results' })
+  const found = await within(results).findByRole('button', { name: /^Runs in/ })
+  // Where it is: the course, its group and its section.
+  expect(found).toHaveTextContent(/APS105H1.* · General · Basics/)
+  await userEvent.click(found)
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ settings: 'course/general', scope: 'c1' }),
+  )
+  await waitFor(() =>
+    expect(within(dialog).getByRole('combobox', { name: 'Runs in' })).toHaveFocus(),
+  )
 })
 
 test('the sidebar switches levels and courses in the same dialog, with the scope in the URL', async () => {
