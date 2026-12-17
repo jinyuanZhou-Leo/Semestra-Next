@@ -4,6 +4,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Fixed assignments and files with no due date, score or size jumping to the top when sorting the other way.
+Fixed empty values sorting first in the Canvas tab
 <!-- zh -->
-修复 Canvas 标签页反向排序时，没有截止日期、得分或大小的作业和文件排到最前面。
+修复 Canvas 标签页排序时空值排在最前
