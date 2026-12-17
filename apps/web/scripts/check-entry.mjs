@@ -220,8 +220,8 @@ const routeFiles = await walk(routeRoots, { blocked: routesBlocked })
 // preloads it on hover or focus, and it mounts the first time it is needed (CLAUDE.md). Otherwise
 // every visit to the page downloads it before the page can show. The roots are each page, card
 // and Sem panel a manifest names (`pages`, `cards`, `assistant`), the Program's own routes (Sem,
-// terms and courses, onboarding) and what they load, and Sem's answer renderer (loaded with the
-// first answer, and while idle).
+// terms and courses, onboarding) and what they load, Sem's answer renderer (loaded with the
+// first answer, and while idle) and the command palette (loaded while idle).
 const OVERLAY = /from\s*['"]@\/ui\/(dialog|alert-dialog|sheet|drawer|popover)['"]/
 const CONFIRM = /from\s*['"]@\/components\/ConfirmDialog['"]/
 /**
@@ -252,6 +252,10 @@ const clickOnlyPackages = [
     'Mermaid, for diagrams in answers (`assistant/components/lazy-mermaid.ts`)',
   ],
   [/^modern-screenshot(\/|$)/, "the calendar's picture export"],
+  [
+    /^pinyin-pro(\/|$)/,
+    'the pinyin dictionary, loaded when the palette or a Sem menu opens (`app/commands/pinyin.ts`)',
+  ],
 ]
 
 /** The `import()`s in the top-level `key: [...]` or `key: {...}` of a manifest. */
@@ -295,6 +299,8 @@ for (const name of readdirSync(path.join(src, 'routes'))) {
   }
 }
 viewRoots.push(path.join(src, 'modules/assistant/components/Response.tsx'))
+// The command palette, loaded on desktop while idle (`app/commands/CommandCenter.tsx`).
+viewRoots.push(path.join(src, 'app/commands/CommandPalette.tsx'))
 const views = new Set()
 for (const root of new Set(viewRoots.filter(Boolean))) {
   const name = rel(root)

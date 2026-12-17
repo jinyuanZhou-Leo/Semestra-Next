@@ -6,7 +6,19 @@ const SETTLE_DELAY_MS = 2000
 /** Longest wait for an idle moment after that before preloading anyway. */
 const IDLE_TIMEOUT_MS = 5000
 
-/** Runs `task` once the page has settled (a delay, then an idle moment); returns a cancel function. */
+/**
+ * Whether the user asked the browser to save data (Save-Data: `navigator.connection.saveData`,
+ * which only Chromium has; elsewhere this is false).
+ */
+function savesData(): boolean {
+  const connection = (navigator as { connection?: { saveData?: boolean } }).connection
+  return connection?.saveData === true
+}
+
+/**
+ * Runs a preload once the page has settled (a delay, then an idle moment, see `whenIdle`);
+ * returns a cancel function.
+ */
 export function whenSettled(task: () => void): () => void {
   let cancelIdle: (() => void) | undefined
   const timer = setTimeout(() => {
@@ -18,8 +30,15 @@ export function whenSettled(task: () => void): () => void {
   }
 }
 
-/** Runs `task` in the next idle moment (at most `IDLE_TIMEOUT_MS` away); returns a cancel function. */
+/**
+ * Runs a preload in the next idle moment (at most `IDLE_TIMEOUT_MS` away); returns a cancel
+ * function. Not with Save-Data on: the code then loads when it is first wanted (on hover, focus
+ * or click), like any code that is not preloaded. Every idle preload goes through here (or
+ * `whenSettled`), so this is the one place that checks it; a preload the user starts (hover,
+ * holding Cmd/Ctrl) is not idle and is not governed by it.
+ */
 export function whenIdle(task: () => void): () => void {
+  if (savesData()) return () => undefined
   // `requestIdleCallback` is missing in older Safari: run it now.
   if (typeof requestIdleCallback !== 'function') {
     task()

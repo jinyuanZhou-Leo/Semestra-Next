@@ -24,7 +24,7 @@ import {
 } from '@/ui/empty'
 import { MobileCourse } from './MobileCourse'
 import { MoreDrawer } from './MoreDrawer'
-import { onPhone } from './phone'
+import { onPhone } from '../device'
 
 /**
  * What the phone shows at the Program's addresses (`/p/<program>/<id>`): the pages with a phone

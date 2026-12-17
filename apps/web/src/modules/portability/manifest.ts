@@ -11,6 +11,8 @@ import { readUiPref } from '@/app/ui-pref'
 import { m } from '@/paraglide/messages'
 import { RESTORE_KEY } from './keys'
 
+// The "Data" group's sections (the storage chart pulls in recharts). The danger zone of the
+// "Account" group loads on its own: that group is preloaded once the page settles (M11 §5.2).
 const sections = () => import('./sections')
 
 /** M13 数据导出导入与账户删除: the "Data" group of the account settings. */
@@ -80,7 +82,9 @@ export default defineModule({
       danger: true,
       icon: Trash2,
       order: 900,
-      component: preloadable(() => sections().then((s) => ({ default: s.DeleteAccountSection }))),
+      component: preloadable(() =>
+        import('./DeleteAccountSection').then((s) => ({ default: s.DeleteAccountSection })),
+      ),
     },
   ],
   jobKinds: [

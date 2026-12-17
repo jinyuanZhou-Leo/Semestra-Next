@@ -31,7 +31,8 @@ import {
   useLayoutEffect,
   useState,
 } from 'react'
-import { rank } from '@/app/commands/rank'
+import { usePinyinInitials } from '@/app/commands/pinyin'
+import { hasHan, rank } from '@/app/commands/rank'
 import { useDebounced } from '@/hooks/use-debounced'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
@@ -371,14 +372,7 @@ export function PromptEditor({
     },
   })
 
-  // Matched like the command palette: prefixes first, then substrings and pinyin initials.
   type Candidate = { key: string; title: string; keywords: string[]; option: Option }
-  const ranked = (candidates: Candidate[], limit: number) =>
-    menu
-      ? rank(candidates, menu.query)
-          .slice(0, limit)
-          .map((c) => c.option)
-      : []
   const commands: Candidate[] = []
   const references: Candidate[] = []
   const fileCandidates: Candidate[] = []
@@ -421,6 +415,15 @@ export function PromptEditor({
       fileCandidates.push({ key: option.id, title: file.display_name, keywords: [], option })
     }
   }
+  // Matched like the command palette: prefixes first, then substrings and pinyin initials (the
+  // dictionary loads when a menu with Chinese names first opens).
+  const initials = usePinyinInitials(hasHan([...commands, ...references, ...fileCandidates]))
+  const ranked = (candidates: Candidate[], limit: number) =>
+    menu
+      ? rank(candidates, menu.query, [], initials)
+          .slice(0, limit)
+          .map((c) => c.option)
+      : []
   // In the order they are listed: the arrow keys follow it.
   const shown = [
     ...ranked(commands, 8),

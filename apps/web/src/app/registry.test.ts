@@ -11,7 +11,7 @@ import {
   preloadPage,
   preloadProgramRoute,
 } from './registry'
-import { PHONE_QUERY } from './mobile/phone'
+import { PHONE_QUERY } from './device'
 import { pageComponent, preloadable } from './extensions'
 import type { ModuleManifest } from './extensions'
 

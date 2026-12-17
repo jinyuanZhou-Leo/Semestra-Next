@@ -27,7 +27,8 @@ import { useModules } from '../registry'
 import { useUiPref } from '../ui-pref'
 import { setPalette, usePaletteState } from './bus'
 import { useCommandContext } from './context'
-import { type Matchable, pushRecent, rank } from './rank'
+import { type PinyinInitials, usePinyinFailed, usePinyinInitials } from './pinyin'
+import { type Matchable, couldBePinyin, hasHan, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
 
 const RECENT_KEY = 'commands.recent'
@@ -138,23 +139,29 @@ function commandEntries(
     }))
 }
 
-/** The second list of a command (e.g. "Switch term →"); its hook runs only while it is open. */
+/**
+ * The second list of a command (e.g. "Switch term →"); its hook runs only while it is open. Its
+ * entries are the Program's courses and terms or interface text, which the first list also has,
+ * so the dictionary the palette loads for that list covers them.
+ */
 function ChildEntries({
   command,
   ctx,
   query,
   recent,
+  initials,
   render,
 }: {
   command: Extract<CommandContribution, { useChildren: unknown }>
   ctx: CommandContext
   query: string
   recent: readonly string[]
+  initials: PinyinInitials | undefined
   render: (entries: Entry[]) => ReactNode
 }) {
   const children = command.useChildren(ctx)
   const entries = children.map((child) => childEntry(`cmd:${command.id}`, child, ctx))
-  return render(rank(entries, query, recent))
+  return render(rank(entries, query, recent, initials))
 }
 
 function EntryItem({ entry, onSelect }: { entry: Entry; onSelect: (entry: Entry) => void }) {
@@ -215,6 +222,14 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     })),
   })
   const assistant = modules.find((module) => module.assistant)?.assistant
+  // The pinyin dictionary loads only when some entry is Chinese. Until it is in, a Latin query
+  // that could be pinyin initials shows the loading state instead of offering to ask Sem, so
+  // Enter in that moment does not send the course's initials to Sem (M10 §5.4). If the load
+  // fails it stops waiting: results by characters only, retried when the palette opens again.
+  const wantsPinyin = hasHan(navigation) || hasHan(actions)
+  const initials = usePinyinInitials(wantsPinyin)
+  const pinyinFailed = usePinyinFailed()
+  const awaitingPinyin = wantsPinyin && !initials && !pinyinFailed && !slash && couldBePinyin(text)
 
   const choose = (entry: Entry) => {
     setRecent(pushRecent(recent, entry.key))
@@ -258,9 +273,9 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     : []
   const navigationShown = slash
     ? []
-    : rank(navigation, text, recent).slice(0, text ? MAX_PER_GROUP : SUGGESTED_NAVIGATION)
-  const actionsShown = rank(actions, text, recent).slice(0, MAX_PER_GROUP)
-  const asking = assistant && text && !slash ? assistant : null
+    : rank(navigation, text, recent, initials).slice(0, text ? MAX_PER_GROUP : SUGGESTED_NAVIGATION)
+  const actionsShown = rank(actions, text, recent, initials).slice(0, MAX_PER_GROUP)
+  const asking = assistant && text && !slash && !awaitingPinyin ? assistant : null
   // Until the user picks a line (arrow keys, pointer) for what is typed, the first line is
   // selected, also when search results arrive after "Ask Sem" was the only line: Enter then opens
   // the best match, not the question. A line the user picked stays picked as more results arrive.
@@ -283,7 +298,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     setSelected(value)
     if (value !== firstKey) setPicked(true)
   }
-  const loading = searching && results.some((r) => r.isFetching)
+  const loading = awaitingPinyin || (searching && results.some((r) => r.isFetching))
 
   return (
     <Command
@@ -315,6 +330,7 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
             ctx={ctx}
             query={text}
             recent={recent}
+            initials={initials}
             render={(entries) => group(child.title(), entries.slice(0, 50))}
           />
         ) : (
