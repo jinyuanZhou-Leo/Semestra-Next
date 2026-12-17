@@ -1,5 +1,25 @@
 # @semestra/api
 
+## 2.19.0
+
+### Patch Changes
+
+- 6ec3a16: <!-- area: general -->
+  <!-- en -->
+  Fixed request errors reported as server errors
+  <!-- zh -->
+  修复请求错误被误报为服务器出错
+- 55ba58d: <!-- area: general -->
+  <!-- en -->
+  Refreshing after edits is faster
+  <!-- zh -->
+  优化修改后的刷新
+- 902eec5: <!-- area: canvas -->
+  <!-- en -->
+  Improved refreshing while a large course syncs
+  <!-- zh -->
+  优化同步大课时的刷新
+
 ## 2.18.0
 
 ### Patch Changes
