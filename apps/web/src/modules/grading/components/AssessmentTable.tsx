@@ -20,6 +20,7 @@ import {
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatCredits } from '@/lib/format'
+import { sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -229,6 +230,7 @@ export function AssessmentTable({
 
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data,
     getRowId: (a) => a.id,

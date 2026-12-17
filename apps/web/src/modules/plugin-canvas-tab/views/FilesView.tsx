@@ -15,7 +15,7 @@ import { Fragment, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableByValue } from '@/lib/sort-value'
+import { sortableByDate, sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
 import { FileIcon } from '@/modules/files/components/FileIcon'
@@ -100,22 +100,18 @@ const columns = column.columns([
   column.accessor((f) => f.name, {
     id: 'name',
     header: () => m.canvas_tab_column_name(),
-    ...sortableByValue,
     cell: NameCell,
   }),
   // A file of unknown size (or never updated) has no value, and goes last either way.
   column.accessor((f) => f.size_bytes ?? undefined, {
     id: 'size',
     header: () => m.canvas_tab_column_size(),
-    ...sortableByValue,
     cell: SizeCell,
   }),
   column.accessor((f) => f.updated_at ?? undefined, {
     id: 'updated',
     header: () => m.canvas_tab_column_updated(),
-    // The most recent first on the first click; dates are strings, which default to ascending.
-    sortDescFirst: true,
-    ...sortableByValue,
+    ...sortableByDate,
     cell: UpdatedCell,
   }),
   column.display({
@@ -256,6 +252,7 @@ function FileTable({
   const [sorting, setSorting] = useUiPref<SortingState>('canvas-tab.files_sort', DEFAULT_SORT)
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data: files,
     getRowId: (f) => f.external_id,

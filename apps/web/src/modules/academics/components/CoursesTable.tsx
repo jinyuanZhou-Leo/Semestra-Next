@@ -406,25 +406,21 @@ export function CoursesTable({
     column.accessor(({ course }) => course.code || undefined, {
       id: 'code',
       header: m.academics_course_code(),
-      ...sortableByValue,
       cell: CodeCell,
     }),
     column.accessor(({ course }) => course.title, {
       id: 'title',
       header: m.academics_course_title(),
-      ...sortableByValue,
       cell: TitleCell,
     }),
     column.accessor(({ course }) => course.subject_code || undefined, {
       id: 'subject',
       header: m.academics_course_subject(),
-      ...sortableByValue,
       cell: SubjectCell,
     }),
     column.accessor(({ course }) => course.credits, {
       id: 'credits',
       header: m.academics_course_credits(),
-      ...sortableByValue,
       cell: CreditsCell,
     }),
     ...(lockTerm
@@ -433,7 +429,6 @@ export function CoursesTable({
           column.accessor(({ sortKeys }) => sortKeys.terms, {
             id: 'terms',
             header: m.academics_course_terms(),
-            ...sortableByValue,
             sortDescFirst: false,
             cell: TermsCell,
           }),
@@ -441,17 +436,16 @@ export function CoursesTable({
     column.accessor(({ course }) => (course.include_in_gpa ? 1 : 0), {
       id: 'gpa',
       header: m.academics_course_in_gpa(),
-      ...sortableByValue,
       cell: GpaCell,
     }),
-    ...shownExtensions.map(({ id, header, sortValue }) =>
+    ...shownExtensions.map(({ id, header, sortValue, canSort }) =>
       // Only a column with an accessor can sort (Table v9); the others are display columns.
       sortValue
         ? column.accessor(({ sortKeys }) => sortKeys[`ext:${id}`], {
             id: `ext:${id}`,
             header: header(),
             cell: ExtensionCell,
-            ...sortableByValue,
+            enableSorting: canSort?.(columnData.get(id)) ?? true,
           })
         : column.display({
             id: `ext:${id}`,
@@ -471,6 +465,7 @@ export function CoursesTable({
   const selection = useRowSelection(visible.map((c) => c.id))
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data: rows,
     getRowId: ({ course }) => course.id,

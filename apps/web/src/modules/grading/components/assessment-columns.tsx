@@ -8,7 +8,7 @@ import {
 import { MoreHorizontal } from 'lucide-react'
 import { createContext, useContext } from 'react'
 import { SelectAllCheckbox, SelectCheckbox } from '@/components/row-selection'
-import { sortableByValue } from '@/lib/sort-value'
+import { sortableByDeadline } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -210,7 +210,6 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => a.title, {
     id: 'title',
     header: () => m.grading_assessment_title(),
-    ...sortableByValue,
     cell: ({ row }) => (
       <span className="block truncate font-medium" title={row.original.title}>
         {row.original.title}
@@ -221,29 +220,24 @@ export const assessmentColumns = column.columns([
   column.accessor((a) => a.categoryRank ?? undefined, {
     id: 'category',
     header: () => m.grading_assessment_category(),
-    ...sortableByValue,
     sortDescFirst: false,
     cell: ({ row }) => <CategoryCell a={row.original} />,
   }),
-  // Earliest first.
   column.accessor((a) => (a.due_at === null ? undefined : Date.parse(a.due_at)), {
     id: 'due',
     header: () => m.grading_assessment_due(),
-    ...sortableByValue,
-    sortDescFirst: false,
+    ...sortableByDeadline,
     cell: ({ row }) => dueText(row.original),
   }),
   column.accessor((a) => a.weight, {
     id: 'weight',
     header: () => m.grading_assessment_weight(),
-    ...sortableByValue,
     cell: ({ row }) => <WeightCell a={row.original} />,
   }),
   // By the share of the points, so 9/10 sorts above 15/20.
   column.accessor((a) => a.score_percentage ?? undefined, {
     id: 'score',
     header: () => m.grading_assessment_score(),
-    ...sortableByValue,
     cell: ({ row }) => <ScoreCell a={row.original} />,
   }),
 ])

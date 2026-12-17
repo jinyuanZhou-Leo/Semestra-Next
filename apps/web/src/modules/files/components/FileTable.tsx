@@ -14,7 +14,7 @@ import { memo } from 'react'
 import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableByValue } from '@/lib/sort-value'
+import { sortableByDate } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
@@ -101,19 +101,17 @@ export const columns = column.columns([
   column.accessor((i) => i.display_name, {
     id: 'name',
     header: () => m.files_name(),
-    ...sortableByValue,
     cell: NameCell,
   }),
   column.accessor((i) => i.size_bytes, {
     id: 'size',
     header: () => m.files_size(),
-    ...sortableByValue,
     cell: SizeCell,
   }),
   column.accessor((i) => i.modified_at, {
     id: 'updated',
     header: () => m.files_modified(),
-    ...sortableByValue,
+    ...sortableByDate,
     cell: UpdatedCell,
   }),
   column.display({

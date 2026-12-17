@@ -22,6 +22,7 @@ import { BrowserContext, type BrowserHandlers } from './browser'
 import { FileGrid } from './FileGrid'
 import { FileTable, columns, features } from './FileTable'
 import { compareNatural } from '@/lib/compare'
+import { sortableByValue } from '@/lib/sort-value'
 
 const DEFAULT_SORT: SortingState = [{ id: 'name', desc: false }]
 
@@ -166,6 +167,7 @@ function Entries({
   const [sorting, setSorting] = useFileSort()
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data: items as ItemOut[],
     getRowId: (item) => item.id,

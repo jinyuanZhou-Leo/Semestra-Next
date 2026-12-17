@@ -28,6 +28,7 @@ import {
   formatUsd,
 } from '@/lib/format'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
+import { sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -358,7 +359,7 @@ const columns = column.columns([
     header: () => m.ai_usage_tokens(),
     cell: TokensCell,
   }),
-  column.accessor((r) => r.cost_usd ?? -1, {
+  column.accessor((r) => r.cost_usd ?? undefined, {
     id: 'cost',
     header: () => m.ai_usage_cost(),
     cell: ({ row }) => cost(row.original.cost_usd, row.original.cost_complete),
@@ -373,6 +374,7 @@ function UsageTable({ rows, grouping }: { rows: UsageRow[]; grouping: Grouping }
   const numeric = 'text-right tabular-nums'
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data: labeled,
     getRowId: (row) => row.key,

@@ -36,7 +36,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
-import { sortableByValue } from '@/lib/sort-value'
+import { sortableByDeadline, sortableByValue } from '@/lib/sort-value'
 import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
 import { quizRef } from '@/modules/lms/assignment/queries'
@@ -306,19 +306,17 @@ const columns = column.columns([
     id: 'name',
     header: () => m.canvas_tab_column_name(),
     cell: NameCell,
-    ...sortableByValue,
   }),
   column.accessor((r) => r.assignment.due_at ?? undefined, {
     id: 'due',
     header: () => m.canvas_tab_column_due(),
     cell: DueCell,
-    ...sortableByValue,
+    ...sortableByDeadline,
   }),
   column.accessor(scoreRatio, {
     id: 'score',
     header: () => m.canvas_tab_column_score(),
     cell: ScoreCell,
-    ...sortableByValue,
   }),
   column.display({
     id: 'submission',
@@ -472,6 +470,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
   const [now] = useState(Date.now)
   const table = useTable({
     features,
+    defaultColumn: sortableByValue,
     columns,
     data,
     getRowId: (r) => r.id,
@@ -493,13 +492,15 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
       }
     })
     .filter((group) => group.rows.length > 0)
-  // Select all ticks what is listed; a filtered-out row keeps its tick. A row imported meanwhile
-  // (the list refetches after an import) stays ticked but is left out. Only what the filter and
-  // search list is imported (a folded group still shows its tick); the toolbar says how many.
+  // Select all ticks what is on screen; a row the filter or a folded group hides keeps its tick
+  // but is left out of "N selected" and of the import (M00 §4.8). A row imported meanwhile (the
+  // list refetches after an import) is left out too.
   const selection = useRowSelection(
-    groups.flatMap((group) =>
-      group.rows.filter((row) => selectable(row.original)).map((row) => row.id),
-    ),
+    groups
+      .filter((group) => !collapsed.has(group.key))
+      .flatMap((group) =>
+        group.rows.filter((row) => selectable(row.original)).map((row) => row.id),
+      ),
   )
   const state: TableState = {
     programId,
@@ -614,7 +615,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
                     <Fragment key={group.key}>
                       <TableRow className="h-11 bg-muted/40 hover:bg-muted/40">
                         <TableCell className="py-1.5">
-                          {ids.length > 0 ? (
+                          {open && ids.length > 0 ? (
                             <SelectCheckbox
                               ids={ids}
                               label={m.canvas_tab_select_group({ name: group.name })}

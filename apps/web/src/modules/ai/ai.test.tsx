@@ -853,6 +853,22 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
   await waitFor(() => expect(queries.at(-1)?.get('days')).toBe('7'))
 })
 
+test('a usage row with an unknown cost stays last whichever way the cost sorts', async () => {
+  server.use(http.get(`${API}/ai/usage`, () => HttpResponse.json(usage)))
+  const user = userEvent.setup()
+  renderWithQuery(<UsageSection />)
+  const table = await screen.findByRole('table')
+  const names = () =>
+    within(screen.getByRole('table'))
+      .getAllByRole('row')
+      .slice(1)
+      .map((r) => r.textContent?.slice(0, 3))
+  await user.click(within(table).getByRole('button', { name: 'Cost' }))
+  expect(names()).toEqual(['Sem', 'Rea'])
+  await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Cost' }))
+  expect(names()).toEqual(['Sem', 'Rea'])
+})
+
 test('the budget limit is an amount or none, and says when AI is paused', async () => {
   const user = userEvent.setup()
   renderWithQuery(<BudgetSection />)
