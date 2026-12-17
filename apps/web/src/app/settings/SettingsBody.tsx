@@ -9,7 +9,6 @@ import {
   useRef,
   useState,
 } from 'react'
-import { createPortal } from 'react-dom'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
@@ -19,7 +18,7 @@ import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
-import { usePinyinInitials } from '../commands/pinyin'
+import { usePinyinQuery } from '../commands/pinyin'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
 import { useModules } from '../registry'
 import {
@@ -115,22 +114,21 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
 
   // Search (M11 §5.2) matches an index of every level in the sidebar, built from the sections'
   // declarations: typing mounts no section and sends no request. Its sources (the custom
-  // sections' rows, the namespace schemas, what decides which sections and rows show here, the
-  // pinyin dictionary) load when the box is focused, and again on every focus and when the
-  // sections or the listed scopes change (a plugin installed, a provider added, the path known):
-  // the index follows what the dialog shows. The results shown stay until the new ones are in,
-  // unless the listed scopes changed (another course picked while typing): what shows in one
-  // course says nothing about another, so the results wait for the new data ("Loading…"). The
-  // reads deciding what shows end within `SHORT_WAIT_MS` together (`loadSearchData`), so that is
-  // a moment at most.
+  // sections' rows, the namespace schemas, what decides which sections and rows show here) load
+  // when the box is focused, and again on every focus and when the sections or the listed scopes
+  // change (a plugin installed, a provider added, the path known): the index follows what the
+  // dialog shows. The results shown stay until the new ones are in, unless the listed scopes
+  // changed (another course picked while typing): what shows in one course says nothing about
+  // another, so the results wait for the new data ("Loading…"). The reads deciding what shows end
+  // within `SHORT_WAIT_MS` together (`loadSearchData`), so that is a moment at most. The pinyin
+  // dictionary loads once a Latin query is typed (M10 §5.4), alongside those reads: the index
+  // always has Chinese.
   const [query, setQuery] = useState('')
+  const pinyin = usePinyinQuery(query)
   const [loaded, setLoaded] = useState<{ scopes: string; data: SearchData }>()
-  const [focused, setFocused] = useState(false)
-  const initials = usePinyinInitials(focused)
   const searching = searchWords(query).length > 0
   const [focuses, setFocuses] = useState(0)
   const startSearch = () => {
-    setFocused(true)
     setFocuses((count) => count + 1)
   }
   const searchScopes = {
@@ -295,29 +293,20 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
               {searching ? (
                 <div ref={results} id={resultsId}>
-                  {searchData ? (
-                    <SearchResults
-                      data={searchData}
-                      program={listedName('program')}
-                      term={listedName('term')}
-                      course={listedName('course')}
-                      status={status}
-                      query={query}
-                      initials={initials}
-                      active={opened}
-                      onOpen={openResult}
-                      onLeave={() => searchBox.current?.querySelector('input')?.focus()}
-                      onClear={clearSearch}
-                    />
-                  ) : (
-                    // Until the index's sources for these scopes are in: a second at most.
-                    <>
-                      {status ? createPortal(m.common_loading(), status) : null}
-                      <p className="px-4 py-2 text-xs text-muted-foreground">
-                        {m.common_loading()}
-                      </p>
-                    </>
-                  )}
+                  <SearchResults
+                    data={searchData}
+                    program={listedName('program')}
+                    term={listedName('term')}
+                    course={listedName('course')}
+                    status={status}
+                    query={query}
+                    initials={pinyin.initials}
+                    awaiting={pinyin.awaiting}
+                    active={opened}
+                    onOpen={openResult}
+                    onLeave={() => searchBox.current?.querySelector('input')?.focus()}
+                    onClear={clearSearch}
+                  />
                 </div>
               ) : (
                 <SettingsNav
