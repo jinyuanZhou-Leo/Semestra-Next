@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
 import { clear, createStore, get, keys, set } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import {
   dropKeptQueries,
   forgetKeptQueries,
@@ -26,14 +26,11 @@ import { signedIn, signedOut } from './sign-in'
 // What the browser keeps of an account (`app/kept-queries.ts`) shows before the server confirms
 // who is signed in; these are the ways that confirmation can turn out otherwise.
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(async () => {
-  server.resetHandlers()
   vi.restoreAllMocks()
   setSignedIn(false)
   await forgetKeptQueries()
 })
-afterAll(() => server.close())
 
 const other: UserOut = { ...user, id: 'u2', email: 'bob@example.com', display_name: 'Bob' }
 

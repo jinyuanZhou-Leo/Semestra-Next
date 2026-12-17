@@ -2,16 +2,12 @@ import type { AssignmentDetail } from '@semestra/api-client'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
 import AssignmentDialog from './AssignmentDialog'
 import { assignmentHost } from './AssignmentHost'
 import AssignmentSheet from '../mobile/AssignmentSheet'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const Host = assignmentHost(AssignmentDialog)
 const PhoneHost = assignmentHost(AssignmentSheet)

@@ -1,7 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import type { ModuleManifest } from '../extensions'
@@ -21,10 +21,6 @@ vi.mock('pinyin-pro', async (importOriginal) => {
   await dictionary.arrived
   return importOriginal()
 })
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 let titles: string[] = []
 const courses: ModuleManifest = {

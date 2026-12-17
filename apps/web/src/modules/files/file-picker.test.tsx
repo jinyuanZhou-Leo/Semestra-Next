@@ -3,14 +3,10 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { course } from '@/modules/academics/test-data'
 import { API, renderWithQuery, server } from '@/test-utils'
 import { FilePicker } from './components/FilePicker'
-
-beforeAll(() => server.listen())
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function folder(id: string, name: string, parent_id: string | null = null): FolderOut {
   const at = '2026-09-01T00:00:00Z'

@@ -1,20 +1,17 @@
 import { accountSessionList } from '@semestra/api-client'
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { fetchWithReauth, postWithProgress } from '@/app/api'
 import { isReauthPending, setSignedIn, settleReauth } from '@/app/session-expiry'
 import { API, apiError, renderWithQuery, server, user } from '@/test-utils'
 import { SessionExpiredDialog } from './components/SessionExpiredDialog'
 import { AuthContext } from './useAuth'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   setSignedIn(false)
   if (isReauthPending()) settleReauth(false)
 })
-afterAll(() => server.close())
 
 function unauthorized() {
   const e = apiError('common.unauthenticated', 401)

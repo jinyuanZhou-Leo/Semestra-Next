@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { Overlays } from '@/app/host/Overlays'
-import { renderWithRouter, server } from '@/test-utils'
+import { renderWithRouter } from '@/test-utils'
 import { openImport } from './launcher'
 import { ImportHost } from './components/ImportHost'
 
@@ -14,12 +14,9 @@ vi.mock('./components/ImportDialog', () => ({
   },
 }))
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 const request = { programId: 'p1', mode: 'direct', source: 'session', sessionId: 's1' } as const
 

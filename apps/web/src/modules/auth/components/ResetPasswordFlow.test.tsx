@@ -1,14 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { UserOut } from '@semestra/api-client'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { ResetPasswordFlow } from './ResetPasswordFlow'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 test('a weak new password is fixed in place, without a new code', async () => {
   const onSignedIn = vi.fn<(user: UserOut) => void>()

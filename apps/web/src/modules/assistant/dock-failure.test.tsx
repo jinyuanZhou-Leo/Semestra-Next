@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { AssistantDock } from './components/AssistantDock'
 import { panel } from './store'
@@ -13,12 +13,9 @@ vi.mock('./components/AssistantPanel', async () => {
   return { AssistantPanel: () => <p>Conversation</p> }
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 test('a Sem panel whose code fails to load says so in the panel, keeps the page, and retries', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {})

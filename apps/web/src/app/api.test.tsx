@@ -1,11 +1,8 @@
 import { academicsCourseGet, academicsProgramCreate } from '@semestra/api-client'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { API, server } from '@/test-utils'
 import '@/app/api'
-
-beforeAll(() => server.listen())
-afterEach(() => server.resetHandlers())
 
 describe('request headers', () => {
   it('sends reads without custom headers, so the hosted app needs no CORS preflight', async () => {

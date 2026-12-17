@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { API, renderWithQuery, server } from '@/test-utils'
 import StickyNoteCard from './StickyNoteCard'
 import { stickySettingsSchema } from './schema'
@@ -13,9 +13,6 @@ vi.mock('./NoteEditor', async (importOriginal) => {
 })
 
 const saved: string[] = []
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 test('items ticked while the editor loads are all saved', async () => {
   server.use(

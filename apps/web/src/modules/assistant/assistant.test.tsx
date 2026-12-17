@@ -21,7 +21,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, renderWithRouter, server, user as signedIn } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -49,16 +49,13 @@ import { type AgentEvent, type RememberedMemory, streamAgent } from './stream'
 import { applyEvent, buildItems, lastTypedUser, restartFrom, withEditedMessage } from './transcript'
 
 beforeAll(async () => {
-  server.listen({ onUnhandledFrame: 'error' })
   // The answer renderer is a large lazy chunk: imported cold inside a test, it can outlast
   // `findBy*`'s wait while the conversation still shows its loading state.
   await preloadMarkdown()
 })
 afterEach(() => {
-  server.resetHandlers()
   vi.unstubAllGlobals()
 })
-afterAll(() => server.close())
 
 const NOW = '2026-10-19T12:00:00Z'
 

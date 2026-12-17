@@ -1,7 +1,7 @@
 import type { AgentSessionDetail } from '@semestra/api-client'
 import { act, cleanup, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { whenIdle } from '@/test-render-count'
@@ -21,15 +21,12 @@ vi.mock('@streamdown/cjk', async (importOriginal) => {
   return importOriginal()
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   // Unmounting cancels idle callbacks, which the stubs below must still answer.
   cleanup()
-  server.resetHandlers()
   vi.unstubAllGlobals()
   Reflect.deleteProperty(navigator, 'connection')
 })
-afterAll(() => server.close())
 
 const NOW = '2026-10-19T12:00:00Z'
 

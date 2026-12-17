@@ -2,7 +2,7 @@ import type { ProgramGrades } from '@semestra/api-client'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import type { CardProps } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import ProgramChartsCard from './cards/ProgramChartsCard'
@@ -10,10 +10,6 @@ import CourseSummaryCard from './cards/CourseSummaryCard'
 import UpcomingCard from './cards/UpcomingCard'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook, summary } from './test-data'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const cardProps = (scope: CardProps['scope'], size: CardProps['size']): CardProps => ({
   scope,

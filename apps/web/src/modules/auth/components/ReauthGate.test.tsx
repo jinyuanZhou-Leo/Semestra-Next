@@ -3,14 +3,10 @@ import { useMutation } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { AuthContext } from '../useAuth'
 import { ReauthGate } from './ReauthGate'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function Action() {
   const action = useMutation(accountEmailChangeStartMutation())

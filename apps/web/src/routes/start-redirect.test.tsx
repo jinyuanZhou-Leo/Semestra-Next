@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import {
   claimKeptQueries,
@@ -23,9 +23,7 @@ import { Route as OnboardingRoute } from './_authed.onboarding'
 // `/` decides where to go by the server's answers, never by what the browser kept of them from
 // the last visit (`app/kept-queries.ts`): a Program deleted or switched elsewhere meanwhile.
 
-beforeAll(() => server.listen())
 afterEach(async () => {
-  server.resetHandlers()
   await forgetKeptQueries()
 })
 

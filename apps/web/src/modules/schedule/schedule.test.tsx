@@ -5,16 +5,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  beforeEach,
-  expect,
-  onTestFinished,
-  test,
-  vi,
-} from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { ModuleManifest } from '@/app/extensions'
 import { COALESCE_MS } from '@/app/realtime'
 import { ModuleRegistry } from '@/app/registry'
@@ -107,14 +98,11 @@ vi.mock('modern-screenshot', () => ({
   },
 }))
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   calendar.props = null
   shots.count = 0
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 const types: EventType[] = ['LEC', 'PRA', 'TUT'].map((code, position) => ({
   id: `et-${code}`,

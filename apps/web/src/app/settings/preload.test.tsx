@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { Info } from 'lucide-react'
 import type { ReactElement } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { API, renderWithRouter, server, user } from '@/test-utils'
@@ -17,13 +17,10 @@ import { PHONE_QUERY } from '@/app/device'
 import { ModuleRegistry } from '../registry'
 import { SettingsDialog } from './SettingsDialog'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
-afterAll(() => server.close())
 
 beforeEach(() => {
   server.use(

@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { type Release, versionsBetween } from './release-notes'
 import { pendingAnnouncement, WhatsNew } from './WhatsNew'
@@ -57,12 +57,9 @@ vi.mock('./release-notes', async (importOriginal) => {
 })
 
 beforeAll(async () => {
-  server.listen({ onUnhandledFrame: 'error' })
   // The dialog's code (with the settings framework) takes a few seconds to load the first time.
   await import('./WhatsNewDialog')
 }, 30_000)
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 beforeEach(() => {
   confetti.mockClear()
 })

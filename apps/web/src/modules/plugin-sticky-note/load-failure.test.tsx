@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterAll, beforeAll, expect, test, vi } from 'vitest'
-import { renderWithQuery, server } from '@/test-utils'
+import { expect, test, vi } from 'vitest'
+import { renderWithQuery } from '@/test-utils'
 import StickyHeaderActions from './StickyHeaderActions'
 import StickyNoteCard from './StickyNoteCard'
 import { stickySettingsSchema } from './schema'
@@ -12,9 +12,6 @@ vi.mock('./NoteEditor', () => {
 })
 const error = vi.hoisted(() => vi.fn<(message: string, options?: object) => void>())
 vi.mock('sonner', () => ({ toast: { error } }))
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterAll(() => server.close())
 
 test('a note whose editor cannot load says so and stays as it reads', async () => {
   const props = {

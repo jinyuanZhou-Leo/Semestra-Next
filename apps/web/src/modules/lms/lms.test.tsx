@@ -8,7 +8,7 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import AnnouncementsCard from './cards/AnnouncementsCard'
@@ -25,10 +25,6 @@ import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { MaterialsSection } from './settings/MaterialsSection'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const PROVIDERS = {
   items: [

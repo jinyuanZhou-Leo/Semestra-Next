@@ -1,18 +1,15 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { LocaleProvider } from '@/app/locale'
 import { AuthContext } from '@/modules/auth/useAuth'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { ConsentPage } from './ConsentPage'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   window.location.hash = ''
 })
-afterAll(() => server.close())
 
 // Back to the app: a change of hash is the one navigation jsdom performs.
 const back = (answer: string) => `${window.location.href.split('#')[0]}#${answer}`

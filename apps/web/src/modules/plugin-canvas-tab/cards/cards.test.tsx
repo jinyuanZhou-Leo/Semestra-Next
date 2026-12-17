@@ -1,17 +1,13 @@
 import type { CourseLink, CourseOverview, NavTab } from '@semestra/api-client'
 import { screen, within } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import type { CardProps } from '@/app/extensions'
 import { course } from '@/modules/academics/test-data'
 import { m } from '@/paraglide/messages'
 import { API, renderWithRouter, server } from '@/test-utils'
 import ShortcutCard from './ShortcutCard'
 import ShortcutsCard from './ShortcutsCard'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function tab(kind: NavTab['kind'], label: string, position: number, hidden = false): NavTab {
   return { external_id: `${kind}-${position}`, web_url: null, kind, label, position, hidden }

@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { http } from 'msw'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
 import { SHORT_WAIT_MS } from '@/lib/short-wait'
@@ -13,9 +13,7 @@ import { Route } from './_authed.p.$programId'
 // which opens it on first use.
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
-beforeAll(() => server.listen())
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })

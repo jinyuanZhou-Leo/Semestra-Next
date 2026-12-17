@@ -1,20 +1,17 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { newQueryClient, server } from '@/test-utils'
 import { useCurrentTerm } from './current-term'
 import { academicsHandlers, course, defaultWorld, term } from './test-data'
 import { TermDayWatch } from './TermDayWatcher'
 import { viewedTerm } from './viewing-term'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 test("a course's address asks for the course's term, not the current one", async () => {
   const world = defaultWorld()

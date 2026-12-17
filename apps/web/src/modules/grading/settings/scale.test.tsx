@@ -2,13 +2,9 @@ import type { GradingScale, ScalePreset } from '@semestra/api-client'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { ProgramGradingSection } from './ProgramGradingSection'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const UOFT: ScalePreset = {
   id: 'uoft_4_0',

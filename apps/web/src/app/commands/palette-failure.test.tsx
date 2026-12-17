@@ -1,6 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Toaster } from '@/ui/sonner'
@@ -16,12 +16,9 @@ vi.mock('./CommandPalette', async (importOriginal) => {
   return importOriginal()
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 function PaletteOpen() {
   return <p>{usePaletteState().open ? 'palette open' : 'palette closed'}</p>

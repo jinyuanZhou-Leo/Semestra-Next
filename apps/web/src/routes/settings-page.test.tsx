@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse, type HttpHandler } from 'msw'
 import { Settings2 } from 'lucide-react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { type ModuleManifest, defineModule, preloadable } from '@/app/extensions'
 import { ModuleRegistry, builtInModules } from '@/app/registry'
 import type { SettingsSchemaOut } from '@semestra/api-client'
@@ -32,7 +32,6 @@ vi.mock('pinyin-pro', async (importOriginal) => {
   return importOriginal()
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 // The AI sections are loaded on demand. Loading them once here, not inside a test's wait, keeps
 // a cold transform on a busy runner from timing a test out.
 beforeAll(async () => {
@@ -47,7 +46,6 @@ afterEach(() => {
   setLocale('en', { reload: false })
   document.documentElement.removeAttribute('data-remounting')
 })
-afterAll(() => server.close())
 
 const preferences = {
   locale: null,

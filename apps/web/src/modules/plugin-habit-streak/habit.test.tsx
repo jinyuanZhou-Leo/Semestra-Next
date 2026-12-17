@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { CardSize } from '@/app/extensions'
 import { API, renderWithQuery, server } from '@/test-utils'
 import HabitRingCard from './HabitRingCard'
@@ -10,10 +10,6 @@ import { habitSettingsSchema } from './schema'
 
 const success = vi.hoisted(() => vi.fn<(message: string) => void>())
 vi.mock('sonner', () => ({ toast: { success, error: vi.fn<(message: string) => void>() } }))
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 // 2026-01-15 is a Thursday; the week starts on Monday.
 const stats = {

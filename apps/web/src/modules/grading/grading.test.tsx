@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -9,10 +9,6 @@ import { Toaster } from '@/ui/sonner'
 import CourseGradesMobile from './mobile/CourseGradesMobile'
 import CourseGradesPage from './pages/CourseGradesPage'
 import { assessment, gradebook, gradingScale, summary } from './test-data'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const scope: Scope = { kind: 'course', programId: 'p1', courseId: 'c1' }
 

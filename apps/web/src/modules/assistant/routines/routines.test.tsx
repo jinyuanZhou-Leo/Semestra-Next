@@ -2,17 +2,13 @@ import type { PresetOut, RoutineOut, RoutineRunOut } from '@semestra/api-client'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Toaster } from '@/ui/sonner'
 import { loadRoutine } from './queries'
 import { RoutinesPage } from './RoutinesPage'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const NOW = '2026-11-30T12:00:00Z'
 

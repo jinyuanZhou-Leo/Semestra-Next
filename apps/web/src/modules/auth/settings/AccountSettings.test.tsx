@@ -1,17 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { ModuleRegistry } from '@/app/registry'
 import { SettingsSections } from '@/app/settings'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import manifest from '../manifest'
 import { AuthContext } from '../useAuth'
 import { SignInMethodsSection } from './SignInMethodsSection'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const session = (over: Record<string, unknown>) => ({
   id: 's1',

@@ -1,6 +1,6 @@
 import { createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
@@ -14,10 +14,6 @@ vi.mock('@/app/registry', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/app/registry')>()),
   preloadProgramRoute: loadCode,
 }))
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 /** Requests for every course of the Program and for their grades (the page's table). */
 let allCourses = 0

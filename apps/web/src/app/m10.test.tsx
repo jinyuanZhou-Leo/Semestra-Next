@@ -3,7 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { File } from 'lucide-react'
 import { delay, http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import template from '@/modules/_template/manifest'
 import plugins from '@/modules/plugins/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -19,12 +19,9 @@ import { ScopeNav } from './host/ScopeNav'
 import { StatusBar, visibleJobs } from './host/StatusBar'
 import { InstalledPluginsProvider, ModuleRegistry, useModules } from './registry'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 const scope: Scope = { kind: 'term', programId: 'p1', termId: 't1' }
 

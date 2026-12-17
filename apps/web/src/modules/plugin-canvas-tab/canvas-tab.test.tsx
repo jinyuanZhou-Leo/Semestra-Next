@@ -11,7 +11,7 @@ import {
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { ModuleRegistry, usePageStatuses } from '@/app/registry'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
@@ -27,12 +27,9 @@ const openImport = vi.hoisted(() =>
 )
 vi.mock('@/modules/imports/launcher', () => ({ openImport }))
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   openImport.mockClear()
 })
-afterAll(() => server.close())
 
 const SCOPE: Scope = { kind: 'course', programId: 'p1', courseId: 'c1' }
 

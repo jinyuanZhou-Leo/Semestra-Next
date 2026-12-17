@@ -1,6 +1,6 @@
 import { act, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { PHONE_QUERY } from '@/app/device'
 import { setLocale } from '@/paraglide/runtime'
@@ -21,14 +21,11 @@ vi.mock('pinyin-pro', async (importOriginal) => {
   return importOriginal()
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.unstubAllGlobals()
   setLocale('en', { reload: false })
 })
-afterAll(() => server.close())
 
 function phone(matches: boolean) {
   vi.stubGlobal('matchMedia', (query: string) => ({

@@ -1,14 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { API, renderWithQuery, server } from '@/test-utils'
 import HelloNoteCard from './HelloNoteCard'
 import { helloNoteCardSchema } from './schema'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const scope = { kind: 'course', courseId: 'c1', termId: 't1', programId: 'p1' } as const
 

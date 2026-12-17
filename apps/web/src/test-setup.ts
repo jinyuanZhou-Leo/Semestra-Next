@@ -2,9 +2,18 @@
 import './test-render-count'
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
-import { vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, vi } from 'vitest'
 import { loadSignedInErrors } from './lib/errors'
 import { FakeEventSource } from './test-event-source'
+import { server } from './test-utils'
+
+// Every test file talks to the same msw server, started here and not by each file: a request
+// without a handler fails its test (`test-utils`) in every file, and no test reaches the real
+// network. A file that once forgot to start it sent a card's save to localhost, answered after
+// the file's DOM was gone ("window is not defined", 2.19.0).
+beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
+afterEach(() => server.resetHandlers())
+afterAll(() => server.close())
 
 // How long `findBy…` and `waitFor` wait. The default second is too short when a CI runner's
 // cores are shared by several test files, each loading lazy pages and dialogs for the first
@@ -59,5 +68,4 @@ globalThis.IntersectionObserver ??= class {
 
 // Vitest runs with `globals: false`, so Testing Library cannot register its own cleanup.
 import { cleanup } from '@testing-library/react'
-import { afterEach } from 'vitest'
 afterEach(() => cleanup())

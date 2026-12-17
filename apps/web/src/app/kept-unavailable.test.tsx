@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
 import { SHORT_WAIT_MS } from '@/lib/short-wait'
@@ -20,12 +20,9 @@ import { API, newQueryClient, renderWithRouter, server, user } from '@/test-util
 // moved past the wait, so these take no real second each.
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
 })
-afterAll(() => server.close())
 
 /** One opening of the app, as `main.tsx` and the signed-in layout start it. */
 async function open(): Promise<QueryClient> {
