@@ -3,6 +3,7 @@
 ---
 
 <!-- area: settings -->
+<!-- improved -->
 <!-- en -->
 Faster settings search with pinyin initials
 <!-- zh -->

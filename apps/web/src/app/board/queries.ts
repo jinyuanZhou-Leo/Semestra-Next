@@ -57,6 +57,9 @@ function patchCachedCard(
 
 export type CardSettingsStatus = 'idle' | 'saving' | 'error'
 
+/** Bytes of a request body below which it may be sent with `keepalive` (the browser's budget is 64 KB, shared). */
+const KEEPALIVE_BODY_LIMIT = 60_000
+
 /**
  * A card's settings, changed from inside the card (a counter's value, a note's text) or saved
  * whole from its settings dialog. `settings` is what the host gave the card (its `settings` prop).
@@ -124,8 +127,12 @@ export function useCardSettings<T extends object>(
       const variables = {
         path: { instance_id: instanceId },
         body: { settings: next as Record<string, never> },
-        // The page is going away: the browser lets a keepalive request finish after it.
-        ...(unloading ? { keepalive: true } : {}),
+        // The page is going away: the browser lets a keepalive request finish after it. All
+        // keepalive requests of the page share one 64 KB budget, and the browser refuses the
+        // request outright over it, so a big body goes as an ordinary request.
+        ...(unloading && JSON.stringify(next).length < KEEPALIVE_BODY_LIMIT
+          ? { keepalive: true }
+          : {}),
       }
       await mutateAsync(variables)
       // The boards already show what this save wrote: its own event fetches nothing.

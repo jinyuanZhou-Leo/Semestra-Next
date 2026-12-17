@@ -5,6 +5,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Refreshing while syncing a large course is lighter
+Improved refreshing while a large course syncs
 <!-- zh -->
 优化同步大课时的刷新

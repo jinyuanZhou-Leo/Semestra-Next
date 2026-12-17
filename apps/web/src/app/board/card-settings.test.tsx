@@ -242,6 +242,20 @@ test('a change still waiting is sent when the page is hidden, and only then', as
   expect(requests).toHaveLength(1)
 })
 
+test('a change too big for the page-wide keepalive budget is sent as an ordinary request', async () => {
+  const { queryClient } = renderCard()
+  const big = 'x'.repeat(61_000)
+  act(() => {
+    queryClient.setQueryData(boardOptions(REF).queryKey, board({ text: big, other: 0 }) as never)
+  })
+  await until(() => expect(shown('other')).toBe('0'))
+  press('Type')
+  fireEvent(window, new Event('pagehide'))
+  await arrived(1)
+  expect(request(0).settings.text).toBe(`${big}!`)
+  expect(keepalives).toEqual([false])
+})
+
 test('a change not saved yet stays shown over a newer board from the server', async () => {
   const { queryClient } = renderCard()
   press('Type')
