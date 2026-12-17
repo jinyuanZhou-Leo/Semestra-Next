@@ -17,9 +17,13 @@ export const exportRows: readonly SettingsSearchRow[] = [
   },
 ]
 
-/** Whether a backup uploaded earlier waits to be restored (`RestoreSection` shows its form). */
+/**
+ * Whether a backup uploaded earlier waits to be restored (`RestoreSection` shows its form). The
+ * kept value will do (`displayOnly`, like the section's `prefetch`): the backup it names is read
+ * from the server right after, so search does not wait for the interface state's answer too.
+ */
 async function waiting(queryClient: QueryClient): Promise<boolean> {
-  const id = await readUiPref<string | null>(queryClient, RESTORE_KEY)
+  const id = await readUiPref<string | null>(queryClient, RESTORE_KEY, { displayOnly: true })
   if (!id) return false
   const backup = await queryClient.ensureQueryData({
     ...portabilityImportGetOptions({ path: { id } }),
