@@ -424,8 +424,14 @@ function boundToAPlatform() {
 test('every row of every level is declared for search or marked as left out, and found where it is', async () => {
   const namespaces = await sectionNamespaces()
   const schemas = schemasFromTexts(namespaces)
+  // The namespaces the sections read: a form of one search is not told about has no schema
+  // here and shows nothing, so it is caught by its read instead.
+  const read = new Set<string>()
   server.use(
     http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: schemas })),
+    http.get(`${API}/me/settings/:namespace`, ({ params }) => {
+      read.add(String(params.namespace))
+    }),
     ...boundToAPlatform(),
     ...academicsHandlers(defaultWorld()),
   )
@@ -494,6 +500,9 @@ test('every row of every level is declared for search or marked as left out, and
         problems.push(`${level}/${group.id}: #${twice} twice`)
       }
     }
+  }
+  for (const namespace of read) {
+    if (!namespaces.includes(namespace)) problems.push(`${namespace}: a form not declared`)
   }
   expect(problems).toEqual([])
 }, 60_000)

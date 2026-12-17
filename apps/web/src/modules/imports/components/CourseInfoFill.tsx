@@ -215,7 +215,8 @@ export function CourseInfoFill({
     <>
       <SettingsGroup>
         <SettingRow
-          // An action another module adds to the course's basics: found by the section, not here.
+          // Another module's action above the course's basics, whose search rows are academics'
+          // own: search does not find it (the section's title still is).
           searchId={null}
           label={m.imports_course_info_title()}
           description={
