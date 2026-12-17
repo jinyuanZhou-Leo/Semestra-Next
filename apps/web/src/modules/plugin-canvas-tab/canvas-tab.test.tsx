@@ -560,6 +560,27 @@ test('ticked assignments open the import review', async () => {
   )
 })
 
+test('a folded group leaves the selection and the import, and its ticks come back when it opens', async () => {
+  const body = vi.fn<(path: string, body: unknown) => void>()
+  server.use(...assignmentHandlers(body))
+  renderPage('/?tab=assignments')
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Lab 1' }))
+  expect(screen.getByText('1 selected')).toBeInTheDocument()
+  const group = screen.getByRole('button', { name: /^Labs/ })
+  await userEvent.click(group)
+  expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
+  expect(
+    screen.getByRole('toolbar', { name: 'Actions on the selected assignments' }),
+  ).toHaveAttribute('inert')
+  expect(screen.queryByRole('checkbox', { name: 'Select group Labs' })).not.toBeInTheDocument()
+  await userEvent.click(group)
+  expect(screen.getByText('1 selected')).toBeInTheDocument()
+  expect(screen.getByRole('checkbox', { name: 'Select Lab 1' })).toBeChecked()
+  const toolbar = screen.getByRole('toolbar', { name: 'Actions on the selected assignments' })
+  await userEvent.click(within(toolbar).getByRole('button', { name: 'Import' }))
+  await waitFor(() => expect(body).toHaveBeenCalledWith('assignments', { external_ids: ['x1'] }))
+})
+
 test('ticking an assignment renders its row, not the table', async () => {
   server.use(...assignmentHandlers(vi.fn()))
   renderPage('/?tab=assignments')
@@ -721,6 +742,44 @@ test('assignments without a due date or a score go last whichever way the column
   expect(order()).toEqual(['Lab C', 'Lab A', 'Lab B'])
   await userEvent.click(screen.getByRole('button', { name: 'Score' }))
   expect(order()).toEqual(['Lab A', 'Lab C', 'Lab B'])
+})
+
+test('a first assignment without a due date does not decide the direction of the Due column', async () => {
+  const row = (id: string, name: string, dueAt: string | null) => ({
+    external_id: id,
+    name,
+    group_id: 'g1',
+    group_name: 'Labs',
+    points: 10,
+    due_at: dueAt,
+    imported_as: null,
+    import_action: 'import',
+    state: 'unsubmitted',
+    due_state: 'none',
+  })
+  server.use(
+    http.get(`${API}/courses/c1/lms/assignments`, () =>
+      HttpResponse.json({
+        items: [
+          row('a', 'Lab A', null),
+          row('b', 'Lab B', '2026-02-01T00:00:00Z'),
+          row('c', 'Lab C', '2026-01-01T00:00:00Z'),
+        ],
+        new_ids: [],
+        truncated: false,
+      }),
+    ),
+    http.get(`${API}/courses/c1/lms/quizzes`, () =>
+      HttpResponse.json({ items: [], truncated: false }),
+    ),
+  )
+  renderPage('/?tab=assignments')
+  await screen.findByText('Lab A')
+  const order = () => screen.getAllByText(/^Lab [ABC]$/).map((cell) => cell.textContent)
+  await userEvent.click(screen.getByRole('button', { name: 'Due' }))
+  expect(order()).toEqual(['Lab C', 'Lab B', 'Lab A'])
+  await userEvent.click(screen.getByRole('button', { name: 'Due' }))
+  expect(order()).toEqual(['Lab B', 'Lab C', 'Lab A'])
 })
 
 test('a to-do can join the gradebook through the review', async () => {
@@ -1056,6 +1115,31 @@ test('files of unknown size go last whichever way the size sorts', async () => {
   expect(order()).toEqual(['big.pdf', 'small.pdf', 'unknown.pdf'])
   await userEvent.click(screen.getByRole('button', { name: 'Size' }))
   expect(order()).toEqual(['small.pdf', 'big.pdf', 'unknown.pdf'])
+})
+
+test('the updated column lists the most recent files first, then the oldest', async () => {
+  const root = { external_id: 'f0', name: 'course files', path: '', files_count: 3 }
+  server.use(
+    http.get(`${API}/courses/c1/lms/folders`, () =>
+      HttpResponse.json({
+        folder: root,
+        trail: [root],
+        folders: [],
+        files: [
+          { external_id: 'd1', name: 'old.pdf', updated_at: '2026-01-01T00:00:00Z' },
+          { external_id: 'd2', name: 'new.pdf', updated_at: '2026-03-01T00:00:00Z' },
+          { external_id: 'd3', name: 'never.pdf', updated_at: null },
+        ],
+      }),
+    ),
+  )
+  renderPage('/?tab=files')
+  await screen.findByText('never.pdf')
+  const order = () => screen.getAllByText(/\.pdf$/).map((cell) => cell.textContent)
+  await userEvent.click(screen.getByRole('button', { name: 'Updated' }))
+  expect(order()).toEqual(['new.pdf', 'old.pdf', 'never.pdf'])
+  await userEvent.click(screen.getByRole('button', { name: 'Updated' }))
+  expect(order()).toEqual(['old.pdf', 'new.pdf', 'never.pdf'])
 })
 
 test('a PowerPoint opens as text, slide by slide', async () => {

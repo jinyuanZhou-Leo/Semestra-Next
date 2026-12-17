@@ -45,11 +45,9 @@ export function SessionExpiredDialog() {
             <LoginFlow
               compact
               initialEmail={user?.email ?? ''}
-              onSignedIn={(next) => {
-                if (user && next.id !== user.id) {
-                  window.location.assign('/')
-                  return
-                }
+              // Signed in as someone else: `claimAccount` reloads the app as them, and this is
+              // never called (the failed requests are not retried as them).
+              onSignedIn={() => {
                 void queryClient.invalidateQueries()
                 settleReauth(true)
               }}

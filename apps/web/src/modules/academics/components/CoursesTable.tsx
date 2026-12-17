@@ -3,17 +3,7 @@ import {
   academicsCourseDeleteMutation,
   academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
-import {
-  type CellContext,
-  FlexRender,
-  type Row,
-  type SortingState,
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-  useTable,
-} from '@tanstack/react-table'
+import { FlexRender, type Row, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { BookOpen, ChevronDown, Pin, PinOff, SearchX, Settings, Trash2 } from 'lucide-react'
@@ -38,7 +28,13 @@ import { toastError } from '@/lib/errors'
 import { formatCredits, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
-import { type SortValue, sortableByValue } from '@/lib/sort-value'
+import {
+  sortableFeatures,
+  useSortableTable,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
+import { type SortValue } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -76,7 +72,7 @@ import { type Pin as PinRef, usePins } from '../pins'
 import { invalidateAcademics, useColumnData, useTerms } from '../queries'
 import { COURSE_COLUMNS, type CourseColumn } from '../types'
 
-const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
+const features = sortableFeatures
 
 /**
  * A row of the table: the course, and the sort keys that depend on more than the course (where
@@ -89,7 +85,7 @@ const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSorted
  */
 type CourseEntry = { course: Course; sortKeys: Readonly<Record<string, SortValue | undefined>> }
 
-const column = createColumnHelper<typeof features, CourseEntry>()
+const column = sortableColumnHelper<CourseEntry>()
 
 const indexOrNone = (index: number) => (index < 0 ? undefined : index)
 
@@ -98,7 +94,7 @@ const indexOrNone = (index: number) => (index < 0 ? undefined : index)
  * inside the component would be a new function on every render, and `FlexRender` would remount
  * it, which drops keyboard focus from the checkbox or pin button that was just used.
  */
-type CellProps = CellContext<typeof features, CourseEntry>
+type CellProps = SortableCellProps<CourseEntry>
 
 type TableState = {
   programId: string
@@ -406,25 +402,21 @@ export function CoursesTable({
     column.accessor(({ course }) => course.code || undefined, {
       id: 'code',
       header: m.academics_course_code(),
-      ...sortableByValue,
       cell: CodeCell,
     }),
     column.accessor(({ course }) => course.title, {
       id: 'title',
       header: m.academics_course_title(),
-      ...sortableByValue,
       cell: TitleCell,
     }),
     column.accessor(({ course }) => course.subject_code || undefined, {
       id: 'subject',
       header: m.academics_course_subject(),
-      ...sortableByValue,
       cell: SubjectCell,
     }),
     column.accessor(({ course }) => course.credits, {
       id: 'credits',
       header: m.academics_course_credits(),
-      ...sortableByValue,
       cell: CreditsCell,
     }),
     ...(lockTerm
@@ -433,7 +425,6 @@ export function CoursesTable({
           column.accessor(({ sortKeys }) => sortKeys.terms, {
             id: 'terms',
             header: m.academics_course_terms(),
-            ...sortableByValue,
             sortDescFirst: false,
             cell: TermsCell,
           }),
@@ -441,17 +432,16 @@ export function CoursesTable({
     column.accessor(({ course }) => (course.include_in_gpa ? 1 : 0), {
       id: 'gpa',
       header: m.academics_course_in_gpa(),
-      ...sortableByValue,
       cell: GpaCell,
     }),
-    ...shownExtensions.map(({ id, header, sortValue }) =>
+    ...shownExtensions.map(({ id, header, sortValue, canSort }) =>
       // Only a column with an accessor can sort (Table v9); the others are display columns.
       sortValue
         ? column.accessor(({ sortKeys }) => sortKeys[`ext:${id}`], {
             id: `ext:${id}`,
             header: header(),
             cell: ExtensionCell,
-            ...sortableByValue,
+            enableSorting: canSort?.(columnData.get(id)) ?? true,
           })
         : column.display({
             id: `ext:${id}`,
@@ -469,8 +459,7 @@ export function CoursesTable({
   ])
 
   const selection = useRowSelection(visible.map((c) => c.id))
-  const table = useTable({
-    features,
+  const table = useSortableTable({
     columns,
     data: rows,
     getRowId: ({ course }) => course.id,

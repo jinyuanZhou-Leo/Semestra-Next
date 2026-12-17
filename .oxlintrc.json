@@ -1,12 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": [
-    "react",
-    "typescript",
-    "import",
-    "jsx-a11y",
-    "vitest"
-  ],
+  "plugins": ["react", "typescript", "import", "jsx-a11y", "vitest"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn"
@@ -63,6 +57,11 @@
                 "name": "lucide-react",
                 "importNames": ["Search"],
                 "message": "A search box is <SearchInput> from @/components/SearchInput (magnifier, clear button, Esc to clear)."
+              },
+              {
+                "name": "@tanstack/react-table",
+                "importNames": ["rowSortingFeature", "createSortedRowModel"],
+                "message": "A table with sorting uses useSortableTable and sortableColumnHelper from @/lib/sortable-table, which bring the shared sort rule (sortableByValue)."
               }
             ],
             "patterns": [
@@ -95,6 +94,11 @@
               {
                 "name": "@/lib/search-input",
                 "message": "Only SearchInput (clear button, Esc) uses these. Use <SearchInput> from @/components/SearchInput."
+              },
+              {
+                "name": "@tanstack/react-table",
+                "importNames": ["rowSortingFeature", "createSortedRowModel"],
+                "message": "A table with sorting uses useSortableTable and sortableColumnHelper from @/lib/sortable-table, which bring the shared sort rule (sortableByValue)."
               }
             ],
             "patterns": [
@@ -113,6 +117,12 @@
     },
     {
       "files": ["apps/web/src/components/SearchInput.tsx"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    },
+    {
+      "files": ["apps/web/src/lib/sortable-table.ts"],
       "rules": {
         "no-restricted-imports": "off"
       }
@@ -144,6 +154,13 @@
                   "!@/app/host/PluginBoundary"
                 ],
                 "message": "Phone pages reuse data and logic, not desktop pages, cards, the board or the desktop shell (M17)."
+              }
+            ],
+            "paths": [
+              {
+                "name": "@tanstack/react-table",
+                "importNames": ["rowSortingFeature", "createSortedRowModel"],
+                "message": "A table with sorting uses useSortableTable and sortableColumnHelper from @/lib/sortable-table, which bring the shared sort rule (sortableByValue)."
               }
             ]
           }

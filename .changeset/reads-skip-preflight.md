@@ -4,6 +4,6 @@
 
 <!-- area: general -->
 <!-- en -->
-Pages load faster in the hosted app: reads no longer wait for an extra browser check first.
+Pages load faster
 <!-- zh -->
-优化托管版的页面加载：读取数据时不再多等一次浏览器预检。
+优化页面加载速度

@@ -1,7 +1,7 @@
 import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { ExternalLink } from 'lucide-react'
-import { Suspense, useEffect } from 'react'
+import { useEffect } from 'react'
 import { preload, preloadable } from '@/app/extensions'
 import type {
   AssessmentAction,
@@ -12,6 +12,7 @@ import { m } from '@/paraglide/messages'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { assignmentTargetsOptions, useAssignmentTarget } from '../assignment/queries'
 import { useProgramProviderName, useProviderName } from '../providers'
+import { OnDemand } from '@/components/OnDemand'
 
 // The dialogs load once a gradebook row offers them, not with the app.
 const BindDialog = preloadable<AssessmentActionDialogProps>(() =>
@@ -58,17 +59,17 @@ function UnbindItem({ assessment, programId, open }: AssessmentActionItemProps) 
 
 function LazyBindDialog(props: AssessmentActionDialogProps) {
   return (
-    <Suspense fallback={null}>
+    <OnDemand open={props.open} onFailed={props.close}>
       <BindDialog {...props} />
-    </Suspense>
+    </OnDemand>
   )
 }
 
 function LazyUnbindDialog(props: AssessmentActionDialogProps) {
   return (
-    <Suspense fallback={null}>
+    <OnDemand open={props.open} onFailed={props.close}>
       <UnbindDialog {...props} />
-    </Suspense>
+    </OnDemand>
   )
 }
 

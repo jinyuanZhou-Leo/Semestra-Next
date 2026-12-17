@@ -446,6 +446,10 @@ test('hidden grades keep the GPA column, concealed', async () => {
   mount('/p/p1/academics?term=t1', [grading])
   expect(await screen.findByRole('columnheader', { name: 'GPA' })).toBeInTheDocument()
   expect(screen.queryByText('3.70')).not.toBeInTheDocument()
+  // Their order would give the grades away, so the headings do not sort.
+  expect(screen.queryByRole('button', { name: 'GPA' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Grade' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Title' })).toBeInTheDocument()
 })
 
 test('the grade and GPA columns sort, with courses that have none last either way', async () => {

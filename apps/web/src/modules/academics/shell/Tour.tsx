@@ -141,9 +141,7 @@ function TourStep({
 
 /** The first-run tour (M02 §5.7). Shows while `onboarding.tour_done` is false. */
 export function Tour() {
-  const [stored, setDone, loaded] = useUiPref<boolean | null>(TOUR_DONE_KEY, null, {
-    confirmed: true,
-  })
+  const [stored, setDone, loaded] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
   const done = loaded ? stored : null
   // Sem can do nothing until AI is connected (it may have been skipped in onboarding).
   const chat = useAiStatus('chat')

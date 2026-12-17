@@ -1,20 +1,16 @@
 import type { FolderOut, ItemOut } from '@semestra/api-client'
-import {
-  type CellContext,
-  FlexRender,
-  type Row,
-  type Table as TableInstance,
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-} from '@tanstack/react-table'
+import { FlexRender, type Row, type Table as TableInstance } from '@tanstack/react-table'
 import { Folder } from 'lucide-react'
 import { memo } from 'react'
 import { SelectAllCheckbox, useRowSelected } from '@/components/row-selection'
 import { SortableHead } from '@/components/SortableHead'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableByValue } from '@/lib/sort-value'
+import {
+  sortableFeatures,
+  sortableColumnHelper,
+  type SortableCellProps,
+} from '@/lib/sortable-table'
+import { sortableByDate } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
@@ -28,9 +24,9 @@ import { FolderOrigin, Origin } from './Origin'
 import { StatusCell } from './StatusCell'
 import { VirtualBody } from './VirtualBody'
 
-export const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
-const column = createColumnHelper<typeof features, ItemOut>()
-type CellProps = CellContext<typeof features, ItemOut>
+export const features = sortableFeatures
+const column = sortableColumnHelper<ItemOut>()
+type CellProps = SortableCellProps<ItemOut>
 
 function NameCell({ row }: CellProps) {
   const { open } = useHandlers()
@@ -101,19 +97,17 @@ export const columns = column.columns([
   column.accessor((i) => i.display_name, {
     id: 'name',
     header: () => m.files_name(),
-    ...sortableByValue,
     cell: NameCell,
   }),
   column.accessor((i) => i.size_bytes, {
     id: 'size',
     header: () => m.files_size(),
-    ...sortableByValue,
     cell: SizeCell,
   }),
   column.accessor((i) => i.modified_at, {
     id: 'updated',
     header: () => m.files_modified(),
-    ...sortableByValue,
+    ...sortableByDate,
     cell: UpdatedCell,
   }),
   column.display({

@@ -2,12 +2,13 @@ import {
   academicsProgramGetOptions,
   academicsProgramListOptions,
   academicsTermListOptions,
+  pluginsCatalogListOptions,
 } from '@semestra/api-client/react-query'
 import { Outlet, createFileRoute } from '@tanstack/react-router'
 import { Suspense, useEffect } from 'react'
 import { preload, preloadable, preloadableNamed } from '@/app/extensions'
 import { navOptions } from '@/app/host/nav-options'
-import { LOCAL_WAIT_MS, localQueryData } from '@/app/kept-queries'
+import { localQueryData } from '@/app/kept-queries'
 import { isPhone, usePhone } from '@/app/device'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { loadRegistry } from '@/app/load-registry'
@@ -27,40 +28,40 @@ export const Route = createFileRoute('/_authed/p/$programId')({
   // and hover, and the shell, which stays mounted, is kept fresh by realtime events. The desktop
   // shell waits for what this browser kept of them from the last visit (IndexedDB, never the
   // server: a first visit shows the shell's own loading state), so a page opened again shows its
-  // sidebar whole at once instead of in steps; for `LOCAL_WAIT_MS` at most, as IndexedDB can be
-  // slow or never answer (Safari), and the shell then shows its own loading state as well.
+  // sidebar whole at once instead of in steps. IndexedDB that is slow or never answers (Safari)
+  // holds this up for `SHORT_WAIT_MS` at most (`kept-store.ts`).
   loader: async ({ context: { queryClient }, params: { programId }, location }) => {
     const path = { program_id: programId }
     const { fromTerm } = location.search as { fromTerm?: unknown }
     const registry = loadRegistry()
-    const shell = Promise.race([
-      Promise.all([
-        localQueryData(queryClient, academicsProgramGetOptions({ path })),
-        localQueryData(queryClient, academicsProgramListOptions()),
-        localQueryData(queryClient, academicsTermListOptions({ path })),
-        localQueryData(queryClient, navOptions('program')),
-        localQueryData(queryClient, navOptions('term')),
-        // Imported here, not at the top: its date code (date-fns) is not for the sign-in page,
-        // which loads this file's loader (`loginBudget` in vite.config.ts). It cannot fail the
-        // route: a chunk missing after a deploy reloads the page once (as `loadRegistry` does),
-        // otherwise the sidebar shows its own loading state.
-        import('@/modules/academics/viewing-term').then(
-          ({ prefetchSidebarTerm }) =>
-            prefetchSidebarTerm(queryClient, programId, {
-              pathname: location.pathname,
-              fromTerm: typeof fromTerm === 'string' ? fromTerm : undefined,
-              pages: isPhone()
-                ? undefined
-                : async (scope) => {
-                    const { availabilityQueries, installedModules } = await registry
-                    return availabilityQueries(scope, installedModules(queryClient))
-                  },
-            }),
-          (error: unknown) =>
-            reloadOnceIfMissing(error) ? new Promise<never>(() => {}) : undefined,
-        ),
-      ]),
-      new Promise((resolve) => setTimeout(resolve, LOCAL_WAIT_MS)),
+    const shell = Promise.all([
+      localQueryData(queryClient, academicsProgramGetOptions({ path })),
+      localQueryData(queryClient, academicsProgramListOptions()),
+      localQueryData(queryClient, academicsTermListOptions({ path })),
+      localQueryData(queryClient, navOptions('program')),
+      localQueryData(queryClient, navOptions('term')),
+      // Imported here, not at the top: its date code (date-fns) is not for the sign-in page,
+      // which loads this file's loader (`loginBudget` in vite.config.ts). It cannot fail the
+      // route: a chunk missing after a deploy reloads the page once (as `loadRegistry` does),
+      // otherwise the sidebar shows its own loading state.
+      import('@/modules/academics/viewing-term').then(
+        ({ prefetchSidebarTerm }) =>
+          prefetchSidebarTerm(queryClient, programId, {
+            pathname: location.pathname,
+            fromTerm: typeof fromTerm === 'string' ? fromTerm : undefined,
+            pages: isPhone()
+              ? undefined
+              : async (scope) => {
+                  // Which plugins are installed decides which pages there are.
+                  const [{ availabilityQueries, installedModules }] = await Promise.all([
+                    registry,
+                    localQueryData(queryClient, pluginsCatalogListOptions()),
+                  ])
+                  return availabilityQueries(scope, installedModules(queryClient))
+                },
+          }),
+        (error: unknown) => (reloadOnceIfMissing(error) ? new Promise<never>(() => {}) : undefined),
+      ),
     ])
     if (isPhone()) return preload(MobileShell)
     // The desktop shell's content renders inside the assistant's dock.

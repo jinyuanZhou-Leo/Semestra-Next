@@ -1,3 +1,4 @@
+import { changedFields } from '@/app/changed-fields'
 import { caldavConnectionListOptions } from '@semestra/api-client/react-query'
 import { ListChecks, ListTodo, Smartphone, Sun } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
@@ -151,6 +152,14 @@ export default defineModule({
         queryClient.ensureQueryData(
           caldavConnectionListOptions({ path: { program_id: scope?.programId ?? '' } }),
         ),
+      // Only on servers that run the CalDAV server (`SEMESTRA_CALDAV`).
+      available: async (scope, queryClient) =>
+        (
+          await queryClient.ensureQueryData({
+            ...caldavConnectionListOptions({ path: { program_id: scope?.programId ?? '' } }),
+            retry: false,
+          })
+        ).available,
     },
   ],
   calendarSources: [
@@ -221,10 +230,7 @@ export default defineModule({
       'academics.term.updated',
       [
         (data: Readonly<Record<string, unknown>>) =>
-          Array.isArray(data.fields) &&
-          data.fields.some((field) => field === 'start_date' || field === 'end_date')
-            ? programViews(data)
-            : [],
+          changedFields(data)('start_date', 'end_date') ? programViews(data) : [],
       ],
     ],
     // The Program's day moved: what is due today and overdue (M05 §3).
@@ -232,7 +238,7 @@ export default defineModule({
       'academics.program.updated',
       [
         (data: Readonly<Record<string, unknown>>) =>
-          Array.isArray(data.fields) && data.fields.includes('timezone') ? programViews(data) : [],
+          changedFields(data)('timezone') ? programViews(data) : [],
       ],
     ],
     ['academics.course.deleted', ['tasksItemQuery', 'tasksItemCount']],

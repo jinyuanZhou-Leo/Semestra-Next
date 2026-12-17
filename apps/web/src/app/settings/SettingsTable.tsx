@@ -56,6 +56,12 @@ type Reorder = {
   move: (id: string, by: -1 | 1) => void
 }
 
+/**
+ * A table lists the user's own things (providers, devices, categories): settings search finds the
+ * section or block it sits in, not its rows one by one (M11 §5.2).
+ */
+const LISTED = { 'data-search-skip': '' }
+
 const ReorderContext = createContext<Reorder | null>(null)
 
 type Props<T extends RowData> = {
@@ -163,6 +169,7 @@ export function SettingsTable<T extends RowData>({
           <TableRow
             key={row.id}
             data-settings-row
+            {...LISTED}
             className={cn('hover:bg-transparent', rowClassName?.(row.original))}
           >
             <Cells row={row} columnClassName={columnClassName} table={table} cellSpan={cellSpan} />
@@ -304,6 +311,7 @@ function SortableRow<T extends RowData>({
     <TableRow
       ref={setNodeRef}
       data-settings-row
+      {...LISTED}
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={cn(
         'hover:bg-transparent',

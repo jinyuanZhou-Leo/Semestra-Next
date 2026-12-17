@@ -3,7 +3,7 @@ import { PreviewDialog } from './preview'
 
 // The files page's dialogs open only on a click (or a link: `?file=`, `?organize=true`), so their
 // code loads on demand (CLAUDE.md, click-only code): the page preloads them as the pointer or focus
-// comes to it, and each is mounted while it is open, inside its own `<Suspense fallback={null}>`.
+// comes to it, and each is mounted while it is open, inside its own `OnDemand`.
 // The preview, which other modules open too, is in `preview.ts`.
 
 /** Rename, move, delete, new folder and new link. */

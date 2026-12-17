@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import { Spinner } from '@/ui/spinner'
 import { whenSettled } from '@/lib/when-settled'
 import { isPhone } from '@/app/device'
+import { OnDemand } from '@/components/OnDemand'
 import { useHostAction } from '../commands'
 import { type Scope, type SettingsLevel, preload, preloadable } from '../extensions'
 import { useModules } from '../registry'
@@ -104,16 +105,19 @@ export function SettingsDialog() {
           className="gap-0 overflow-hidden p-0 h-[min(46rem,calc(100svh-2rem))] md:w-[72rem] md:max-w-[calc(100%-2rem)]"
           showCloseButton
         >
-          <Suspense
-            fallback={
-              <div className="flex flex-1 items-center justify-center">
-                <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
-                <Spinner />
-              </div>
-            }
-          >
-            <SettingsBody target={target} page={params} />
-          </Suspense>
+          {/* Its code failing to load (offline) closes the dialog and says so, not the page. */}
+          <OnDemand open onFailed={close}>
+            <Suspense
+              fallback={
+                <div className="flex flex-1 items-center justify-center">
+                  <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
+                  <Spinner />
+                </div>
+              }
+            >
+              <SettingsBody target={target} page={params} />
+            </Suspense>
+          </OnDemand>
         </DialogContent>
       ) : null}
     </Dialog>

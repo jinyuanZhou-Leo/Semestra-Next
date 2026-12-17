@@ -15,8 +15,9 @@ test('GPA ordering and threshold filters work on the numbers when GPA is shown',
   expect(gpa?.filter?.every((f) => f.test(course, data(false)))).toBe(true)
 })
 
-test('hidden GPA gives no ordering and matches no threshold filter', () => {
-  expect(gpa?.sortValue?.(course, data(true))).toBeNull()
+test('hidden GPA is not sortable and matches no threshold filter', () => {
+  expect(gpa?.canSort?.(data(false))).toBe(true)
+  expect(gpa?.canSort?.(data(true))).toBe(false)
   expect(gpa?.filter?.some((f) => f.test(course, data(true)))).toBe(false)
 })
 
