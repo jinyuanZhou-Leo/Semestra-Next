@@ -245,7 +245,9 @@ export function prefetchUiPrefs(
  * query cache and after `flushUiPrefs`.
  */
 export function resetUiPrefs(queryClient: QueryClient) {
-  const store = storeOf(queryClient)
+  // A client that never used UI state has nothing to forget.
+  const store = stores.get(queryClient)
+  if (!store) return
   store.prefetch = null
   store.prefetchedPrefixes = []
   store.answer = null

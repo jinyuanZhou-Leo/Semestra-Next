@@ -232,3 +232,23 @@ test('a slow refresh does not undo a change made, and already saved, while it wa
   await refreshing
   await waitFor(() => expect(result.current[0]).toBe('closed'))
 })
+
+// The test helpers drop a change still waiting for its save when a test ends: sent later, it would
+// land in the next test's backend (a list picked at the end of one tasks test opened the next
+// test's page on that list). These two tests run in this order.
+test('a change made just before a test ends…', async () => {
+  const log = backend()
+  const { result } = renderHook(() => useUiPref('tasks.selection.p1', 'all'), { wrapper })
+  await waitFor(() => expect(result.current[2]).toBe(true))
+  act(() => result.current[1]('completed'))
+  await waitFor(() => expect(result.current[0]).toBe('completed'))
+  // Not saved yet: that happens after the delay, once this test has ended.
+  expect(log.writes).toEqual([])
+})
+
+test('…is not saved into the next test', async () => {
+  const log = backend()
+  // Longer than the save delay (300 ms) after the change above.
+  await act(() => new Promise((resolve) => setTimeout(resolve, 400)))
+  expect(log.writes).toEqual([])
+})
