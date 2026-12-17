@@ -1,7 +1,7 @@
 import type { ShownRecord, ShownValue } from '@semestra/api-client'
 import { assistantFieldMessages } from '@/lib/message-groups/assistant-fields.gen'
 import { capabilityMessages } from '@/lib/message-groups/capabilities.gen'
-import { errorMessages } from '@/lib/message-groups/errors.gen'
+import { knownErrorText } from '@/lib/errors'
 import { shownWordMessages } from '@/lib/message-groups/shown-words.gen'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
@@ -135,7 +135,7 @@ export function shownText(value: Shown): string {
     case 'repeat':
       return repeatWords(value)
     case 'error':
-      return errorMessages[`error_${value.code.replaceAll('.', '_')}`]?.() ?? value.code
+      return knownErrorText(value.code) ?? value.code
     case 'usage':
       return termUsageText(value.items)
     case 'list': {

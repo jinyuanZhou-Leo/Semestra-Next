@@ -1,12 +1,26 @@
-// The messages code looks up by a computed key, by prefix (`prefix`, or several `prefixes`); see
-// gen-message-groups.mjs.
+// The messages code looks up by a computed key, by prefix (`prefix`, or several `prefixes`, less
+// the keys starting with one of `except`); see gen-message-groups.mjs.
 
 /** A group's prefixes. */
 export function prefixesOf(group) {
   return group.prefixes ?? [group.prefix]
 }
+
+/** Whether a message key belongs to a group. */
+export function inGroup(group, key) {
+  return (
+    prefixesOf(group).some((prefix) => key.startsWith(prefix)) &&
+    !(group.except ?? []).some((prefix) => key.startsWith(prefix))
+  )
+}
+
+// The errors the sign-in page can show (signing in, and any request failing), which it bundles.
+// Every other error belongs to a signed-in page and loads once signed in (`lib/errors.ts`).
+const SIGN_IN_ERRORS = ['error_auth_', 'error_common_', 'error_network', 'error_unknown']
+
 export const GROUPS = [
-  { file: 'errors', name: 'errorMessages', prefix: 'error_' },
+  { file: 'sign-in-errors', name: 'signInErrorMessages', prefixes: SIGN_IN_ERRORS },
+  { file: 'errors', name: 'errorMessages', prefix: 'error_', except: SIGN_IN_ERRORS },
   { file: 'settings', name: 'settingsMessages', prefix: 'settings_' },
   { file: 'capabilities', name: 'capabilityMessages', prefix: 'capability_' },
   { file: 'assistant-fields', name: 'assistantFieldMessages', prefix: 'assistant_field_' },

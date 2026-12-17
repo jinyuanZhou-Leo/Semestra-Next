@@ -9,7 +9,9 @@ import {
   useState,
 } from 'react'
 import { whenSettled } from '@/lib/when-settled'
+import { isPhone } from '@/app/device'
 import { m } from '@/paraglide/messages'
+import { getLocale } from '@/paraglide/runtime'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemSeparator, ItemTitle } from '@/ui/item'
 import { Kbd } from '@/ui/kbd'
@@ -18,9 +20,14 @@ import { formatHotkey, useHotkey, useListedHotkeys } from '../hotkeys'
 import { useModules, usePages } from '../registry'
 import { openCommandPalette, setPalette, usePaletteState, useHostAction } from './bus'
 import { useCommandContext } from './context'
+import { loadPinyin } from './pinyin'
 
-// The palette and its pinyin dictionary (~300 KB) stay out of the first bundle: they load the
-// first time the palette opens, or once the page has settled, whichever comes first.
+// The palette stays out of the first bundle: it loads the first time it opens, or once the page
+// has settled, whichever comes first. Not then on a phone, where only a hardware keyboard opens it
+// (⌘K/Ctrl+K). Its pinyin dictionary loads when it opens with Chinese entries
+// (`usePinyinInitials`); with a Chinese interface the palette's own commands are Chinese, so every
+// first open would load it: it is preloaded with the palette then, and the first Latin query does
+// not wait for it.
 const loadPalette = () =>
   import('./CommandPalette').then((mod) => ({ default: mod.CommandPalette }))
 
@@ -116,7 +123,16 @@ export function CommandCenter() {
   const program = { kind: 'program', programId: ctx.programId ?? '' } as const
   const hasToday = usePages(program).some((page) => page.id === 'today') && !!ctx.programId
   const [settled, setSettled] = useState(false)
-  useEffect(() => whenSettled(() => setSettled(true)), [])
+  useEffect(
+    () =>
+      isPhone()
+        ? undefined
+        : whenSettled(() => {
+            setSettled(true)
+            if (getLocale() === 'zh-CN') loadPinyin().catch(() => undefined)
+          }),
+    [],
+  )
 
   useHotkey(
     'mod+k',

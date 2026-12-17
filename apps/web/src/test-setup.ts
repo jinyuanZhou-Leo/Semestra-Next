@@ -3,12 +3,17 @@ import './test-render-count'
 import '@testing-library/jest-dom/vitest'
 import { configure } from '@testing-library/react'
 import { vi } from 'vitest'
+import { loadSignedInErrors } from './lib/errors'
 import { FakeEventSource } from './test-event-source'
 
 // How long `findBy…` and `waitFor` wait. The default second is too short when a CI runner's
 // cores are shared by several test files, each loading lazy pages and dialogs for the first
 // time; a test that passes is not slower for it. Tests don't set their own.
 configure({ asyncUtilTimeout: 5000 })
+
+// The signed-in pages' error messages, which the app loads with the module registry: tests render
+// those pages' components without it. `lib/errors.test.ts` (no setup) checks the sign-in page.
+await loadSignedInErrors()
 
 // jsdom gaps used by input-otp and Base UI.
 Element.prototype.getAnimations ??= () => []

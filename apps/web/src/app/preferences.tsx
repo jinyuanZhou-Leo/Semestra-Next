@@ -7,7 +7,7 @@ import {
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect } from 'react'
 import { toastError } from '@/lib/errors'
-import { getFormatPreferences, setFormatPreferences } from '@/lib/format'
+import { getFormatPreferences, setFormatPreferences } from '@/lib/format-preferences'
 import { markUpToDate, requestIdOf, withRequestId } from './own-requests'
 import { clearLocaleChosen, useLocale, wasLocaleChosenSignedOut } from './locale'
 import { type Theme, useTheme } from './theme'
