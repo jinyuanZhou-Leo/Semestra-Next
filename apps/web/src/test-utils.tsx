@@ -10,7 +10,7 @@ import {
 import { cleanup, render } from '@testing-library/react'
 import { setupServer } from 'msw/node'
 import type { ReactElement } from 'react'
-import { afterEach } from 'vitest'
+import { afterAll, afterEach } from 'vitest'
 import '@/app/api'
 import { QUERY_DEFAULTS } from '@/app/query-client'
 import { ThemeProvider } from '@/app/theme'
@@ -27,10 +27,14 @@ const unhandled: string[] = []
 server.events.on('request:unhandled', ({ request }) => {
   unhandled.push(`${request.method} ${request.url}`)
 })
-afterEach(() => {
+function reportUnhandled() {
   const found = unhandled.splice(0)
   if (found.length > 0) throw new Error(`Requests without a handler:\n${found.join('\n')}`)
-})
+}
+afterEach(reportUnhandled)
+// A request the file's last test set off as it ended arrives after that test's check: it fails
+// the file here, instead of going unreported (2.19.0: the phone's to-do lists in announcements).
+afterAll(reportUnhandled)
 
 /**
  * The clients the test made, emptied after it: a request still going stops then (`forQueryFn`)

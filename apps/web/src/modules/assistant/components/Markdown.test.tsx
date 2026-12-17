@@ -1,9 +1,11 @@
 import { screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ItemOut } from '@semestra/api-client'
+import { http, HttpResponse } from 'msw'
 import { Suspense } from 'react'
 import { expect, test, vi } from 'vitest'
 import { PreviewHereContext } from '@/modules/files/preview-here'
-import { renderWithRouter } from '@/test-utils'
+import { API, renderWithRouter, server } from '@/test-utils'
 import type { Citation } from '../stream'
 import { Markdown } from './Markdown'
 
@@ -84,6 +86,12 @@ test('prices with a dollar sign stay text', async () => {
 test('the badge of a file in the open preview turns that preview to the cited page', async () => {
   const open = vi.fn<(page: number) => void>()
   const citations = new Map([['f1:p3-4', { id: 'f1:p3-4', title: 'Notes.pdf' }]])
+  // Pressing the badge also opens its card, which names the cited pages in the file's own unit.
+  server.use(
+    http.get(`${API}/files/f1`, () =>
+      HttpResponse.json({ id: 'f1', mime_type: 'application/pdf' } as ItemOut),
+    ),
+  )
   renderWithRouter(
     <PreviewHereContext value={{ itemId: 'f1', open }}>
       <Suspense fallback={<p>loading</p>}>
@@ -93,6 +101,8 @@ test('the badge of a file in the open preview turns that preview to the cited pa
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Notes.pdf' }))
   expect(open.mock.calls[0]?.[0]).toBe(3)
+  // Waited for, so the file's read ends inside this test.
+  expect(await screen.findByText('pp. 3–4')).toBeInTheDocument()
 })
 
 test('code blocks and tables carry the markup the answer styles reach for', async () => {
