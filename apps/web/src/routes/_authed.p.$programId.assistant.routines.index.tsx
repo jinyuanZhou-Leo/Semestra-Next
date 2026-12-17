@@ -1,11 +1,12 @@
 import { agentRoutineListOptions, agentSessionListOptions } from '@semestra/api-client/react-query'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import { preload } from '@/app/extensions'
 import { RoutineDialog } from '@/modules/assistant/on-demand'
 import { RoutinesPage } from '@/modules/assistant/routines/RoutinesPage'
 import { presetsOptions } from '@/modules/assistant/routines/queries'
 import { useRoutinesNavigate } from '@/modules/assistant/routines/navigate'
+import { OnDemand } from '@/components/OnDemand'
 
 /**
  * The routines of a Program (M12 自动任务) on the assistant page. `?new` opens the dialog for a
@@ -42,7 +43,7 @@ function Routines() {
     <>
       <RoutinesPage programId={programId} routineId={null} navigate={navigate} />
       {opened ? (
-        <Suspense fallback={null}>
+        <OnDemand open={creating} onFailed={() => void navigateHere({ search: {}, replace: true })}>
           <RoutineDialog
             programId={programId}
             routine={null}
@@ -51,7 +52,7 @@ function Routines() {
             onOpenChangeComplete={() => {}}
             onSaved={(saved) => navigate.routine(saved.id)}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

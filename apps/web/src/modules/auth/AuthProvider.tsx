@@ -8,14 +8,14 @@ import { useNavigate } from '@tanstack/react-router'
 import { useEffect, type ReactNode } from 'react'
 import { toApiError } from '@/app/api'
 import { clearCollapsedMirror } from '@/app/boot'
-import { forgetKeptQueries, isKeptCopy } from '@/app/kept-queries'
+import { isKeptCopy } from '@/app/kept-queries'
 import { setSignedIn } from '@/app/session-expiry'
 import { flushUiPrefs, resetUiPrefs } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
 import { forgetDevice } from '@/modules/notifications/push'
 import { dropCompletions, flushCompletions } from '@/modules/tasks/completion'
 import { SessionExpiredDialog } from './components/SessionExpiredDialog'
-import { claimAccount } from './sign-in'
+import { claimAccount, signedOut } from './sign-in'
 import { AuthContext, type AuthState } from './useAuth'
 
 /** Loads the current user once at startup and hosts the "session expired" dialog. */
@@ -40,11 +40,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void leave(queryClient, navigate, `/login?redirect=${encodeURIComponent(here)}`)
     }
   }, [user, dataUpdatedAt, error, queryClient, navigate])
-  // Reads kept in the browser belong to one account: another one signing in here drops them first.
+  // Reads kept in the browser belong to one account: another one signing in here drops them first,
+  // and another one confirmed on this page reloads it (`claimAccount`). Only the server's answer
+  // says who that is, never the copy kept from the last visit (another account's, when someone
+  // else signed in since): checked again with each answer (`dataUpdatedAt`).
   const userId = user?.id
   useEffect(() => {
-    if (userId) void claimAccount(queryClient, userId)
-  }, [userId, queryClient])
+    if (userId && dataUpdatedAt > 0 && !isKeptCopy(queryClient, accountProfileGetQueryKey()))
+      void claimAccount(queryClient, userId)
+  }, [userId, dataUpdatedAt, queryClient])
 
   // The React Compiler memoizes this; no manual useMemo.
   const value: AuthState = {
@@ -80,7 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 }
 
-/** Leaves the signed-in app: what this browser kept of the account goes, then `to` opens. */
+/**
+ * Leaves the signed-in app: what this browser kept of the account goes (in the background:
+ * IndexedDB may be slow or never answer), then `to` opens.
+ */
 async function leave(
   queryClient: QueryClient,
   navigate: ReturnType<typeof useNavigate>,
@@ -88,7 +95,7 @@ async function leave(
 ): Promise<void> {
   setSignedIn(false)
   void forgetDevice()
-  await forgetKeptQueries()
+  signedOut(queryClient)
   clearCollapsedMirror()
   queryClient.clear()
   resetUiPrefs(queryClient)

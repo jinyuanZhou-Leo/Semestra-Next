@@ -9,14 +9,20 @@ import {
   Palette,
   Trash2,
 } from 'lucide-react'
-import { defineModule, preloadable, type QueryKeyPrefix, type QueryMatch } from '@/app/extensions'
+import { defineModule, preloadable } from '@/app/extensions'
 import TermsActions from './cards/TermsActions'
 import { m } from '@/paraglide/messages'
 import { addCourseCommand, academicsNavigation, newTermCommand } from './commands'
 import { AddCourseHost } from './components/AddCourseHost'
 import { NewTermHost } from './components/NewTermHost'
 import { TermDayWatcher } from './TermDayWatcher'
-import { prefetchCourseInfo, prefetchTermCourses, prefetchTerms, settingsPrefetch } from './queries'
+import {
+  prefetchCourseInfo,
+  prefetchTermCourses,
+  prefetchTerms,
+  settingsPrefetch,
+  termChangeTargets,
+} from './queries'
 
 /** Every query this module shows; any academics change refetches them (they are small). */
 const ACADEMICS_QUERIES = [
@@ -41,29 +47,6 @@ const EVENTS = [
   'academics.course.deleted',
   'academics.course.terms_changed',
 ] as const
-
-/**
- * A term's change (`fields`, M00 §4.7): its name shows in the term list and the term only; its
- * dates and breaks also number its weeks, and its dates order each course's terms (`term_ids`,
- * `end_term_id`). No Program reads anything of a term but how many it has.
- */
-const termUpdated = (data: Readonly<Record<string, unknown>>) => {
-  const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
-  const has = (...names: string[]) => names.some((name) => fields.includes(name))
-  const term = { term_id: data.term_id }
-  const targets: (QueryKeyPrefix | QueryMatch)[] = [
-    { _id: 'academicsTermList', path: { program_id: data.program_id } },
-    { _id: 'academicsTermGet', path: term },
-  ]
-  if (has('start_date', 'end_date', 'breaks', 'count_break_weeks'))
-    targets.push({ _id: 'academicsTermGetWeeks', path: term })
-  if (has('start_date', 'end_date'))
-    targets.push(
-      { _id: 'academicsCourseList', path: { program_id: data.program_id } },
-      'academicsCourseGet',
-    )
-  return targets
-}
 
 const settings = () => import('./settings/sections')
 /** The rows settings search finds in the sections, loaded when the search box is focused. */
@@ -258,6 +241,6 @@ export default defineModule({
   },
   realtimeInvalidations: {
     ...Object.fromEntries(EVENTS.map((event) => [event, ACADEMICS_QUERIES])),
-    'academics.term.updated': [termUpdated],
+    'academics.term.updated': [termChangeTargets],
   },
 })

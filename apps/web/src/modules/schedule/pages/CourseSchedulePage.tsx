@@ -14,7 +14,7 @@ import {
   Import,
   Plus,
 } from 'lucide-react'
-import { type ReactNode, Suspense, useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useExtensions } from '@/app/registry'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -58,6 +58,7 @@ import {
   useSections,
 } from '../queries'
 import { MEETING_IMPORT_SOURCES, type MeetingImportSource } from '../types'
+import { OnDemand } from '@/components/OnDemand'
 
 /** A course's schedule (M04 §5.3): meetings per term and type, one-off events, exceptions. */
 export default function CourseSchedulePage({ scope }: PageProps) {
@@ -363,17 +364,17 @@ function TermSchedule({
       ) : null}
 
       {editing.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={editing.open} onFailed={editing.close}>
           <MeetingDialog
             key={editing.target.meeting.id}
             section={editing.target.section}
             meeting={editing.target.meeting}
             {...editing.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {sectionAdd.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={sectionAdd.open} onFailed={sectionAdd.close}>
           <SectionDialog
             programId={programId}
             courseId={course.id}
@@ -382,10 +383,10 @@ function TermSchedule({
             typeCode={types[0]?.code ?? 'LEC'}
             {...sectionAdd.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {sectionEdit.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={sectionEdit.open} onFailed={sectionEdit.close}>
           <SectionDialog
             key={sectionEdit.target.id}
             programId={programId}
@@ -396,7 +397,7 @@ function TermSchedule({
             section={sectionEdit.target}
             {...sectionEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       <ConfirmDialog
         {...sectionDelete.props}
@@ -412,7 +413,7 @@ function TermSchedule({
         }
       />
       {exceptionAdd.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={exceptionAdd.open} onFailed={exceptionAdd.close}>
           <ExceptionDialog
             programId={programId}
             courseId={course.id}
@@ -421,10 +422,10 @@ function TermSchedule({
             times={enabled}
             {...exceptionAdd.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {eventEdit.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={eventEdit.open} onFailed={eventEdit.close}>
           <EventDialog
             programId={programId}
             timezone={timezone}
@@ -433,7 +434,7 @@ function TermSchedule({
             event={eventEdit.target === 'new' ? undefined : eventEdit.target}
             {...eventEdit.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </div>
   )

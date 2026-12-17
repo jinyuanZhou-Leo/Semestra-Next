@@ -72,7 +72,9 @@ export default defineModule({
       search: () => searchRows().then((s) => s.restore),
       prefetch: async (_scope, queryClient) => {
         // A backup uploaded earlier is still waiting to be restored.
-        const id = await readUiPref<string | null>(queryClient, RESTORE_KEY)
+        const id = await readUiPref<string | null>(queryClient, RESTORE_KEY, {
+          displayOnly: true,
+        })
         if (id) {
           await queryClient.ensureQueryData({
             ...portabilityImportGetOptions({ path: { id } }),

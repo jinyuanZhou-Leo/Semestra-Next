@@ -23,6 +23,7 @@ import {
   TermClashHint,
   useTermClashes,
 } from '../components/TermClashes'
+import { invalidateTermChange } from '../queries'
 
 /** Term "basics" (M02 §5.4): name, dates, breaks, week numbering; delete with a preview. */
 export function TermBasicsSection({ scope }: SettingsSectionProps) {
@@ -33,15 +34,18 @@ export function TermBasicsSection({ scope }: SettingsSectionProps) {
 
 function TermBasics({ term }: { term: Term }) {
   const queryClient = useQueryClient()
-  // The answer is the term: written into its query here; the rest of what the change shows
-  // (the term list, and with new dates its weeks, courses and calendar) its echo refetches,
-  // as `academics.term.updated` lists the fields that changed (M00 §4.7).
+  // The answer is the term: written into its query here. The rest of what the change shows
+  // here (the term list, and with new dates its weeks and courses) is refetched at once
+  // (`invalidateTermChange`, M00 §4.7); its echo then refetches only what other modules show of
+  // it (with new dates, the calendar, grades and to-dos), as `academics.term.updated` lists the
+  // fields that changed.
   const update = useMutation({
     ...withRequestId(academicsTermUpdateMutation()),
     onSuccess: (saved, variables) => {
       const { queryKey } = academicsTermGetOptions({ path: { term_id: saved.id } })
       queryClient.setQueryData(queryKey, saved)
       markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
+      void invalidateTermChange(queryClient, saved, Object.keys(variables.body))
     },
   })
   const { queue } = useAutosave<TermUpdateInputBody>({

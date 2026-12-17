@@ -1,9 +1,18 @@
+import 'fake-indexeddb/auto'
 import { renderHook, waitFor } from '@testing-library/react'
+import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
 import { QueryClientProvider } from '@tanstack/react-query'
+import {
+  claimKeptQueries,
+  forgetKeptQueries,
+  installKeptQueries,
+  loadKeptQueries,
+} from '@/app/kept-queries'
+import { flushUiPrefs, prefetchUiPrefs } from '@/app/ui-pref'
 import { usePomodoroStatus } from './status'
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
@@ -153,4 +162,88 @@ test('a session whose record fails on the server is tried again', async () => {
     },
   })
   await waitFor(() => expect(attempts).toBe(2))
+})
+
+test('a timer kept from the last visit is not ended here: reset on another device since', async () => {
+  const runtime = {
+    courseId: null,
+    sound: false,
+    notify: false,
+    config: {
+      focus_min: 25,
+      short_break_min: 5,
+      long_break_min: 15,
+      long_break_every: 4,
+      auto_start_next: false,
+    },
+  }
+  const startedAt = Date.now()
+  const running = {
+    'pomodoro.active': { instanceId: 'i9', path: '/p/p1', runtime },
+    'pomodoro.i9': {
+      ...base,
+      status: 'running',
+      endsAt: startedAt + phase,
+      sessionStartedAt: startedAt,
+      runStartedAt: startedAt,
+    },
+  }
+  const writes: string[] = []
+  let answer: Record<string, unknown> = running
+  let release = () => {}
+  let held: Promise<void> | null = null
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, async () => {
+      await held
+      return HttpResponse.json({ items: answer })
+    }),
+    http.put(`${API}/me/ui-state/:key`, ({ params }) => {
+      writes.push(`put ${String(params.key)}`)
+      return HttpResponse.json({})
+    }),
+    http.post(`${API}/pomodoro/sessions`, () => {
+      writes.push('record')
+      return HttpResponse.json({ id: 's1', duplicate: false })
+    }),
+  )
+  /** One opening of the app, as the signed-in layout starts it. */
+  function open() {
+    const client = newQueryClient()
+    installKeptQueries(client, [])
+    void loadKeptQueries()
+    void claimKeptQueries('u1', client)
+    void prefetchUiPrefs(client, ['pomodoro.'])
+    const hook = renderHook(() => usePomodoroStatus(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    })
+    return { ...hook, client }
+  }
+  try {
+    // Started here: the running timer is kept for the next visit.
+    const first = open()
+    await waitFor(() => expect(first.result.current?.label).toBe('Focus 25:00'))
+    await waitFor(async () => {
+      const all = await keys(createStore('semestra-kept-queries', 'queries'))
+      expect(all).toContain('value-ui-state')
+    })
+    first.unmount()
+
+    // Reset on the phone; the laptop opens again after the phase would have ended.
+    answer = { 'pomodoro.active': null, 'pomodoro.i9': { ...base, status: 'idle' } }
+    held = new Promise<void>((resolve) => (release = resolve))
+    vi.setSystemTime(startedAt + phase + 60_000)
+    const again = open()
+    // The kept timer shows until the server answers...
+    await waitFor(() => expect(again.result.current?.label).toBe('Focus 00:00'))
+    release()
+    await waitFor(() => expect(again.result.current).toBeNull())
+    // ...but nothing ends it: no session recorded, no state written over the reset.
+    await flushUiPrefs(again.client)
+    await waitFor(() => expect(again.client.isMutating()).toBe(0))
+    expect(writes).toEqual([])
+  } finally {
+    await forgetKeptQueries()
+  }
 })

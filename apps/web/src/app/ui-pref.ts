@@ -15,8 +15,11 @@ import { keepValue, readKeptValue } from './kept-queries'
  * What the prefetch returned is kept in the browser with the kept reads (`kept-queries.ts`), so a
  * page opened again does not wait for it (which term is viewed decides most of what a page
  * reads): the kept values show first, and the answer replaces them when it arrives. Kept values
- * are only for showing: whatever acts once on a value (a dialog shown once, a draft to start
- * from, a change computed from the current value) waits for the answer (`confirmed`).
+ * are only for showing, so they do not count as loaded: `readUiPref` and the hook's `loaded` wait
+ * for the server's answer, so whatever acts on a value (a dialog shown once, a draft to start
+ * from, a timer that ends, a change computed from the current value) acts on what the server
+ * says. Callers that only show the value (which list a page shows, the query keys it reads) say
+ * so with `displayOnly` and take a kept value as loaded.
  */
 
 const WRITE_DELAY_MS = 300
@@ -354,15 +357,15 @@ export async function updateUiPref<T>(
 }
 
 /**
- * The stored value of `key`, or undefined when nothing is stored (it waits for the load). It may
- * be the kept one (see above); `confirmed` waits for the server's.
+ * The stored value of `key`, or undefined when nothing is stored: the server's (it waits for the
+ * load). With `displayOnly` it may be the kept one (see above).
  */
 export async function readUiPref<T>(
   queryClient: QueryClient,
   key: string,
-  { confirmed = false }: { confirmed?: boolean } = {},
+  { displayOnly = false }: { displayOnly?: boolean } = {},
 ): Promise<T | undefined> {
-  const entry = await load(queryClient, key, confirmed)
+  const entry = await load(queryClient, key, !displayOnly)
   return entry.found ? (entry.value as T) : undefined
 }
 
@@ -383,15 +386,17 @@ export async function localUiPref<T>(
 /**
  * `const [sort, setSort] = useUiPref('tasks.sort', 'due')`. Key naming: `<module>.<what>`,
  * plus `.<scopeId>` for per-scope state (pass `scope` to append it). The default is used while
- * loading and when nothing has been saved; the third item says whether the stored value has
- * been read (or failed to load, which keeps the default), for queries whose key depends on it
- * (so they do not run once with the default). The value may be the kept one at first (see above);
- * with `confirmed` the third item waits for the server's, for what acts once on the value.
+ * loading and when nothing has been saved. The value may be the kept one at first (see above).
+ * The third item says whether the server's value has been read, for what acts on the value. A key
+ * that failed to load counts as read with the default, unless a value was kept for it: that one
+ * stays unread until the server answers (the next navigation asks again), so nothing acts on a
+ * kept value while offline. With `displayOnly` a kept value counts too, for what only shows it,
+ * such as queries whose key depends on it (so they do not run once with the default).
  */
 export function useUiPref<T>(
   key: string,
   defaultValue: T,
-  options: { scope?: string; confirmed?: boolean } = {},
+  options: { scope?: string; displayOnly?: boolean } = {},
 ): [T, (value: T) => void, boolean] {
   const queryClient = useQueryClient()
   const fullKey = options.scope ? `${key}.${options.scope}` : key
@@ -403,6 +408,6 @@ export function useUiPref<T>(
     retry: false,
   })
   const set = useCallback((value: T) => write(queryClient, fullKey, value), [queryClient, fullKey])
-  const loaded = !isPending && !(options.confirmed && data?.kept)
+  const loaded = !isPending && (options.displayOnly === true || !data?.kept)
   return [data?.found ? (data.value as T) : defaultValue, set, loaded]
 }

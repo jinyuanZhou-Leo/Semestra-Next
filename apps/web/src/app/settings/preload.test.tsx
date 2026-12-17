@@ -179,3 +179,24 @@ test("an open dialog loads only its own level's groups; another level's load whe
   await userEvent.hover(tasks)
   await waitFor(() => expect(loads.tasks).toHaveBeenCalledTimes(1))
 })
+
+test('a section whose code fails to load says so in its place, keeps the dialog, and retries', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const { module, loads } = demoModule(['account'])
+  // Offline until the retry, however often it is tried before that (idle, the opening, the render).
+  loads.account!.mockRejectedValue(new Error('offline'))
+  const { router } = renderWithRouter(
+    <AuthProvider>
+      <ModuleRegistry value={[module]}>
+        <SettingsDialog />
+      </ModuleRegistry>
+    </AuthProvider>,
+  )
+  await act(() => router.navigate({ to: '/', search: { settings: 'account' } as never }))
+  expect(await screen.findByText('Something went wrong here')).toBeInTheDocument()
+  expect(screen.getByRole('dialog')).toHaveTextContent('account section')
+
+  loads.account!.mockResolvedValue({ default: () => <p>account form</p> })
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('account form')).toBeInTheDocument()
+})

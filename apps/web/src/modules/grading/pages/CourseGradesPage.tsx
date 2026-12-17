@@ -1,6 +1,6 @@
 import type { Assessment, Gradebook } from '@semestra/api-client'
 import { HideGrades } from '../components/GradeValue'
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -21,6 +21,7 @@ import { usePlanSimulation } from '../use-plan'
 import { useWhatIf } from '../use-what-if'
 import { DEFAULT_WHATIF, activeScores } from '../whatif'
 import { AssessmentDialog, BatchDialogs, preloadGradebookDialogs } from '../on-demand'
+import { OnDemand } from '@/components/OnDemand'
 
 /** The course's grades: summary, plan mode and the assessment table (M03 §5.1). */
 export default function CourseGradesPage({ scope }: PageProps) {
@@ -172,16 +173,16 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
         </aside>
       </div>
       {adding.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={adding.open} onFailed={adding.close}>
           <AssessmentDialog
             courseId={courseId}
             categories={gradebook.categories}
             {...adding.props}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
       {batch.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={batch.open} onFailed={batch.close}>
           <BatchDialogs
             {...batch.props}
             courseId={courseId}
@@ -189,7 +190,7 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
             close={batch.close}
             onDeleted={selection.clear}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </div>
   )
