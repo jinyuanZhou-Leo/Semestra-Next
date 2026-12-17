@@ -247,9 +247,13 @@ test('another account signing in on a page that showed one reloads it once, then
   await waitFor(() => expect(first.queryClient.isFetching()).toBe(0))
   const reload = watchReloads()
 
-  // Bob signs in here, as in the session-expired dialog.
-  await signedIn(first.queryClient, other)
-  expect(reload).toHaveBeenCalledExactlyOnceWith('/')
+  // Bob signs in here, as in the session-expired dialog. What would follow the sign-in (going on,
+  // retrying what failed for Ada) never runs: the page reloads as Bob.
+  const after = vi.fn<() => void>()
+  void signedIn(first.queryClient, other).then(after)
+  await waitFor(() => expect(reload).toHaveBeenCalledExactlyOnceWith('/'))
+  await settle()
+  expect(after).not.toHaveBeenCalled()
   // Nothing of Ada's is left for the reloaded page to show.
   expect(await owner()).toBeUndefined()
   expect(await stored()).toEqual([])
@@ -289,6 +293,18 @@ test('a page whose store another tab claimed for someone else keeps nothing more
   await settle()
 
   expect(await stored()).toEqual([])
+  expect(await owner()).toBe(other.id)
+})
+
+test('a page that finds its store claimed for someone else reads who is signed in again at once', async () => {
+  const { queryClient } = await bobClaimsInAnotherTab()
+  const reload = watchReloads()
+  serve({ me: other, code: 'Algebra 2' })
+
+  // The next thing this page keeps finds the store is Bob's: it asks the server who is signed in
+  // now rather than on its next focus, and opens the app afresh as him.
+  await updateUiPref(queryClient, 'tasks.sort', () => 'name')
+  await waitFor(() => expect(reload).toHaveBeenCalledExactlyOnceWith('/'))
   expect(await owner()).toBe(other.id)
 })
 

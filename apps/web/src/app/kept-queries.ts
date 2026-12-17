@@ -220,9 +220,9 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
 
 /**
  * Deletes every kept read (on sign-out, or a session found gone), the owner first. Nothing more is
- * read or kept from the moment it is called. Resolves once deleted, or after `LOCAL_WAIT_MS`
- * (the deletion goes on), so a caller may wait for it; a later claim on this browser comes after
- * it. With `keepFor`, what is kept stays when it already belongs to that account (another page
+ * read or kept from the moment it is called. Resolves once deleted, or after `LOCAL_WAIT_MS` in
+ * all (the deletion goes on), at once when this visit already found IndexedDB not answering, so a
+ * caller may wait for it; a later claim on this browser comes after it. With `keepFor`, what is kept stays when it already belongs to that account (another page
  * claimed it for them): for a page about to reload as them (`claimAccount`).
  */
 export function forgetKeptQueries(keepFor?: string): Promise<void> {

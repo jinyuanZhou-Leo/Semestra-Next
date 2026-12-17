@@ -20,17 +20,19 @@ const shown = new WeakMap<QueryClient, string>()
  * going anywhere. Once per account and page. When this page already showed another account,
  * everything it holds (the cache, UI state, unsaved input) is that account's: it keeps nothing
  * more, deletes what the browser kept unless it is already the new account's (waiting
- * `LOCAL_WAIT_MS` at most), and opens the app afresh, which then shows the new account only.
+ * `LOCAL_WAIT_MS` at most), and opens the app afresh, which then shows the new account only; the
+ * returned promise then never settles, so its caller goes no further.
  */
 export async function claimAccount(queryClient: QueryClient, userId: string): Promise<void> {
   const before = shown.get(queryClient)
   if (before === userId) return
   shown.set(queryClient, userId)
   if (before !== undefined) {
-    // Once: this page shows the new account's from the reload on.
+    // Once: this page shows the new account's from the reload on. Never resolves: what was to
+    // follow (going on, retrying what failed for the last account) is the reloaded page's.
     await forgetKeptQueries(userId)
     window.location.assign('/')
-    return
+    return new Promise<never>(() => undefined)
   }
   if (!(await claimKeptQueries(userId, queryClient))) return
   resetUiPrefs(queryClient)

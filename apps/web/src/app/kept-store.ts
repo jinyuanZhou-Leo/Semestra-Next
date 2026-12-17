@@ -112,7 +112,7 @@ async function withStore<T>(
     store()(mode, (os) =>
       promisifyRequest(os.get(OWNER) as IDBRequest<string | undefined>).then((owner) => {
         if (owner === account) return call(os)
-        stopKeeping()
+        accountChanged()
         return fallback
       }),
     )
@@ -435,6 +435,18 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
 /** The signed-in account's own read (`/account/me`). */
 const ACCOUNT = 'accountProfileGet'
 
+/**
+ * Another page claimed the store (signed in as someone else, or signed out): this page keeps
+ * nothing more, and reads who is signed in again at once, so that the switch (`claimAccount`: a
+ * reload as the new account) or the sign-out happens now, not only when it is next refocused.
+ */
+function accountChanged(): void {
+  stopKeeping()
+  void client?.invalidateQueries({
+    predicate: (query) => operationIdOf(query.queryKey) === ACCOUNT,
+  })
+}
+
 /** See `stopKeeping` in `kept-queries.ts`. */
 export function stopKeeping(): void {
   owned = Promise.resolve(false)
@@ -443,18 +455,22 @@ export function stopKeeping(): void {
 
 /** See `forgetKeptQueries` in `kept-queries.ts`. */
 export async function forgetKeptQueries(keepFor?: string): Promise<void> {
+  // Decided already that IndexedDB does not answer on this visit: nothing to wait for.
+  const skip = unavailable
   stopKeeping()
-  if (typeof indexedDB === 'undefined') return
+  if (typeof indexedDB === 'undefined' || skip) return
   const s = store()
-  if (keepFor !== undefined) {
-    const owner = await timed(() => get<string>(OWNER, s)).catch(() => undefined)
-    if (owner === keepFor) return
-  }
-  // The owner goes first, in its own transaction: when the page closes before the rest is
-  // deleted, the next visit finds no owner and shows none of it. (Both start now, in this order,
-  // so a claim after this one comes after both.)
-  const owner = del(OWNER, s)
-  await timed(() => Promise.all([owner, clear(s)])).catch(() => undefined)
+  // Reading the owner, then deleting: one wait for both, not one for each.
+  await atMost(
+    (async () => {
+      if (keepFor !== undefined && (await get<string>(OWNER, s)) === keepFor) return
+      // The owner goes first, in its own transaction: when the page closes before the rest is
+      // deleted, the next visit finds no owner and shows none of it. (Both start now, in this
+      // order, so a claim after this one comes after both.)
+      const owner = del(OWNER, s)
+      await Promise.all([owner, clear(s)])
+    })(),
+  )
 }
 
 /**
