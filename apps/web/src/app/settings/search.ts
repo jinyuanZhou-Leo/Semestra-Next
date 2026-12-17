@@ -24,7 +24,7 @@ import {
   inLocale,
   isNavigable,
 } from './groups'
-import { atMost } from '@/lib/short-wait'
+import { type Deadline, atMost, shortDeadline } from '@/lib/short-wait'
 import { namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
@@ -70,23 +70,41 @@ const shows = (
   available: Availability | undefined,
   scope: Scope | undefined,
   queryClient: QueryClient,
+  deadline: Deadline,
 ): Promise<boolean> =>
   available
     ? atMost(
         Promise.resolve().then(() => available(scope, queryClient)),
         true,
+        deadline,
       )
     : Promise.resolve(true)
 
 /**
  * Loads the custom sections' rows and the namespace schemas, then asks the sections and rows that
  * show only in some states whether they show for this user here (their `available`; a field under
- * a switch, from its form's values), to leave out what does not (M11 §5.2). Each of these loads
- * is given up on after `SHORT_WAIT_MS` (`atMost`): the rows and schemas, then what shows, so the
- * index is there within two of them even when a read is slow, fails or waits for the connection
- * (offline, a query that has no data yet is paused until it is back).
+ * a switch, from its form's values), to leave out what does not (M11 §5.2). These come one after
+ * another (the rows, then a section's `available`, then a row's, then its form's values), and the
+ * whole of it ends within `SHORT_WAIT_MS`: every read waits until one deadline, set when the load
+ * starts, and what has not answered by then counts as not known (`atMost`), so the index is there
+ * in a moment even when a read is slow, fails or waits for the connection (offline, a query that
+ * has no data yet is paused until it is back).
  */
 export async function loadSearchData(
+  sections: readonly SettingsSectionContribution[],
+  scopes: LevelScopes,
+  queryClient: QueryClient,
+): Promise<SearchData> {
+  const deadline = shortDeadline()
+  try {
+    return await loadUntil(deadline, sections, scopes, queryClient)
+  } finally {
+    deadline.cancel()
+  }
+}
+
+async function loadUntil(
+  deadline: Deadline,
   sections: readonly SettingsSectionContribution[],
   scopes: LevelScopes,
   queryClient: QueryClient,
@@ -102,6 +120,7 @@ export async function loadSearchData(
           const declared = await atMost<readonly SettingsSearchRow[]>(
             Promise.resolve().then(() => section.search?.() ?? []),
             [],
+            deadline,
           )
           return [section.id, declared] as const
         }),
@@ -114,6 +133,7 @@ export async function loadSearchData(
         })
         .then((list) => list.items),
       [],
+      deadline,
     ),
   ])
   const rows = new Map(found)
@@ -127,19 +147,20 @@ export async function loadSearchData(
             .ensureQueryData({ ...namespaceQueries(namespace, params).values, retry: false })
             .then((data) => data.values),
           undefined,
+          deadline,
         )
       : Promise.resolve(undefined)
   }
   await Promise.all(
     listed.map(async (section) => {
       const scope = scopes[section.level]
-      if (!(await shows(section.available, scope, queryClient))) {
+      if (!(await shows(section.available, scope, queryClient, deadline))) {
         hidden.add(section.id)
         return
       }
       await Promise.all(
         declaredRows(section, rows).map(async (row) => {
-          const shown = await shows(row.available, scope, queryClient)
+          const shown = await shows(row.available, scope, queryClient, deadline)
           if (row.namespace === undefined) {
             if (!shown) hidden.add(`${section.id}.${row.id}`)
             return

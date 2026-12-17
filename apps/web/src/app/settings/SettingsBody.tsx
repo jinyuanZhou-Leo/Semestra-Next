@@ -117,8 +117,9 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   // sections or the listed scopes change (a plugin installed, a provider added, the path known):
   // the index follows what the dialog shows. The results shown stay until the new ones are in,
   // unless the listed scopes changed (another course picked while typing): what shows in one
-  // course says nothing about another, so the results wait for the new data ("Loading…"). Each
-  // read deciding what shows is given up on after `SHORT_WAIT_MS`, so that is a moment at most.
+  // course says nothing about another, so the results wait for the new data ("Loading…"). The
+  // reads deciding what shows end within `SHORT_WAIT_MS` together (`loadSearchData`), so that is
+  // a moment at most.
   const [query, setQuery] = useState('')
   const [loaded, setLoaded] = useState<{ scopes: string; data: SearchData }>()
   const [focused, setFocused] = useState(false)
