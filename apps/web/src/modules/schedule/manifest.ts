@@ -1,3 +1,4 @@
+import { changedFields } from '@/app/changed-fields'
 import { scheduleEventTypeListOptions } from '@semestra/api-client/react-query'
 import {
   CalendarClock,
@@ -20,7 +21,15 @@ import { coursePath } from '@/modules/academics/paths'
 import { MOBILE_OVERVIEW_SECTIONS, type MobileOverviewSection } from '@/modules/academics/types'
 import { m } from '@/paraglide/messages'
 import { TodaySubtitle } from './components/TodaySubtitle'
-import { prefetchCalendarPage, prefetchNext, prefetchToday, prefetchWeek } from './queries'
+import {
+  CALENDAR_QUERIES,
+  EVENT_QUERIES,
+  prefetchCalendarPage,
+  prefetchNext,
+  prefetchToday,
+  prefetchWeek,
+  SECTION_QUERIES,
+} from './queries'
 
 /** Classes and events lead to their course's schedule; an event without a course leads nowhere. */
 const OPEN_COURSE_SCHEDULE: CalendarOpenAction = {
@@ -31,13 +40,6 @@ const OPEN_COURSE_SCHEDULE: CalendarOpenAction = {
   },
 }
 
-const CALENDAR_QUERIES = ['calendarOccurrenceList', 'calendarTodayGet'] as const
-const SECTION_QUERIES = [
-  'scheduleSectionList',
-  'scheduleSectionListForTerm',
-  'scheduleConflictList',
-] as const
-const EVENT_QUERIES = ['scheduleEventList', 'scheduleEventGet'] as const
 const TYPED_QUERIES = [...SECTION_QUERIES, ...EVENT_QUERIES, 'scheduleEventTypeList'] as const
 
 /**
@@ -79,8 +81,7 @@ const ACADEMICS_EVENTS = [
  * its name shows only on the today page (`fields`, M00 §4.7).
  */
 const termUpdated = (data: Readonly<Record<string, unknown>>): QueryKeyPrefix[] => {
-  const fields = Array.isArray(data.fields) ? (data.fields as unknown[]) : []
-  const has = (...names: string[]) => names.some((name) => fields.includes(name))
+  const has = changedFields(data)
   return [
     ...(has('start_date', 'end_date', 'breaks', 'count_break_weeks')
       ? [...CALENDAR_QUERIES, ...SECTION_QUERIES]

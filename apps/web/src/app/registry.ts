@@ -11,6 +11,7 @@ import {
 } from 'react'
 import { isPhone, onPhone, usePhone } from './device'
 import { loadCardSettings } from './board/settings'
+import { atMost } from '@/lib/short-wait'
 import academics from '@/modules/academics/manifest'
 import ai from '@/modules/ai/manifest'
 import assistant from '@/modules/assistant/manifest'
@@ -75,12 +76,6 @@ export const builtInModules: readonly ModuleManifest[] = [
   worldClock,
   canvasTab,
 ]
-
-/**
- * Longest a page switch waits for its cards' code, as the settings dialog does for a group
- * (`READY_TIMEOUT_MS`): one slow card then shows its skeleton rather than holding up the page.
- */
-export const CARDS_WAIT_MS = 1000
 
 /** The page contributions shown at `pageId` in `scope`; none on a phone, which loads its own. */
 function pagesAt(scope: Scope, pageId: string, modules: readonly ModuleManifest[]) {
@@ -150,7 +145,7 @@ export function prefetchPage(
  * when the layout is known by the time the page's code is (kept from the last visit, or cached),
  * so a page shown from kept reads appears whole instead of with card skeletons (which React keeps
  * on screen for at least 300 ms); a layout still loading does not hold up the switch, nor do cards
- * slower than `CARDS_WAIT_MS` (a card still loading shows its own skeleton).
+ * slower than `SHORT_WAIT_MS` (a card still loading shows its own skeleton).
  * Only installed modules count, so cards of plugins the account has not installed stay out.
  */
 export function preloadPage(
@@ -186,12 +181,7 @@ export function preloadPage(
   return Promise.all([
     code,
     known.then((wait) =>
-      wait
-        ? Promise.race([
-            Promise.all(boards.map((board) => board.cards)),
-            new Promise((resolve) => setTimeout(resolve, CARDS_WAIT_MS)),
-          ])
-        : undefined,
+      wait ? atMost(Promise.all(boards.map((board) => board.cards))) : undefined,
     ),
   ]).then(() => undefined)
 }

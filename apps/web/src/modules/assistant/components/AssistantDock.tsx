@@ -1,6 +1,7 @@
 import { useLocation } from '@tanstack/react-router'
-import { type ReactNode, Suspense, useEffect, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { preload, preloadable } from '@/app/extensions'
+import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { useUiPref } from '@/app/ui-pref'
 import { whenSettled } from '@/lib/when-settled'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/ui/resizable'
@@ -68,7 +69,8 @@ function DockedPanel({ width, onWidth }: { width: number; onWidth: (width: numbe
           if (previous) onWidth(Math.round(size.inPixels))
         }}
       >
-        <Suspense
+        {/* A failure (its code not loading) stays in the panel, with a retry. */}
+        <PluginBoundary
           fallback={
             <div className="flex h-full items-center justify-center">
               <Spinner aria-hidden />
@@ -76,7 +78,7 @@ function DockedPanel({ width, onWidth }: { width: number; onWidth: (width: numbe
           }
         >
           <AssistantPanel />
-        </Suspense>
+        </PluginBoundary>
       </ResizablePanel>
     </>
   )

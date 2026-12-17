@@ -41,9 +41,12 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  * and the settings dialog call `preload` before they show them (see `preloadPage`).
  *
  * Built on TanStack Router's `lazyRouteComponent`, which is not tied to routes: a chunk missing
- * after a deploy reloads the page once. A failed load is shown as an error until something tries
+ * after a deploy reloads the page once. A load that failed while nothing rendered it (a preload on
+ * hover) is tried again by the first render. A render that waited for a load that then failed
+ * throws its error (to `OnDemand` or `PluginBoundary`), and keeps throwing it until something tries
  * again: the next preload (a hover, the next navigation) or an error boundary's retry
- * (`retryFailedLoads`). The router's component is rendered only once its code is there: alone it
+ * (`retryFailedLoads`); retrying on every render would loop, since React renders a failed tree once
+ * more before it shows the boundary. The router's component is rendered only once its code is there: alone it
  * suspends with `use()` only while loading, so the render that resumes calls no `use()`, which
  * React reports as a misuse ("called use() to suspend in a previous render but did not call use()
  * when it finished").
@@ -62,16 +65,25 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
   // The router's load never rejects (it keeps the error for its component), so failures are
   // noted on the way in.
   let failed = false
+  // Whether a render has waited for (or shown) the current load.
+  let rendered = false
+  const forget = () => {
+    if (failed) loading = undefined
+  }
   const Inner = lazyRouteComponent(() =>
     load().catch((error: unknown) => {
       failed = true
-      failedLoads.add(component.preload as () => Promise<void>)
-      throw error
+      failedLoads.add(forget)
+      // Marked, so a boundary can tell it from an error of the component's own (`isLoadFailure`).
+      const failure = error instanceof Object ? error : new Error(String(error))
+      loadFailures.add(failure)
+      throw failure
     }),
   ) as unknown as ComponentType<P & object> & { preload?: () => Promise<void> }
   const begin = (): Tracked => {
     if (!loading) {
       failed = false
+      rendered = false
       // Settled either way: a failure is the router component's to show (and to reload for).
       // Marked in the same step, so code awaiting the preload renders without suspending.
       const settle = () => {
@@ -83,31 +95,50 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
     }
     return loading
   }
-  function Preloaded(props: P & object) {
+  // Whether the code is there for a render, starting the load if it is not.
+  const render = (): boolean => {
+    // A preload that failed before anything rendered it: this render is the first to want it.
+    if (!rendered) forget()
     const ready = begin().status === 'fulfilled'
-    return createElement((ready ? Inner : waiting) as ComponentType<P & object>, props)
+    rendered = true
+    return ready
+  }
+  function Preloaded(props: P & object) {
+    return createElement((render() ? Inner : waiting) as ComponentType<P & object>, props)
   }
   const component = Preloaded as unknown as Preloadable<P>
   // A failed load is tried again by the next preload (a hover, the next navigation).
   component.preload = () => {
-    if (failed) loading = undefined
+    forget()
     return begin()
   }
   return component
 }
 
-/** The `preload` of every `preloadable` whose last load failed. */
-const failedLoads = new Set<() => Promise<void>>()
+/** Forgets the failure of every `preloadable` whose last load failed. */
+const failedLoads = new Set<() => void>()
+
+/** The errors `preloadable` loads failed with: what `isLoadFailure` knows them by. */
+const loadFailures = new WeakSet<object>()
 
 /**
- * Starts loading again the code that failed to load. An error boundary calls it as it retries
- * (a render alone shows the same error again: retrying on render would loop, since React renders
- * a failed tree once more before it shows the boundary).
+ * Whether `error` is a `preloadable` whose code could not be loaded (offline, a flaky network),
+ * not an error the loaded component threw: `OnDemand` handles the first and passes on the rest.
+ */
+export function isLoadFailure(error: unknown): boolean {
+  return error instanceof Object && loadFailures.has(error)
+}
+
+/**
+ * Lets the code that failed to load be loaded again: by the next render or preload of each
+ * component. An error boundary calls it as it retries or gives up (a render alone shows the same
+ * error again: retrying on render would loop, since React renders a failed tree once more before
+ * it shows the boundary).
  */
 export function retryFailedLoads() {
-  const retries = [...failedLoads]
+  const failures = [...failedLoads]
   failedLoads.clear()
-  for (const retry of retries) void retry()
+  for (const forget of failures) forget()
 }
 
 /** `preloadable` for a component a file exports by name: `preloadableNamed(() => import('./Dialog'), 'Dialog')`. */
@@ -429,11 +460,18 @@ export type SettingsSectionContribution = SettingsSectionBase &
          * focused: `() => import('./settings/search').then((s) => s.appearance)` (named exports,
          * one per section). Each row's component passes the same `id` as `searchId`, which makes
          * it the target of a result; a row not to be found passes `searchId={null}`. A namespace
-         * form the section shows is declared as `{ namespace, fields }` and found from its schema.
+         * form the section shows is declared as `{ namespace, fields, params }` and found from
+         * its schema.
          * `null` when the section has no rows of its own to find (a list of the user's data, a
          * single action): its title and description are still found.
          */
         search: (() => Promise<readonly SettingsSearchRow[]>) | null
+        /**
+         * Whether the section shows anything for this user here (a feature this server has turned
+         * off, CalDAV say): settings search leaves out a section that does not, rows and all.
+         * Left out: always.
+         */
+        available?: Availability
         namespace?: undefined
         fields?: undefined
       }
@@ -444,8 +482,19 @@ export type SettingsSectionContribution = SettingsSectionBase &
         prefetch?: undefined
         /** Found from the namespace's schema and texts. */
         search?: undefined
+        available?: undefined
       }
   )
+
+/**
+ * Whether a settings section or a row of it shows for this user here (M11 §5.2), asked when the
+ * settings search box is focused. Read with `queryClient.ensureQueryData`, the options the
+ * section's queries use (cached, so at once once the section has been opened) and `retry: false`:
+ * `async (scope, queryClient) => (await queryClient.ensureQueryData({ ...x(…), retry: false }))
+ * .available`. A check that fails or has not answered within `SHORT_WAIT_MS` (`lib/short-wait.ts`)
+ * counts as shown: search waits for no read longer than that.
+ */
+export type Availability = (scope: Scope | undefined, queryClient: QueryClient) => Promise<boolean>
 
 /**
  * What settings search finds in a custom section (M11 §5.2): a row the section declares, or a
@@ -465,10 +514,10 @@ export type DeclaredSearchRow = {
   /** Other words for it, in any language. */
   keywords?: readonly string[]
   /**
-   * Shown only in some states (a field under a switch that is off, a row of one platform): the
-   * consistency test does not expect it on screen.
+   * Whether the row shows for this user here (an AI task's row once a provider is there, a row
+   * of a linked course): search leaves it out when it does not. Left out: the row always shows.
    */
-  conditional?: boolean
+  available?: Availability
   namespace?: undefined
 }
 
@@ -481,8 +530,11 @@ export type NamespaceSearchRows = {
   fields?: FieldOverrides
   /** Values its texts take (`{provider}`); the index has no platform, so a generic name. */
   params?: Readonly<Record<string, string>>
-  /** The whole form shows only in some states. Fields under a switch always count as such. */
-  conditional?: boolean
+  /**
+   * Whether the form shows (as a row's `available`). Its fields under a switch (`fields.when`)
+   * are found only while the switch is on, from the form's values.
+   */
+  available?: Availability
 }
 
 export type CommandContext = {
@@ -694,7 +746,7 @@ export type StatusItem = {
   Panel?: ComponentType<{ onClose: () => void }>
   /**
    * What its panel reads when it opens, when the line itself does not read it: fetched when the
-   * line is hovered or focused, and waited for (at most `PANEL_READY_MS`) before the panel opens,
+   * line is hovered or focused, and waited for (at most `SHORT_WAIT_MS`) before the panel opens,
    * so the panel opens with its content instead of a spinner that then grows.
    */
   prefetch?: (queryClient: QueryClient) => Promise<unknown>
@@ -862,7 +914,8 @@ export type ModuleManifest = {
   jobKinds?: readonly JobKindContribution[]
   /**
    * Components rendered once for the whole signed-in app, e.g. a dialog other modules open
-   * through a function (the import review that `launch()` of an import source opens, M08).
+   * through a function (the import review that `launch()` of an import source opens, M08). Each
+   * is in a silent boundary of its own (`app/host/Overlays.tsx`): one that fails shows nothing.
    */
   overlays?: readonly Overlay[]
   /** What files dropped on a page start, e.g. an import (M08). */

@@ -3,15 +3,18 @@ import {
   type PersistedQuery,
   experimental_createQueryPersister,
 } from '@tanstack/query-persist-client-core'
-import type {
-  Query,
-  QueryClient,
-  QueryFunction,
-  QueryFunctionContext,
-  QueryKey,
+import {
+  type Query,
+  type QueryClient,
+  type QueryFunction,
+  type QueryFunctionContext,
+  type QueryKey,
+  notifyManager,
 } from '@tanstack/react-query'
-import { type UseStore, clear, createStore, del, entries, get, set } from 'idb-keyval'
+import { type UseStore, clear, createStore, del, get, promisifyRequest } from 'idb-keyval'
+import type { Program } from '@semestra/api-client'
 import { ApiError, operationIdOf } from './api'
+import { SHORT_WAIT_MS, atMost } from '@/lib/short-wait'
 import type { KeptQueryMatch } from './extensions'
 
 /**
@@ -31,41 +34,135 @@ function store(): UseStore {
   return db
 }
 
-// Whether an account owns the store: the one that signed in last on this browser, until the
-// server confirms or replaces it (`claimKeptQueries`). Without an owner nothing is read or written.
+const NO_ANSWER = 'IndexedDB does not answer'
+
+/**
+ * `call` to IndexedDB, failing once it has taken `SHORT_WAIT_MS`. IndexedDB usually answers in
+ * tens of ms, but can be slow or never answer (Safari on its first open). A read or write that
+ * fails so is one read or write without the store (the server answers as usual); only reading
+ * who owns the store and claiming it decide whether this visit keeps anything (`unavailable`).
+ */
+function timed<T>(call: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(NO_ANSWER)), SHORT_WAIT_MS)
+    call().then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error: unknown) => {
+        clearTimeout(timer)
+        reject(error)
+      },
+    )
+  })
+}
+
+/**
+ * Set once reading who owns the store, or claiming it, took longer than `SHORT_WAIT_MS`: this
+ * visit keeps nothing, and nothing more waits on IndexedDB (route loaders, signing in).
+ */
+let unavailable = false
+
+/** `timed`, and a call that takes too long makes the store unavailable for this visit. */
+function deciding<T>(call: () => Promise<T>): Promise<T> {
+  if (unavailable) return Promise.reject(new Error(NO_ANSWER))
+  return timed(call).catch((error: unknown) => {
+    if (error instanceof Error && error.message === NO_ANSWER) unavailable = true
+    throw error
+  })
+}
+
+/**
+ * The account this page reads and keeps for: the store's owner as first read (the one that signed
+ * in last on this browser), then the one the server confirmed (`claimKeptQueries`). Another page
+ * may claim the store for someone else meanwhile (signed out and in as them in another tab): every
+ * read and write checks the owner in the same transaction, and this page stops keeping anything
+ * once it is not theirs.
+ */
+let account: string | undefined
+
+// Whether an account owns the store, until the server confirms or replaces it
+// (`claimKeptQueries`). Without an owner nothing is read or written.
 let owned: Promise<boolean> | null = null
 function ownership(): Promise<boolean> {
-  owned ??= get<string>(OWNER, store()).then(
-    (owner) => owner !== undefined,
-    () => false, // private windows may refuse IndexedDB: nothing is kept then
+  owned ??= deciding(() => get<string>(OWNER, store())).then(
+    (owner) => {
+      account = owner
+      return owner !== undefined
+    },
+    () => false, // private windows may refuse IndexedDB, or it does not answer: nothing is kept then
   )
   return owned
 }
-async function ready(): Promise<UseStore | null> {
-  return (await ownership()) ? store() : null
+
+/**
+ * `call` on the store's object store in one transaction, once the store is this page's account's
+ * (`account`) and still is when the transaction starts; `fallback` when it is not (this page
+ * stops keeping then), or IndexedDB fails or takes too long.
+ */
+async function withStore<T>(
+  mode: IDBTransactionMode,
+  call: (os: IDBObjectStore) => Promise<T>,
+  fallback: T,
+  { limit = true }: { limit?: boolean } = {},
+): Promise<T> {
+  if (!(await ownership())) return fallback
+  const run = () =>
+    store()(mode, (os) =>
+      promisifyRequest(os.get(OWNER) as IDBRequest<string | undefined>).then((owner) => {
+        if (owner === account) return call(os)
+        accountChanged()
+        return fallback
+      }),
+    )
+  return (limit ? timed(run) : run()).catch(() => fallback)
+}
+
+/** The copy kept under `key` (see `withStore`). */
+function read<T>(key: string): Promise<T | undefined> {
+  return withStore('readonly', (os) => promisifyRequest(os.get(key) as IDBRequest<T>), undefined)
+}
+
+/** Keeps `value` under `key` (see `withStore`). */
+function write(key: string, value: unknown): Promise<void> {
+  return withStore(
+    'readwrite',
+    (os) => promisifyRequest(os.put(value, key)).then(() => {}),
+    undefined,
+  )
 }
 
 /** IndexedDB holds the query as it is (structured clone), so there is nothing to serialize. */
-const storage: AsyncStorage<PersistedQuery> = {
-  getItem: async (key) => {
-    const s = await ready()
-    return s ? get(key, s) : undefined
-  },
-  setItem: async (key, value) => {
-    const s = await ready()
-    if (s) await set(key, value, s)
-  },
-  removeItem: async (key) => {
-    const s = await ready()
-    if (s) await del(key, s)
-  },
-  entries: async () => {
-    const s = await ready()
-    return s ? entries<string, PersistedQuery>(s) : []
-  },
+const storage: AsyncStorage<KeptCopy> = {
+  getItem: (key) => read<KeptCopy>(key),
+  setItem: write,
+  removeItem: (key) =>
+    withStore('readwrite', (os) => promisifyRequest(os.delete(key)).then(() => {}), undefined),
+  // Walks every copy (cleaning up, dropping matches): as slow as there are copies, so not limited.
+  entries: () =>
+    withStore(
+      'readonly',
+      (os) =>
+        Promise.all([promisifyRequest(os.getAllKeys()), promisifyRequest(os.getAll())]).then(
+          ([keys, values]) => keys.map((key, i): [string, KeptCopy] => [String(key), values[i]]),
+        ),
+      [],
+      { limit: false },
+    ),
 }
 
-const persister = experimental_createQueryPersister<PersistedQuery>({
+/**
+ * A kept read as stored. `day`, on a read that depends on today's date (`KeptQueries.sameDay`):
+ * the date it was read on where its Program is (the browser's time zone when nothing names one).
+ * The copy is shown on that date only. It is written into the copy when the read is kept: by then
+ * the modules have named their reads (a read is kept only once named, and `sameDay` is named with
+ * it), whereas the copy may be read back before they have (the Program route's loader runs
+ * alongside the module registry's download).
+ */
+type KeptCopy = PersistedQuery & { day?: { timeZone: string; date: string } }
+
+const persister = experimental_createQueryPersister<KeptCopy>({
   storage: typeof indexedDB === 'undefined' ? null : storage,
   maxAge: MAX_AGE,
   // A release may change a read's shape: what an older version kept is dropped, not shown.
@@ -73,24 +170,67 @@ const persister = experimental_createQueryPersister<PersistedQuery>({
   prefix: 'kept',
   // Read again by `keptQueryFn` instead, which handles the refetch failing.
   refetchOnRestore: false,
-  serialize: (query) => ({
-    ...query,
-    // Only the data and when it was read: a failed refetch is not worth keeping.
-    state: { ...query.state, error: null, fetchFailureReason: null, fetchMeta: null },
-  }),
+  serialize: (query) => {
+    const copy: KeptCopy = {
+      ...query,
+      // Only the data and when it was read: a failed refetch is not worth keeping.
+      state: { ...query.state, error: null, fetchFailureReason: null, fetchMeta: null },
+    }
+    if (sameDay.has(operationIdOf(query.queryKey))) {
+      const timeZone = timeZoneOf(query.queryKey, query.state.data)
+      copy.day = { timeZone, date: dateIn(timeZone, query.state.dataUpdatedAt) }
+    }
+    return copy
+  },
   deserialize: (copy) => {
     // Throwing drops the copy (the persister deletes what it cannot read).
-    if (sameDay.has(operationIdOf(copy.queryKey)) && !today(copy.state.dataUpdatedAt)) {
+    if (copy.day && dateIn(copy.day.timeZone, Date.now()) !== copy.day.date) {
       throw new Error('read on an earlier day')
     }
     return copy
   },
 })
 
-/** Whether `time` falls on today's date, here. */
-function today(time: number): boolean {
-  return new Date(time).toDateString() === new Date().toDateString()
+/**
+ * The time zone of the Program a read is about: its own `timezone` (the today page, a term's
+ * weeks), else its Program's (named in the read's path or by its data) as this page has read it;
+ * the browser's when neither is known.
+ */
+function timeZoneOf(queryKey: QueryKey, data: unknown): string {
+  const about = data as { timezone?: unknown; program_id?: unknown } | null | undefined
+  if (typeof about?.timezone === 'string') return about.timezone
+  const path = (queryKey[0] as { path?: { program_id?: unknown } } | undefined)?.path
+  const programId = path?.program_id ?? about?.program_id
+  const program = typeof programId === 'string' ? programRead(programId) : undefined
+  return program?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
 }
+
+/** The Program as this page has read it (on its own or in the list of Programs). */
+function programRead(programId: string): Program | undefined {
+  for (const query of client?.getQueryCache().getAll() ?? []) {
+    const id = operationIdOf(query.queryKey)
+    const data = query.state.data as Program | { items: Program[] } | undefined
+    if (!data) continue
+    const programs = id === 'academicsProgramGet' ? [data as Program] : []
+    if (id === 'academicsProgramList') programs.push(...(data as { items: Program[] }).items)
+    const program = programs.find((p) => p.id === programId)
+    if (program) return program
+  }
+  return undefined
+}
+
+/** The date (YYYY-MM-DD) at `time` in `timeZone`, or in the browser's when that is not one. */
+function dateIn(timeZone: string, time: number): string {
+  const options = { year: 'numeric', month: '2-digit', day: '2-digit' } as const
+  try {
+    return new Intl.DateTimeFormat('en-CA', { ...options, timeZone }).format(time)
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', options).format(time)
+  }
+}
+
+/** The page's query client (`watchKeptQueries`). */
+let client: QueryClient | null = null
 
 /** The operations whose reads are kept (`keepQueries`). */
 const kept = new Set<string>()
@@ -117,13 +257,23 @@ function restored(query: Query) {
 /**
  * Every query's `persister` (installed by `kept-queries.ts`): kept reads are answered from the store when the
  * query has no data yet, then read again. Reads that start before the modules have named theirs
- * (the module registry loads alongside the first requests) look for a kept copy too.
+ * (the module registry loads alongside the first requests) look for a kept copy too. A query with
+ * `meta: { fresh: true }` never shows a kept copy: it waits for the server (its answer is kept).
  */
 export function keptQueryFn<T>(
   queryFn: QueryFunction<T>,
   context: QueryFunctionContext,
   query: Query,
 ): Promise<T> {
+  if (query.meta?.fresh) {
+    unconfirmed.delete(query)
+    return Promise.resolve(queryFn(context)).then((data) => {
+      // Once the answer is in the cache, as the persister does it.
+      if (isKept(query))
+        notifyManager.schedule(() => void persister.persistQuery(query).catch(() => undefined))
+      return data
+    })
+  }
   if (isKept(query)) {
     let fetched = false
     const fetch: QueryFunction<T> = (ctx) => {
@@ -176,6 +326,7 @@ export function isKeptCopy(queryClient: QueryClient, queryKey: QueryKey): boolea
  * gone (404) is deleted and its query starts over, failing as it would have without the copy.
  */
 export function watchKeptQueries(queryClient: QueryClient): void {
+  client = queryClient
   queryClient.getQueryCache().subscribe((event) => {
     if (event.type !== 'updated' || !isKept(event.query)) return
     const { action, query } = event
@@ -189,10 +340,9 @@ export function watchKeptQueries(queryClient: QueryClient): void {
       action.error.status === 404
     ) {
       unconfirmed.delete(query)
-      void persister
-        .removeQueries({ queryKey: query.queryKey, exact: true })
-        .catch(() => undefined)
-        .then(() => queryClient.resetQueries({ queryKey: query.queryKey, exact: true }))
+      void atMost(persister.removeQueries({ queryKey: query.queryKey, exact: true })).then(() =>
+        queryClient.resetQueries({ queryKey: query.queryKey, exact: true }),
+      )
     }
   })
 }
@@ -210,15 +360,9 @@ const VALUE_PREFIX = 'value-'
  */
 export async function readKeptValue<T>(name: string): Promise<T | undefined> {
   if (typeof indexedDB === 'undefined') return undefined
-  try {
-    const s = await ready()
-    const copy = s ? await get<KeptValue>(VALUE_PREFIX + name, s) : undefined
-    if (!copy || copy.buster !== SEMESTRA_VERSION || Date.now() - copy.at > MAX_AGE)
-      return undefined
-    return copy.value as T
-  } catch {
-    return undefined
-  }
+  const copy = await read<KeptValue>(VALUE_PREFIX + name)
+  if (!copy || copy.buster !== SEMESTRA_VERSION || Date.now() - copy.at > MAX_AGE) return undefined
+  return copy.value as T
 }
 
 /** What this page kept with `keepValue`: written again once the store is claimed. */
@@ -229,9 +373,7 @@ export function keepValue(name: string, value: unknown): void {
   if (typeof indexedDB === 'undefined') return
   const copy: KeptValue = { buster: SEMESTRA_VERSION, at: Date.now(), value }
   keptValues.set(name, copy)
-  void ready()
-    .then((s) => (s ? set(VALUE_PREFIX + name, copy, s) : undefined))
-    .catch(() => undefined)
+  void write(VALUE_PREFIX + name, copy)
 }
 
 /** See `claimKeptQueries` in `kept-queries.ts`. */
@@ -241,23 +383,30 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
   indexedDB.deleteDatabase('semestra-lms')
   let replaced = false
   owned = (async () => {
-    const s = store()
-    const owner = await get<string>(OWNER, s)
-    if (owner !== userId) {
-      await clear(s)
-      await set(OWNER, userId, s)
-      replaced = owner !== undefined
-      // This page's UI state was the other account's.
-      if (replaced) keptValues.clear()
-    }
+    // One transaction: of pages claiming at once, the last one's account owns what is kept.
+    const owner = await deciding(() =>
+      store()('readwrite', async (os) => {
+        const before = await promisifyRequest(os.get(OWNER) as IDBRequest<string | undefined>)
+        // From now on what this page keeps is theirs (`withStore` checks against it).
+        account = userId
+        if (before !== userId) {
+          os.clear()
+          os.put(userId, OWNER)
+          await promisifyRequest(os.transaction)
+        }
+        return before
+      }),
+    )
+    replaced = owner !== undefined && owner !== userId
+    // This page's UI state was the other account's.
+    if (replaced) keptValues.clear()
     return true
-  })().catch(() => false) // private windows may refuse IndexedDB: nothing is kept then
+  })().catch(() => false) // private windows may refuse IndexedDB, or it does not answer
   void persister.persisterGc().catch(() => undefined)
   return owned.then((ok) => {
     if (!ok) return false
     // Kept before the store was theirs (or into the copy just cleared).
-    for (const [name, copy] of keptValues)
-      void set(VALUE_PREFIX + name, copy, store()).catch(() => undefined)
+    for (const [name, copy] of keptValues) void write(VALUE_PREFIX + name, copy)
     for (const query of queryClient.getQueryCache().findAll({ predicate: isKept })) {
       if (replaced && operationIdOf(query.queryKey) !== ACCOUNT) {
         // Shown from another account's copy: read again (the store is theirs now, and empty).
@@ -273,12 +422,42 @@ export async function claimKeptQueries(userId: string, queryClient: QueryClient)
 /** The signed-in account's own read (`/account/me`). */
 const ACCOUNT = 'accountProfileGet'
 
-/** Deletes every kept read (on sign-out). */
-export async function forgetKeptQueries(): Promise<void> {
+/**
+ * Another page claimed the store (signed in as someone else, or signed out): this page keeps
+ * nothing more, and reads who is signed in again at once, so that the switch (`claimAccount`: a
+ * reload as the new account) or the sign-out happens now, not only when it is next refocused.
+ */
+function accountChanged(): void {
+  stopKeeping()
+  void client?.invalidateQueries({
+    predicate: (query) => operationIdOf(query.queryKey) === ACCOUNT,
+  })
+}
+
+/** See `stopKeeping` in `kept-queries.ts`. */
+export function stopKeeping(): void {
   owned = Promise.resolve(false)
   keptValues.clear()
-  if (typeof indexedDB === 'undefined') return
-  await clear(store()).catch(() => undefined)
+}
+
+/** See `forgetKeptQueries` in `kept-queries.ts`. */
+export async function forgetKeptQueries(keepFor?: string): Promise<void> {
+  // Decided already that IndexedDB does not answer on this visit: nothing to wait for.
+  const skip = unavailable
+  stopKeeping()
+  if (typeof indexedDB === 'undefined' || skip) return
+  const s = store()
+  // Reading the owner, then deleting: one wait for both, not one for each.
+  await atMost(
+    (async () => {
+      if (keepFor !== undefined && (await get<string>(OWNER, s)) === keepFor) return
+      // The owner goes first, in its own transaction: when the page closes before the rest is
+      // deleted, the next visit finds no owner and shows none of it. (Both start now, in this
+      // order, so a claim after this one comes after both.)
+      const owner = del(OWNER, s)
+      await Promise.all([owner, clear(s)])
+    })(),
+  )
 }
 
 /**
@@ -294,8 +473,6 @@ export async function dropKeptQueries(
 ): Promise<void> {
   const keys = operations.flatMap((id) => matches.map((match) => [{ ...match, _id: id }]))
   // The kept copies go first: a query that starts over before that is restored from its copy.
-  await Promise.all(
-    keys.map((queryKey) => persister.removeQueries({ queryKey }).catch(() => undefined)),
-  )
+  await atMost(Promise.all(keys.map((queryKey) => persister.removeQueries({ queryKey }))))
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })))
 }

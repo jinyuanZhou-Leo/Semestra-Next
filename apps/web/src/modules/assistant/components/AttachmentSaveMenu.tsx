@@ -2,7 +2,7 @@ import type { AgentScope } from '@semestra/api-client'
 import { agentAttachmentSaveMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, FolderCheck, FolderInput } from 'lucide-react'
-import { Suspense, useState } from 'react'
+import { useState } from 'react'
 import { preload } from '@/app/extensions'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
@@ -23,6 +23,7 @@ import {
 } from '@/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useProgramEntities } from '../scope'
+import { OnDemand } from '@/components/OnDemand'
 
 /** "Save to course files" on an attachment of a sent message: the courses of the term the
  * conversation works in (all of the Program's without one). Once saved, the course it went to
@@ -113,13 +114,13 @@ export function AttachmentSaveMenu({
         </DropdownMenuContent>
       </DropdownMenu>
       {previewed ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview} onFailed={() => setPreview(false)}>
           <PreviewDialog
             target={fileItemId ? { itemId: fileItemId } : null}
             open={preview}
             onOpenChange={setPreview}
           />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </AttachmentActions>
   )

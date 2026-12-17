@@ -159,6 +159,7 @@
   "auth_signout_title": "退出登录？",
   "auth_signout_desc": "退出后需要重新登录才能在此设备上使用 Semestra。",
   "common_load_failed": "加载失败",
+  "common_open_failed": "无法打开，请检查网络",
   "common_empty": "这里还没有内容。",
   "host_page_unavailable_title": "页面不可用",
   "host_page_unavailable_description": "这里没有这个页面，或者提供它的插件尚未安装。",
