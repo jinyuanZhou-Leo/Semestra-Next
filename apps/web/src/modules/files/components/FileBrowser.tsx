@@ -1,6 +1,7 @@
 import type { FilesItemList, FolderOut, ItemOut } from '@semestra/api-client'
-import { type SortingState, useTable } from '@tanstack/react-table'
+import { type SortingState } from '@tanstack/react-table'
 import { ArrowDown, ArrowUp, LayoutGrid, List } from 'lucide-react'
+import { useSortableTable } from '@/lib/sortable-table'
 import { useUiPref } from '@/app/ui-pref'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { m } from '@/paraglide/messages'
@@ -20,9 +21,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { freshFolders } from '../folders'
 import { BrowserContext, type BrowserHandlers } from './browser'
 import { FileGrid } from './FileGrid'
-import { FileTable, columns, features } from './FileTable'
+import { FileTable, columns } from './FileTable'
 import { compareNatural } from '@/lib/compare'
-import { sortableByValue } from '@/lib/sort-value'
 
 const DEFAULT_SORT: SortingState = [{ id: 'name', desc: false }]
 
@@ -165,9 +165,7 @@ function Entries({
   fresh: ReadonlySet<string>
 }) {
   const [sorting, setSorting] = useFileSort()
-  const table = useTable({
-    features,
-    defaultColumn: sortableByValue,
+  const table = useSortableTable({
     columns,
     data: items as ItemOut[],
     getRowId: (item) => item.id,

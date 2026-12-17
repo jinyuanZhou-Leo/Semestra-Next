@@ -9,10 +9,6 @@ import {
   type Row,
   type SortingState,
   createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-  useTable,
 } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
@@ -38,7 +34,8 @@ import { toastError } from '@/lib/errors'
 import { formatCredits, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
-import { type SortValue, sortableByValue } from '@/lib/sort-value'
+import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import { type SortValue } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -76,7 +73,7 @@ import { type Pin as PinRef, usePins } from '../pins'
 import { invalidateAcademics, useColumnData, useTerms } from '../queries'
 import { COURSE_COLUMNS, type CourseColumn } from '../types'
 
-const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
+const features = sortableFeatures
 
 /**
  * A row of the table: the course, and the sort keys that depend on more than the course (where
@@ -463,9 +460,7 @@ export function CoursesTable({
   ])
 
   const selection = useRowSelection(visible.map((c) => c.id))
-  const table = useTable({
-    features,
-    defaultColumn: sortableByValue,
+  const table = useSortableTable({
     columns,
     data: rows,
     getRowId: ({ course }) => course.id,

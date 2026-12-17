@@ -1,13 +1,9 @@
 import type { Assessment, AssessmentCategory } from '@semestra/api-client'
-import {
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-} from '@tanstack/react-table'
+import { createColumnHelper } from '@tanstack/react-table'
 import { MoreHorizontal } from 'lucide-react'
 import { createContext, useContext } from 'react'
 import { SelectAllCheckbox, SelectCheckbox } from '@/components/row-selection'
+import { sortableFeatures } from '@/lib/sortable-table'
 import { sortableByDeadline } from '@/lib/sort-value'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -29,10 +25,7 @@ import { InlineInput } from './InlineInput'
 /** A table row: the assessment and where its category sorts. */
 export type AssessmentRow = Assessment & { categoryRank: number | null }
 
-export const features = tableFeatures({
-  rowSortingFeature,
-  sortedRowModel: createSortedRowModel(),
-})
+export const features = sortableFeatures
 const column = createColumnHelper<typeof features, AssessmentRow>()
 
 /**

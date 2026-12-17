@@ -3,13 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import {
   type CellContext,
   createColumnHelper,
-  createSortedRowModel,
   FlexRender,
   type Row as TableRowModel,
-  rowSortingFeature,
   type SortingState,
-  tableFeatures,
-  useTable,
 } from '@tanstack/react-table'
 import {
   ChevronDown,
@@ -36,7 +32,8 @@ import { SearchInput } from '@/components/SearchInput'
 import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { errorCode, toastError } from '@/lib/errors'
 import { formatDateTime, formatPercent } from '@/lib/format'
-import { sortableByDeadline, sortableByValue } from '@/lib/sort-value'
+import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import { sortableByDeadline } from '@/lib/sort-value'
 import { PAGE_SEARCH } from '@/lib/page'
 import { coursePath } from '@/modules/academics/paths'
 import { quizRef } from '@/modules/lms/assignment/queries'
@@ -119,10 +116,7 @@ function rowsOf(assignments: readonly AssignmentOut[], quizzes: readonly QuizOut
   return rows
 }
 
-const features = tableFeatures({
-  rowSortingFeature,
-  sortedRowModel: createSortedRowModel(),
-})
+const features = sortableFeatures
 const column = createColumnHelper<typeof features, Row>()
 type CellProps = CellContext<typeof features, Row>
 
@@ -468,9 +462,7 @@ function AssignmentTable({ rows: data }: { rows: Row[] }) {
   const [filter, setFilter] = useState<Filter>('all')
   const [search, setSearch] = useState('')
   const [now] = useState(Date.now)
-  const table = useTable({
-    features,
-    defaultColumn: sortableByValue,
+  const table = useSortableTable({
     columns,
     data,
     getRowId: (r) => r.id,

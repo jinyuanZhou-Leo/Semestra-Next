@@ -1,21 +1,14 @@
 import type { FileMeta, Folder as FolderOut } from '@semestra/api-client'
 import { lmsFileSearchOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import {
-  type CellContext,
-  type SortingState,
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-  useTable,
-} from '@tanstack/react-table'
+import { type CellContext, type SortingState, createColumnHelper } from '@tanstack/react-table'
 import { Folder, FolderOpen, Lock, Search } from 'lucide-react'
 import { Fragment, useState } from 'react'
 import { SortableHead } from '@/components/SortableHead'
 import { useUiPref } from '@/app/ui-pref'
 import { formatBytes, formatDateTime } from '@/lib/format'
-import { sortableByDate, sortableByValue } from '@/lib/sort-value'
+import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
+import { sortableByDate } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { useDebounced } from '@/hooks/use-debounced'
 import { FileIcon } from '@/modules/files/components/FileIcon'
@@ -46,7 +39,7 @@ function folderItems(count: number): string {
   return count === 1 ? m.canvas_tab_folder_item() : m.canvas_tab_folder_items({ count })
 }
 
-const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
+const features = sortableFeatures
 const column = createColumnHelper<typeof features, FileMeta>()
 type CellProps = CellContext<typeof features, FileMeta>
 
@@ -250,9 +243,7 @@ function FileTable({
   onOpenFolder?: (folder: FolderOut) => void
 }) {
   const [sorting, setSorting] = useUiPref<SortingState>('canvas-tab.files_sort', DEFAULT_SORT)
-  const table = useTable({
-    features,
-    defaultColumn: sortableByValue,
+  const table = useSortableTable({
     columns,
     data: files,
     getRowId: (f) => f.external_id,

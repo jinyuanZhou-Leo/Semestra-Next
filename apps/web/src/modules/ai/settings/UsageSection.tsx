@@ -1,18 +1,11 @@
 import type { UsageRow, UsageSummary } from '@semestra/api-client'
 import { aiUsageSummarizeOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import {
-  type CellContext,
-  type SortingState,
-  createColumnHelper,
-  createSortedRowModel,
-  rowSortingFeature,
-  tableFeatures,
-  useTable,
-} from '@tanstack/react-table'
+import { type CellContext, type SortingState, createColumnHelper } from '@tanstack/react-table'
 import { BarChart3, X } from 'lucide-react'
 import { type CSSProperties, type ReactNode, createContext, use, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, Cell, XAxis, YAxis } from 'recharts'
+import { sortableFeatures, useSortableTable } from '@/lib/sortable-table'
 import { SortableHead } from '@/components/SortableHead'
 import { useModules } from '@/app/registry'
 import { SettingsBlock, SettingsNote } from '@/app/settings'
@@ -28,7 +21,6 @@ import {
   formatUsd,
 } from '@/lib/format'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
-import { sortableByValue } from '@/lib/sort-value'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -310,7 +302,7 @@ function rowLabel(
   return key
 }
 
-const features = tableFeatures({ rowSortingFeature, sortedRowModel: createSortedRowModel() })
+const features = sortableFeatures
 /** A usage row with the name shown for its key (a module, a model, a purpose or a day). */
 type LabeledRow = UsageRow & { label: string }
 
@@ -372,9 +364,7 @@ function UsageTable({ rows, grouping }: { rows: UsageRow[]; grouping: Grouping }
   const moduleName = (id: string) => modules.find((mod) => mod.id === id)?.name()
   const labeled = rows.map((row) => ({ ...row, label: rowLabel(grouping, row.key, moduleName) }))
   const numeric = 'text-right tabular-nums'
-  const table = useTable({
-    features,
-    defaultColumn: sortableByValue,
+  const table = useSortableTable({
     columns,
     data: labeled,
     getRowId: (row) => row.key,
