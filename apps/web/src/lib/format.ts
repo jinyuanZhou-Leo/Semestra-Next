@@ -1,17 +1,12 @@
 import { differenceInCalendarDays } from 'date-fns'
 import { getLocale } from '@/paraglide/runtime'
+import { getFormatPreferences } from './format-preferences'
 
 /**
  * Locale-aware formatting (M00 §4.5). Always format through these helpers, never by hand.
  * The clock format and first day of the week follow the user's preferences (M11); an explicit
  * `hour12` option overrides the clock preference for one call.
  */
-
-export type FormatPreferences = {
-  timeFormat: 'auto' | '12h' | '24h'
-  /** 1 = Monday, 7 = Sunday (the account's, M11 §2); null until the preferences have loaded. */
-  weekStart: 1 | 7 | null
-}
 
 type Formatter = Intl.DateTimeFormat | Intl.NumberFormat | Intl.RelativeTimeFormat | Intl.ListFormat
 const formatters = new Map<string, Formatter>()
@@ -36,18 +31,8 @@ export function intl<F extends Formatter, O extends object>(
   return formatter
 }
 
-let preferences: FormatPreferences = { timeFormat: 'auto', weekStart: null }
-
-export function getFormatPreferences(): FormatPreferences {
-  return preferences
-}
-
-/** Set by `PreferencesSync` once the user's preferences are known. */
-export function setFormatPreferences(next: FormatPreferences) {
-  preferences = next
-}
-
 function hourCycle(opts: { hour12?: boolean }): { hourCycle?: 'h12' | 'h23' } {
+  const preferences = getFormatPreferences()
   const hour12 =
     opts.hour12 ??
     (preferences.timeFormat === 'auto' ? undefined : preferences.timeFormat === '12h')
@@ -60,7 +45,7 @@ function hourCycle(opts: { hour12?: boolean }): { hourCycle?: 'h12' | 'h23' } {
  * the preferences load, it is the one a new account in this language gets.
  */
 export function firstDayOfWeek(): 1 | 7 {
-  return preferences.weekStart ?? (getLocale().startsWith('zh') ? 1 : 7)
+  return getFormatPreferences().weekStart ?? (getLocale().startsWith('zh') ? 1 : 7)
 }
 
 export function formatDateTime(value: string | Date, opts: { hour12?: boolean } = {}): string {
