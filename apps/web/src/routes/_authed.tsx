@@ -8,6 +8,7 @@ import { PREFERENCES_STALE, PreferencesSync, applyFormatPreferences } from '@/ap
 import { useRealtime } from '@/app/realtime'
 import { loadKeptQueries } from '@/app/kept-queries'
 import { loadRegistry } from '@/app/load-registry'
+import { Overlays } from '@/app/host/Overlays'
 import { InstalledPluginsProvider, useOverlays } from '@/app/registry'
 import { SettingsDialog } from '@/app/settings/SettingsDialog'
 import { prefetchUiPrefs } from '@/app/ui-pref'
@@ -68,5 +69,5 @@ function AuthedLayout() {
 }
 
 function ModuleOverlays() {
-  return useOverlays().map((Overlay, index) => <Overlay key={index} />)
+  return <Overlays components={useOverlays()} />
 }

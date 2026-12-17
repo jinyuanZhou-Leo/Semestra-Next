@@ -1,4 +1,4 @@
-import { Suspense, createContext, use, useState, type ReactNode } from 'react'
+import { createContext, use, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type {
   Scope,
@@ -6,6 +6,7 @@ import type {
   SettingsLevel,
   SettingsSectionContribution,
 } from '../extensions'
+import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { cn } from '@/lib/utils'
 import { useModules, useSettingsSections } from '../registry'
 import { groupOf, isNavigable } from './groups'
@@ -84,9 +85,10 @@ export function SectionFrame({
                   fields={section.fields}
                 />
               ) : Custom ? (
-                <Suspense fallback={null}>
+                // A failure (its code not loading) stays in the section, with a retry.
+                <PluginBoundary compact fallback={null}>
                   <Custom scope={scope} />
-                </Suspense>
+                </PluginBoundary>
               ) : null}
             </div>
           </SectionStatusContext>

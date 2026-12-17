@@ -74,7 +74,10 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
     load().catch((error: unknown) => {
       failed = true
       failedLoads.add(forget)
-      throw error
+      // Marked, so a boundary can tell it from an error of the component's own (`isLoadFailure`).
+      const failure = error instanceof Object ? error : new Error(String(error))
+      loadFailures.add(failure)
+      throw failure
     }),
   ) as unknown as ComponentType<P & object> & { preload?: () => Promise<void> }
   const begin = (): Tracked => {
@@ -114,6 +117,17 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
 
 /** Forgets the failure of every `preloadable` whose last load failed. */
 const failedLoads = new Set<() => void>()
+
+/** The errors `preloadable` loads failed with: what `isLoadFailure` knows them by. */
+const loadFailures = new WeakSet<object>()
+
+/**
+ * Whether `error` is a `preloadable` whose code could not be loaded (offline, a flaky network),
+ * not an error the loaded component threw: `OnDemand` handles the first and passes on the rest.
+ */
+export function isLoadFailure(error: unknown): boolean {
+  return error instanceof Object && loadFailures.has(error)
+}
 
 /**
  * Lets the code that failed to load be loaded again: by the next render or preload of each
@@ -879,7 +893,8 @@ export type ModuleManifest = {
   jobKinds?: readonly JobKindContribution[]
   /**
    * Components rendered once for the whole signed-in app, e.g. a dialog other modules open
-   * through a function (the import review that `launch()` of an import source opens, M08).
+   * through a function (the import review that `launch()` of an import source opens, M08). Each
+   * is in a silent boundary of its own (`app/host/Overlays.tsx`): one that fails shows nothing.
    */
   overlays?: readonly Overlay[]
   /** What files dropped on a page start, e.g. an import (M08). */

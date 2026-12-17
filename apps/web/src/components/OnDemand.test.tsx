@@ -1,13 +1,19 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { toast } from 'sonner'
 import { afterEach, expect, test, vi } from 'vitest'
 import { preload, preloadable } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
 import { Toaster } from '@/ui/sonner'
+import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { OnDemand } from './OnDemand'
 
-afterEach(() => vi.restoreAllMocks())
+afterEach(() => {
+  vi.restoreAllMocks()
+  // Toasts outlive a test: the next one's `Toaster` would show them again.
+  toast.dismiss()
+})
 
 type Props = { open: boolean; onOpenChange: (open: boolean) => void }
 
@@ -86,4 +92,39 @@ test('a failed preload on hover is tried again by the click', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Rename list' }))
   expect(await screen.findByRole('dialog', { name: 'Rename' })).toBeInTheDocument()
   expect(load).toHaveBeenCalledTimes(2)
+})
+
+test('an error the loaded dialog throws is not taken for a failed load: the boundary above shows it', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  function Broken(): never {
+    throw new Error('a bug in the dialog')
+  }
+  const Lazy = preloadable(async () => ({ default: Broken }))
+  function Page() {
+    const rename = useDialogTarget<true>()
+    return (
+      <main>
+        <button type="button" onClick={() => rename.show(true)}>
+          Rename list
+        </button>
+        {rename.target ? (
+          <OnDemand open={rename.open} onFailed={rename.close}>
+            <Lazy />
+          </OnDemand>
+        ) : null}
+      </main>
+    )
+  }
+  render(
+    <>
+      <PluginBoundary>
+        <Page />
+      </PluginBoundary>
+      <Toaster />
+    </>,
+  )
+
+  await userEvent.click(screen.getByRole('button', { name: 'Rename list' }))
+  expect(await screen.findByText('Something went wrong here')).toBeInTheDocument()
+  expect(screen.queryByText("Couldn't open. Check your connection.")).not.toBeInTheDocument()
 })
