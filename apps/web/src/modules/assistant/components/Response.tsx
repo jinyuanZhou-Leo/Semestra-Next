@@ -181,7 +181,7 @@ function Link({ href, children }: ComponentProps<'a'>) {
 function Image({ src, alt }: ComponentProps<'img'>) {
   const url = typeof src === 'string' ? src : ''
   if (url.startsWith('/') && !url.startsWith('//')) {
-    return <img src={url} alt={alt ?? ''} className="my-2 max-w-full rounded-lg" />
+    return <img src={url} alt={alt ?? ''} loading="lazy" className="my-2 max-w-full rounded-lg" />
   }
   return (
     <a href={url} className={LINK_CLASS} target="_blank" rel="noreferrer">

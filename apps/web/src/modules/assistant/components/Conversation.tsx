@@ -55,7 +55,7 @@ import { useCopy } from '@/hooks/use-copy'
 import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProgramTimezone } from '@/modules/academics/queries'
-import { whenIdle, whenSettled } from '@/lib/when-settled'
+import { whenIdleToRender, whenSettled } from '@/lib/when-settled'
 import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
 import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
 import { useHoliday } from '@/modules/academics/holidays/use-holiday'
@@ -582,7 +582,7 @@ function EarlierMessages({
       { root, rootMargin: '100% 0px 0px 0px' },
     )
     observer.observe(first)
-    const cancelIdle = whenIdle(() => startTransition(reach))
+    const cancelIdle = whenIdleToRender(() => startTransition(reach))
     return () => {
       observer.disconnect()
       cancelIdle()
@@ -1016,7 +1016,12 @@ export function Conversation({
         <ScrollToEndOnSend sent={sent} />
         <MessageScroller className="min-h-0 flex-1">
           <MessageScrollerViewport ref={viewport} aria-label={m.assistant_messages_label()}>
-            <MessageScrollerContent className={cn('gap-6 px-4 py-4', contentClassName)}>
+            <MessageScrollerContent
+              className={cn('gap-6 px-4 py-4', contentClassName)}
+              // Screen readers announce additions to the log: not the earlier messages as they
+              // are filled in, only once they are all there.
+              aria-busy={hidden > 0}
+            >
               {/* At the top, once the earliest messages are shown: the first element stays a message
                   while earlier ones are added above it, which keeps the view where it was. */}
               {sessionId && temporary && !chat.loading && hidden === 0 ? (

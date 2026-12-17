@@ -27,6 +27,7 @@ afterEach(() => {
   cleanup()
   server.resetHandlers()
   vi.unstubAllGlobals()
+  Reflect.deleteProperty(navigator, 'connection')
 })
 afterAll(() => server.close())
 
@@ -178,4 +179,58 @@ test('earlier messages are filled in while the browser is idle, without scrollin
   // Find in page can reach the first message although nothing was scrolled.
   expect(screen.getByText('Question 0')).toBeInTheDocument()
   expect(document.querySelectorAll('[data-slot=message-scroller-item]')).toHaveLength(50)
+})
+
+function noObserver() {
+  vi.stubGlobal(
+    'IntersectionObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return []
+      }
+    },
+  )
+}
+
+test('the log is busy while earlier messages are being filled in, and not after', async () => {
+  const idle = holdIdleCallbacks()
+  noObserver()
+  const served = serveConversation()
+  renderer.arrive()
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await waitFor(() => expect(served.fetched()).toBe(true))
+  await screen.findByText('Answer 24')
+  const log = () => document.querySelector('[data-slot=message-scroller-content]')
+  expect(log()).toHaveAttribute('aria-busy', 'true')
+  await idle.flush()
+  expect(log()).toHaveAttribute('aria-busy', 'false')
+})
+
+test('earlier messages are filled in with Save-Data on', async () => {
+  const idle = holdIdleCallbacks()
+  Object.defineProperty(navigator, 'connection', { value: { saveData: true }, configurable: true })
+  noObserver()
+  const served = serveConversation()
+  renderer.arrive()
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await waitFor(() => expect(served.fetched()).toBe(true))
+  await screen.findByText('Answer 24')
+  await idle.flush()
+  expect(screen.getByText('Question 0')).toBeInTheDocument()
+})
+
+test('earlier messages are filled in without requestIdleCallback, a batch at a time', async () => {
+  vi.stubGlobal('requestIdleCallback', undefined)
+  noObserver()
+  const served = serveConversation()
+  renderer.arrive()
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  await waitFor(() => expect(served.fetched()).toBe(true))
+  await screen.findByText('Answer 24')
+  // Not all at once: the first batch shows 20 earlier items before the rest.
+  expect(screen.queryByText('Question 0')).not.toBeInTheDocument()
+  await waitFor(() => expect(screen.getByText('Question 0')).toBeInTheDocument())
 })
