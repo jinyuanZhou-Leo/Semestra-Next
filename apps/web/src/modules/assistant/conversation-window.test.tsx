@@ -195,7 +195,7 @@ function noObserver() {
   )
 }
 
-test('the log is busy while earlier messages are being filled in, and not after', async () => {
+test('the log does not announce earlier messages as they are filled in, and announces after', async () => {
   const idle = holdIdleCallbacks()
   noObserver()
   const served = serveConversation()
@@ -204,9 +204,10 @@ test('the log is busy while earlier messages are being filled in, and not after'
   await waitFor(() => expect(served.fetched()).toBe(true))
   await screen.findByText('Answer 24')
   const log = () => document.querySelector('[data-slot=message-scroller-content]')
-  expect(log()).toHaveAttribute('aria-busy', 'true')
+  expect(log()).toHaveAttribute('role', 'log')
+  expect(log()).toHaveAttribute('aria-live', 'off')
   await idle.flush()
-  expect(log()).toHaveAttribute('aria-busy', 'false')
+  expect(log()).not.toHaveAttribute('aria-live')
 })
 
 test('earlier messages are filled in with Save-Data on', async () => {

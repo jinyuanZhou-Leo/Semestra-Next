@@ -1018,9 +1018,11 @@ export function Conversation({
           <MessageScrollerViewport ref={viewport} aria-label={m.assistant_messages_label()}>
             <MessageScrollerContent
               className={cn('gap-6 px-4 py-4', contentClassName)}
-              // Screen readers announce additions to the log: not the earlier messages as they
-              // are filled in, only once they are all there.
-              aria-busy={hidden > 0}
+              // Screen readers announce what is added to the log (`role="log"`, polite): not the
+              // earlier messages filled in above. Changes while it is off are not announced, then
+              // or later (`aria-busy` would only hold them back). An answer that streams while
+              // they are filled in (a few idle moments after opening) is read from then on.
+              aria-live={hidden > 0 ? 'off' : undefined}
             >
               {/* At the top, once the earliest messages are shown: the first element stays a message
                   while earlier ones are added above it, which keeps the view where it was. */}
