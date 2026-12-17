@@ -22,6 +22,8 @@ export type CourseColumn = {
   query?: (programId: string) => UseQueryOptions<any, any, any, any>
   cell: (course: Course, data?: unknown) => ReactNode
   sortValue?: (course: Course, data?: unknown) => string | number | null
+  /** Whether the heading sorts (default yes); no while every value is concealed (hidden grades). */
+  canSort?: (data?: unknown) => boolean
   /**
    * The options of this column's filter dropdown above the table (e.g. GPA ≥ 3.5), one chosen at
    * a time. An option whose `available` says no is neither shown nor applied (e.g. GPA filters
