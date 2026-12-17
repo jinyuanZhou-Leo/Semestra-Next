@@ -1,6 +1,6 @@
 import type { Course } from '@semestra/api-client'
 import { BookOpen, CalendarRange, FileText, Minimize2 } from 'lucide-react'
-import { createContext, createElement, Suspense, use } from 'react'
+import { createContext, createElement, use } from 'react'
 import { preload } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { inkColor } from '@/lib/subject-color'
@@ -9,6 +9,7 @@ import { cn } from '@/lib/utils'
 import { PreviewDialog } from '@/modules/files/preview'
 import type { Chip } from '../prompt'
 import { skillIcon } from '../skill-icons'
+import { OnDemand } from '@/components/OnDemand'
 
 /** The Program's courses, for the colour of course chips. */
 export const ChipCourses = createContext<readonly Course[]>([])
@@ -65,9 +66,9 @@ export function FileRefChip({ chip }: { chip: Chip }) {
         <RefChip chip={chip} />
       </button>
       {preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.open} onFailed={preview.close}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

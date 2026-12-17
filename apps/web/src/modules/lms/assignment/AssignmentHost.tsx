@@ -1,5 +1,6 @@
-import { type ComponentType, Suspense, useState } from 'react'
+import { type ComponentType, useState } from 'react'
 import { type AssignmentTarget, useAssignmentDetails, useOpenAssignmentTarget } from './target'
+import { AppOnDemand } from '@/components/OnDemand'
 
 /** What the details take: the assignment the URL names (null while closing) and how to close. */
 export type AssignmentDetailsProps = { target: AssignmentTarget | null; onClose: () => void }
@@ -17,9 +18,9 @@ export function assignmentHost(Details: ComponentType<AssignmentDetailsProps>) {
     if (target && !used) setUsed(true)
     if (!used) return null
     return (
-      <Suspense fallback={null}>
+      <AppOnDemand open={target !== null} onFailed={close}>
         <Details target={target} onClose={close} />
-      </Suspense>
+      </AppOnDemand>
     )
   }
 }

@@ -43,7 +43,7 @@ const courses: ModuleManifest = {
   },
 }
 
-test('a failed dictionary load stops the waiting, and opening the palette again retries', async () => {
+test('a failed dictionary load stops the waiting, and typing in the palette again retries', async () => {
   server.use(
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
     http.put(`${API}/me/ui-state/:key`, () => HttpResponse.json({ ok: true })),
@@ -68,9 +68,9 @@ test('a failed dictionary load stops the waiting, and opening the palette again 
   expect(dictionary.imports).toBe(1)
   act(() => setPalette({ open: false, query: '' }))
 
-  // Opening it again tries once more, and the initials find the course.
+  // Typing the initials again tries once more, and they find the course.
   act(() => openCommandPalette())
-  await waitFor(() => expect(dictionary.imports).toBe(2))
   await user.type(await screen.findByRole('combobox', { name: 'Command palette' }), 'gdsx')
+  await waitFor(() => expect(dictionary.imports).toBe(2))
   expect(await screen.findByRole('option', { name: '高等数学' })).toBeInTheDocument()
 })

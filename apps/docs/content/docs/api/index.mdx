@@ -65,8 +65,8 @@ OpenAPI schema.
 
 The `academics.*.updated` and `files.item.updated` events name what changed in `fields` (a
 renamed term sends `["name"]`), so a client refetches only what shows those fields. `fields`
-leaves out timestamps such as `updated_at` and `modified_at`, which change with any edit. A
-`files.item.updated` without `fields` may have changed anything about the file.
+leaves out timestamps such as `updated_at` and `modified_at`, which change with any edit. Any of
+these events without `fields` may have changed anything: treat every field as changed.
 
 ## Background jobs
 

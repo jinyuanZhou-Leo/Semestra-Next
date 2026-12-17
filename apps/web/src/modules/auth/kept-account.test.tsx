@@ -4,16 +4,24 @@ import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createStore, keys } from 'idb-keyval'
+import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
+import { clear, createStore, get, keys, set } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
-import { forgetKeptQueries, installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
+import {
+  dropKeptQueries,
+  forgetKeptQueries,
+  installKeptQueries,
+  loadKeptQueries,
+} from '@/app/kept-queries'
+import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { isSignedIn, setSignedIn } from '@/app/session-expiry'
-import { prefetchUiPrefs, resetUiPrefs, useUiPref } from '@/app/ui-pref'
+import { prefetchUiPrefs, resetUiPrefs, updateUiPref, useUiPref } from '@/app/ui-pref'
 import { API, apiError, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import { AuthProvider } from './AuthProvider'
 import { LoginFlow } from './components/LoginFlow'
 import { ResetPasswordFlow } from './components/ResetPasswordFlow'
+import { signedIn, signedOut } from './sign-in'
 
 // What the browser keeps of an account (`app/kept-queries.ts`) shows before the server confirms
 // who is signed in; these are the ways that confirmation can turn out otherwise.
@@ -21,6 +29,7 @@ import { ResetPasswordFlow } from './components/ResetPasswordFlow'
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(async () => {
   server.resetHandlers()
+  vi.restoreAllMocks()
   setSignedIn(false)
   await forgetKeptQueries()
 })
@@ -56,6 +65,7 @@ function serve({ me, code, sort }: { me: UserOut | 401; code: string | 'held'; s
       if (code === 'held') await held
       return HttpResponse.json({ items: sort ? { 'tasks.sort': sort } : {} })
     }),
+    http.put(`${API}/me/ui-state/:key`, () => new HttpResponse(null, { status: 204 })),
   )
   return { release }
 }
@@ -74,10 +84,24 @@ function open() {
   )
 }
 
+const kept = createStore('semestra-kept-queries', 'queries')
+
 async function stored(): Promise<string[]> {
-  const all = await keys(createStore('semestra-kept-queries', 'queries'))
+  const all = await keys(kept)
   return all.map(String).filter((key) => key !== 'owner')
 }
+
+const owner = () => get<string>('owner', kept)
+
+/** `location.assign` (a reload of the app), recorded instead of followed. */
+function watchReloads() {
+  const assign = vi.fn<(url: string) => void>()
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign })
+  return assign
+}
+
+/** Lets this page's pending IndexedDB work (a write it may still try) run. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 100))
 
 /** Ada used the app on this browser: her account, a course and a sort order are kept. */
 async function adaWasHere() {
@@ -177,5 +201,177 @@ test('resetting the password as someone else removes what the browser kept of th
     await userEvent.click(screen.getByRole('button', { name: 'Reset password and sign in' }))
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(other))
     unmount()
+  })
+})
+
+test('a page opening on what another account kept claims it for the one the server confirms, without reloading', async () => {
+  await adaWasHere()
+  const reload = watchReloads()
+
+  // Bob signed in on this browser meanwhile (another tab, closed before it kept anything).
+  const { release } = serve({ me: other, code: 'held' })
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  let askedAgain = false
+  server.use(
+    http.get(`${API}/account/me`, async () => {
+      await answered
+      return HttpResponse.json(other)
+    }),
+    http.post(`${API}/me/ui-state\\:get`, async ({ request }) => {
+      await answered
+      // Read key by key: the UI state starting over once the store is Bob's.
+      if ('keys' in ((await request.json()) as object)) askedAgain = true
+      return HttpResponse.json({ items: {} })
+    }),
+  )
+  const { queryClient } = open()
+  // Ada's kept account shows until the server answers: it is not who this page has shown.
+  await screen.findByText('Algebra · due')
+  answer()
+  release()
+
+  await waitFor(async () => expect(await owner()).toBe(other.id))
+  // What showed of Ada's is read again as Bob's.
+  await waitFor(() => expect(askedAgain).toBe(true))
+  expect(await screen.findByText('Algebra 2 · none')).toBeInTheDocument()
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  expect(reload).not.toHaveBeenCalled()
+})
+
+test('another account signing in on a page that showed one reloads it once, then the new one is kept', async () => {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const first = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(async () => expect(await stored()).toHaveLength(3))
+  await waitFor(() => expect(first.queryClient.isFetching()).toBe(0))
+  const reload = watchReloads()
+
+  // Bob signs in here, as in the session-expired dialog. What would follow the sign-in (going on,
+  // retrying what failed for Ada) never runs: the page reloads as Bob.
+  const after = vi.fn<() => void>()
+  void signedIn(first.queryClient, other).then(after)
+  await waitFor(() => expect(reload).toHaveBeenCalledExactlyOnceWith('/'))
+  await settle()
+  expect(after).not.toHaveBeenCalled()
+  // Nothing of Ada's is left for the reloaded page to show.
+  expect(await owner()).toBeUndefined()
+  expect(await stored()).toEqual([])
+  first.unmount()
+
+  // The reload.
+  serve({ me: other, code: 'Algebra 2' })
+  open()
+  expect(await screen.findByText('Algebra 2 · none')).toBeInTheDocument()
+  await waitFor(async () => expect(await owner()).toBe(other.id))
+  expect(reload).toHaveBeenCalledOnce()
+})
+
+/** Ada's page, open while Bob claims the browser's store in another tab. */
+async function bobClaimsInAnotherTab() {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const page = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(async () => expect(await stored()).toHaveLength(3))
+  await waitFor(() => expect(page.queryClient.isFetching()).toBe(0))
+  // Signed out and in as Bob in another tab: the store is his, with nothing in it yet.
+  await clear(kept)
+  await set('owner', other.id, kept)
+  return page
+}
+
+test('a page whose store another tab claimed for someone else keeps nothing more in it', async () => {
+  const { queryClient } = await bobClaimsInAnotherTab()
+
+  // This page has not read the account again (it does on focus, at most every minute): it still
+  // shows Ada's, and changes some of it.
+  queryClient.setQueryData(academicsCourseGetOptions({ path: { course_id: 'c1' } }).queryKey, {
+    code: 'Geometry',
+  } as never)
+  await updateUiPref(queryClient, 'tasks.sort', () => 'name')
+  expect(await screen.findByText('Geometry · name')).toBeInTheDocument()
+  await settle()
+
+  expect(await stored()).toEqual([])
+  expect(await owner()).toBe(other.id)
+})
+
+test('a page that finds its store claimed for someone else reads who is signed in again at once', async () => {
+  const { queryClient } = await bobClaimsInAnotherTab()
+  const reload = watchReloads()
+  serve({ me: other, code: 'Algebra 2' })
+
+  // The next thing this page keeps finds the store is Bob's: it asks the server who is signed in
+  // now rather than on its next focus, and opens the app afresh as him.
+  await updateUiPref(queryClient, 'tasks.sort', () => 'name')
+  await waitFor(() => expect(reload).toHaveBeenCalledExactlyOnceWith('/'))
+  expect(await owner()).toBe(other.id)
+})
+
+test('another account confirmed on the same page keeps none of the page and opens the app afresh', async () => {
+  const { queryClient } = await bobClaimsInAnotherTab()
+  const reload = watchReloads()
+  serve({ me: other, code: 'Algebra 2' })
+  await queryClient.refetchQueries({ queryKey: accountProfileGetQueryKey() })
+
+  await waitFor(() => expect(reload).toHaveBeenCalledWith('/'))
+  // Whatever this page still does before it reloads, none of Ada's is kept as Bob's, and what
+  // Bob's tab kept stays his.
+  queryClient.setQueryData(['ui-pref', 'tasks.sort'], { found: true, value: 'name' })
+  await queryClient.refetchQueries()
+  await settle()
+  expect(await stored()).toEqual([])
+  expect(await owner()).toBe(other.id)
+})
+
+test('signing out deletes the owner first: a page closed before the rest is deleted shows none of it next time', async () => {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const first = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(async () => expect(await stored()).toHaveLength(3))
+  await waitFor(() => expect(first.queryClient.isFetching()).toBe(0))
+
+  // The page closes before the copies are deleted.
+  const unfinished = vi
+    .spyOn(IDBObjectStore.prototype, 'clear')
+    .mockReturnValue({} as IDBRequest<undefined>)
+  signedOut(first.queryClient)
+  await waitFor(async () => expect(await owner()).toBeUndefined())
+  first.unmount()
+  unfinished.mockRestore()
+
+  const { release } = serve({ me: user, code: 'held' })
+  open()
+  expect(await screen.findByText('loading · none')).toBeInTheDocument()
+  await settle()
+  expect(screen.queryByText(/Algebra/)).not.toBeInTheDocument()
+  release()
+})
+
+test('one slow call to IndexedDB is one read without it: what changes later is still kept', async () => {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const { queryClient } = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(async () => expect(await stored()).toHaveLength(3))
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+  // Walking every copy (here to drop some) takes longer than the wait, on a fake clock.
+  const stalled = vi
+    .spyOn(IDBObjectStore.prototype, 'getAll')
+    .mockReturnValue({} as IDBRequest<unknown[]>)
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  const dropped = dropKeptQueries(queryClient, ['tasksItemQuery'], [{}])
+  await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS)
+  await dropped
+  vi.useRealTimers()
+  stalled.mockRestore()
+
+  const course = academicsCourseGetOptions({ path: { course_id: 'c1' } }).queryKey
+  queryClient.setQueryData(course, { code: 'Geometry' } as never)
+  await waitFor(async () => {
+    const [copy] = (await stored()).filter((key) => key.includes('academicsCourseGet'))
+    expect((await get<{ state: { data: { code: string } } }>(copy!, kept))?.state.data.code).toBe(
+      'Geometry',
+    )
   })
 })

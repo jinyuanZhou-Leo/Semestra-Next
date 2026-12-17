@@ -9,9 +9,10 @@ import {
   Undo2,
   X,
 } from 'lucide-react'
-import { type KeyboardEvent, type ReactNode, Suspense, useState } from 'react'
+import { type KeyboardEvent, type ReactNode, useState } from 'react'
 import { preload } from '@/app/extensions'
 import { EditForm } from '../on-demand'
+import { OnDemand } from '@/components/OnDemand'
 import { isEditable } from '@/app/hotkeys'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -433,6 +434,8 @@ function ConfirmPanel({
   const title = single ? name : m.assistant_proposal_group_title({ name, count: proposals.length })
   const target = single ? (proposal.preview as { target?: string } | null)?.target : undefined
   const edited = proposals.find((p) => p.id === editing)
+  // The change stays shown until the form's code is there, so the card does not empty and grow.
+  const edit = (id: string) => void preload(EditForm).then(() => setEditing(id))
   const rejectAll = (reason?: string) =>
     onDecide(proposals.map((p) => ({ proposalId: p.id, decision: 'reject', reason })))
   const decisions = () =>
@@ -484,7 +487,7 @@ function ConfirmPanel({
     >
       {edited ? (
         <div className="px-4 pt-2 pb-3">
-          <Suspense fallback={null}>
+          <OnDemand open onFailed={() => setEditing(null)}>
             <EditForm
               key={edited.id}
               proposal={edited}
@@ -504,7 +507,7 @@ function ConfirmPanel({
                 setEditing(null)
               }}
             />
-          </Suspense>
+          </OnDemand>
         </div>
       ) : (
         <>
@@ -516,7 +519,7 @@ function ConfirmPanel({
                 proposals={proposals}
                 choices={choices}
                 disabled={disabled}
-                onEdit={setEditing}
+                onEdit={edit}
                 onToggle={toggle}
               />
             )}
@@ -559,7 +562,7 @@ function ConfirmPanel({
                   variant="outline"
                   size="sm"
                   disabled={disabled}
-                  onClick={() => setEditing(proposal.id)}
+                  onClick={() => edit(proposal.id)}
                   onPointerEnter={() => void preload(EditForm)}
                   onFocus={() => void preload(EditForm)}
                 >

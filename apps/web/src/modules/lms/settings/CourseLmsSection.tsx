@@ -153,6 +153,7 @@ function ProgramUnbound({ programId }: { programId: string }) {
     >
       {(data) => (
         <SettingsBlock
+          searchId="connection"
           title={m.lms_course_unbound_title()}
           description={m.lms_course_unbound_hint()}
         >

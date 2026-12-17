@@ -84,8 +84,10 @@ test('"Try again" after a failed load loads the code again, without a React warn
   const load = vi
     .fn<() => Promise<{ default: typeof Hello }>>()
     .mockRejectedValueOnce(new Error('network'))
+    .mockRejectedValueOnce(new Error('network'))
     .mockImplementationOnce(() => new Promise((r) => (resolve = r)))
   const Lazy = preloadable(load)
+  // Failed on preload, and again when the page rendered it (the render tries once more).
   await preload(Lazy)
   await act(async () => {
     render(
@@ -98,7 +100,7 @@ test('"Try again" after a failed load loads the code again, without a React warn
   await act(async () =>
     startTransition(() => screen.getByRole('button', { name: 'Retry' }).click()),
   )
-  expect(load).toHaveBeenCalledTimes(2)
+  expect(load).toHaveBeenCalledTimes(3)
   await act(async () => resolve({ default: Hello }))
   expect(await screen.findByText('Hello Ada')).toBeInTheDocument()
   expect(errors).not.toHaveBeenCalled()

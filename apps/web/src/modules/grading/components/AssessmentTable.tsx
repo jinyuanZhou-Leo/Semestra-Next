@@ -6,7 +6,7 @@ import {
 import { type Cell, FlexRender, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
-import { Fragment, type ReactNode, Suspense, memo } from 'react'
+import { Fragment, type ReactNode, memo } from 'react'
 import { useSortableTable } from '@/lib/sortable-table'
 import { SortableHead } from '@/components/SortableHead'
 import { useExtensions } from '@/app/registry'
@@ -59,6 +59,7 @@ import {
   selectColumn,
 } from './assessment-columns'
 import { CategoryBadge } from './CategoryBadge'
+import { OnDemand } from '@/components/OnDemand'
 
 /** Columns of figures: their headings line up with the figures on the right. */
 // The title takes what the other columns leave and is cut short, but keeps 10rem: the course page
@@ -342,14 +343,14 @@ export function AssessmentTable({
         </div>
 
         {editing.target ? (
-          <Suspense fallback={null}>
+          <OnDemand open={editing.open} onFailed={editing.close}>
             <AssessmentDialog
               courseId={courseId}
               categories={categories}
               assessment={editing.target}
               {...editing.props}
             />
-          </Suspense>
+          </OnDemand>
         ) : null}
         {actions.map((action) => {
           const mine = acting.target?.action === action.id

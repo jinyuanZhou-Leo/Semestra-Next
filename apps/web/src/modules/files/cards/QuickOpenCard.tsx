@@ -2,7 +2,6 @@ import type { ItemOut } from '@semestra/api-client'
 import { filesItemGetOptions } from '@semestra/api-client/react-query'
 import { useQueries } from '@tanstack/react-query'
 import { FileX, Star } from 'lucide-react'
-import { Suspense } from 'react'
 import { CARD_LIST, CARD_ROW } from '@/app/board/card-ui'
 import { type CardProps, preload } from '@/app/extensions'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -15,6 +14,7 @@ import { useExternalLink } from '@/components/ExternalLink'
 import { PreviewDialog, type PreviewTarget } from '../preview'
 import type { QuickOpenSettings } from './quick-open'
 import { FileIcon } from '../components/FileIcon'
+import { OnDemand } from '@/components/OnDemand'
 
 const LIMIT: Record<string, number> = { s: 3, m: 6, l: 12 }
 
@@ -89,9 +89,9 @@ export default function QuickOpenCard({ size, settings }: CardProps<QuickOpenSet
       </ItemGroup>
       {link.dialog}
       {preview.target ? (
-        <Suspense fallback={null}>
+        <OnDemand open={preview.open} onFailed={preview.close}>
           <PreviewDialog target={preview.target} {...preview.props} />
-        </Suspense>
+        </OnDemand>
       ) : null}
     </>
   )

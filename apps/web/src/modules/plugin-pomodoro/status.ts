@@ -19,8 +19,8 @@ import { INITIAL_STATE, type TimerState, formatClock, isFinished } from './timer
  * started last, from anywhere in the app; none while no timer is running or paused.
  */
 export function usePomodoroStatus(): StatusItem | null {
-  const [active, setActive] = useUiPref<ActiveTimer | null>(ACTIVE_KEY, null)
-  const [state, setState] = useUiPref<TimerState>(
+  const [active, setActive, activeLoaded] = useUiPref<ActiveTimer | null>(ACTIVE_KEY, null)
+  const [state, setState, stateLoaded] = useUiPref<TimerState>(
     stateKey(active?.instanceId ?? 'none'),
     INITIAL_STATE,
   )
@@ -30,11 +30,13 @@ export function usePomodoroStatus(): StatusItem | null {
 
   // The status line stays mounted on every page, so it also ends a phase that runs out while the
   // card is not on screen (the card handles it itself when it is; each end is handled once).
+  // Only a timer the server says is running: the one kept from the last visit may have been
+  // reset or ended on another device since.
   const latest = useRef({ active, state })
   useEffect(() => {
     latest.current = { active, state }
   })
-  const watching = running && active?.runtime !== undefined
+  const watching = running && active?.runtime !== undefined && activeLoaded && stateLoaded
   useEffect(() => {
     if (!watching || state.endsAt === null) return
     const check = () => {
