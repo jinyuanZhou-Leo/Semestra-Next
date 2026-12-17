@@ -11,6 +11,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
+import { sendKeepalive } from '@/lib/keepalive'
 import type { BoardKind, Scope } from '../extensions'
 import { markUpToDate, requestIdOf, withRequestId } from '../own-requests'
 
@@ -56,9 +57,6 @@ function patchCachedCard(
 }
 
 export type CardSettingsStatus = 'idle' | 'saving' | 'error'
-
-/** Bytes of a request body below which it may be sent with `keepalive` (the browser's budget is 64 KB, shared). */
-const KEEPALIVE_BODY_LIMIT = 60_000
 
 /**
  * A card's settings, changed from inside the card (a counter's value, a note's text) or saved
@@ -124,17 +122,19 @@ export function useCardSettings<T extends object>(
       return { ...card, settings: { ...next } as Record<string, unknown> }
     })
     try {
-      const variables = {
-        path: { instance_id: instanceId },
-        body: { settings: next as Record<string, never> },
-        // The page is going away: the browser lets a keepalive request finish after it. All
-        // keepalive requests of the page share one 64 KB budget, and the browser refuses the
-        // request outright over it, so a big body goes as an ordinary request.
-        ...(unloading && JSON.stringify(next).length < KEEPALIVE_BODY_LIMIT
-          ? { keepalive: true }
-          : {}),
+      const body = { settings: next as Record<string, never> }
+      const send = async (keepalive: boolean) => {
+        const variables = {
+          path: { instance_id: instanceId },
+          body,
+          ...(keepalive ? { keepalive: true } : {}),
+        }
+        await mutateAsync(variables)
+        return variables
       }
-      await mutateAsync(variables)
+      // The page is going away: the browser lets a keepalive request finish after it, within the
+      // page's shared budget (`sendKeepalive`).
+      const variables = unloading ? await sendKeepalive(body, send) : await send(false)
       // The boards already show what this save wrote: its own event fetches nothing.
       markUpToDate(queryClient, requestIdOf(variables), { queryKey: BOARD_QUERIES })
       setFailed(null)

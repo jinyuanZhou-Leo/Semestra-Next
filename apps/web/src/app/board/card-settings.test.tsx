@@ -244,7 +244,8 @@ test('a change still waiting is sent when the page is hidden, and only then', as
 
 test('a change too big for the page-wide keepalive budget is sent as an ordinary request', async () => {
   const { queryClient } = renderCard()
-  const big = 'x'.repeat(61_000)
+  // 22,000 characters, but about 66 KB in UTF-8: over the budget.
+  const big = '中'.repeat(22_000)
   act(() => {
     queryClient.setQueryData(boardOptions(REF).queryKey, board({ text: big, other: 0 }) as never)
   })
