@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { CircleAlert, School, Timer } from 'lucide-react'
 import { http, HttpResponse } from 'msw'
 import { act, type ReactElement, useSyncExternalStore } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import template from '@/modules/_template/manifest'
 import { FakeEventSource } from '@/test-event-source'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -18,10 +18,6 @@ import { useSeenFailures } from './status-lifecycle'
 import { ScopeNav } from './ScopeNav'
 import { ScopePage } from './ScopePage'
 import { PluginSettingsSections, SettingsSections } from '../settings/SettingsSections'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 // What the host reads besides the module's own data: a default nav, no UI state, default settings.
 beforeEach(() => {

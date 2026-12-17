@@ -1,18 +1,15 @@
 import { cleanup, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
 import { API, renderWithQuery, server } from '@/test-utils'
 import type { SettingsSectionContribution } from '../extensions'
 import { NamespaceForm } from './NamespaceForm'
 import { SectionFrame } from './SettingsSections'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   cleanup()
-  server.resetHandlers()
 })
-afterAll(() => server.close())
 
 const NAMESPACE = 'plugin.template'
 

@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { WhatsNew } from '@/modules/settings/WhatsNew'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Overlays } from './Overlays'
@@ -26,12 +26,9 @@ vi.mock('@/modules/settings/release-notes', async (importOriginal) => {
   }
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 test("an overlay that fails (What's new, its code not loading) leaves the app, and the version unseen", async () => {
   const errors = vi.spyOn(console, 'error').mockImplementation(() => {})

@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { FileText, NotebookPen } from 'lucide-react'
 import { useEffect } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { defineModule, type ModuleManifest } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
 import { PHONE_QUERY } from '@/app/device'
@@ -21,15 +21,12 @@ import { closeNewTerm, openNewTerm as openNewTermDialog } from './new-term'
 import { type World, academicsHandlers, defaultWorld } from './test-data'
 import { type CourseDraft, TERM_WIZARD_IMPORT_SOURCES, type TermWizardImportSource } from './types'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   sessionStorage.clear()
   // "New term" is an app-wide overlay: one a test left open must not cover the next test's app.
   closeNewTerm()
   vi.unstubAllGlobals()
 })
-afterAll(() => server.close())
 
 /** A course page for the hotkey test; not available on c2, so switching there opens the overview. */
 const notes = defineModule({

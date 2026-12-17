@@ -9,7 +9,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -115,7 +115,6 @@ vi.mock('react-pdf', () => ({
 }))
 
 beforeAll(async () => {
-  server.listen({ onUnhandledFrame: 'error' })
   // fetch is Node's (undici), which cannot send jsdom's FormData, Blob and File on Node 26;
   // these tests use Node's own, as a browser would use its own.
   const nativeFormData = (
@@ -127,9 +126,7 @@ beforeAll(async () => {
   vi.stubGlobal('Blob', NodeBlob)
   vi.stubGlobal('File', NodeFile)
 })
-afterEach(() => server.resetHandlers())
 afterAll(() => {
-  server.close()
   vi.unstubAllGlobals()
 })
 

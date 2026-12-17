@@ -4,13 +4,12 @@ import { useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterAll, beforeAll, expect, it, vi } from 'vitest'
+import { afterAll, expect, it, vi } from 'vitest'
 import { API, newQueryClient, renderWithQuery, server } from '@/test-utils'
 
 // Each opening of the app is a fresh copy of the kept-reads modules (`vi.resetModules`), as a
 // page load is: what one page named does not carry over to the next.
 
-beforeAll(() => server.listen())
 afterAll(() => vi.useRealTimers())
 
 function Course() {

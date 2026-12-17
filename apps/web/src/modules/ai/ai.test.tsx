@@ -2,7 +2,7 @@ import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestr
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { API, apiError, renderWithQuery, renderWithRouter, server } from '@/test-utils'
@@ -12,10 +12,6 @@ import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
 import { UsageSection, buckets, tokenTicks } from './settings/UsageSection'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function provider(overrides: Partial<Provider> = {}): Provider {
   return {

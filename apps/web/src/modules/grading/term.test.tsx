@@ -2,7 +2,7 @@ import type { CourseGrade, TermGrades } from '@semestra/api-client'
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { program } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -10,10 +10,6 @@ import { Toaster } from '@/ui/sonner'
 import UpcomingCard from './cards/UpcomingCard'
 import TermGradesPage from './pages/TermGradesPage'
 import { assessment } from './test-data'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const scope: Scope = { kind: 'term', programId: 'p1', termId: 't1' }
 

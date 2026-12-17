@@ -1,14 +1,10 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { UserOut } from '@semestra/api-client'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { LoginFlow } from './LoginFlow'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const config = http.get(`${API}/auth/config`, () => HttpResponse.json({ google_client_id: null }))
 const started = http.post(`${API}/auth/email/start`, () =>

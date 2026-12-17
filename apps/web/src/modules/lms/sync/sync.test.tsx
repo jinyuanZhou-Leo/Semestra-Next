@@ -9,7 +9,7 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Popover, PopoverContent } from '@/ui/popover'
 import SyncPanel from './SyncPanel'
@@ -21,13 +21,10 @@ import { useSyncLine } from './line'
 import { useQueryClient } from '@tanstack/react-query'
 import SyncSection from '../mobile/SyncSection'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
 afterAll(async () => {
   // An answered row folds for a moment (`answers.ts`) before its list updates; let the last
   // test's fold finish while the page still exists, or React updates a torn-down window.
   await new Promise((done) => setTimeout(done, 300))
-  server.close()
 })
 
 const IN_PROGRAM = { path: '/p/$programId', at: '/p/p1' }

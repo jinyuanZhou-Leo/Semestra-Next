@@ -1,17 +1,13 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { AuthContext } from '@/modules/auth/useAuth'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { SectionFrame } from '@/app/settings/SettingsSections'
 import { AddConnectionDialog } from './AddConnectionDialog'
 import { ConnectionsSection } from './ConnectionsSection'
 import { mcpSetup } from './mcp-clients'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const url = 'https://semestra.example/mcp'
 

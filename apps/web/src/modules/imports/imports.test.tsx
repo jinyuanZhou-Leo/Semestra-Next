@@ -3,7 +3,7 @@ import type { ImportItem, ItemData, ItemType } from './types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { CourseInfoFill } from './components/CourseInfoFill'
@@ -19,7 +19,6 @@ import { finishImport, openImport } from './launcher'
 import { ImportAssessmentFieldsSchema } from '@semestra/api-client/schemas'
 import { m } from '@/paraglide/messages'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 beforeEach(() => {
   server.use(
     // No unfinished import to resume (tests override it).
@@ -65,8 +64,6 @@ beforeEach(() => {
     ),
   )
 })
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function item<T extends ItemType>(
   overrides: Partial<Omit<ImportItem, 'type' | 'data'>> & {

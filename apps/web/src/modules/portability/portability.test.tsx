@@ -2,7 +2,7 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterAll, beforeAll, expect, test, vi } from 'vitest'
 import { ModuleRegistry } from '@/app/registry'
 import { SettingsSections } from '@/app/settings'
 import { AuthContext, type AuthState } from '@/modules/auth/useAuth'
@@ -10,7 +10,6 @@ import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import manifest from './manifest'
 
 beforeAll(async () => {
-  server.listen({ onUnhandledFrame: 'error' })
   // fetch is Node's (undici), which cannot send jsdom's FormData, Blob and File on Node 26;
   // these tests use Node's own, as a browser would use its own.
   const nativeFormData = (
@@ -22,9 +21,7 @@ beforeAll(async () => {
   vi.stubGlobal('Blob', NodeBlob)
   vi.stubGlobal('File', NodeFile)
 })
-afterEach(() => server.resetHandlers())
 afterAll(() => {
-  server.close()
   vi.unstubAllGlobals()
 })
 

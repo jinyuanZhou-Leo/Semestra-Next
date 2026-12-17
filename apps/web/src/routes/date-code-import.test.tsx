@@ -4,7 +4,7 @@ import {
   settingsPreferenceGetOptions,
 } from '@semestra/api-client/react-query'
 import { http } from 'msw'
-import { afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
 import { SHORT_WAIT_MS } from '@/lib/short-wait'
@@ -31,9 +31,7 @@ vi.mock('@/app/reload-once', () => ({
 
 vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
-beforeAll(() => server.listen())
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.mocked(reloadOnceIfMissing).mockReset().mockReturnValue(false)
 })

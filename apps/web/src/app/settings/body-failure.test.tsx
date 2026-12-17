@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { Info } from 'lucide-react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
 import { API, renderWithRouter, server, user } from '@/test-utils'
@@ -17,12 +17,9 @@ vi.mock('./SettingsBody', async (importOriginal) => {
   return importOriginal()
 })
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 beforeEach(() => {
   server.use(
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),

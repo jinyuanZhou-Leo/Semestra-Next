@@ -5,7 +5,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event'
 import { Percent } from 'lucide-react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test } from 'vitest'
 import { defineModule } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
 import auth from '@/modules/auth/manifest'
@@ -17,10 +17,6 @@ import { countRenders, whenIdle } from '@/test-render-count'
 import academics from './manifest'
 import { type World, academicsHandlers, defaultWorld } from './test-data'
 import { COURSE_COLUMNS, type CourseColumn } from './types'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 let world: World
 let gradeReads = 0

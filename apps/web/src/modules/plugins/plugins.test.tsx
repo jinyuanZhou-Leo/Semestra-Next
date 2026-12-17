@@ -2,16 +2,12 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { Suspense } from 'react'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { ModuleRegistry } from '@/app/registry'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import PluginCatalog from './PluginCatalog'
 import plugins from './manifest'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 function entry(id: string, kind: 'plugin' | 'core', installed: boolean, summary = '') {
   return {

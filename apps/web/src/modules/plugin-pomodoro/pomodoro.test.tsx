@@ -1,17 +1,14 @@
 import { act, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { API, renderWithQuery, server } from '@/test-utils'
 import PomodoroCard from './PomodoroCard'
 import { pomodoroSettingsSchema } from './schema'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
 })
-afterAll(() => server.close())
 
 // Only the clock and intervals are fake: timeouts must stay real for the network mocks.
 beforeEach(() => {

@@ -4,7 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { API, newQueryClient, server } from '@/test-utils'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import type { CardSize } from '@/app/extensions'
 import CounterCard from './CounterCard'
 import CounterHeaderActions from './CounterHeaderActions'
@@ -19,7 +19,6 @@ const scope = { kind: 'program', programId: 'p1' } as const
 
 /** The settings each card saved, by instance. */
 let saved: Record<string, Record<string, unknown>> = {}
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 beforeEach(() => {
   saved = {}
   server.use(
@@ -36,9 +35,7 @@ beforeEach(() => {
 afterEach(async () => {
   cleanup()
   await vi.waitUntil(() => queryClient.isMutating() === 0)
-  server.resetHandlers()
 })
-afterAll(() => server.close())
 
 function card(settings: Record<string, unknown>, size: CardSize = 'm', instanceId = 'i1') {
   return (

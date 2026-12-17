@@ -1,14 +1,10 @@
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test } from 'vitest'
+import { expect, test } from 'vitest'
 import { SectionFrame } from '@/app/settings/SettingsSections'
 import { API, renderWithRouter, server } from '@/test-utils'
 import RemindersSection from './RemindersSection'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const waiting = {
   id: 'c1',

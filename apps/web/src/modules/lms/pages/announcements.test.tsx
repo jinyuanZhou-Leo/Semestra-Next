@@ -11,17 +11,13 @@ import {
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, server } from '@/test-utils'
 import { announcementSearch, hasAnnouncements } from '../announcements'
 import AnnouncementsMobile from '../mobile/AnnouncementsMobile'
 import AnnouncementsPage from './AnnouncementsPage'
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const COURSE: Scope = { kind: 'course', programId: 'p1', courseId: 'c1' }
 const TERM: Scope = { kind: 'term', programId: 'p1', termId: 't2' }

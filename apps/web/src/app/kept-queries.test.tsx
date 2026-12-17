@@ -10,7 +10,7 @@ import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { Route as ProgramRoute } from '@/routes/_authed.p.$programId'
@@ -26,9 +26,7 @@ import { HOST_KEPT_QUERIES } from './host/kept'
 import { keptQueries } from './registry'
 import { prefetchUiPrefs, useUiPref } from './ui-pref'
 
-beforeAll(() => server.listen())
 afterEach(async () => {
-  server.resetHandlers()
   await forgetKeptQueries()
 })
 

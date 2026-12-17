@@ -2,20 +2,17 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useEffect } from 'react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
 import { boardOptions, useBoard, useCardSettings } from './queries'
 
 // The card settings hook as a card uses it (M10 §5.2): the card reads its settings from the board,
 // changes them from inside, and the host saves them after the card's delay.
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
-  server.resetHandlers()
   vi.useRealTimers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 type Settings = { text: string; other: number }
 const REF = { scope_type: 'term', scope_id: 't1' } as const

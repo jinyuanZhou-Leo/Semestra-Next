@@ -3,7 +3,7 @@ import { renderHook, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
 import { QueryClientProvider } from '@tanstack/react-query'
 import {
@@ -15,9 +15,6 @@ import {
 import { flushUiPrefs, prefetchUiPrefs } from '@/app/ui-pref'
 import { usePomodoroStatus } from './status'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-15T12:00:00Z') })
 })

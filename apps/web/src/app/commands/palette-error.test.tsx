@@ -1,7 +1,7 @@
 import { act, screen } from '@testing-library/react'
 import { Bomb } from 'lucide-react'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { defineModule } from '@/app/extensions'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -11,13 +11,10 @@ import { ModuleRegistry } from '../registry'
 import { openCommandPalette, setPalette, usePaletteState } from './bus'
 import { CommandCenter } from './CommandCenter'
 
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
 afterEach(() => {
   toast.dismiss()
-  server.resetHandlers()
   vi.restoreAllMocks()
 })
-afterAll(() => server.close())
 
 function PaletteOpen() {
   return <p>{usePaletteState().open ? 'palette open' : 'palette closed'}</p>

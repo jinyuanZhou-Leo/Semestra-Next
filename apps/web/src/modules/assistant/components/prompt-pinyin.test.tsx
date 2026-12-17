@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { expect, test, vi } from 'vitest'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { PromptEditor } from './PromptEditor'
@@ -17,10 +17,6 @@ vi.mock('pinyin-pro', async (importOriginal) => {
   await dictionary.arrived
   return importOriginal()
 })
-
-beforeAll(() => server.listen({ onUnhandledFrame: 'error' }))
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 test('@ with initials waits for the dictionary: Enter sends nothing, then the course appears', async () => {
   const world = defaultWorld()

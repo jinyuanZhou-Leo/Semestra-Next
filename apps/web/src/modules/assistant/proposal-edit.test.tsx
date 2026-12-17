@@ -2,7 +2,7 @@ import type { AgentCallOut, AgentSessionDetail } from '@semestra/api-client'
 import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
+import { beforeAll, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Conversation } from './components/Conversation'
@@ -20,11 +20,8 @@ vi.mock('./components/EditForm', async (importOriginal) => {
 })
 
 beforeAll(async () => {
-  server.listen({ onUnhandledFrame: 'error' })
   await preloadMarkdown()
 })
-afterEach(() => server.resetHandlers())
-afterAll(() => server.close())
 
 const NOW = '2026-10-19T12:00:00Z'
 
