@@ -213,6 +213,7 @@ export function ApprovalsSection() {
             <div className="space-y-3">
               <SettingsGroup>
                 <SettingRow
+                  searchId="write"
                   label={m.assistant_permissions_write()}
                   description={m.assistant_permissions_write_description()}
                 >

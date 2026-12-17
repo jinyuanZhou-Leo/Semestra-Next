@@ -1,25 +1,25 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
-import { SearchX } from 'lucide-react'
-import { type CSSProperties, useDeferredValue, useEffect, useEffectEvent, useState } from 'react'
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  Suspense,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useRef,
+  useState,
+} from 'react'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { DialogDescription, DialogTitle } from '@/ui/dialog'
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/ui/empty'
+import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
-import { Spinner } from '@/ui/spinner'
+import { usePinyinInitials } from '../commands/pinyin'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
 import { useModules } from '../registry'
 import {
@@ -33,9 +33,16 @@ import {
 import { loadSections, sectionsReady } from './prefetch'
 import { useReadyValue } from './ready'
 import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './scope-path'
-import { searchWords, useSectionSearch } from './search'
+import {
+  type SearchData,
+  type SearchEntry,
+  loadSearchData,
+  revealTarget,
+  searchWords,
+} from './search'
+import { SearchResults } from './SearchResults'
 import { type NavLevels, SettingsNav } from './SettingsNav'
-import { PANE_TITLE_ID, SectionFrame, SettingsSections } from './SettingsSections'
+import { PANE_TITLE_ID, SettingsSections } from './SettingsSections'
 import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
 export type Params = { programId?: string; termId?: string; courseId?: string }
@@ -101,41 +108,52 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const levelGroups = path.pending && level !== 'account' ? [] : groups[level]
   const current = resolveGroup(levelGroups, target.group, hash || undefined)
 
-  // Search (M11 §5.2) covers every level in the sidebar: their sections are all rendered, and
-  // the rows without the words hidden.
-  const [query, setQuery] = useState('')
-  const deferredQuery = useDeferredValue(query)
-  const searchWanted = searchWords(deferredQuery).length > 0
   const listed = LEVELS.filter((l) => groups[l].length > 0)
-  const searchKey = listed.map((l) => `${l}:${scopeIdAt(l, path) ?? ''}`).join('|')
-  const loadAll = (wait: typeof loadSections) =>
-    Promise.all(
-      listed.map((l) =>
-        wait(
-          groups[l].flatMap((group) => group.sections),
-          scopes[l],
-          queryClient,
-          modules,
-        ),
-      ),
-    ).then(() => undefined)
-  // Search reads the rendered text, so it waits for the sections' code and data, but like a group
-  // switch for at most READY_TIMEOUT_MS: a section that reads an external service (models, Canvas
-  // courses) may take far longer, and its results are matched again when it fills in. Focusing the
-  // field starts the loading before the first letter.
-  const searchReady = useReadyValue(searchWanted ? searchKey : undefined, undefined, () =>
-    loadAll(sectionsReady),
-  )
-  const searching = searchWanted && searchReady?.key === searchKey
-  const searchLoading = searchWanted && !searching
-  const { ref: searchRef, matched } = useSectionSearch(searching ? deferredQuery : '')
-  const isHit = (l: SettingsLevel, section: { id: string }) =>
-    searching && matched?.has(`${l}:${section.id}`) === true
+
+  // Search (M11 §5.2) matches an index of every level in the sidebar, built from the sections'
+  // declarations: typing mounts no section and sends no request. Its sources (the custom
+  // sections' rows, the namespace schemas, the pinyin dictionary) load when the box is focused.
+  const [query, setQuery] = useState('')
+  const [searchData, setSearchData] = useState<Promise<SearchData>>()
+  const [focused, setFocused] = useState(false)
+  const initials = usePinyinInitials(focused)
+  const searching = searchWords(query).length > 0
+  const startSearch = () => {
+    setFocused(true)
+    if (!searchData) setSearchData(loadSearchData(contributions, queryClient))
+  }
+  // The levels search covers, as the sidebar lists them (a level's name; left out: not listed).
+  const listedName = (l: SettingsLevel) =>
+    groups[l].length > 0 ? (scopeName(l, path) ?? '') : undefined
+  const resultsId = useId()
+  // Says how many results there are, for screen readers (filled in by the results).
+  const [status, setStatus] = useState<HTMLElement | null>(null)
+  // The result opened last, shown as the current one.
+  const [opened, setOpened] = useState<string>()
+  const searchBox = useRef<HTMLDivElement>(null)
+  const pane = useRef<HTMLDivElement>(null)
+  const results = useRef<HTMLDivElement>(null)
+  const firstResult = () => results.current?.querySelector<HTMLElement>('[data-search-result]')
+  const searchKeys = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown') firstResult()?.focus()
+    else if (event.key === 'Enter') firstResult()?.click()
+    else return
+    event.preventDefault()
+  }
+  /** Opens the group of a result like its sidebar entry, at the row or section it names. */
+  const openResult = (entry: SearchEntry) => {
+    setOpened(entry.key)
+    const section = entry.row ? `${entry.section}.${entry.row}` : entry.section
+    const scope = scopeIdAt(entry.level, path)
+    const here = kept?.level === entry.level && kept.group === entry.group && kept.scopeId === scope
+    // The same target again: the URL does not change, so it is shown again from here.
+    if (here && section && section === hash && pane.current) revealTarget(pane.current, section)
+    else switchTo({ level: entry.level, group: entry.group, scope, section })
+  }
 
   /** Opens a group of a level; picking another Program, term or course keeps the group. */
   const openGroup = (next: SettingsLevel, group: SettingsGroup | undefined, ids: PathIds) => {
     setPicked(ids)
-    setQuery('')
     const scope =
       next === 'program'
         ? ids.programId
@@ -185,10 +203,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const prepare = (l: SettingsLevel, group: NavGroup) =>
     void loadSections(group.sections, scopes[l], queryClient, modules)
 
-  // Jump to `#section` when the dialog opens with a hash or the group changes.
+  // Jump to `#section` (or `#section.row`, from a search result) when the dialog opens with a
+  // hash, the group changes or a result is opened.
   const shownGroupKey = kept?.key
   useEffect(() => {
-    if (hash && shownGroupKey !== undefined) document.getElementById(hash)?.scrollIntoView()
+    if (!hash || shownGroupKey === undefined || !pane.current) return
+    return revealTarget(pane.current, hash)
   }, [hash, shownGroupKey])
 
   const crumbs =
@@ -209,24 +229,48 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
       >
         <Sidebar collapsible="none" className="hidden border-r md:flex">
           <SidebarHeader className="px-3 pt-3 pb-0">
-            <SearchInput
-              label={m.settings_search_label()}
-              value={query}
-              onValueChange={setQuery}
-              onFocus={() => void loadAll(loadSections)}
-            />
+            <div ref={searchBox}>
+              <SearchInput
+                label={m.settings_search_label()}
+                value={query}
+                onValueChange={setQuery}
+                onFocus={startSearch}
+                onKeyDown={searchKeys}
+                controls={searching && searchData ? resultsId : undefined}
+              />
+            </div>
           </SidebarHeader>
           {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
           <SidebarContent className="overflow-hidden">
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
-              <SettingsNav
-                path={path}
-                groups={groups}
-                active={searching || !current ? undefined : { level, group: current.id }}
-                onOpen={openGroup}
-                onPrepare={prepare}
-              />
+              {searching && searchData ? (
+                <div ref={results} id={resultsId}>
+                  <Suspense fallback={null}>
+                    <SearchResults
+                      data={searchData}
+                      program={listedName('program')}
+                      term={listedName('term')}
+                      course={listedName('course')}
+                      status={status}
+                      query={query}
+                      initials={initials}
+                      active={opened}
+                      onOpen={openResult}
+                      onLeave={() => searchBox.current?.querySelector('input')?.focus()}
+                    />
+                  </Suspense>
+                </div>
+              ) : (
+                <SettingsNav
+                  path={path}
+                  groups={groups}
+                  active={current ? { level, group: current.id } : undefined}
+                  onOpen={openGroup}
+                  onPrepare={prepare}
+                />
+              )}
             </ScrollArea>
+            <output ref={setStatus} className="sr-only" />
           </SidebarContent>
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
@@ -235,13 +279,13 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
               {/* The group as the pane's title, where it lives above it (like System Settings). */}
               <div className="min-w-0 max-md:hidden">
-                {!searching && crumbs.length > 1 ? (
+                {crumbs.length > 1 ? (
                   <p className="truncate text-xs text-muted-foreground">
                     {crumbs.slice(0, -1).join(' · ')}
                   </p>
                 ) : null}
                 <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
-                  {searching ? m.settings_search_results() : crumbs.at(-1)}
+                  {crumbs.at(-1)}
                 </h2>
               </div>
               {/* Without the sidebar column, one select lists every group of every level. */}
@@ -280,59 +324,9 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
             </div>
           </header>
           {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
-          <ScrollArea
-            key={searchWanted ? `${searchKey}:?` : (kept?.key ?? '')}
-            className="scroll-area-fade min-h-0 flex-1"
-          >
-            <div className="flex min-h-full flex-col px-4 pb-8 md:px-6">
-              {searchLoading ? (
-                <Empty>
-                  <Spinner />
-                </Empty>
-              ) : searching ? (
-                <>
-                  {matched?.size === 0 ? (
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyMedia variant="icon">
-                          <SearchX />
-                        </EmptyMedia>
-                        <EmptyTitle>{m.settings_search_empty_title()}</EmptyTitle>
-                        <EmptyDescription>{m.settings_search_empty_description()}</EmptyDescription>
-                      </EmptyHeader>
-                      <EmptyContent>
-                        <Button variant="outline" onClick={() => setQuery('')}>
-                          {m.settings_search_clear()}
-                        </Button>
-                      </EmptyContent>
-                    </Empty>
-                  ) : null}
-                  <div ref={searchRef} className="mx-auto w-full max-w-3xl space-y-10">
-                    {listed.flatMap((l) =>
-                      groups[l].map((group) => (
-                        <div
-                          key={`${l}:${group.id}`}
-                          hidden={!group.sections.some((s) => isHit(l, s))}
-                          className="space-y-6"
-                        >
-                          <p className="text-xs font-medium text-muted-foreground">
-                            {placeOf(l, group.id, path).join(' · ')}
-                          </p>
-                          {group.sections.map((section) => (
-                            <SectionFrame
-                              key={section.id}
-                              section={section}
-                              scope={scopes[l]}
-                              searchKey={`${l}:${section.id}`}
-                              hidden={!isHit(l, section)}
-                            />
-                          ))}
-                        </div>
-                      )),
-                    )}
-                  </div>
-                </>
-              ) : kept ? (
+          <ScrollArea key={kept?.key ?? ''} className="scroll-area-fade min-h-0 flex-1">
+            <div ref={pane} className="flex min-h-full flex-col px-4 pb-8 md:px-6">
+              {kept ? (
                 <div className="mx-auto w-full max-w-3xl">
                   <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
                 </div>

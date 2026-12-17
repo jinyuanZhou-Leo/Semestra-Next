@@ -147,7 +147,11 @@ function ChooseConnection({
   const items = useConnectionItems(connections)
   return (
     <SettingsGroup>
-      <SettingRow label={m.lms_binding_label()} description={m.lms_binding_description()}>
+      <SettingRow
+        searchId="connection"
+        label={m.lms_binding_label()}
+        description={m.lms_binding_description()}
+      >
         {(labelId) => (
           <Select
             value={null}

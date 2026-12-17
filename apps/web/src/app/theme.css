@@ -737,21 +737,66 @@
 }
 
 /*
+ * The row a settings search result opened (`revealTarget` in `app/settings/search.ts`): tinted
+ * for a moment, then fading. The tint is the row's own background, so it has the row's corners;
+ * in a settings list the row is squared and the list's rounded frame (`overflow: hidden`) clips
+ * the first and last row to its corners, like a hover tint, so it never shows square corners or
+ * runs past the frame. A block (a heading over its list) tints its heading.
+ */
+[data-search-target]:not([data-settings-block]),
+[data-settings-block][data-search-target] > :first-child {
+  animation: settings-search-target 1.5s ease-out both;
+}
+[data-settings-rows] [data-search-target] {
+  border-radius: 0;
+}
+[data-settings-block][data-search-target] > :first-child {
+  border-radius: var(--radius-md);
+  animation-name: settings-search-target-block;
+}
+@keyframes settings-search-target {
+  from,
+  40% {
+    background-color: var(--search-target);
+  }
+}
+@keyframes settings-search-target-block {
+  from,
+  40% {
+    background-color: var(--search-target);
+    box-shadow: 0 0 0 0.375rem var(--search-target);
+  }
+}
+:root {
+  --search-target: color-mix(in oklch, var(--primary) 14%, transparent);
+}
+/* Reduced motion: the tint stays still until it is taken off. */
+@media (prefers-reduced-motion: reduce) {
+  [data-search-target]:not([data-settings-block]),
+  [data-settings-block][data-search-target] > :first-child {
+    animation: none;
+    background-color: var(--search-target);
+  }
+}
+[data-reduce-motion='on'] [data-search-target]:not([data-settings-block]),
+[data-reduce-motion='on'] [data-settings-block][data-search-target] > :first-child {
+  animation: none;
+  background-color: var(--search-target);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-block][data-search-target] > :first-child {
+    box-shadow: 0 0 0 0.375rem var(--search-target);
+  }
+}
+[data-reduce-motion='on'] [data-settings-block][data-search-target] > :first-child {
+  box-shadow: 0 0 0 0.375rem var(--search-target);
+}
+
+/*
  * Search highlights (CSS Custom Highlight API). Each rule is limited to the element its code
  * searches in: a `::highlight()` rule with nothing before it is matched against every element of
  * every page, which made each full style recalculation take 40-60% longer app-wide.
  */
-
-/* Words found by the settings search (`app/settings/search.ts`), in each settings section. */
-[data-settings-section] ::highlight(settings-search) {
-  background-color: color-mix(in oklch, var(--primary) 25%, transparent);
-  color: var(--foreground);
-}
-
-/* Rows, lists and hairlines the settings search leaves out of a matching section. */
-[data-search-miss] {
-  display: none !important;
-}
 
 /* Search terms in a file preview: a page of the text view (`files/components/DocumentText.tsx`)
    and a PDF's text layer (`PdfViewer.tsx`), whose text is invisible, so its marks keep the text

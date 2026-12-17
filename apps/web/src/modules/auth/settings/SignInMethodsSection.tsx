@@ -11,7 +11,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
-import { SettingsGroup } from '@/app/settings'
+import { SettingsGroup, useSearchTarget } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { COLLAPSE } from '@/lib/collapse'
 import { errorMessage, toastError } from '@/lib/errors'
@@ -33,6 +33,7 @@ function useUserCache() {
 }
 
 function EmailRow({ user }: { user: UserOut }) {
+  const searchTarget = useSearchTarget('email')
   const setUser = useUserCache()
   const id = useId()
   const [editing, setEditing] = useState(false)
@@ -85,7 +86,7 @@ function EmailRow({ user }: { user: UserOut }) {
 
   return (
     <Collapsible open={editing}>
-      <Item>
+      <Item {...searchTarget}>
         <ItemContent className="min-w-0">
           <ItemTitle>{m.auth_account_email_row()}</ItemTitle>
           <ItemDescription className="truncate">{user.email}</ItemDescription>
@@ -173,6 +174,7 @@ function EmailRow({ user }: { user: UserOut }) {
 }
 
 function PasswordRow({ user }: { user: UserOut }) {
+  const searchTarget = useSearchTarget('password')
   const setUser = useUserCache()
   const id = useId()
   const [editing, setEditing] = useState(false)
@@ -210,7 +212,7 @@ function PasswordRow({ user }: { user: UserOut }) {
 
   return (
     <Collapsible open={editing}>
-      <Item>
+      <Item {...searchTarget}>
         <ItemContent className="min-w-0">
           <ItemTitle>{m.auth_account_password_row()}</ItemTitle>
           <ItemDescription>
@@ -300,6 +302,7 @@ function PasswordRow({ user }: { user: UserOut }) {
 }
 
 function GoogleRow({ user, clientId }: { user: UserOut; clientId: string | null | undefined }) {
+  const searchTarget = useSearchTarget('google')
   const setUser = useUserCache()
   const [confirming, setConfirming] = useState(false)
   const link = useMutation({
@@ -324,7 +327,7 @@ function GoogleRow({ user, clientId }: { user: UserOut; clientId: string | null 
   const identity = user.identities.find((i) => i.provider === 'google')
   return (
     <div>
-      <Item>
+      <Item {...searchTarget}>
         <ItemContent className="min-w-0">
           <ItemTitle>{m.auth_account_google_row()}</ItemTitle>
           <ItemDescription>

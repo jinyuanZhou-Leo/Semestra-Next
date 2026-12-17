@@ -19,6 +19,8 @@ const EVENTS = [
 ] as const
 
 const settings = () => import('./settings/sections')
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
 
 const onboardingSteps: readonly OnboardingStep[] = [
   {
@@ -65,6 +67,8 @@ export default defineModule({
       // After storage: both say what takes space.
       order: 7,
       component: preloadable(() => settings().then((s) => ({ default: s.LocalModelsSection }))),
+      // The server's own models: found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.status,
     },
     {
@@ -76,6 +80,8 @@ export default defineModule({
       icon: KeyRound,
       order: 10,
       component: preloadable(() => settings().then((s) => ({ default: s.ProvidersSection }))),
+      // The user's providers: found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.providers,
     },
     {
@@ -87,6 +93,7 @@ export default defineModule({
       icon: Boxes,
       order: 11,
       component: preloadable(() => settings().then((s) => ({ default: s.ModelsSection }))),
+      search: () => searchRows().then((s) => s.models),
       prefetch: settingsPrefetch.models,
     },
     {
@@ -98,6 +105,8 @@ export default defineModule({
       icon: BarChart3,
       order: 12,
       component: preloadable(() => settings().then((s) => ({ default: s.UsageSection }))),
+      // Figures, found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.usage,
     },
     {
@@ -110,6 +119,7 @@ export default defineModule({
       // The limit comes before the numbers it caps.
       order: 11.5,
       component: preloadable(() => settings().then((s) => ({ default: s.BudgetSection }))),
+      search: () => searchRows().then((s) => s.budget),
       prefetch: settingsPrefetch.status,
     },
   ],

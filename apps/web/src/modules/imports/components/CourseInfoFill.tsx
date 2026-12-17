@@ -215,6 +215,9 @@ export function CourseInfoFill({
     <>
       <SettingsGroup>
         <SettingRow
+          // Another module's action above the course's basics, whose search rows are academics'
+          // own: search does not find it (the section's title still is).
+          searchId={null}
           label={m.imports_course_info_title()}
           description={
             // A reading stopped by the monthly limit is not a reason to keep: while the limit

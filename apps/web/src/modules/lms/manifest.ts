@@ -113,6 +113,8 @@ const ofCourse = (data: Readonly<Record<string, unknown>>) => [
 ]
 
 const sections = () => import('./settings/sections')
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
 
 /**
  * The `lms` namespace shows as two sections: General (how often courses sync, what Semestra may
@@ -251,6 +253,8 @@ export default defineModule({
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.ConnectionsSection }))),
+      // The user's connections: found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.connections,
     },
     {
@@ -285,6 +289,7 @@ export default defineModule({
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.ProgramLmsSection }))),
+      search: () => searchRows().then((s) => s.programLms),
       prefetch: settingsPrefetch.program,
     },
     {
@@ -296,6 +301,8 @@ export default defineModule({
       icon: Link2,
       order: 20,
       component: preloadable(() => sections().then((s) => ({ default: s.ProgramCoursesSection }))),
+      // The Program's courses and their links: found by the section's title.
+      search: null,
       prefetch: settingsPrefetch.programCourses,
     },
     {
@@ -307,6 +314,7 @@ export default defineModule({
       icon: FolderSync,
       order: 30,
       component: preloadable(() => sections().then((s) => ({ default: s.MaterialsSection }))),
+      search: () => searchRows().then((s) => s.materials),
       prefetch: settingsPrefetch.materials,
     },
     {
@@ -319,6 +327,7 @@ export default defineModule({
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.CourseLmsSection }))),
+      search: () => searchRows().then((s) => s.courseLms),
       prefetch: settingsPrefetch.course,
     },
   ],

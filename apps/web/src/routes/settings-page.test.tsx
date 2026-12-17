@@ -1,10 +1,17 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
+import { Settings2 } from 'lucide-react'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { type ModuleManifest, defineModule, preloadable } from '@/app/extensions'
+import { ModuleRegistry, builtInModules } from '@/app/registry'
+import { buildNavigation } from '@/app/settings/groups'
+import { loadSearchData, sectionRows } from '@/app/settings/search'
+import { schemasFromTexts, sectionNamespaces } from '@/app/settings/test-schemas'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { gradebook, gradingScale } from '@/modules/grading/test-data'
 import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
@@ -21,6 +28,7 @@ beforeAll(async () => {
 afterEach(() => {
   server.resetHandlers()
   localStorage.clear()
+  sessionStorage.clear()
   setLocale('en', { reload: false })
   document.documentElement.removeAttribute('data-remounting')
 })
@@ -57,7 +65,7 @@ beforeEach(() => {
       HttpResponse.json({ auto_approve: [], mcp_allow_destructive: false }),
     ),
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
-    // The rest of the account's sections, empty (search renders every one).
+    // The rest of the account's sections, empty.
     http.get(`${API}/ai/assignments`, () => HttpResponse.json({ items: [] })),
     http.get(`${API}/me/files/outdated`, () => HttpResponse.json({ count: 0 })),
     http.get(`${API}/ai/usage`, () =>
@@ -105,7 +113,7 @@ beforeEach(() => {
   )
 })
 
-function mount(path: string) {
+function mount(path: string, modules: readonly ModuleManifest[] = builtInModules) {
   const queryClient = newQueryClient()
   const router = createRouter({
     routeTree,
@@ -113,9 +121,11 @@ function mount(path: string) {
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <ModuleRegistry value={modules}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ModuleRegistry>,
   )
   return router
 }
@@ -161,34 +171,341 @@ test('the sidebar is one Tab stop: the arrow keys move between its entries', asy
   expect(document.activeElement).toBe(entries[0])
 })
 
-test('searching shows the sections of every group whose text holds the words', async () => {
+/** The `calendar` namespace as the server describes it: one select. */
+const calendarSchema = {
+  namespace: 'calendar',
+  levels: ['account'],
+  json_schema: {
+    type: 'object',
+    properties: {
+      default_view: {
+        type: 'string',
+        enum: ['week', 'month', 'list', 'timetable'],
+        default: 'week',
+      },
+    },
+  },
+}
+
+/** The GET requests sent while `run` runs. */
+async function requestsDuring(run: () => Promise<void>): Promise<string[]> {
+  const sent: string[] = []
+  const listen = ({ request }: { request: Request }) => {
+    if (request.method === 'GET') sent.push(new URL(request.url).pathname)
+  }
+  server.events.on('request:start', listen)
+  try {
+    await run()
+  } finally {
+    server.events.removeListener('request:start', listen)
+  }
+  return sent
+}
+
+/** The search results in place of the sidebar's navigation. */
+const results = () => screen.getByRole('navigation', { name: 'Search results' })
+
+test('search lists the rows of custom and generated sections without rendering any section', async () => {
+  server.use(
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [calendarSchema] })),
+  )
   mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
   expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible()
+  // Focusing loads what the index is built from (the sections' rows, the namespace schemas).
+  await userEvent.click(search)
 
-  // A row inside a section is found, not only section titles.
-  await userEvent.type(search, 'first day')
-  expect(await screen.findByRole('heading', { name: 'Language and time' })).toBeVisible()
-  await waitFor(() =>
-    expect(screen.getByRole('heading', { name: 'Profile', hidden: true })).not.toBeVisible(),
+  const typed = await requestsDuring(async () => {
+    // A row of a custom section, with where it sits under its name.
+    await userEvent.type(search, 'first day')
+    const week = await within(results()).findByRole('button', { name: /First day of the week/ })
+    expect(week).toHaveTextContent('General · Language and time')
+    // A field of a generated (namespace) form, found by one of its choices.
+    await userEvent.clear(search)
+    await userEvent.type(search, 'timetable')
+    expect(
+      await within(results()).findByRole('button', { name: /Default view/ }),
+    ).toBeInTheDocument()
+  })
+  // Typing sends nothing and mounts no section: the pane still shows the group it showed.
+  expect(typed).toEqual([])
+  expect(screen.queryByRole('heading', { name: 'Language and time' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('heading', { name: 'Calendar' })).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: 'Profile' })).toBeVisible()
+  // The navigation gives way to the results while there is a query.
+  expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument()
+
+  // Screen readers hear how many results there are; the box names the list it filters.
+  const sidebar = search.closest<HTMLElement>('[data-slot=sidebar]')!
+  const status = within(sidebar).getByRole('status')
+  expect(status).toHaveTextContent(
+    `Results: ${results().querySelectorAll('[data-search-result]').length}`,
   )
-  // Only the matching row of the section shows (the others are marked, which hides them), under
-  // where it lives.
-  expect(screen.getByText('General', { selector: 'p' })).toBeVisible()
-  const clock = screen.getByText('Clock', { selector: 'label' }).closest('[data-settings-row]')
-  expect(clock).toHaveAttribute('data-search-miss')
-  // While searching, no entry of the sidebar is the one on screen.
-  const nav = screen.getByRole('navigation', { name: 'Settings' })
-  expect(within(nav).queryByRole('button', { current: 'page' })).not.toBeInTheDocument()
-
-  await userEvent.type(search, ' zzqq')
-  expect(await screen.findByText('No matching settings')).toBeInTheDocument()
-
-  // Esc clears the search before it would close the dialog.
+  expect(document.getElementById(search.getAttribute('aria-controls') ?? '')).toContainElement(
+    results(),
+  )
+  await userEvent.clear(search)
+  await userEvent.type(search, 'zzqq')
+  await waitFor(() => expect(status).toHaveTextContent('No matching settings'))
+  expect(screen.getByText('No matching settings', { selector: 'p' })).toBeVisible()
+  // Esc clears the search before it would close the dialog, and the navigation is back.
   await userEvent.keyboard('{Escape}')
   expect(search).toHaveValue('')
-  expect(await screen.findByRole('heading', { name: 'Profile' })).toBeVisible()
+  expect(screen.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument()
 })
+
+test('the index is built once for the levels listed, not again on every key', async () => {
+  // A section whose help line counts how often it is read: building the index reads it.
+  const read = vi.fn<() => string>(() => 'Counted help line')
+  const probe = defineModule({
+    id: 'probe',
+    kind: 'core',
+    name: () => 'Probe',
+    description: () => 'Probe',
+    icon: Settings2,
+    settingsSections: [
+      {
+        id: 'probe',
+        level: 'account',
+        group: 'preferences',
+        title: () => 'Probe',
+        description: read,
+        icon: Settings2,
+        order: 99,
+        component: preloadable(async () => ({ default: () => null })),
+        search: null,
+      },
+    ],
+  })
+  mount('/?settings=account/account', [...builtInModules, probe])
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'p')
+  const list = await screen.findByRole('navigation', { name: 'Search results' })
+  await within(list).findByRole('button', { name: /^Probe/ })
+  const once = read.mock.calls.length
+  expect(once).toBeGreaterThan(0)
+  await userEvent.type(search, 'robe')
+  expect(within(results()).getByRole('button', { name: /^Probe/ })).toBeInTheDocument()
+  expect(read).toHaveBeenCalledTimes(once)
+})
+
+test('search matches the other language and pinyin initials too', async () => {
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.click(search)
+  for (const query of ['theme', '主题', 'zt']) {
+    await userEvent.clear(search)
+    await userEvent.type(search, query)
+    expect(
+      await within(results()).findByRole('button', { name: /^Theme/ }, { timeout: 5000 }),
+    ).toBeInTheDocument()
+  }
+})
+
+test('opening a result shows its group, then highlights and focuses its row; the query stays', async () => {
+  const router = mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'theme')
+  await userEvent.click(await within(results()).findByRole('button', { name: /^Theme/ }))
+
+  await waitFor(() =>
+    expect(router.state.location.search).toEqual({ settings: 'account/preferences' }),
+  )
+  expect(router.state.location.hash).toBe('appearance.theme')
+  const row = await waitFor(() => {
+    const element = document.getElementById('appearance.theme')
+    expect(element).toHaveAttribute('data-search-target')
+    return element!
+  })
+  expect(within(row).getByText('Theme')).toBeInTheDocument()
+  // Its control takes the focus: the selected theme.
+  await waitFor(() => expect(row).toContainElement(document.activeElement as HTMLElement))
+  expect(document.activeElement).toHaveAttribute('aria-checked', 'true')
+  expect(search).toHaveValue('theme')
+  expect(within(results()).getByRole('button', { name: /^Theme/ })).toHaveAttribute(
+    'aria-current',
+    'true',
+  )
+})
+
+test('the arrow keys move from the search box through the results, Enter opens one', async () => {
+  const router = mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'time')
+  const found = await within(results()).findAllByRole('button')
+  expect(found.length).toBeGreaterThan(1)
+
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(found[0])
+  await userEvent.keyboard('{ArrowDown}')
+  expect(document.activeElement).toBe(found[1])
+  await userEvent.keyboard('{ArrowUp}{ArrowUp}')
+  expect(document.activeElement).toBe(search)
+
+  // Enter in the box opens the first result.
+  const first = found[0]!.textContent
+  await userEvent.keyboard('{Enter}')
+  await waitFor(() => expect(router.state.location.hash).not.toBe(''))
+  expect(within(results()).getByRole('button', { current: true }).textContent).toBe(first)
+})
+
+/**
+ * What the Program, term and course sections read in the test below: a Program bound to a
+ * platform, a course linked to it and syncing (its own rows and the materials form both show).
+ */
+function boundToAPlatform() {
+  const connection = {
+    id: 'k1',
+    provider: 'canvas',
+    display_name: 'U of T Quercus',
+    config: {},
+    credentials_hint: {},
+    has_credentials: true,
+    account_name: 'Ada Student',
+    status: 'connected',
+    last_checked_at: null,
+    last_error_code: null,
+    program_ids: ['p1'],
+    link_count: 1,
+    created_at: '2026-09-01T10:00:00Z',
+    updated_at: '2026-09-01T10:00:00Z',
+  }
+  return [
+    http.get(`${API}/programs/:id/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    http.get(`${API}/programs/p1/grading-scale`, () => HttpResponse.json(gradingScale())),
+    http.get(`${API}/grading/scale-presets`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/courses/c1/gradebook`, () => HttpResponse.json(gradebook())),
+    http.get(`${API}/programs/p1/caldav-connections`, () =>
+      HttpResponse.json({
+        available: false,
+        server_url: '',
+        username: '',
+        items: [],
+        task_notifications: false,
+      }),
+    ),
+    http.get(`${API}/programs/p1/lms/courses`, () =>
+      HttpResponse.json({ connection_id: 'k1', provider: 'canvas', truncated: false, items: [] }),
+    ),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [connection] })),
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({ program_id: 'p1', connection_id: 'k1', connection, link_count: 1 }),
+    ),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json({ synced_at: null })),
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({
+        course_id: 'c1',
+        program_connection_id: 'k1',
+        materials: { local: 0, online: 0 },
+        link: {
+          id: 'l1',
+          course_id: 'c1',
+          program_id: 'p1',
+          connection_id: 'k1',
+          provider: 'canvas',
+          external_course_id: '101',
+          features: [],
+          external_code: 'APS105H1',
+          external_name: 'Computer Fundamentals',
+          external_term: '2026 Fall',
+          web_url: 'https://q.utoronto.ca/courses/101',
+          sync_enabled: true,
+          synced_at: null,
+          sync_state: 'ok',
+          created_at: '2026-09-01T10:00:00Z',
+        },
+      }),
+    ),
+  ]
+}
+
+test('every row of every level is declared for search or marked as left out, and found where it is', async () => {
+  const namespaces = await sectionNamespaces()
+  const schemas = schemasFromTexts(namespaces)
+  // The namespaces the sections read: a form of one search is not told about has no schema
+  // here and shows nothing, so it is caught by its read instead.
+  const read = new Set<string>()
+  server.use(
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: schemas })),
+    http.get(`${API}/me/settings/:namespace`, ({ params }) => {
+      read.add(String(params.namespace))
+    }),
+    ...boundToAPlatform(),
+    ...academicsHandlers(defaultWorld()),
+  )
+  const scopes = { account: undefined, program: 'p1', term: 't2', course: 'c1' } as const
+  // Onboarding that made its Program stays on screen: a page with little of its own to load.
+  sessionStorage.setItem(
+    'semestra.onboarding',
+    JSON.stringify({ userId: user.id, step: 'welcome', programId: 'p1' }),
+  )
+  const router = mount('/onboarding?settings=account/account')
+  await screen.findByRole('navigation', { name: 'Settings' })
+  const contributions = builtInModules.flatMap((module) => module.settingsSections ?? [])
+  const queryClient = newQueryClient()
+  const data = await loadSearchData(contributions, queryClient)
+  const problems: string[] = []
+  for (const level of ['account', 'program', 'term', 'course'] as const) {
+    for (const group of buildNavigation(contributions, level)) {
+      const scope = scopes[level]
+      await act(() =>
+        router.history.replace(
+          `/onboarding?settings=${level}/${group.id}${scope ? `&scope=${scope}` : ''}`,
+        ),
+      )
+      const pane = await waitFor(() => {
+        const found = document.getElementById(group.sections[0]!.id)?.closest('main')
+        expect(found).toBeTruthy()
+        return found!
+      })
+      // Forward: what the index offers is there to open (unless it shows only in some states).
+      const expected = group.sections.flatMap((section) =>
+        sectionRows(section, data)
+          .filter((row) => !row.conditional)
+          .map((row) => ({ id: `${section.id}.${row.id}`, title: row.title })),
+      )
+      const missing = () => expected.filter(({ id }) => document.getElementById(id) === null)
+      // Waits until all are there; what is still missing after that is reported below.
+      await waitFor(() => {
+        if (missing().length > 0) throw new Error('not yet')
+      }).catch(() => undefined)
+      for (const { id } of missing()) problems.push(`${id}: not on screen`)
+      for (const { id, title } of expected) {
+        const text = document.getElementById(id)?.textContent
+        if (text != null && !text.includes(title)) problems.push(`${id}: not "${title}"`)
+      }
+      for (const section of group.sections) {
+        const rows = sectionRows(section, data)
+        // Backward: a searchable section's every row and block is in the index, or says it is
+        // left out; a row inside a block or row that does is covered by it (a scale's bands). A
+        // section with `search: null` leaves out all of its own.
+        if (section.search === null) continue
+        const element = document.getElementById(section.id)
+        for (const row of element?.querySelectorAll('[data-settings-row], [data-settings-block]') ??
+          []) {
+          const id = row.getAttribute('data-search-id')
+          const covered = row.parentElement?.closest('[data-search-id], [data-search-skip]')
+          if (id === null && !row.hasAttribute('data-search-skip') && !covered) {
+            problems.push(`${section.id}: "${row.textContent?.slice(0, 40)}" has no searchId`)
+          } else if (id !== null && !rows.some((found) => found.id === id)) {
+            problems.push(`${section.id}.${id}: not declared`)
+          }
+        }
+      }
+      // A result opens `#<id>`: two elements with one id would open the wrong one.
+      const ids = [...pane.querySelectorAll('[id]')].map((element) => element.id)
+      for (const twice of new Set(ids.filter((id, at) => ids.indexOf(id) !== at))) {
+        problems.push(`${level}/${group.id}: #${twice} twice`)
+      }
+    }
+  }
+  for (const namespace of read) {
+    if (!namespaces.includes(namespace)) problems.push(`${namespace}: a form not declared`)
+  }
+  expect(problems).toEqual([])
+}, 60_000)
 
 test('an unknown group shows the first one instead of an empty dialog', async () => {
   mount('/?settings=account/nope')

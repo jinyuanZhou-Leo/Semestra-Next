@@ -17,6 +17,7 @@ export {
   SettingsGroup,
   SettingsNote,
   TextRow,
+  useSearchTarget,
 } from './rows'
 export { MoveMenuItems, RowMenu, SettingsTable, settingsTableFeatures } from './SettingsTable'
 export { SaveIndicator, useReportSectionStatus } from './status'

@@ -423,6 +423,7 @@ function PurposeRow({
 
   return (
     <SettingRow
+      searchId={purpose}
       label={title}
       description={PURPOSE_HINTS[purpose]()}
       note={

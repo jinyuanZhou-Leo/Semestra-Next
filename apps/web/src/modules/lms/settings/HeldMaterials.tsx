@@ -46,6 +46,7 @@ export function HeldMaterials({
     <>
       <SettingsGroup>
         <SettingRow
+          searchId="held"
           label={m.lms_materials_held_label()}
           description={
             'course_id' in scope

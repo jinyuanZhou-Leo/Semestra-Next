@@ -50,6 +50,7 @@ export default defineModule({
       icon: Smartphone,
       order: 10,
       component: preloadable(() => import('./settings/DeviceSection')),
+      search: () => import('./settings/search').then((s) => s.device),
     },
     {
       id: 'notifications-reminders',

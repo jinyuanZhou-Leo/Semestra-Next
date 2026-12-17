@@ -53,7 +53,7 @@ import { syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus, LogoTile } from './ConnectionsSection'
 import { HeldMaterials } from './HeldMaterials'
-import { MATERIAL_FIELDS } from './MaterialsSection'
+import { MATERIAL_FIELDS } from './material-fields'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
 import { useOpenConnections, useProgramBinding } from './ProgramLmsSection'
 import { UnlinkMaterials } from './UnlinkMaterials'
@@ -308,6 +308,7 @@ function LinkedCourse({
           </ItemActions>
         </Item>
         <SettingRow
+          searchId="sync"
           label={m.lms_course_sync()}
           description={m.lms_course_sync_description({ provider })}
           htmlFor={syncId}
@@ -339,7 +340,7 @@ function LinkedCourse({
         </Alert>
       ) : null}
       {link.sync_enabled ? (
-        <SettingsBlock title={m.lms_materials_group()}>
+        <SettingsBlock searchId="materials" title={m.lms_materials_group()}>
           <NamespaceForm
             namespace={MATERIALS}
             level="course"

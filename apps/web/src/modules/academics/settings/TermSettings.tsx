@@ -94,6 +94,7 @@ function TermBasics({ term }: { term: Term }) {
     <>
       <SettingsGroup>
         <TextRow
+          searchId="name"
           label={m.academics_term_name()}
           value={term.name}
           required
@@ -104,7 +105,7 @@ function TermBasics({ term }: { term: Term }) {
             queue({ name: next })
           }}
         />
-        <SettingRow label={m.academics_term_dates()}>
+        <SettingRow searchId="dates" label={m.academics_term_dates()}>
           {(labelId) => (
             <DateRangeField
               labelledBy={labelId}
@@ -124,6 +125,7 @@ function TermBasics({ term }: { term: Term }) {
           )}
         </SettingRow>
         <SettingRow
+          searchId="count-break-weeks"
           label={m.academics_term_count_break_weeks()}
           description={m.academics_term_count_break_weeks_hint()}
         >
@@ -182,6 +184,7 @@ function TermDanger({ term }: { term: Term }) {
     <>
       <DangerZone>
         <SettingRow
+          searchId="delete"
           label={m.academics_term_delete()}
           description={m.academics_term_delete_description()}
         >

@@ -66,6 +66,7 @@ function mount(changes: Change[] = []) {
           order: 0,
           title: () => 'Clients',
           component: ConnectionsSection,
+          search: null,
         }}
       />
     </AuthContext.Provider>,

@@ -20,7 +20,11 @@ export function DeleteAccountSection() {
   return (
     <>
       <DangerZone>
-        <SettingRow label={m.portability_delete_title()} description={m.portability_delete_desc()}>
+        <SettingRow
+          searchId="delete"
+          label={m.portability_delete_title()}
+          description={m.portability_delete_desc()}
+        >
           <Button variant="destructive" onClick={() => setOpen(true)}>
             {m.portability_delete_title()}
           </Button>

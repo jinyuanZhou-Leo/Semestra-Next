@@ -8,7 +8,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Camera, Trash2 } from 'lucide-react'
 import { useId, useRef, useState, type ChangeEvent } from 'react'
 import { toast } from 'sonner'
-import { SettingRow, SettingsGroup, useAutosave } from '@/app/settings'
+import { SettingRow, SettingsGroup, useAutosave, useSearchTarget } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -23,6 +23,7 @@ const MAX_AVATAR_BYTES = 5 * 1024 * 1024
 const AVATAR_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 
 export function ProfileSection({ user }: { user: UserOut }) {
+  const avatarTarget = useSearchTarget('avatar')
   const queryClient = useQueryClient()
   const id = useId()
   const fileInput = useRef<HTMLInputElement>(null)
@@ -76,7 +77,7 @@ export function ProfileSection({ user }: { user: UserOut }) {
   return (
     <>
       <SettingsGroup>
-        <Item>
+        <Item {...avatarTarget}>
           <ItemMedia>
             <UserAvatar
               name={user.display_name}
@@ -120,6 +121,7 @@ export function ProfileSection({ user }: { user: UserOut }) {
           </ItemActions>
         </Item>
         <SettingRow
+          searchId="name"
           label={m.auth_display_name_label()}
           htmlFor={id}
           note={

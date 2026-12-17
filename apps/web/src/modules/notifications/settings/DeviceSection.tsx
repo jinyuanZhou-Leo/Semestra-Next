@@ -58,6 +58,7 @@ export default function DeviceSection() {
   return (
     <SettingsGroup>
       <SettingRow
+        searchId="receive"
         label={m.notifications_device_receive()}
         description={deviceLabel(navigator.userAgent) ?? m.notifications_this_device()}
       >

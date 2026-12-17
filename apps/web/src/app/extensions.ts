@@ -424,11 +424,66 @@ export type SettingsSectionContribution = SettingsSectionBase &
           queryClient: QueryClient,
           options: { modules: readonly ModuleManifest[] },
         ) => Promise<unknown>
+        /**
+         * The rows settings search finds in the section (M11 §5.2), loaded when the search box is
+         * focused: `() => import('./settings/search').then((s) => s.appearance)` (named exports,
+         * one per section). Each row's component passes the same `id` as `searchId`, which makes
+         * it the target of a result; a row not to be found passes `searchId={null}`. A namespace
+         * form the section shows is declared as `{ namespace, fields }` and found from its schema.
+         * `null` when the section has no rows of its own to find (a list of the user's data, a
+         * single action): its title and description are still found.
+         */
+        search: (() => Promise<readonly SettingsSearchRow[]>) | null
         namespace?: undefined
         fields?: undefined
       }
-    | { namespace: string; fields?: FieldOverrides; component?: undefined; prefetch?: undefined }
+    | {
+        namespace: string
+        fields?: FieldOverrides
+        component?: undefined
+        prefetch?: undefined
+        /** Found from the namespace's schema and texts. */
+        search?: undefined
+      }
   )
+
+/**
+ * What settings search finds in a custom section (M11 §5.2): a row the section declares, or a
+ * namespace form the section shows, whose rows come from the namespace's schema like a namespace
+ * section's.
+ */
+export type SettingsSearchRow = DeclaredSearchRow | NamespaceSearchRows
+
+/** A row of a custom section. The texts are message functions, matched in every language. */
+export type DeclaredSearchRow = {
+  /** The row's `searchId`; unique in its section, without dots. */
+  id: string
+  label: Message
+  description?: Message
+  /** The names of its choices (theme: System, Light, Dark), found in every language too. */
+  options?: readonly Message[]
+  /** Other words for it, in any language. */
+  keywords?: readonly string[]
+  /**
+   * Shown only in some states (a field under a switch that is off, a row of one platform): the
+   * consistency test does not expect it on screen.
+   */
+  conditional?: boolean
+  namespace?: undefined
+}
+
+/**
+ * A `NamespaceForm` inside a custom section, with the `fields` and `params` the section passes
+ * it. Its rows' ids are `<namespace>.<field>` (`namespaceSearchId`), as the form marks them.
+ */
+export type NamespaceSearchRows = {
+  namespace: string
+  fields?: FieldOverrides
+  /** Values its texts take (`{provider}`); the index has no platform, so a generic name. */
+  params?: Readonly<Record<string, string>>
+  /** The whole form shows only in some states. Fields under a switch always count as such. */
+  conditional?: boolean
+}
 
 export type CommandContext = {
   /** The scope of the page the palette was opened on. */

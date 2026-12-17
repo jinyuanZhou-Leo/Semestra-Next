@@ -1,4 +1,5 @@
 import { m } from '@/paraglide/messages'
+import type { Locale } from '@/paraglide/runtime'
 import type {
   Message,
   SettingsGroup,
@@ -49,9 +50,17 @@ const GROUP_TITLES: Record<SettingsGroup, Message> = {
  * A group's name. The account's LMS group holds the connections themselves ("LMS accounts"); a
  * Program's and a course's hold how their courses use them ("LMS").
  */
-export function groupTitle(id: SettingsGroup, level: SettingsLevel): string {
-  if (id === 'lms' && level === 'account') return m.settings_group_lms_account()
-  return GROUP_TITLES[id]()
+export function groupTitle(id: SettingsGroup, level: SettingsLevel, locale?: Locale): string {
+  return inLocale(
+    id === 'lms' && level === 'account' ? m.settings_group_lms_account : GROUP_TITLES[id],
+    locale,
+  )
+}
+
+/** A message in the interface's language, or in `locale` (settings search matches both). */
+export function inLocale(message: Message, locale?: Locale): string {
+  if (!locale) return message()
+  return (message as (inputs: object, options: { locale: Locale }) => string)({}, { locale })
 }
 
 /**
@@ -72,18 +81,20 @@ const GROUP_ALIASES: Readonly<Record<string, SettingsGroup>> = {
 /**
  * The group a link opens: the one holding `#section` when there is one (a section that moved to
  * another group still opens), else the named group, else what an old name became, else the first.
+ * A settings search result links to one row, `#<section>.<row>`: its section decides.
  */
 export function resolveGroup<G extends NavGroup>(
   groups: readonly G[],
   wanted: string | undefined,
   hash?: string,
 ): G | undefined {
+  const section = hash?.split('.')[0]
   const named =
     groups.find((g) => g.id === wanted) ??
     (wanted ? groups.find((g) => g.id === GROUP_ALIASES[wanted]) : undefined)
   return (
-    (hash ? named?.sections.some((s) => s.id === hash) && named : undefined) ||
-    (hash ? groups.find((g) => g.sections.some((s) => s.id === hash)) : undefined) ||
+    (section ? named?.sections.some((s) => s.id === section) && named : undefined) ||
+    (section ? groups.find((g) => g.sections.some((s) => s.id === section)) : undefined) ||
     named ||
     groups[0]
   )

@@ -438,6 +438,7 @@ export function ClearMemoriesSection() {
     <>
       <DangerZone>
         <SettingRow
+          searchId="clear"
           label={m.assistant_memory_clear()}
           description={m.assistant_memory_clear_description()}
         >

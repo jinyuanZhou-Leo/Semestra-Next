@@ -49,6 +49,8 @@ const GRADING_EVENTS = [
 ] as const
 
 const settings = () => import('./settings/sections')
+/** The rows settings search finds in the sections, loaded when the search box is focused. */
+const searchRows = () => import('./settings/search')
 
 const setupField: ProgramSetupField = {
   id: 'grading_scale_preset',
@@ -165,6 +167,7 @@ export default defineModule({
       icon: Percent,
       order: 30,
       component: preloadable(() => settings().then((s) => ({ default: s.ProgramGradingSection }))),
+      search: () => searchRows().then((s) => s.programGrading),
       // The section also shows the `grading` namespace form (counting courses in progress).
       prefetch: (scope, queryClient) =>
         Promise.all([
@@ -183,6 +186,7 @@ export default defineModule({
       icon: Percent,
       order: 30,
       component: preloadable(() => settings().then((s) => ({ default: s.CourseGradingSection }))),
+      search: () => searchRows().then((s) => s.courseGrading),
       prefetch: settingsPrefetch.course,
     },
   ],

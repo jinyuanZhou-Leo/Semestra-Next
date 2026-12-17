@@ -140,7 +140,7 @@ function AppearanceForm({
 
   return (
     <SettingsGroup>
-      <SettingRow label={m.settings_theme_label()} labelId={`${id}-theme`}>
+      <SettingRow searchId="theme" label={m.settings_theme_label()} labelId={`${id}-theme`}>
         <RadioGroup
           aria-labelledby={`${id}-theme`}
           value={theme}
@@ -171,7 +171,7 @@ function AppearanceForm({
           ))}
         </RadioGroup>
       </SettingRow>
-      <SettingRow label={m.settings_accent_label()} labelId={`${id}-accent`}>
+      <SettingRow searchId="accent" label={m.settings_accent_label()} labelId={`${id}-accent`}>
         <RadioGroup
           aria-labelledby={`${id}-accent`}
           value={accent}
@@ -192,6 +192,7 @@ function AppearanceForm({
         </RadioGroup>
       </SettingRow>
       <SettingRow
+        searchId="motion"
         label={m.settings_motion_label()}
         labelId={`${id}-motion`}
         description={m.settings_motion_description()}
@@ -207,6 +208,7 @@ function AppearanceForm({
         />
       </SettingRow>
       <SettingRow
+        searchId="holidays"
         label={m.settings_holiday_touches_label()}
         description={m.settings_holiday_touches_description()}
       >

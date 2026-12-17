@@ -50,6 +50,7 @@ function StartForm({ value, keepCourseTab }: { value: StartPage; keepCourseTab: 
   return (
     <SettingsGroup>
       <SettingRow
+        searchId="start-page"
         label={m.settings_start_page_label()}
         description={m.settings_start_page_description()}
       >
@@ -62,7 +63,7 @@ function StartForm({ value, keepCourseTab }: { value: StartPage; keepCourseTab: 
           />
         )}
       </SettingRow>
-      <SettingRow label={m.settings_keep_course_tab_label()}>
+      <SettingRow searchId="keep-course-tab" label={m.settings_keep_course_tab_label()}>
         {(labelId) => (
           <Switch
             aria-labelledby={labelId}

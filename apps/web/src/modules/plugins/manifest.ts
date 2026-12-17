@@ -25,6 +25,8 @@ export default defineModule({
       icon: Puzzle,
       order: 10,
       component: preloadable(() => import('./PluginCatalog')),
+      // The catalog: found as its group.
+      search: null,
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(pluginsCatalogListOptions()),
     },
   ],

@@ -198,6 +198,8 @@ export default defineModule({
       component: preloadable(() =>
         import('./settings/EventTypesSection').then((s) => ({ default: s.EventTypesSection })),
       ),
+      // The Program's event types: found by the section's title.
+      search: null,
       prefetch: (scope, queryClient) =>
         queryClient.ensureQueryData(
           scheduleEventTypeListOptions({ path: { program_id: scope?.programId ?? '' } }),

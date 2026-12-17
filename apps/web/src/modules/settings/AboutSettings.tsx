@@ -21,6 +21,7 @@ export default function AboutSettings() {
     <div className="space-y-6">
       <SettingsGroup>
         <SettingRow
+          searchId="version"
           label={m.settings_about_version()}
           labelId="about-version"
           description={
@@ -31,12 +32,17 @@ export default function AboutSettings() {
             {SEMESTRA_VERSION}
           </span>
         </SettingRow>
-        <SettingRow label={m.settings_about_build_time()} labelId="about-build">
+        <SettingRow
+          searchId="build-time"
+          label={m.settings_about_build_time()}
+          labelId="about-build"
+        >
           <time dateTime={SEMESTRA_BUILD_TIME} aria-labelledby="about-build" className="text-sm">
             {formatDateTime(SEMESTRA_BUILD_TIME)}
           </time>
         </SettingRow>
         <SettingRow
+          searchId="docs"
           label={m.settings_about_docs()}
           labelId="about-docs"
           description={m.settings_about_docs_note()}
@@ -52,6 +58,7 @@ export default function AboutSettings() {
           </Button>
         </SettingRow>
         <SettingRow
+          searchId="source"
           label={m.settings_about_source()}
           labelId="about-source"
           description={m.settings_about_license_note()}

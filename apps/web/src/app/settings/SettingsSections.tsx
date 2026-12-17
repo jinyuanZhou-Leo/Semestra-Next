@@ -10,6 +10,7 @@ import { cn } from '@/lib/utils'
 import { useModules, useSettingsSections } from '../registry'
 import { groupOf, isNavigable } from './groups'
 import { NamespaceForm } from './NamespaceForm'
+import { SearchSectionContext } from './rows'
 import { SaveIndicator, type SectionStatus, SectionStatusContext } from './status'
 
 /** The pane's title (the group's name), which names an `untitled` section. */
@@ -29,16 +30,10 @@ export function SectionAction({ children }: { children: ReactNode }) {
 export function SectionFrame({
   section,
   scope,
-  searchKey,
-  hidden,
   titleHidden,
 }: {
   section: SettingsSectionContribution
   scope?: Scope
-  /** What the settings search reports when this section matches; its id by default. */
-  searchKey?: string
-  /** Kept rendered but out of sight (a section that does not match the settings search). */
-  hidden?: boolean
   /** No heading: the pane's title names the section (`untitled`, shown in its group). */
   titleHidden?: boolean
 }) {
@@ -49,8 +44,7 @@ export function SectionFrame({
   return (
     <section
       id={section.id}
-      data-settings-section={searchKey ?? section.id}
-      hidden={hidden}
+      data-settings-section={section.id}
       aria-labelledby={titleHidden ? PANE_TITLE_ID : headingId}
       // A custom section that renders nothing (nothing to set on this server) is left out.
       className="scroll-mt-6 space-y-4 has-[>div:empty]:hidden"
@@ -78,22 +72,25 @@ export function SectionFrame({
         </div>
       </header>
       <SlotContext value={slot}>
-        <SectionStatusContext value={setStatus}>
-          <div className="space-y-6">
-            {section.namespace !== undefined ? (
-              <NamespaceForm
-                namespace={section.namespace}
-                level={section.level}
-                scope={scope}
-                fields={section.fields}
-              />
-            ) : Custom ? (
-              <Suspense fallback={null}>
-                <Custom scope={scope} />
-              </Suspense>
-            ) : null}
-          </div>
-        </SectionStatusContext>
+        {/* Rows with a `searchId` become `#<section>.<row>`, what a search result opens. */}
+        <SearchSectionContext value={section.id}>
+          <SectionStatusContext value={setStatus}>
+            <div className="space-y-6">
+              {section.namespace !== undefined ? (
+                <NamespaceForm
+                  namespace={section.namespace}
+                  level={section.level}
+                  scope={scope}
+                  fields={section.fields}
+                />
+              ) : Custom ? (
+                <Suspense fallback={null}>
+                  <Custom scope={scope} />
+                </Suspense>
+              ) : null}
+            </div>
+          </SectionStatusContext>
+        </SearchSectionContext>
       </SlotContext>
     </section>
   )

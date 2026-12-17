@@ -145,6 +145,8 @@ export default defineModule({
       icon: Smartphone,
       order: 60,
       component: preloadable(() => import('./settings/RemindersSection')),
+      // The connected devices: found by the section's title.
+      search: null,
       prefetch: (scope, queryClient) =>
         queryClient.ensureQueryData(
           caldavConnectionListOptions({ path: { program_id: scope?.programId ?? '' } }),

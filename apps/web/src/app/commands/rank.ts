@@ -1,10 +1,15 @@
 import type { PinyinInitials } from './pinyin'
 
-/** What the palette matches a query against. */
+/** What the palette (and settings search) matches a query against. */
 export type Matchable = {
   title: string
   subtitle?: string
   keywords?: readonly string[]
+  /**
+   * Where the entry sits ("General · Appearance"): one word of a query of several may match here
+   * ("appearance theme"), but it never matches on its own, or every entry of a place would.
+   */
+  context?: readonly string[]
 }
 
 const PREFIX = 4
@@ -41,11 +46,22 @@ function tier(text: string, query: string, initials: PinyinInitials | undefined)
   return 0
 }
 
+/** How well one word (or the whole query) matches the entry's own texts; 0 when it does not. */
+function ownScore(item: Matchable, query: string, initials: PinyinInitials | undefined): number {
+  let best = tier(item.title, query, initials) * 10
+  for (const other of [item.subtitle, ...(item.keywords ?? [])]) {
+    if (other) best = Math.max(best, tier(other, query, initials) * 10 - 5)
+  }
+  return Math.max(best, 0)
+}
+
 /**
  * How well an entry matches (M10 §5.4): prefix > word prefix > substring > pinyin initials (once
  * `usePinyinInitials` has the dictionary; `undefined` until then, passed explicitly so a caller
- * cannot forget it). The title counts more than the subtitle and keywords at
- * the same tier; 0 means no match.
+ * cannot forget it). The title counts more than the subtitle and keywords at the same tier; 0
+ * means no match. A query of several words also matches when every word matches somewhere (the
+ * entry's `context` too, as long as one word matches the entry itself), scored by its weakest
+ * word.
  */
 export function matchScore(
   item: Matchable,
@@ -54,11 +70,22 @@ export function matchScore(
 ): number {
   const query = rawQuery.trim().toLowerCase()
   if (!query) return 1
-  let best = tier(item.title, query, initials) * 10
-  for (const other of [item.subtitle, ...(item.keywords ?? [])]) {
-    if (other) best = Math.max(best, tier(other, query, initials) * 10 - 5)
+  const whole = ownScore(item, query, initials)
+  const words = query.split(/\s+/)
+  if (words.length < 2) return whole
+  let weakest = Number.POSITIVE_INFINITY
+  let ownWord = false
+  for (const word of words) {
+    const own = ownScore(item, word, initials)
+    ownWord ||= own > 0
+    let score = own
+    for (const text of item.context ?? []) {
+      const at = tier(text, word, initials)
+      if (at > 0) score = Math.max(score, at * 10 - 8)
+    }
+    weakest = Math.min(weakest, score)
   }
-  return Math.max(best, 0)
+  return Math.max(whole, ownWord ? weakest : 0)
 }
 
 /**
