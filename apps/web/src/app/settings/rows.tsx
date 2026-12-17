@@ -103,18 +103,27 @@ export const SearchSectionContext = createContext<string | undefined>(undefined)
 
 /**
  * The attributes that make a row the target of a settings search result (M11 §5.2): its DOM id is
- * `<section>.<searchId>`, the `#hash` a result opens. Rows outside a settings section get none.
- * The rows here take a `searchId`; spread it on a row built from `Item` directly.
+ * `<section>.<searchId>`, the `#hash` a result opens. `null` marks a row search leaves out on
+ * purpose (the consistency test expects every row of a searchable section to say one or the
+ * other). Rows outside a settings section get none. The rows here take a `searchId`; spread it on
+ * a row built from `Item` directly.
  */
-export function useSearchTarget(searchId: string | undefined) {
+export function useSearchTarget(searchId: string | null | undefined) {
   const section = use(SearchSectionContext)
+  if (searchId === null) return { 'data-search-skip': '' }
   if (!searchId || !section) return {}
   return { id: `${section}.${searchId}`, 'data-search-id': searchId }
 }
 
+/**
+ * The `searchId` of a namespace form's field: `<namespace>.<field>`, so a form inside a custom
+ * section cannot take the id of the section's own row of the same name.
+ */
+export const namespaceSearchId = (namespace: string, field: string) => `${namespace}.${field}`
+
 type SearchIdProp = {
-  /** The id of this row in its section's search rows (`SettingsSearchRow.id`). */
-  searchId?: string
+  /** The id of this row in its section's search rows (`SettingsSearchRow.id`); `null`: none. */
+  searchId?: string | null
 }
 
 type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> &

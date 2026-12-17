@@ -3,10 +3,15 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from 'vitest'
-import { builtInModules } from '@/app/registry'
+import { Settings2 } from 'lucide-react'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { type ModuleManifest, defineModule, preloadable } from '@/app/extensions'
+import { ModuleRegistry, builtInModules } from '@/app/registry'
 import { buildNavigation } from '@/app/settings/groups'
+import { loadSearchData, sectionRows } from '@/app/settings/search'
+import { schemasFromTexts, sectionNamespaces } from '@/app/settings/test-schemas'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { gradebook, gradingScale } from '@/modules/grading/test-data'
 import { setLocale } from '@/paraglide/runtime'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
@@ -23,6 +28,7 @@ beforeAll(async () => {
 afterEach(() => {
   server.resetHandlers()
   localStorage.clear()
+  sessionStorage.clear()
   setLocale('en', { reload: false })
   document.documentElement.removeAttribute('data-remounting')
 })
@@ -107,7 +113,7 @@ beforeEach(() => {
   )
 })
 
-function mount(path: string) {
+function mount(path: string, modules: readonly ModuleManifest[] = builtInModules) {
   const queryClient = newQueryClient()
   const router = createRouter({
     routeTree,
@@ -115,9 +121,11 @@ function mount(path: string) {
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+    <ModuleRegistry value={modules}>
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
+    </ModuleRegistry>,
   )
   return router
 }
@@ -227,13 +235,58 @@ test('search lists the rows of custom and generated sections without rendering a
   // The navigation gives way to the results while there is a query.
   expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument()
 
+  // Screen readers hear how many results there are; the box names the list it filters.
+  const sidebar = search.closest<HTMLElement>('[data-slot=sidebar]')!
+  const status = within(sidebar).getByRole('status')
+  expect(status).toHaveTextContent(
+    `Results: ${results().querySelectorAll('[data-search-result]').length}`,
+  )
+  expect(document.getElementById(search.getAttribute('aria-controls') ?? '')).toContainElement(
+    results(),
+  )
   await userEvent.clear(search)
   await userEvent.type(search, 'zzqq')
-  expect(await screen.findByText('No matching settings')).toBeInTheDocument()
+  await waitFor(() => expect(status).toHaveTextContent('No matching settings'))
+  expect(screen.getByText('No matching settings', { selector: 'p' })).toBeVisible()
   // Esc clears the search before it would close the dialog, and the navigation is back.
   await userEvent.keyboard('{Escape}')
   expect(search).toHaveValue('')
   expect(screen.getByRole('navigation', { name: 'Settings' })).toBeInTheDocument()
+})
+
+test('the index is built once for the levels listed, not again on every key', async () => {
+  // A section whose help line counts how often it is read: building the index reads it.
+  const read = vi.fn<() => string>(() => 'Counted help line')
+  const probe = defineModule({
+    id: 'probe',
+    kind: 'core',
+    name: () => 'Probe',
+    description: () => 'Probe',
+    icon: Settings2,
+    settingsSections: [
+      {
+        id: 'probe',
+        level: 'account',
+        group: 'preferences',
+        title: () => 'Probe',
+        description: read,
+        icon: Settings2,
+        order: 99,
+        component: preloadable(async () => ({ default: () => null })),
+        search: null,
+      },
+    ],
+  })
+  mount('/?settings=account/account', [...builtInModules, probe])
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'p')
+  const list = await screen.findByRole('navigation', { name: 'Search results' })
+  await within(list).findByRole('button', { name: /^Probe/ })
+  const once = read.mock.calls.length
+  expect(once).toBeGreaterThan(0)
+  await userEvent.type(search, 'robe')
+  expect(within(results()).getByRole('button', { name: /^Probe/ })).toBeInTheDocument()
+  expect(read).toHaveBeenCalledTimes(once)
 })
 
 test('search matches the other language and pinyin initials too', async () => {
@@ -296,35 +349,154 @@ test('the arrow keys move from the search box through the results, Enter opens o
   expect(within(results()).getByRole('button', { current: true }).textContent).toBe(first)
 })
 
-test('every row an account section declares for search is on screen under its name, and only those', async () => {
-  const router = mount('/?settings=account/account')
+/**
+ * What the Program, term and course sections read in the test below: a Program bound to a
+ * platform, a course linked to it and syncing (its own rows and the materials form both show).
+ */
+function boundToAPlatform() {
+  const connection = {
+    id: 'k1',
+    provider: 'canvas',
+    display_name: 'U of T Quercus',
+    config: {},
+    credentials_hint: {},
+    has_credentials: true,
+    account_name: 'Ada Student',
+    status: 'connected',
+    last_checked_at: null,
+    last_error_code: null,
+    program_ids: ['p1'],
+    link_count: 1,
+    created_at: '2026-09-01T10:00:00Z',
+    updated_at: '2026-09-01T10:00:00Z',
+  }
+  return [
+    http.get(`${API}/programs/:id/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    http.get(`${API}/programs/p1/grading-scale`, () => HttpResponse.json(gradingScale())),
+    http.get(`${API}/grading/scale-presets`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/courses/c1/gradebook`, () => HttpResponse.json(gradebook())),
+    http.get(`${API}/programs/p1/caldav-connections`, () =>
+      HttpResponse.json({
+        available: false,
+        server_url: '',
+        username: '',
+        items: [],
+        task_notifications: false,
+      }),
+    ),
+    http.get(`${API}/programs/p1/lms/courses`, () =>
+      HttpResponse.json({ connection_id: 'k1', provider: 'canvas', truncated: false, items: [] }),
+    ),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [connection] })),
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({ program_id: 'p1', connection_id: 'k1', connection, link_count: 1 }),
+    ),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json({ synced_at: null })),
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({
+        course_id: 'c1',
+        program_connection_id: 'k1',
+        materials: { local: 0, online: 0 },
+        link: {
+          id: 'l1',
+          course_id: 'c1',
+          program_id: 'p1',
+          connection_id: 'k1',
+          provider: 'canvas',
+          external_course_id: '101',
+          features: [],
+          external_code: 'APS105H1',
+          external_name: 'Computer Fundamentals',
+          external_term: '2026 Fall',
+          web_url: 'https://q.utoronto.ca/courses/101',
+          sync_enabled: true,
+          synced_at: null,
+          sync_state: 'ok',
+          created_at: '2026-09-01T10:00:00Z',
+        },
+      }),
+    ),
+  ]
+}
+
+test('every row of every level is declared for search or marked as left out, and found where it is', async () => {
+  const namespaces = await sectionNamespaces()
+  const schemas = schemasFromTexts(namespaces)
+  server.use(
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: schemas })),
+    ...boundToAPlatform(),
+    ...academicsHandlers(defaultWorld()),
+  )
+  const scopes = { account: undefined, program: 'p1', term: 't2', course: 'c1' } as const
+  // Onboarding that made its Program stays on screen: a page with little of its own to load.
+  sessionStorage.setItem(
+    'semestra.onboarding',
+    JSON.stringify({ userId: user.id, step: 'welcome', programId: 'p1' }),
+  )
+  const router = mount('/onboarding?settings=account/account')
   await screen.findByRole('navigation', { name: 'Settings' })
-  const sections = builtInModules.flatMap((module) => module.settingsSections ?? [])
-  for (const group of buildNavigation(sections, 'account')) {
-    await act(() =>
-      router.history.replace(`${router.state.location.pathname}?settings=account/${group.id}`),
-    )
-    for (const section of group.sections) {
-      const declared = (await section.search?.()) ?? []
+  const contributions = builtInModules.flatMap((module) => module.settingsSections ?? [])
+  const queryClient = newQueryClient()
+  const data = await loadSearchData(contributions, queryClient)
+  const problems: string[] = []
+  for (const level of ['account', 'program', 'term', 'course'] as const) {
+    for (const group of buildNavigation(contributions, level)) {
+      const scope = scopes[level]
+      await act(() =>
+        router.history.replace(
+          `/onboarding?settings=${level}/${group.id}${scope ? `&scope=${scope}` : ''}`,
+        ),
+      )
+      const pane = await waitFor(() => {
+        const found = document.getElementById(group.sections[0]!.id)?.closest('main')
+        expect(found).toBeTruthy()
+        return found!
+      })
       // Forward: what the index offers is there to open (unless it shows only in some states).
-      for (const row of declared.filter((r) => !r.conditional)) {
-        const id = `${section.id}.${row.id}`
-        const element = await waitFor(() => {
-          const found = document.getElementById(id)
-          expect({ id, found: found !== null }).toEqual({ id, found: true })
-          return found!
-        })
-        expect(element).toHaveTextContent(row.label())
+      const expected = group.sections.flatMap((section) =>
+        sectionRows(section, data)
+          .filter((row) => !row.conditional)
+          .map((row) => ({ id: `${section.id}.${row.id}`, title: row.title })),
+      )
+      const missing = () => expected.filter(({ id }) => document.getElementById(id) === null)
+      // Waits until all are there; what is still missing after that is reported below.
+      await waitFor(() => {
+        if (missing().length > 0) throw new Error('not yet')
+      }).catch(() => undefined)
+      for (const { id } of missing()) problems.push(`${id}: not on screen`)
+      for (const { id, title } of expected) {
+        const text = document.getElementById(id)?.textContent
+        if (text != null && !text.includes(title)) problems.push(`${id}: not "${title}"`)
       }
-      // Backward: every row marked for search is in the index.
-      const marked = document.getElementById(section.id)?.querySelectorAll('[data-search-id]')
-      const unknown = [...(marked ?? [])]
-        .map((element) => element.getAttribute('data-search-id'))
-        .filter((id) => !declared.some((row) => row.id === id))
-      expect(unknown.map((id) => `${section.id}.${id}`)).toEqual([])
+      for (const section of group.sections) {
+        const rows = sectionRows(section, data)
+        // Backward: a searchable section's every row and block is in the index, or says it is
+        // left out; a row inside a block or row that does is covered by it (a scale's bands). A
+        // section with `search: null` leaves out all of its own.
+        if (section.search === null) continue
+        const element = document.getElementById(section.id)
+        for (const row of element?.querySelectorAll('[data-settings-row], [data-settings-block]') ??
+          []) {
+          const id = row.getAttribute('data-search-id')
+          const covered = row.parentElement?.closest('[data-search-id], [data-search-skip]')
+          if (id === null && !row.hasAttribute('data-search-skip') && !covered) {
+            problems.push(`${section.id}: "${row.textContent?.slice(0, 40)}" has no searchId`)
+          } else if (id !== null && !rows.some((found) => found.id === id)) {
+            problems.push(`${section.id}.${id}: not declared`)
+          }
+        }
+      }
+      // A result opens `#<id>`: two elements with one id would open the wrong one.
+      const ids = [...pane.querySelectorAll('[id]')].map((element) => element.id)
+      for (const twice of new Set(ids.filter((id, at) => ids.indexOf(id) !== at))) {
+        problems.push(`${level}/${group.id}: #${twice} twice`)
+      }
     }
   }
-}, 30_000)
+  expect(problems).toEqual([])
+}, 60_000)
 
 test('an unknown group shows the first one instead of an empty dialog', async () => {
   mount('/?settings=account/nope')

@@ -15,10 +15,10 @@ import { RESTORE_KEY } from './keys'
 // "Account" group loads on its own: that group is preloaded once the page settles (M11 §5.2).
 const sections = () => import('./sections')
 
-/** M13 数据导出导入与账户删除: the "Data" group of the account settings. */
 /** The rows settings search finds in the sections, loaded when the search box is focused. */
 const searchRows = () => import('./search')
 
+/** M13 数据导出导入与账户删除: the "Data" group of the account settings. */
 export default defineModule({
   id: 'portability',
   kind: 'core',

@@ -1,4 +1,5 @@
 import { type KeyboardEvent, use } from 'react'
+import { createPortal } from 'react-dom'
 import { m } from '@/paraglide/messages'
 import {
   SidebarGroup,
@@ -9,14 +10,15 @@ import {
   SidebarMenuItem,
 } from '@/ui/sidebar'
 import type { PinyinInitials } from '../commands/pinyin'
+import { useModules } from '../registry'
 import {
   type SearchData,
   type SearchEntry,
-  type SearchRun,
   buildIndex,
   holdsWord,
   markWords,
   searchIndex,
+  searchRuns,
   searchWords,
 } from './search'
 
@@ -25,7 +27,13 @@ const RESULT = 'data-search-result'
 type Props = {
   /** The index's sources, loaded when the search box was focused. */
   data: Promise<SearchData>
-  runs: readonly SearchRun[]
+  /**
+   * The Program, term and course the sidebar lists, by name (left out: not listed). Plain values,
+   * so the index is built once for them and the data, not again on every key.
+   */
+  program: string | undefined
+  term: string | undefined
+  course: string | undefined
   query: string
   initials: PinyinInitials | undefined
   /** The result opened last, shown as the current one. */
@@ -33,6 +41,8 @@ type Props = {
   onOpen: (entry: SearchEntry) => void
   /** ↑ on the first result goes back to the search box. */
   onLeave: () => void
+  /** The live region (`role="status"`) that says how many results there are. */
+  status: HTMLElement | null
 }
 
 /**
@@ -40,16 +50,46 @@ type Props = {
  * sidebar's headings, each result is its name (the words found in the accent color) over where it
  * sits, or over its help line when only that holds the words. ↑ ↓ move, Enter opens.
  */
-export function SearchResults({ data, runs, query, initials, active, onOpen, onLeave }: Props) {
-  const index = buildIndex(runs, use(data))
+export function SearchResults({ data, program, term, course, ...props }: Props) {
+  const modules = useModules()
+  const sources = use(data)
+  const sections = modules.flatMap((module) => module.settingsSections ?? [])
+  // Built here, apart from the query, so typing only matches it (M11 §5.2).
+  const index = buildIndex(searchRuns(sections, { program, term, course }), sources)
+  return <Results index={index} {...props} />
+}
+
+function Results({
+  index,
+  query,
+  initials,
+  active,
+  onOpen,
+  onLeave,
+  status,
+}: Omit<Props, 'data' | 'program' | 'term' | 'course'> & { index: readonly SearchEntry[] }) {
   const words = searchWords(query)
   const found = searchIndex(index, query, initials)
+  const count = status
+    ? createPortal(
+        found.length === 0
+          ? m.settings_search_empty()
+          : m.settings_search_count({ count: found.length }),
+        status,
+      )
+    : null
   if (found.length === 0) {
-    return <p className="px-4 py-2 text-xs text-muted-foreground">{m.settings_search_empty()}</p>
+    return (
+      <>
+        {count}
+        <p className="px-4 py-2 text-xs text-muted-foreground">{m.settings_search_empty()}</p>
+      </>
+    )
   }
   const headings = [...new Set(found.map((entry) => entry.heading))]
   return (
     <nav aria-label={m.settings_search_results()} className="pb-2">
+      {count}
       {headings.map((heading) => (
         <SidebarGroup key={heading}>
           <SidebarGroupLabel>{heading}</SidebarGroupLabel>

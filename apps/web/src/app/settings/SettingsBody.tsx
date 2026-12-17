@@ -6,6 +6,7 @@ import {
   Suspense,
   useEffect,
   useEffectEvent,
+  useId,
   useRef,
   useState,
 } from 'react'
@@ -35,7 +36,6 @@ import { type PathIds, type SettingsPath, scopeIdAt, useSettingsPath } from './s
 import {
   type SearchData,
   type SearchEntry,
-  type SearchRun,
   loadSearchData,
   revealTarget,
   searchWords,
@@ -84,32 +84,6 @@ function placeOf(level: SettingsLevel, group: SettingsGroup, path: SettingsPath)
   return [scopeName(level, path) ?? '', groupTitle(group, level)]
 }
 
-/**
- * The groups of every level the sidebar lists, under its headings and in its order, for search:
- * the account's clusters, the Program, the term and course ("Terms & courses"), then System.
- */
-function searchRuns(groups: NavLevels, path: SettingsPath): SearchRun[] {
-  const account = clusterNavigation(groups.account, 'account').map((run) => ({
-    cluster: run.cluster,
-    heading: run.cluster ? CLUSTER_TITLES[run.cluster]() : '',
-    level: 'account' as const,
-    groups: run.groups,
-  }))
-  const terms = m.settings_nav_terms_courses()
-  return [
-    ...account.filter((run) => run.cluster !== 'system'),
-    { heading: path.program?.name ?? '', level: 'program', groups: groups.program },
-    { heading: terms, level: 'term', groups: groups.term, scopeName: path.term?.name },
-    {
-      heading: terms,
-      level: 'course',
-      groups: groups.course,
-      scopeName: path.course ? courseLabel(path.course) : undefined,
-    },
-    ...account.filter((run) => run.cluster === 'system'),
-  ]
-}
-
 export function SettingsBody({ target, page }: { target: SettingsTarget; page: Params }) {
   const { switchTo } = useSettingsDialog()
   // What was picked in the sidebar; until then the Program, term and course follow the page.
@@ -148,7 +122,12 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
     setFocused(true)
     if (!searchData) setSearchData(loadSearchData(contributions, queryClient))
   }
-  const runs = searchRuns(groups, path)
+  // The levels search covers, as the sidebar lists them (a level's name; left out: not listed).
+  const listedName = (l: SettingsLevel) =>
+    groups[l].length > 0 ? (scopeName(l, path) ?? '') : undefined
+  const resultsId = useId()
+  // Says how many results there are, for screen readers (filled in by the results).
+  const [status, setStatus] = useState<HTMLElement | null>(null)
   // The result opened last, shown as the current one.
   const [opened, setOpened] = useState<string>()
   const searchBox = useRef<HTMLDivElement>(null)
@@ -257,6 +236,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 onValueChange={setQuery}
                 onFocus={startSearch}
                 onKeyDown={searchKeys}
+                controls={searching && searchData ? resultsId : undefined}
               />
             </div>
           </SidebarHeader>
@@ -264,11 +244,14 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
           <SidebarContent className="overflow-hidden">
             <ScrollArea className="scroll-area-fade min-h-0 flex-1">
               {searching && searchData ? (
-                <div ref={results}>
+                <div ref={results} id={resultsId}>
                   <Suspense fallback={null}>
                     <SearchResults
                       data={searchData}
-                      runs={runs}
+                      program={listedName('program')}
+                      term={listedName('term')}
+                      course={listedName('course')}
+                      status={status}
                       query={query}
                       initials={initials}
                       active={opened}
@@ -287,6 +270,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                 />
               )}
             </ScrollArea>
+            <output ref={setStatus} className="sr-only" />
           </SidebarContent>
         </Sidebar>
         <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">

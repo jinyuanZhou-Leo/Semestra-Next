@@ -240,6 +240,7 @@ export const settingsMessages = {
   settings_release_kind_fixed: m.settings_release_kind_fixed,
   settings_release_kind_improved: m.settings_release_kind_improved,
   settings_release_kind_new: m.settings_release_kind_new,
+  settings_search_count: m.settings_search_count,
   settings_search_empty: m.settings_search_empty,
   settings_search_label: m.settings_search_label,
   settings_search_results: m.settings_search_results,

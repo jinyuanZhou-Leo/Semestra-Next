@@ -23,12 +23,8 @@ export const programGrading: readonly SettingsSearchRow[] = [
     description: m.grading_round_before_lookup_hint,
   },
   { id: 'hide-grades', label: m.grading_hide_grades, description: m.grading_hide_grades_hint },
-  // The `grading` namespace form under the rows, whose rows are named by their field.
-  {
-    id: 'count_in_progress',
-    label: m.settings_grading_count_in_progress_label,
-    description: m.settings_grading_count_in_progress_description,
-  },
+  // The `grading` namespace form under the rows, found from its schema.
+  { namespace: 'grading' },
   { id: 'categories', label: m.grading_default_categories },
 ]
 

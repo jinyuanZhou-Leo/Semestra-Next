@@ -19,7 +19,7 @@ import type { FieldOverrides, Scope, SettingsLevel } from '../extensions'
 import { useAutosave } from './autosave'
 import { type ScopeParams, namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { FieldControlView, type Inheritance, valueText } from './fields'
-import { SettingRow, SettingsGroup } from './rows'
+import { SettingRow, SettingsGroup, namespaceSearchId } from './rows'
 import { type FieldDescriptor, type JsonSchema, describeFields } from './schema'
 import { type TextParams, fieldDescription, fieldLabel } from './texts'
 
@@ -210,7 +210,7 @@ function Form({
         <SettingRow
           key={field.key}
           data-field={field.key}
-          searchId={field.key}
+          searchId={namespaceSearchId(namespace, field.key)}
           label={fieldLabel(namespace, field.key)}
           labelId={labelId}
           htmlFor={id}

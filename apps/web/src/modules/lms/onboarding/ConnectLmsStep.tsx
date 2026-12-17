@@ -19,7 +19,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { useOfferedProviders, useProviderName, useProviderUis } from '../providers'
 import { invalidateTargets, MATERIALS, programStateTargets } from '../queries'
 import { AddConnectionDialog, ConnectionStatus, LogoTile } from '../settings/ConnectionsSection'
-import { MATERIAL_FIELDS } from '../settings/MaterialsSection'
+import { MATERIAL_FIELDS } from '../settings/material-fields'
 
 /**
  * Onboarding step "Connect a learning platform" (M09 §7.1), before the first term so its wizard

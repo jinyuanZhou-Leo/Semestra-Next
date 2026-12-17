@@ -8,10 +8,10 @@ import { KeyRound, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-reac
 import { defineModule, preloadable } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
-/** M01 认证与账户: its sections live in the "Account" group of the settings pages (M11). */
 /** The rows settings search finds in the sections, loaded when the search box is focused. */
 const searchRows = () => import('./settings/search')
 
+/** M01 认证与账户: its sections live in the "Account" group of the settings pages (M11). */
 export default defineModule({
   id: 'auth',
   kind: 'core',

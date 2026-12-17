@@ -341,6 +341,7 @@
   "settings_search_label": "Search settings",
   "settings_search_results": "Search results",
   "settings_search_empty": "No matching settings",
+  "settings_search_count": "Results: {count}",
   "settings_group_general": "General",
   "settings_group_account": "Account",
   "settings_group_preferences": "General",

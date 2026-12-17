@@ -3,22 +3,34 @@ import type { QueryClient } from '@tanstack/react-query'
 import { getLocale, locales, type Locale } from '@/paraglide/runtime'
 import { type Matchable, matchScore } from '../commands/rank'
 import type { PinyinInitials } from '../commands/pinyin'
+import { m } from '@/paraglide/messages'
 import type {
+  DeclaredSearchRow,
+  FieldOverrides,
   Message,
   SettingsGroup,
   SettingsLevel,
   SettingsSearchRow,
   SettingsSectionContribution,
 } from '../extensions'
-import { type NavGroup, groupTitle, inLocale } from './groups'
+import {
+  CLUSTER_TITLES,
+  type NavGroup,
+  buildNavigation,
+  clusterNavigation,
+  groupTitle,
+  inLocale,
+} from './groups'
 import { namespaceQueries } from './namespace-queries'
+import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
-import { fieldDescription, fieldLabel, optionLabel } from './texts'
+import { type TextParams, fieldDescription, fieldLabel, optionLabel } from './texts'
 
 // Settings search (M11 §5.2): a static index of every group, section and row the sidebar lists,
 // matched like the command palette. Typing renders only the results: no section is mounted and
 // nothing is requested. The index comes from the sections' declarations: a namespace section's
-// rows from its schema and texts, a custom section's from its `search` rows.
+// rows from its schema and texts, a custom section's from its `search` rows (and the namespace
+// forms it declares there, again from their schemas).
 
 /** What the index is built from, loaded when the search box is focused. */
 export type SearchData = {
@@ -59,6 +71,40 @@ export type SearchRun = {
   scopeName?: string
 }
 
+/** The names of the Program, term and course the sidebar lists; a level left out is not listed. */
+export type ListedScopes = { program?: string; term?: string; course?: string }
+
+/**
+ * The groups of every level the sidebar lists, under its headings and in its order, for search:
+ * the account's clusters, the Program, the term and course ("Terms & courses"), then System.
+ */
+export function searchRuns(
+  sections: readonly SettingsSectionContribution[],
+  listed: ListedScopes,
+): SearchRun[] {
+  const at = (level: SettingsLevel, name: string | undefined) =>
+    name === undefined ? [] : buildNavigation(sections, level)
+  const account = clusterNavigation(buildNavigation(sections, 'account'), 'account').map((run) => ({
+    cluster: run.cluster,
+    heading: run.cluster ? CLUSTER_TITLES[run.cluster]() : '',
+    level: 'account' as const,
+    groups: run.groups,
+  }))
+  const terms = m.settings_nav_terms_courses()
+  return [
+    ...account.filter((run) => run.cluster !== 'system'),
+    { heading: listed.program ?? '', level: 'program', groups: at('program', listed.program) },
+    { heading: terms, level: 'term', groups: at('term', listed.term), scopeName: listed.term },
+    {
+      heading: terms,
+      level: 'course',
+      groups: at('course', listed.course),
+      scopeName: listed.course,
+    },
+    ...account.filter((run) => run.cluster === 'system'),
+  ]
+}
+
 /** One result: a group, a section or a row. */
 export type SearchEntry = Matchable & {
   key: string
@@ -70,6 +116,8 @@ export type SearchEntry = Matchable & {
   row?: string
   /** Where it sits ("General · Appearance"), the second line of a result. */
   place: string
+  /** A row shown only in some states (`SettingsSearchRow.conditional`). */
+  conditional?: boolean
 }
 
 const otherLocales = (): Locale[] => locales.filter((locale) => locale !== getLocale())
@@ -82,45 +130,71 @@ const elsewhere = (message: Message | undefined): string[] =>
 const everywhere = (message: Message): string[] =>
   locales.map((locale) => inLocale(message, locale))
 
-type FoundRow = { id: string; title: string; subtitle?: string; keywords: string[] }
+export type FoundRow = {
+  id: string
+  title: string
+  subtitle?: string
+  keywords: string[]
+  conditional?: boolean
+}
 
-/** The rows of a namespace section, from its schema: field names, help lines and choices. */
+/**
+ * The rows of a namespace form, from its schema: field names, help lines and choices, with the
+ * `params` the form's texts take. Fields under a switch show only while it is on.
+ */
 function namespaceRows(
-  section: SettingsSectionContribution,
+  namespace: string,
+  fields: FieldOverrides | undefined,
+  params: TextParams | undefined,
   schemas: readonly SettingsSchemaOut[],
 ): FoundRow[] {
-  const namespace = section.namespace
   const definition = schemas.find((item) => item.namespace === namespace)
-  if (namespace === undefined || !definition) return []
-  return describeFields(definition.json_schema as JsonSchema, section.fields).map((field) => ({
-    id: field.key,
+  if (!definition) return []
+  return describeFields(definition.json_schema as JsonSchema, fields).map((field) => ({
+    id: namespaceSearchId(namespace, field.key),
     title: fieldLabel(namespace, field.key),
-    subtitle: fieldDescription(namespace, field.key),
+    subtitle: fieldDescription(namespace, field.key, params),
     keywords: [
       ...otherLocales().flatMap((locale) => [
         fieldLabel(namespace, field.key, locale),
-        fieldDescription(namespace, field.key, undefined, locale) ?? '',
+        fieldDescription(namespace, field.key, params, locale) ?? '',
       ]),
       ...locales.flatMap((locale) =>
-        field.options.map((option) => optionLabel(namespace, field.key, option, undefined, locale)),
+        field.options.map((option) => optionLabel(namespace, field.key, option, params, locale)),
       ),
     ].filter(Boolean),
+    conditional: fields?.when?.[field.key] !== undefined,
   }))
 }
 
-/** The rows a custom section declares. */
-const declaredRows = (rows: readonly SettingsSearchRow[]): FoundRow[] =>
-  rows.map((row) => ({
-    id: row.id,
-    title: row.label(),
-    subtitle: row.description?.(),
-    keywords: [
-      ...elsewhere(row.label),
-      ...elsewhere(row.description),
-      ...(row.options ?? []).flatMap(everywhere),
-      ...(row.keywords ?? []),
-    ],
-  }))
+/** A row a custom section declares. */
+const declaredRow = (row: DeclaredSearchRow): FoundRow => ({
+  id: row.id,
+  title: row.label(),
+  subtitle: row.description?.(),
+  keywords: [
+    ...elsewhere(row.label),
+    ...elsewhere(row.description),
+    ...(row.options ?? []).flatMap(everywhere),
+    ...(row.keywords ?? []),
+  ],
+  conditional: row.conditional,
+})
+
+/** The rows a section has: its namespace's, or those it declares (namespace forms expanded). */
+export function sectionRows(section: SettingsSectionContribution, data: SearchData): FoundRow[] {
+  if (section.namespace !== undefined) {
+    return namespaceRows(section.namespace, section.fields, undefined, data.schemas)
+  }
+  return (data.rows.get(section.id) ?? []).flatMap((row) =>
+    row.namespace === undefined
+      ? [declaredRow(row)]
+      : namespaceRows(row.namespace, row.fields, row.params, data.schemas).map((found) => ({
+          ...found,
+          conditional: found.conditional || row.conditional,
+        })),
+  )
+}
 
 /**
  * Every entry search can find, in the sidebar's order: each group, each titled section and each
@@ -137,7 +211,8 @@ export function buildIndex(runs: readonly SearchRun[], data: SearchData): Search
       // A section that is its group's page (`untitled`) is found as the group.
       const page = group.sections.find((section) => section.untitled)
       entries.push({
-        key: `${level}:${group.id}`,
+        // Apart from the sections' keys: a group and a section can share an id (`ai-usage`).
+        key: `${level}/${group.id}`,
         heading,
         level,
         group: group.id,
@@ -167,11 +242,7 @@ export function buildIndex(runs: readonly SearchRun[], data: SearchData): Search
         }
         const sectionContext = section.untitled ? [] : everywhere(section.title)
         const place = [...scope, title, ...(section.untitled ? [] : [section.title()])].join(' · ')
-        const rows =
-          section.namespace !== undefined
-            ? namespaceRows(section, data.schemas)
-            : declaredRows(data.rows.get(section.id) ?? [])
-        for (const row of rows) {
+        for (const row of sectionRows(section, data)) {
           entries.push({
             ...row,
             key: `${level}:${section.id}.${row.id}`,
@@ -249,11 +320,38 @@ export const HIGHLIGHT_MS = 1500
 
 const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]'
 
+/** The fading edge at the bottom of the settings pane (`scroll-area-fade` in `theme.css`). */
+const FADE_PX = 24
+
+/**
+ * Scrolls a row a result opens into view with the heading of its section, so it is clear what the
+ * row belongs to: the section's top goes to the top of the pane when the row (a block's heading)
+ * fits below it, otherwise (a long section, a row far down it) the row goes to the middle.
+ */
+function scrollToRow(element: HTMLElement) {
+  // A block is found by its heading (what is highlighted), not by the list under it.
+  const target = element.matches('[data-settings-block]')
+    ? ((element.firstElementChild as HTMLElement | null) ?? element)
+    : element
+  const section = element.closest<HTMLElement>('[data-settings-section]')
+  const viewport = element.closest<HTMLElement>('[data-slot=scroll-area-viewport]')
+  if (section && viewport) {
+    const margin = Number.parseFloat(getComputedStyle(section).scrollMarginTop) || 0
+    const needed =
+      target.getBoundingClientRect().bottom - section.getBoundingClientRect().top + margin
+    if (needed + FADE_PX <= viewport.clientHeight) {
+      section.scrollIntoView({ block: 'start' })
+      return
+    }
+  }
+  target.scrollIntoView({ block: 'center' })
+}
+
 /**
  * Shows the target of `#<id>` once it is in `root` (a group's sections may fill in after it
  * shows). A section is scrolled to the top; a row a search result opens (`<section>.<row>`) is
- * scrolled to the middle, highlighted for a moment (`data-search-target`, styled in `theme.css`)
- * and its control focused. Returns the cleanup.
+ * scrolled into view under its section's heading (`scrollToRow`), highlighted for a moment
+ * (`data-search-target`, styled in `theme.css`) and its control focused. Returns the cleanup.
  */
 export function revealTarget(root: HTMLElement, id: string): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -265,7 +363,7 @@ export function revealTarget(root: HTMLElement, id: string): () => void {
       return
     }
     shown = element
-    element.scrollIntoView({ block: 'center' })
+    scrollToRow(element)
     element.setAttribute('data-search-target', '')
     timer = setTimeout(() => element.removeAttribute('data-search-target'), HIGHLIGHT_MS)
     // A frame later: a control's own roving focus (a radio group's checked choice) is set by then.

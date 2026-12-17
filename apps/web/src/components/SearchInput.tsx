@@ -17,6 +17,7 @@ export function SearchInput({
   maxLength,
   onFocus,
   onKeyDown,
+  controls,
 }: {
   value: string
   onValueChange: (value: string) => void
@@ -29,6 +30,8 @@ export function SearchInput({
   onFocus?: () => void
   /** Keys besides Esc, e.g. ↓ into a list of results. */
   onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
+  /** The id of the results the box filters (`aria-controls`), while they show. */
+  controls?: string
 }) {
   const clear = () => onValueChange('')
   return (
@@ -39,6 +42,7 @@ export function SearchInput({
         maxLength={maxLength}
         onFocus={onFocus}
         aria-label={label}
+        aria-controls={controls}
         placeholder={label}
         value={value}
         onChange={(event) => onValueChange(event.target.value)}
