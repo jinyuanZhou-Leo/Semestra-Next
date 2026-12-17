@@ -586,6 +586,116 @@ test.each(['Only this class', 'Whole section'])(
   },
 )
 
+const oneOff: Occurrence = {
+  ...lecture,
+  id: 'schedule.events:e1',
+  source: 'schedule.events',
+  kind: 'event',
+  title: 'Study group',
+  type_code: null,
+  ref: { entity: 'schedule.event', id: 'e1' },
+  meta: { term_id: 't2' },
+}
+
+const dueTask: Occurrence = {
+  ...lecture,
+  id: 'tasks.due:t1',
+  source: 'tasks.due',
+  kind: 'task',
+  title: 'Problem set 1',
+  start_at: '2026-01-13T05:00:00Z',
+  end_at: '2026-01-14T05:00:00Z',
+  all_day: true,
+  type_code: null,
+  location: null,
+  ref: { entity: 'tasks.item', id: 't1' },
+  meta: { term_id: 't2' },
+}
+
+/** The calendar serving `current()`, and how many times it was asked. */
+function serveCalendar(current: () => Occurrence[]) {
+  const asked = { count: 0 }
+  server.use(
+    http.get(`${API}/programs/:id/calendar`, () => {
+      asked.count += 1
+      return HttpResponse.json({
+        timezone: 'America/Toronto',
+        start: '2026-01-11',
+        end: '2026-01-18',
+        items: [lecture, ...current()],
+        weeks: [],
+        breaks: [],
+      })
+    }),
+  )
+  return asked
+}
+
+const shownStarts = () =>
+  calendar.props?.events.map(
+    (e) => (e.extendedProps?.occurrence as Occurrence | undefined)?.start_at,
+  )
+
+test('a one-off event or to-do dragged to another time shows there with no event from the server', async () => {
+  let eventMoved = false
+  let taskMoved = false
+  const movedEvent = { ...oneOff, start_at: '2026-01-13T19:00:00Z', end_at: '2026-01-13T20:00:00Z' }
+  const movedTask = { ...dueTask, start_at: '2026-01-15T05:00:00Z', end_at: '2026-01-16T05:00:00Z' }
+  serveCalendar(() => [eventMoved ? movedEvent : oneOff, taskMoved ? movedTask : dueTask])
+  server.use(
+    // No `calendar.changed` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/events/:id`, () => {
+      eventMoved = true
+      return HttpResponse.json({})
+    }),
+    http.patch(`${API}/tasks/:id`, () => {
+      taskMoved = true
+      return HttpResponse.json({})
+    }),
+  )
+  await openCalendar([auth, settings, academics, schedule, tasks])
+  await screen.findByText('Problem set 1', { selector: '[data-testid=calendar] li' })
+  act(() =>
+    calendar.props!.eventDrop({
+      event: {
+        extendedProps: { occurrence: oneOff },
+        start: new Date(2026, 0, 13, 14, 0),
+        end: new Date(2026, 0, 13, 15, 0),
+        allDay: false,
+      },
+      revert: vi.fn<() => void>(),
+    }),
+  )
+  await waitFor(() => expect(shownStarts()).toContain(movedEvent.start_at))
+  act(() =>
+    calendar.props!.eventDrop({
+      event: { extendedProps: { occurrence: dueTask }, start: new Date(2026, 0, 15), allDay: true },
+      revert: vi.fn<() => void>(),
+    }),
+  )
+  await waitFor(() => expect(shownStarts()).toContain(movedTask.start_at))
+})
+
+test('checking a to-do off in the calendar reads the calendar again with no event from the server', async () => {
+  let done = false
+  const asked = serveCalendar(() => [{ ...dueTask, status: done ? 'done' : null }])
+  server.use(
+    http.post(`${API}/tasks/:id\\:complete`, () => {
+      done = true
+      return HttpResponse.json({})
+    }),
+  )
+  await openCalendar([auth, settings, academics, schedule, tasks])
+  await screen.findByText('Problem set 1', { selector: '[data-testid=calendar] li' })
+  const before = asked.count
+  await userEvent.click(
+    within(await screen.findByTestId('calendar-content')).getByRole('checkbox', {
+      name: 'Complete Problem set 1',
+    }),
+  )
+  await waitFor(() => expect(asked.count).toBe(before + 1))
+})
+
 test('moving a class on the calendar refetches the calendar through its echo, and not the class types', async () => {
   server.use(
     // As the API: the change's events, naming the request (`origin`), come before its answer.

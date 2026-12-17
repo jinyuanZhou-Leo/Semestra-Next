@@ -1,10 +1,5 @@
 import { changedFields } from '@/app/changed-fields'
-import type {
-  ItemOut,
-  OrganizeState,
-  PendingOrganizeList,
-  ProcessingSummary,
-} from '@semestra/api-client'
+import type { ItemOut, ProcessingSummary } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { FileClock, FileSearch, FileText, FolderOpen, Star } from 'lucide-react'
 import {
@@ -17,7 +12,7 @@ import {
 } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 import { organizeLink } from './organizing'
-import { prefetchFilesPage, prefetchRecentFiles, putItem } from './queries'
+import { organizing, prefetchFilesPage, prefetchRecentFiles, putItem } from './queries'
 
 const PAGES = ['filesDocumentRead', 'filesDocumentOutline'] as const
 
@@ -64,50 +59,6 @@ const ifChanged =
         )
       : []
 
-/**
- * What each event can change, narrowed by its payload to one course's list and one file's
- * queries: uploading to one course does not refetch the others. Search shows names and files
- * still being processed; a document's pages only change when it is switched or goes away.
- * Deleting a folder or a course takes files whose ids the event does not list.
- */
-/**
- * A plan leaves out the files moved or deleted since, and names the folders they would go in;
- * the list of organizing under way counts the files each plan would still move. Both are nearly
- * always empty (the list stays mounted: the status line reads it), and an empty one stays empty
- * until organizing starts, which comes with its own event (`files.organization.updated`). So a
- * change to files refetches only the ones that show some organizing, or have nothing yet: a sync
- * adding hundreds of files does not refetch them for each. A course's plan is only about its own
- * files, so a change in another course (`course_id`, or a delete's `course_ids`) leaves it be.
- * Reading a file changes neither.
- */
-function organizing(data: Data, queryClient: QueryClient): QueryMatch[] {
-  const courses = Array.isArray(data.course_ids)
-    ? (data.course_ids as unknown[])
-    : typeof data.course_id === 'string'
-      ? [data.course_id]
-      : undefined
-  const shown = <T>(_id: QueryKeyPrefix, shows: (data: T) => boolean, ofCourse = false) =>
-    queryClient
-      .getQueriesData<T>({ queryKey: [{ _id }] })
-      .filter(
-        ([key, value]) =>
-          (!ofCourse ||
-            courses === undefined ||
-            courses.includes((key[0] as { path?: { course_id?: unknown } }).path?.course_id)) &&
-          (value === undefined || shows(value)),
-      )
-      .map(([key]) => key[0] as QueryMatch)
-  return [
-    ...shown<OrganizeState>(
-      'filesOrganizationGet',
-      (state) => state.job !== null || state.plan !== null,
-      true,
-    ),
-    // The Program's list of plans under way: any course's change may change what it counts.
-    ...shown<PendingOrganizeList>('filesOrganizationList', (list) => list.items.length > 0),
-  ]
-}
-
 const PROCESS_KINDS = new Set(['files.process', 'files.process_synced'])
 
 /**
@@ -134,6 +85,12 @@ function processing(data: Data, queryClient: QueryClient): QueryKeyPrefix[] {
     : ['filesProcessingList']
 }
 
+/**
+ * What each event can change, narrowed by its payload to one course's list and one file's
+ * queries: uploading to one course does not refetch the others. Search shows names and files
+ * still being processed; a document's pages only change when it is switched or goes away.
+ * Deleting a folder or a course takes files whose ids the event does not list.
+ */
 const INVALIDATIONS = {
   'core.job.progress': [processing],
   'files.organization.updated': ['filesOrganizationGet', 'filesOrganizationList'],

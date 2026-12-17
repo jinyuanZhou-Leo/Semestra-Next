@@ -1,5 +1,11 @@
 import { client, filesItemList } from '@semestra/api-client'
-import type { FilesItemList, ItemOut, PinnedFiles } from '@semestra/api-client'
+import type {
+  FilesItemList,
+  ItemOut,
+  OrganizeState,
+  PendingOrganizeList,
+  PinnedFiles,
+} from '@semestra/api-client'
 import {
   filesItemGetOptions,
   filesItemListQueryKey,
@@ -7,7 +13,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, type QueryFilters, queryOptions, useQuery } from '@tanstack/react-query'
 import { operationIdOf } from '@/app/api'
-import { preload, type Scope } from '@/app/extensions'
+import { preload, type QueryKeyPrefix, type QueryMatch, type Scope } from '@/app/extensions'
 import { courseListOptions, coursesOfTerm } from '@/modules/academics/queries'
 import type { Target } from './folders'
 import { OrganizeDialog } from './on-demand'
@@ -222,4 +228,45 @@ export function pageImageUrl(itemId: string, page: number) {
     url: '/files/{item_id}/pages/{page}.png',
     path: { item_id: itemId, page },
   })
+}
+
+/**
+ * A plan leaves out the files moved or deleted since, and names the folders they would go in;
+ * the list of organizing under way counts the files each plan would still move. Both are nearly
+ * always empty (the list stays mounted: the status line reads it), and an empty one stays empty
+ * until organizing starts, which comes with its own event (`files.organization.updated`). So a
+ * change to files refetches only the ones that show some organizing, or have nothing yet: a sync
+ * adding hundreds of files does not refetch them for each. A course's plan is only about its own
+ * files, so a change in another course (`course_id`, or a delete's `course_ids`) leaves it be.
+ * Reading a file changes neither. Also what a rename in this tab refetches (`useUpdateItem`).
+ */
+export function organizing(
+  data: Readonly<Record<string, unknown>>,
+  queryClient: QueryClient,
+): QueryMatch[] {
+  const courses = Array.isArray(data.course_ids)
+    ? (data.course_ids as unknown[])
+    : typeof data.course_id === 'string'
+      ? [data.course_id]
+      : undefined
+  const shown = <T>(_id: QueryKeyPrefix, shows: (data: T) => boolean, ofCourse = false) =>
+    queryClient
+      .getQueriesData<T>({ queryKey: [{ _id }] })
+      .filter(
+        ([key, value]) =>
+          (!ofCourse ||
+            courses === undefined ||
+            courses.includes((key[0] as { path?: { course_id?: unknown } }).path?.course_id)) &&
+          (value === undefined || shows(value)),
+      )
+      .map(([key]) => key[0] as QueryMatch)
+  return [
+    ...shown<OrganizeState>(
+      'filesOrganizationGet',
+      (state) => state.job !== null || state.plan !== null,
+      true,
+    ),
+    // The Program's list of plans under way: any course's change may change what it counts.
+    ...shown<PendingOrganizeList>('filesOrganizationList', (list) => list.items.length > 0),
+  ]
 }

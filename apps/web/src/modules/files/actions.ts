@@ -4,14 +4,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { invalidateOperations } from '@/app/api'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import type { Target } from './folders'
-import { invalidateFiles, itemQueries, putItem } from './queries'
+import { invalidateFiles, itemQueries, organizing, putItem } from './queries'
 
 /**
  * Renames or pins one file: the answer is its new row, written where the row is cached
  * (`putItem`) instead of refetching the course's files, so the row changes in place and nothing
  * else is fetched (the storage used, the files being read, organizing stay as they are). What
  * else the change shows is refetched at once where it is shown (M00 §4.7): a pin adds the file to
- * the pinned files or takes it off, a new name shows in search results. Its echo
+ * the pinned files or takes it off, a new name shows in search results and in the plan of organizing under way. Its echo
  * (`files.item.updated`) then refetches none of these.
  */
 export function useUpdateItem() {
@@ -24,8 +24,12 @@ export function useUpdateItem() {
       for (const filters of [list, own]) markUpToDate(queryClient, requestIdOf(variables), filters)
       const { body } = variables
       if (body.pinned != null) void queryClient.invalidateQueries(pinned)
-      if (body.display_name != null)
+      if (body.display_name != null) {
         void invalidateOperations(queryClient, ['filesItemSearch', 'filesDocumentSearch'])
+        // What organizing shows (a plan's file names), as the event would refetch it.
+        for (const match of organizing({ course_id: saved.course_id }, queryClient))
+          void queryClient.invalidateQueries({ queryKey: [match] })
+      }
     },
   })
 }

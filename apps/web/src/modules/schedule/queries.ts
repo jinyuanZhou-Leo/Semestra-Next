@@ -337,7 +337,6 @@ export function patchOccurrence(
   }
 }
 
-/** Refetch the calendar and schedule queries after a change made from this tab. */
 /** What shows calendar items: the term calendars and the today page. */
 export const CALENDAR_QUERIES = ['calendarOccurrenceList', 'calendarTodayGet'] as const
 /** What shows a section's weekly times and their changed dates, and the clashes between them. */
@@ -359,6 +358,7 @@ export function invalidateCalendar(queryClient: QueryClient, also: readonly stri
   return invalidateOperations(queryClient, [...CALENDAR_QUERIES, ...also])
 }
 
+/** Refetch everything the schedule and the calendar show, after an edit of schedule data made in this tab. */
 export function invalidateSchedule(queryClient: QueryClient) {
   return invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
 }

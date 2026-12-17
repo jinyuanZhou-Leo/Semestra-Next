@@ -1,7 +1,10 @@
 import type { DuplicateCheckInputBody, FolderOut, ItemOut } from '@semestra/api-client'
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { filesItemListPinnedOptions } from '@semestra/api-client/react-query'
+import {
+  filesItemListPinnedOptions,
+  filesItemSearchOptions,
+} from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
@@ -454,6 +457,69 @@ test('a file pinned or unpinned shows in the pinned files with no event from the
   expect(await within(pinned).findByText('syllabus.pdf')).toBeInTheDocument()
   await user.click(await within(row).findByRole('button', { name: 'Unpin' }))
   await waitFor(() => expect(within(pinned).queryByText('syllabus.pdf')).toBeNull())
+})
+
+/** The Program's file search for "syl", as a search box reads it. */
+function SearchResults() {
+  const found = useQuery(
+    filesItemSearchOptions({ path: { program_id: 'p1' }, query: { query: 'syl' } }),
+  ).data
+  return (
+    <ul aria-label="Search results">
+      {found?.items.map((file) => (
+        <li key={file.id}>{file.display_name}</li>
+      ))}
+    </ul>
+  )
+}
+
+test('a renamed file shows its new name in search, and organizing reads its plan again, with no event from the server', async () => {
+  let name = 'syllabus.pdf'
+  let plans = 0
+  server.use(
+    // No `files.item.updated` arrives (the live connection lags, or is reconnecting).
+    http.patch(`${API}/files/i1`, async ({ request }) => {
+      name = ((await request.json()) as { display_name: string }).display_name
+      return HttpResponse.json(item({ display_name: name }))
+    }),
+    http.get(`${API}/programs/p1/file-names`, () =>
+      HttpResponse.json({
+        items: [
+          {
+            id: 'i1',
+            course_id: 'c1',
+            folder_id: null,
+            display_name: name,
+            mime_type: 'application/pdf',
+            updated_at: '2026-01-10T12:00:00Z',
+          },
+        ],
+      }),
+    ),
+    // A plan under way names the files it would move.
+    http.get(`${API}/courses/c1/files\\:organize`, () => {
+      plans += 1
+      return HttpResponse.json({ job: null, plan: { moves: [], left: 1 } })
+    }),
+  )
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <SearchResults />
+    </>,
+  )
+  const user = userEvent.setup()
+  const results = await screen.findByRole('list', { name: 'Search results' })
+  expect(await within(results).findByText('syllabus.pdf')).toBeInTheDocument()
+  await waitFor(() => expect(plans).toBeGreaterThan(0))
+  const before = plans
+  await user.click(await screen.findByRole('button', { name: 'Actions for syllabus.pdf' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+  const field = await screen.findByRole('textbox', { name: 'Name' })
+  await user.clear(field)
+  await user.type(field, 'outline.pdf{Enter}')
+  expect(await within(results).findByText('outline.pdf')).toBeInTheDocument()
+  await waitFor(() => expect(plans).toBe(before + 1))
 })
 
 test('files dropped on a folder go into it, once', async () => {
