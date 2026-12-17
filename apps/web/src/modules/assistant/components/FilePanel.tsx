@@ -68,6 +68,7 @@ export default function FilePanel({
 }) {
   const [stored, setStored, loaded] = useUiPref<string | null>('assistant.file_session', null, {
     scope: item.id,
+    displayOnly: true,
   })
   const query = useSessionInfo(stored)
   // A conversation deleted since (from the history) leaves a new one here.

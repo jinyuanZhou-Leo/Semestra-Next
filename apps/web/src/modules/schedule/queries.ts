@@ -267,8 +267,10 @@ export function prefetchCalendarPage(
     ? Promise.resolve()
     : Promise.all([
         settings,
-        readUiPref<CalendarNav>(queryClient, `calendar.nav.${termId}`),
-        readUiPref<CalendarFilters>(queryClient, `calendar.filters.${termId}`),
+        readUiPref<CalendarNav>(queryClient, `calendar.nav.${termId}`, { displayOnly: true }),
+        readUiPref<CalendarFilters>(queryClient, `calendar.filters.${termId}`, {
+          displayOnly: true,
+        }),
         queryClient.fetchQuery(academicsProgramGetOptions({ path: { program_id: programId } })),
         queryClient.fetchQuery(academicsTermListOptions({ path: { program_id: programId } })),
         // The week start: the page renders after `PreferencesSync` has applied it, this runs before.

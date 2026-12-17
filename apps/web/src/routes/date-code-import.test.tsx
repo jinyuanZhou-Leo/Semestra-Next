@@ -3,12 +3,14 @@ import {
   accountProfileGetOptions,
   settingsPreferenceGetOptions,
 } from '@semestra/api-client/react-query'
+import { http } from 'msw'
 import { afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
-import { LOCAL_WAIT_MS, installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
+import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
+import { STORAGE_WAIT_MS } from '@/app/kept-store'
 import { keptQueries } from '@/app/registry'
 import { reloadOnceIfMissing } from '@/app/reload-once'
-import { newQueryClient, server, user } from '@/test-utils'
+import { API, newQueryClient, server, user } from '@/test-utils'
 import { Route as ProgramRoute } from './_authed.p.$programId'
 import { Route as StartRoute } from './_authed.p.$programId.index'
 
@@ -31,6 +33,7 @@ vi.stubGlobal('indexedDB', { open: () => ({}), deleteDatabase: () => ({}) })
 
 beforeAll(() => server.listen())
 afterEach(() => {
+  server.resetHandlers()
   vi.useRealTimers()
   vi.mocked(reloadOnceIfMissing).mockReset().mockReturnValue(false)
 })
@@ -54,7 +57,8 @@ async function outcome(promise: Promise<unknown>) {
 
 test('the Program route opens with the sidebar loading itself when its term code fails to load', async () => {
   vi.useFakeTimers()
-  // Kept copies that never come (as in `program-loader.test.tsx`), so no read goes out.
+  // Kept copies and answers that never come (as in `program-loader.test.tsx`).
+  server.use(http.all(`${API}/*`, () => new Promise<never>(() => {})))
   const queryClient = newQueryClient()
   installKeptQueries(queryClient, [
     ...HOST_KEPT_QUERIES,
@@ -63,7 +67,7 @@ test('the Program route opens with the sidebar loading itself when its term code
   await loadKeptQueries()
   const loader = ProgramRoute.options.loader as unknown as Hook
   const loaded = loader({ context: { queryClient }, params: { programId: 'p1' }, location })
-  await vi.advanceTimersByTimeAsync(LOCAL_WAIT_MS)
+  await vi.advanceTimersByTimeAsync(STORAGE_WAIT_MS)
   await expect(loaded).resolves.toBeUndefined()
   expect(reloadOnceIfMissing).toHaveBeenCalledOnce()
 })

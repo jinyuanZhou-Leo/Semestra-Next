@@ -32,7 +32,9 @@ const VIEWS = SMART_VIEWS.filter((view) => view.view !== 'completed')
  */
 export default function TasksMobilePage({ scope }: PageProps) {
   const { programId } = scope
-  const [key, setKey, keyLoaded] = useUiPref('tasks.phone_selection', 'all')
+  const [key, setKey, keyLoaded] = useUiPref('tasks.phone_selection', 'all', {
+    displayOnly: true,
+  })
   const lists = useTaskLists(programId).data?.items ?? []
   const parsed = parseSelection(key)
   // A list deleted elsewhere falls back to All.

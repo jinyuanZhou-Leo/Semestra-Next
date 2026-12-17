@@ -4,7 +4,8 @@ import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createStore, keys } from 'idb-keyval'
+import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
+import { clear, createStore, get, keys, set } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
 import { afterAll, afterEach, beforeAll, expect, test, vi } from 'vitest'
 import { forgetKeptQueries, installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
@@ -178,4 +179,33 @@ test('resetting the password as someone else removes what the browser kept of th
     await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith(other))
     unmount()
   })
+})
+
+test('another account confirmed on the same page keeps none of the page and opens the app afresh', async () => {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const { queryClient } = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(async () => expect(await stored()).toHaveLength(3))
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+
+  // Signed out and in as Bob in another tab: the store is his, with nothing in it yet.
+  const kept = createStore('semestra-kept-queries', 'queries')
+  await clear(kept)
+  await set('owner', other.id, kept)
+  const assign = vi.fn<(url: string) => void>()
+  vi.spyOn(window, 'location', 'get').mockReturnValue({ ...window.location, assign })
+  serve({ me: other, code: 'Algebra 2' })
+  await queryClient.refetchQueries({ queryKey: accountProfileGetQueryKey() })
+
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('/'))
+  // Whatever this page still does before it reloads, none of Ada's is kept as Bob's: only Bob's
+  // own account, as the server just answered it.
+  queryClient.setQueryData(['ui-pref', 'tasks.sort'], { found: true, value: 'name' })
+  await queryClient.refetchQueries()
+  const [account, ...rest] = await stored()
+  expect(rest).toEqual([])
+  expect(account).toContain('accountProfileGet')
+  const copy = await get<{ state: { data: UserOut } }>(account!, kept)
+  expect(copy?.state.data.id).toBe(other.id)
+  vi.restoreAllMocks()
 })

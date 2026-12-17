@@ -304,12 +304,14 @@ export function prefetchTasksPage(
 async function prefetchOpenTasks(queryClient: QueryClient, scope: TaskScope) {
   const scopeId = taskScopeId(scope)
   const selection = parseSelection(
-    (await readUiPref<string>(queryClient, `${TASK_SELECTION_PREF}.${scopeId}`)) ??
-      DEFAULT_SELECTION_PREF,
+    (await readUiPref<string>(queryClient, `${TASK_SELECTION_PREF}.${scopeId}`, {
+      displayOnly: true,
+    })) ?? DEFAULT_SELECTION_PREF,
   )
   const view = await readUiPref<ViewPref>(
     queryClient,
     `${TASK_VIEW_PREF}.${taskViewPrefScope(scopeId, selection)}`,
+    { displayOnly: true },
   )
   await queryClient.prefetchQuery({
     ...tasksOptions(

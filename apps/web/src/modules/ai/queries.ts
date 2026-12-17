@@ -69,7 +69,9 @@ export const settingsPrefetch = {
       ),
     ]),
   usage: async (_scope: unknown, queryClient: QueryClient) => {
-    const range = await readUiPref<UsageRange>(queryClient, USAGE_RANGE_KEY)
+    const range = await readUiPref<UsageRange>(queryClient, USAGE_RANGE_KEY, {
+      displayOnly: true,
+    })
     return queryClient.ensureQueryData(usageOptions(range ?? DEFAULT_USAGE_RANGE))
   },
 }
