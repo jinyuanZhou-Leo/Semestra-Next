@@ -14,6 +14,7 @@ import { afterEach } from 'vitest'
 import '@/app/api'
 import { QUERY_DEFAULTS } from '@/app/query-client'
 import { ThemeProvider } from '@/app/theme'
+import { resetUiPrefs } from '@/app/ui-pref'
 
 export const API = 'http://localhost:8000'
 
@@ -33,14 +34,19 @@ afterEach(() => {
 
 /**
  * The clients the test made, emptied after it: a request still going stops then (`forQueryFn`)
- * instead of reaching the next test's handlers.
+ * instead of reaching the next test's handlers. So do UI state changes still waiting for their
+ * save delay: sent later, they would land in the next test's backend (a list picked at the end
+ * of one test opened the next test's page on that list).
  */
 const clients = new Set<QueryClient>()
 afterEach(() => {
   // Unmounted first (`cleanup` runs again in test-setup, doing nothing then): a query emptied
   // while a component still reads it would be fetched again.
   cleanup()
-  for (const client of clients) client.clear()
+  for (const client of clients) {
+    client.clear()
+    resetUiPrefs(client)
+  }
   clients.clear()
 })
 
