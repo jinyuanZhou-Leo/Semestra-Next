@@ -232,3 +232,39 @@ test('a slow refresh does not undo a change made, and already saved, while it wa
   await refreshing
   await waitFor(() => expect(result.current[0]).toBe('closed'))
 })
+
+test.each([
+  ['not yet saved', false],
+  ['already saved', true],
+])(
+  'a change made while the first read is out stays (%s) and is the value saved',
+  async (_, savedBeforeAnswer) => {
+    const stored: Record<string, unknown> = { 'tasks.sort': 'due' }
+    let answer!: () => void
+    let reads = 0
+    const gate = new Promise<void>((resolve) => (answer = resolve))
+    server.use(
+      http.post(`${API}/me/ui-state\\:get`, async () => {
+        reads += 1
+        const items = { ...stored }
+        await gate
+        return HttpResponse.json({ items })
+      }),
+      http.put(`${API}/me/ui-state/:key`, async ({ params, request }) => {
+        const { value } = (await request.json()) as { value: unknown }
+        stored[String(params.key)] = value
+        return HttpResponse.json({ key: params.key, value })
+      }),
+    )
+    const { result } = renderHook(() => useUiPref('tasks.sort', 'created'), { wrapper })
+    await waitFor(() => expect(reads).toBe(1)) // the read is out, holding the old value
+    act(() => result.current[1]('title'))
+    if (savedBeforeAnswer) await flushUiPrefs(queryClient)
+    answer()
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(result.current[0]).toBe('title')
+    expect(result.current[2]).toBe(true)
+    await flushUiPrefs(queryClient)
+    expect(stored['tasks.sort']).toBe('title')
+  },
+)
