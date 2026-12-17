@@ -45,6 +45,7 @@ import type {
   StatusItemContribution,
 } from './extensions'
 import { pageComponent, preload } from './extensions'
+import { Board } from './board/on-demand'
 import { boardOptions, boardRef } from './board/queries'
 import { navOptions } from './host/nav-options'
 
@@ -126,7 +127,7 @@ export function prefetchPage(
   for (const page of pagesAt(scope, pageId, modules)) {
     page.prefetch?.(scope, queryClient, { preload: hovered, modules, search })
     if (page.board && !hovered) {
-      const ref = boardRef(scope, page.board === 'today' ? 'today' : undefined)
+      const ref = boardRef(scope, page.board)
       queryClient
         .ensureQueryData(boardOptions(ref))
         .then((board) => {
@@ -144,8 +145,8 @@ export function prefetchPage(
 /**
  * Loads a page's code before it renders, from its route's loader (which also runs when a link to
  * the page is hovered); see `preloadable`. The router waits for it, so the previous page stays on
- * screen instead of a blank one. The page's data starts in `beforeLoad` (`prefetchPage`). A page
- * with a board also loads the saved layout, then the code of the cards in it; it waits for them
+ * screen instead of a blank one. The page's data starts in `beforeLoad` (`prefetchPage`). A board
+ * page loads the board's code, the saved layout, then the code of the cards in it; it waits for them
  * when the layout is known by the time the page's code is (kept from the last visit, or cached),
  * so a page shown from kept reads appears whole instead of with card skeletons (which React keeps
  * on screen for at least 300 ms); a layout still loading does not hold up the switch, nor do cards
@@ -166,8 +167,10 @@ export function preloadPage(
       if (onPhone(page, scope)) parts.push(page.mobile?.component)
       continue
     }
-    parts.push(pageComponent(page, scope.kind))
-    if (page.board) boards.push(preloadBoardCards(scope, page.board, queryClient, modules))
+    if (page.board) {
+      parts.push(Board)
+      boards.push(preloadBoardCards(scope, page.board, queryClient, modules))
+    } else parts.push(pageComponent(page, scope.kind))
   }
   // A Program address that is a route of its own on the desktop, on a phone (M17 `mobileTabs`).
   if (isPhone() && scope.kind === 'program') {
@@ -239,7 +242,7 @@ function preloadBoardCards(
   queryClient: QueryClient,
   modules: readonly ModuleManifest[],
 ): BoardPreload {
-  const ref = boardRef(scope, board === 'today' ? 'today' : undefined)
+  const ref = boardRef(scope, board)
   const layout = queryClient.ensureQueryData(boardOptions(ref))
   const cards = layout.then((loaded) => {
     const shown = new Set(loaded.cards.map((card) => card.card_id))

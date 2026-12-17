@@ -13,7 +13,8 @@ import {
 } from './registry'
 import { PHONE_QUERY } from './device'
 import { pageComponent, preloadable } from './extensions'
-import type { ModuleManifest } from './extensions'
+import type { CardContribution, ModuleManifest } from './extensions'
+import { Board } from './board/on-demand'
 
 const PROGRAM = { kind: 'program', programId: 'p1' } as const
 const TERM = { kind: 'term', programId: 'p1', termId: 't1' } as const
@@ -28,9 +29,9 @@ test('every lazy page (in each of its scopes), card, settings section and calend
     if (card.settings) cardSettings.set(card.id, (await card.settings()).default.component)
   }
   const plain = builtInModules.flatMap((module) => [
-    // A page with a component per scope has one for each of its scopes.
+    // A page with a component per scope has one for each of its scopes; a board page has none.
     ...(module.pages ?? []).flatMap((page) =>
-      page.scopes
+      (page.board ? [] : page.scopes)
         .filter((scope) => !canPreload(pageComponent(page, scope)))
         .map((scope) => `${module.id}:${page.id}:${scope}`),
     ),
@@ -114,29 +115,45 @@ test("a page with a component per scope loads only that scope's", () => {
   expect(course).not.toHaveBeenCalled()
 })
 
-function boardPage(cards: Record<'shown' | 'notShown' | 'away', () => Promise<never>>) {
+function boardPage(
+  cards: Record<'shown' | 'notShown' | 'away', () => Promise<never>>,
+): ModuleManifest[] {
+  const card = (id: string, scopes: CardContribution['scopes'], load: () => Promise<never>) =>
+    ({
+      id,
+      scopes,
+      title: () => id,
+      icon: (() => null) as never,
+      sizes: ['m'],
+      defaultSize: 'm',
+      component: preloadable(load),
+      multiple: false,
+      prefetch: null,
+    }) satisfies CardContribution
   return [
     {
       id: 'demo',
       kind: 'core',
+      name: () => 'demo',
+      description: () => 'demo',
+      icon: (() => null) as never,
       pages: [
         {
           id: 'overview',
           scopes: ['term'],
           title: () => 'overview',
           icon: (() => null) as never,
-          component: preloadable(() => Promise.resolve({ default: () => null })),
           board: 'scope',
           order: 1,
         },
       ],
       cards: [
-        { id: 'term-card', scopes: ['term'], component: preloadable(cards.shown) },
-        { id: 'other-term-card', scopes: ['term'], component: preloadable(cards.notShown) },
-        { id: 'today-card', scopes: ['today'], component: preloadable(cards.away) },
+        card('term-card', ['term'], cards.shown),
+        card('other-term-card', ['term'], cards.notShown),
+        card('today-card', ['today'], cards.away),
       ],
     },
-  ] as unknown as ModuleManifest[]
+  ]
 }
 
 const TERM_BOARD = layoutsBoardGetOptions({ path: { scope_type: 'term', scope_id: 't1' } }).queryKey
@@ -167,6 +184,30 @@ test('preloadPage waits for the code of the cards on a board it already knows', 
   await page
   expect(notShown).not.toHaveBeenCalled()
   expect(away).not.toHaveBeenCalled()
+})
+
+test("preloadPage waits for the board's own code on a board page", async () => {
+  const pending = () => new Promise<never>(() => {})
+  let loaded = () => {}
+  const board = vi
+    .spyOn(Board, 'preload')
+    .mockImplementation(() => new Promise<void>((resolve) => (loaded = resolve)))
+  try {
+    const queryClient = new QueryClient()
+    void queryClient.prefetchQuery({ queryKey: TERM_BOARD, queryFn: pending })
+    let done = false
+    // The layout is still loading: only the page's code is waited for.
+    const page = preloadPage(TERM, 'overview', queryClient, {
+      modules: boardPage({ shown: pending, notShown: pending, away: pending }),
+    }).then(() => (done = true))
+    expect(board).toHaveBeenCalledTimes(1)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(done).toBe(false)
+    loaded()
+    await page
+  } finally {
+    board.mockRestore()
+  }
 })
 
 test('preloadPage waits for the cards of a known board for CARDS_WAIT_MS at most', async () => {
@@ -233,7 +274,7 @@ test("prefetchPage starts the page's data, and on a navigation its cards' data",
   const cardData = vi.fn<() => void>()
   const board = boardPage({ shown: pending, notShown: pending, away: pending })
   const cards = board[0]!.cards!.map((card) => ({ ...card, prefetch: cardData }))
-  const withData = [{ ...board[0]!, cards }] as unknown as ModuleManifest[]
+  const withData: ModuleManifest[] = [{ ...board[0]!, cards }]
   queryClient.setQueryData(TERM_BOARD, { cards: [{ card_id: 'term-card' }] } as never)
   prefetchPage(TERM, 'overview', queryClient, { modules: withData, preload: true })
   await new Promise((resolve) => setTimeout(resolve, 0))

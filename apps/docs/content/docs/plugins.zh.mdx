@@ -41,7 +41,7 @@ apps/api/src/semestra/modules/plugins_builtin/<id_with_underscores>/   后端，
 export default defineModule({
   id: 'hello-note', kind: 'plugin',
   name: m.hello_name, description: m.hello_description, icon: NotebookPen,
-  pages: [{ id, scopes, title, icon, component: preloadable(...), order: 1000 }],
+  pages: [{ id, scopes, title, icon, component: preloadable(...), order: 1000 }],   // 只显示卡片看板的页面写 board: 'scope'（或 'today'），不写 component
   cards: [{
     id: 'hello.note', scopes: ['program','term','course','today'],
     title, icon, sizes: ['s','m','l'], defaultSize: 'm',
@@ -80,7 +80,7 @@ export default defineModule({
   - 列表的容器用 `CARD_LIST`（已含 `scroll-fade`，放不下时还有内容的一侧会渐隐），每行用 `CARD_ROW`（32px，无分隔线），行尾的日期或数量用 `CARD_META`。
   - 进度环用 `CARD_RING[size]` 和 `CARD_RING_STROKE`，同尺寸的卡片环一样大。
   - 不用状态徽章；新建按钮放进 `headerActions`，空状态里就只有图标和标题，不再放第二个按钮。
-- 修改设置用 `useCardSettings(instanceId, settings, delayMs)`：本地立即生效，延迟后保存，失败回滚并给出 `status`。计数器 300ms，便签 800ms。
+- 修改设置用 `@/app/board` 的 `useCardSettings(instanceId, settings, { delayMs })`：`update(patch)` 立即反映到 `value`，最后一次修改 `delayMs` 后整份保存（不写则立即保存）；还没发出的修改在卡片卸载或页面隐藏时立即发出。每次保存都带着所有还没保存成功的修改，所以前一次保存还在路上时发出的保存会顺带重试它的修改。每次保存失败都会撤回它自己的修改，并在没有保存在路上时把 `status` 设为 `error`，直到这个 hook 后来的一次保存成功。卡片的任何一次保存在路上时 `status` 都是 `saving`，卡片和它的设置对话框看到的一致；`hasUnsaved()` 说明是否还有没保存的修改（便签据此暂不载入别处的改动）。计数器 300ms，便签 800ms。不要自己再存一份设置或自己排队保存，这个 hook 都做了。
 - 不要自绘卡片外框，也不要自己加内边距；外框之内的留白由宿主决定。
 - 主数据还是 `undefined` 时返回 `<CardSkeleton />`（`@/app/board`），不要返回 `null`、自己画转圈或先显示空状态。它是一个填满正文的圆角矩形，不改变卡片高度，150 ms 后才淡入；卡片代码加载时宿主也显示同一个骨架。
 - 业务数据（不属于设置的行，如打卡记录）走自己的 capability，用生成的 `@semestra/api-client`，不要手写 `fetch`。查询 key 由生成客户端决定，失效时用对象子集匹配。

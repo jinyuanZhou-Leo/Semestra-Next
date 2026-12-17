@@ -8,11 +8,15 @@ import { accepts, useFileDrag } from '@/lib/file-drop'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Spinner } from '@/ui/spinner'
+import { Board } from '../board/on-demand'
 import { pageComponent, type Scope } from '../extensions'
 import { useFileDrops, usePageStatuses } from '../registry'
 import { PluginBoundary } from './PluginBoundary'
 
-/** Renders the page `pageId` of a scope, or an "unavailable" state for unknown ids (M00 §4.3). */
+/**
+ * Renders the page `pageId` of a scope (its component, or the board it names), or an
+ * "unavailable" state for unknown ids (M00 §4.3).
+ */
 export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
   const entry = usePageStatuses(scope).find((p) => p.page.id === pageId)
   if (entry?.status === 'pending') {
@@ -24,7 +28,14 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
   }
   const page = entry?.status === 'available' ? entry.page : undefined
   const Page = page && pageComponent(page, scope.kind)
-  if (!Page) {
+  // A board page has no component of its own: the host renders the board it names.
+  const content = page?.board ? (
+    <Board scope={scope} board={page.board} />
+  ) : Page ? (
+    // A component looked up, not made, here: the same one on every render.
+    createElement(Page, { scope })
+  ) : null
+  if (!content) {
     return (
       <Empty>
         <EmptyHeader>
@@ -40,10 +51,7 @@ export function ScopePage({ scope, pageId }: { scope: Scope; pageId: string }) {
   return (
     <>
       <PageFileDrop scope={scope} pageId={pageId} />
-      <PluginBoundary key={`${pageId}:${JSON.stringify(scope)}`}>
-        {/* A component looked up, not made, here: the same one on every render. */}
-        {createElement(Page, { scope })}
-      </PluginBoundary>
+      <PluginBoundary key={`${pageId}:${JSON.stringify(scope)}`}>{content}</PluginBoundary>
     </>
   )
 }

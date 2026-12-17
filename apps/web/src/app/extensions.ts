@@ -148,22 +148,38 @@ export function preloadExtensions(
 
 export type PageProps = { scope: Scope }
 
-export type PageContribution = {
+/**
+ * What a page shows: a component of its own, or a card board (M10 §5.2) that the host renders,
+ * with no component to write.
+ */
+type PageContent =
+  | {
+      /**
+       * The page, or one component per scope when the scopes' pages share little code (a term's
+       * grades and a course's gradebook), so a scope's page downloads only its own: then every
+       * scope in `scopes` needs one (`registry.test.ts` checks built-in modules). Read it with
+       * `pageComponent`.
+       */
+      component: Lazy<PageProps> | Partial<Record<ScopeKind, Lazy<PageProps>>>
+      board?: undefined
+    }
+  | {
+      /**
+       * The page is the scope's own board (`scope`) or the Program's Today board (`today`, M04
+       * §5.1); its cards load with it.
+       */
+      board: 'scope' | 'today'
+      component?: undefined
+    }
+
+export type PageContribution = PageContent & {
   /** Unique within its scopes; the `$page` URL segment. */
   id: string
   scopes: readonly ScopeKind[]
   title: Message
   icon: LucideIcon
-  /**
-   * The page, or one component per scope when the scopes' pages share little code (a term's
-   * grades and a course's gradebook), so a scope's page downloads only its own: then every scope
-   * in `scopes` needs one (`registry.test.ts` checks built-in modules). Read it with `pageComponent`.
-   */
-  component: Lazy<PageProps> | Partial<Record<ScopeKind, Lazy<PageProps>>>
   /** A line for the page header under the title (Program pages; term and course pages keep their own). */
   headerSubtitle?: ComponentType<PageProps>
-  /** The board the page shows, if any (the scope's own or Today's), so its cards load with it. */
-  board?: 'scope' | 'today'
   /**
    * The page on phones (M17), for Program and course pages: its own component, written for a
    * narrow screen, in place of `component`. A Program page with `tab` is a tab of the phone's tab
@@ -221,14 +237,16 @@ export type PageContribution = {
 }
 
 /**
- * The component of `page` in a scope of kind `scope`. One per scope is a plain object; a
- * component made by `memo()` or `forwardRef()` is an object too, told apart by its `$$typeof`.
+ * The component of `page` in a scope of kind `scope`; none for a board page (the host renders
+ * the board). One per scope is a plain object; a component made by `memo()` or `forwardRef()` is
+ * an object too, told apart by its `$$typeof`.
  */
 export function pageComponent(
   page: PageContribution,
   scope: ScopeKind,
 ): Lazy<PageProps> | undefined {
   const { component } = page
+  if (component === undefined) return undefined
   if (typeof component === 'object' && !('$$typeof' in component)) return component[scope]
   return component as Lazy<PageProps>
 }

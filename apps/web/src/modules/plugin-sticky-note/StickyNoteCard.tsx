@@ -4,7 +4,7 @@ import { m } from '@/paraglide/messages'
 import { toast } from 'sonner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { noteColor } from './paper'
-import { useCardSettings } from '../plugin-kit/useCardSettings'
+import { useCardSettings } from '@/app/board'
 import { forgetNote, setNoteEditing, useNoteEditing, useNoteOpened } from './editing'
 import { loadEditor, preloadEditor, useEditorModule } from './editor-loader'
 import type { StartAt } from './NoteEditor'
@@ -28,7 +28,9 @@ const isEmpty = (content: string) => /^(?:\s|&nbsp;| )*$/.test(content)
  * Saved 800 ms after a change.
  */
 export default function StickyNoteCard({ instanceId, size, settings }: CardProps<StickySettings>) {
-  const { value, update, hasUnsaved, status } = useCardSettings(instanceId, settings, 800)
+  const { value, update, hasUnsaved, status } = useCardSettings(instanceId, settings, {
+    delayMs: 800,
+  })
   const editing = useNoteEditing(instanceId)
   const opened = useNoteOpened(instanceId)
   const NoteEditor = useEditorModule()?.default

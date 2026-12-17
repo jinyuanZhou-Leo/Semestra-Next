@@ -167,22 +167,30 @@ function FollowingGrid({
   )
 }
 
-export function Board({ scope, board }: { scope: Scope; board?: 'today' }) {
+/**
+ * The card board of a page that is one (`PageContribution.board`, M00 §4.4): the scope's own, or
+ * the Program's Today board (M04 §5.1). The host renders it from the manifest (`ScopePage`).
+ * `data-tour` lets the first-run tour point at the cards from whichever board page onboarding
+ * lands on (M02 §5.7).
+ */
+export function Board({ scope, board }: { scope: Scope; board: 'scope' | 'today' }) {
   const ref = boardRef(scope, board)
   const query = useBoard(ref)
   return (
-    <AsyncBoundary query={query}>
-      {(data) => (
-        <BoardView
-          key={`${ref.scope_type}:${ref.scope_id}`}
-          scope={scope}
-          kind={board ?? scope.kind}
-          boardRef={ref}
-          data={data}
-          fetching={query.isFetching}
-        />
-      )}
-    </AsyncBoundary>
+    <div data-tour="cards" className="flex flex-col">
+      <AsyncBoundary query={query}>
+        {(data) => (
+          <BoardView
+            key={`${ref.scope_type}:${ref.scope_id}`}
+            scope={scope}
+            kind={ref.scope_type}
+            boardRef={ref}
+            data={data}
+            fetching={query.isFetching}
+          />
+        )}
+      </AsyncBoundary>
+    </div>
   )
 }
 
