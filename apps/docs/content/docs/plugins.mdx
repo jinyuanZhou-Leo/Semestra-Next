@@ -108,9 +108,9 @@ export default defineModule({
   states declares `available: async (scope, queryClient) => …`, read with `ensureQueryData`, the
   section's own query options and `retry: false`; search leaves it out where it does not show, and
   fields under a switch only show while it is on. A check that fails or takes more than a second
-  counts as shown, so one slow read never empties the search. Sections at the `account` level with a `pluginId` live on the
-  plugin's page, not in the settings navigation, so search does not list them; sections at the
-  Program, term or course level are searchable like any other.
+  counts as shown, so one slow read never empties the search. Sections at the `account` level
+  with a `pluginId` live on the plugin's page, not in the settings navigation, so search does not
+  list them; sections at the Program, term or course level are searchable like any other.
 - Add the new plugin's manifest to the list in `app/registry.ts`.
 - Card settings load with the card, not with the app: `settings` imports a file whose default
   export is `{ schema, component?, fields? } satisfies CardSettings`. `schema` is a zod schema;
