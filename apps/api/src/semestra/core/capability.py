@@ -8,7 +8,15 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    Protocol,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from fastapi.routing import iter_route_contexts
@@ -18,11 +26,14 @@ from starlette.types import Scope
 
 from semestra.core import agent_output
 from semestra.core.context import (
+    AuthInfo,
+    CapabilityRequest,
     Ctx,
     SyncCtx,
-    get_capability_ctx,
-    get_http_capability_ctx,
+    get_capability_request,
+    get_http_capability_request,
     is_async,
+    refuse_awaitable,
     run_after_commit,
 )
 from semestra.core.errors import AppError, validation_error
@@ -252,10 +263,7 @@ class Registry:
         args = raw_args or {}
         if surface != "http":
             args = await self.with_context_args(ctx, cap, args)
-        try:
-            inp = cap.input_model.model_validate(args)
-        except ValidationError as exc:
-            raise validation_error(exc) from exc
+        inp = _parse(cap, args)
         if cap.check is not None:
             await ctx.call(cap.check, inp)
         return inp
@@ -315,31 +323,96 @@ class Registry:
         name: str,
         raw_args: dict[str, Any] | None = None,
         surface: Surface = "http",
+        *,
+        sign_in: Callable[[SyncCtx], None] | None = None,
     ) -> dict[str, Any] | BaseModel:
+        """Runs a capability for `ctx`'s user: admission (`_admit`), the token policy, the
+        plugin gate, the input (context arguments filled in off HTTP), `check`, then the
+        handler. `sign_in` (capability routes, `CapabilityRequest`) signs the request in before
+        any of it.
+
+        When every part that runs is synchronous, the whole sequence, sign-in included, is one
+        database call (`_invoke_here`): one thread round trip, not one per part. Otherwise, or
+        for a personal access token while a token policy is set (the policy waits), the same
+        steps run one by one from the event loop."""
         cap = self.get(name)
-        if surface not in cap.expose:
-            raise AppError("common.not_found", 404)
-        if ctx.user is None and not cap.public:
-            raise AppError("common.unauthenticated", 401)
+        args = raw_args or {}
+        if self._synchronous(ctx, cap, surface, sign_in):
+            ran = await ctx.run(self._invoke_here, cap, args, surface, sign_in)
+            # None: signed in, and the token policy goes on from the event loop.
+            inp, out = ran or await self._invoke_waiting(ctx, cap, args, surface)
+        else:
+            if sign_in is not None:
+                await ctx.run(sign_in)
+            inp, out = await self._invoke_waiting(ctx, cap, args, surface)
+        if surface == "http":
+            return out
+        return await agent_output.shape(ctx, cap, inp, out)
+
+    def _synchronous(
+        self,
+        ctx: Ctx,
+        cap: Capability,
+        surface: Surface,
+        sign_in: Callable[[SyncCtx], None] | None,
+    ) -> bool:
+        """Whether `invoke` runs in one database call. Not for a request already signed in
+        with a personal access token while a token policy is set: the policy waits, and the
+        call would only find that out in the thread."""
+        if sign_in is None and _token(ctx) is not None and self._token_policy is not None:
+            return False
+        parts: list[Callable[..., Any] | None] = [cap.handler, cap.check]
+        if surface != "http":
+            parts += [arg.fill for arg in self.context_args(cap).values()]
+        return not any(part is not None and is_async(part) for part in parts)
+
+    def _invoke_here(
+        self,
+        ctx: SyncCtx,
+        cap: Capability,
+        args: dict[str, Any],
+        surface: Surface,
+        sign_in: Callable[[SyncCtx], None] | None,
+    ) -> tuple[BaseModel, Any] | None:
+        """`invoke` in one database call, for synchronous parts only (`_synchronous`): the
+        input and the output. None when it stops after signing in because a token policy has
+        to run."""
+        if sign_in is not None:
+            sign_in(ctx)
+        if _token(ctx) is not None and self._token_policy is not None:
+            return None
+        self._admit(ctx, cap, surface)
+        self.require_plugin(ctx, cap.plugin_id)
+        if surface != "http":
+            args = dict(args)
+            for arg_name, arg in self.context_args(cap).items():
+                if args.get(arg_name) is None:
+                    value = _sync(arg.fill)(ctx)
+                    if value is not None:
+                        args[arg_name] = value
+        inp = _parse(cap, args)
+        if cap.check is not None:
+            _sync(cap.check)(ctx, inp)
+        outer, ctx.surface = ctx.surface, surface
+        try:
+            out = _sync(cap.handler)(ctx, inp)
+        finally:
+            ctx.surface = outer
+        return inp, out
+
+    async def _invoke_waiting(
+        self, ctx: Ctx, cap: Capability, args: dict[str, Any], surface: Surface
+    ) -> tuple[BaseModel, Any]:
+        """`invoke`'s steps one by one from the event loop, for a capability with a part that
+        waits, or a call under the token policy. The request is signed in already."""
+        self._admit(ctx, cap, surface)
         policy = self._token_policy
-        token = ctx.auth if ctx.auth is not None and ctx.auth.kind == "pat" else None
-        if token is not None:
-            # Personal access tokens are for MCP clients: only capabilities exposed to MCP,
-            # and the read scope can only call read capabilities.
-            if "mcp" not in cap.expose:
-                raise AppError("auth.token_scope", 403)
-            if cap.effect != "read" and "write" not in token.scopes:
-                raise AppError("auth.token_scope", 403, required="write")
-            if policy is not None:
-                await policy.check(ctx, cap)
-        gate = self._plugin_gate
-        if (
-            cap.plugin_id is not None
-            and gate is not None
-            and cap.plugin_id not in await ctx.run(gate)
-        ):
-            raise AppError("plugins.not_installed", 403, plugin_id=cap.plugin_id)
-        inp = await self.validate(ctx, cap, raw_args, surface)
+        token = _token(ctx)
+        if token is not None and policy is not None:
+            await policy.check(ctx, cap)
+        if cap.plugin_id is not None:
+            await ctx.run(self.require_plugin, cap.plugin_id)
+        inp = await self.validate(ctx, cap, args, surface)
         outer, ctx.surface = ctx.surface, surface
         try:
             if token is not None and policy is not None and cap.effect != "read":
@@ -348,9 +421,45 @@ class Registry:
                 out = await ctx.call(cap.handler, inp)
         finally:
             ctx.surface = outer
-        if surface == "http":
-            return out
-        return await agent_output.shape(ctx, cap, inp, out)
+        return inp, out
+
+    def _admit(self, ctx: Ctx | SyncCtx, cap: Capability, surface: Surface) -> None:
+        """Who may call `cap` here at all, from what the request already knows."""
+        if surface not in cap.expose:
+            raise AppError("common.not_found", 404)
+        if ctx.user is None and not cap.public:
+            raise AppError("common.unauthenticated", 401)
+        token = _token(ctx)
+        if token is not None:
+            # Personal access tokens are for MCP clients: only capabilities exposed to MCP,
+            # and the read scope can only call read capabilities.
+            if "mcp" not in cap.expose:
+                raise AppError("auth.token_scope", 403)
+            if cap.effect != "read" and "write" not in token.scopes:
+                raise AppError("auth.token_scope", 403, required="write")
+
+
+def _sync(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """A synchronous capability part, called in a database thread; refuses an awaitable."""
+
+    def call(*args: Any) -> Any:
+        result = fn(*args)
+        refuse_awaitable(fn, result)
+        return result
+
+    return call
+
+
+def _token(ctx: Ctx | SyncCtx) -> AuthInfo | None:
+    """The personal access token the request was made with, if it was."""
+    return ctx.auth if ctx.auth is not None and ctx.auth.kind == "pat" else None
+
+
+def _parse(cap: Capability, args: dict[str, Any]) -> BaseModel:
+    try:
+        return cap.input_model.model_validate(args)
+    except ValidationError as exc:
+        raise validation_error(exc) from exc
 
 
 registry = Registry()
@@ -457,8 +566,10 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             "ctx",
             inspect.Parameter.KEYWORD_ONLY,
             annotation=Annotated[
-                Ctx,
-                Depends(get_capability_ctx if "mcp" in cap.expose else get_http_capability_ctx),
+                CapabilityRequest,
+                Depends(
+                    get_capability_request if "mcp" in cap.expose else get_http_capability_request
+                ),
             ],
         )
     ]
@@ -501,7 +612,8 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
         )
 
     async def endpoint(**kwargs: Any) -> Any:
-        ctx: Ctx = kwargs.pop("ctx")
+        req: CapabilityRequest = kwargs.pop("ctx")
+        ctx = req.ctx
         body: BaseModel | None = kwargs.pop("body", None)
         raw: dict[str, Any] = dict(kwargs)
         if body is not None:
@@ -509,7 +621,7 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             raw.update({k: getattr(body, k) for k in body.model_fields_set})
         ctx.origin_request = ctx.request_id
         ctx.reading = is_read
-        out = await reg.invoke(ctx, cap.name, raw, "http")
+        out = await reg.invoke(ctx, cap.name, raw, "http", sign_in=req.sign_in)
         await ctx.commit()
         await run_after_commit(ctx)
         return out
