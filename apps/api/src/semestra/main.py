@@ -20,6 +20,7 @@ from semestra.core.db import DB_THREADS, make_engine, make_sessionmaker, utcnow
 from semestra.core.errors import AppError, ErrorResponse, install_error_handlers
 from semestra.core.http import close_shared_transports
 from semestra.core.logging import configure_logging
+from semestra.core.memory import limit_malloc_arenas
 from semestra.core.observability import init_sentry
 from semestra.core.realtime import Broadcaster
 from semestra.core.realtime import router as realtime_router
@@ -44,6 +45,8 @@ class Ready(BaseModel):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    # Before the database threads start, so they share the capped arenas.
+    limit_malloc_arenas()
     configure_logging(settings.log_level, json=settings.is_prod)
     init_sentry(settings)
 

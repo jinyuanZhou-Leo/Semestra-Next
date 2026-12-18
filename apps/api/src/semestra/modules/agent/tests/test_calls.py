@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import delete, event, select, update
+from sqlalchemy import delete, event, inspect, select, update
 from sqlalchemy.engine import Engine
 
 from semestra.modules.agent import calls, decisions, tools
@@ -167,6 +167,13 @@ async def test_a_cut_result_of_an_approved_card_can_be_read_on_later(
     rest = str(model.results(-1)[-1].content)
     assert "common.not_found" not in rest
     assert "[characters 40-" in rest
+    # The conversation's rows, read every turn, leave the uncut text in the database until
+    # `read_tool_result` asks for it: a long chat of large reads held megabytes per turn
+    # (perf review 2026-12-15, 5b).
+    with direct_session(agent.app) as db:
+        rows = db.scalars(select(AgentCall).where(AgentCall.session_id == session)).all()
+        assert rows
+        assert all("full" in inspect(r).unloaded for r in rows)
 
 
 async def _auto_write(agent: Agent, model: FakeModel, score: int) -> tuple[str, str]:
