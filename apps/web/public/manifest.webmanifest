@@ -2,7 +2,7 @@
   "name": "Semestra",
   "short_name": "Semestra",
   "description": "Grades, schedule and tasks for every course, in one place.",
-  "start_url": "/login",
+  "start_url": "/?source=pwa",
   "scope": "/",
   "display": "standalone",
   "background_color": "#ffffff",
