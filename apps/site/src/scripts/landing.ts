@@ -103,7 +103,7 @@ const beats = [...document.querySelectorAll<HTMLElement>('[data-beat]')].map((el
   const [from, to] = el.dataset.beat!.split(',').map(Number)
   return { el, from: from!, to: to!, block: el.closest<HTMLElement>('.scrub') }
 })
-const stages = [...document.querySelectorAll<HTMLElement>('.sem-stage')]
+const stages = [...document.querySelectorAll<HTMLElement>('.clip-stage')]
 // How far a `.scrub` block's pinned content has travelled, from 0 to 1.
 function progress(block: HTMLElement) {
   const b = block.getBoundingClientRect()
