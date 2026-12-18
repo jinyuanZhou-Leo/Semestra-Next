@@ -480,7 +480,9 @@ async def _authenticate(request: Request) -> Identity | None:
     db: Session = state.session_factory()
     try:
         if token.startswith(PAT_PREFIX):
-            identity = await state.authenticator(request, Response(), db, state.now())
+            identity = await session_thread(
+                state, db, state.authenticator, request, Response(), db, state.now()
+            )
         elif token.startswith(ACCESS_PREFIX):
             identity = await session_thread(
                 state, db, authenticate_access_token, db, token, state.now()
