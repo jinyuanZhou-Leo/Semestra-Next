@@ -5,7 +5,8 @@
 // Needs the same running app as the other capture scripts, and ffmpeg on PATH.
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { OUT, WEB, NOW, around, launch } from './env.mjs'
+import { DatabaseSync } from 'node:sqlite'
+import { API, OUT, REPO, WEB, NOW, around, launch } from './env.mjs'
 
 const ids = JSON.parse(readFileSync(OUT + '/ids.json', 'utf8'))
 const [scheme = 'light', locale = 'en-US', only] = process.argv.slice(2)
@@ -28,10 +29,14 @@ const ctx = await b.newContext({
   reducedMotion: 'reduce',
 })
 const P = `${WEB}/p/${ids.prog}`
-const open = async (url, height = 900) => {
+// `ticking`: the page's clock starts at the server's time and runs, for a clip where the server
+// does something while it records (the LMS sync, "just now").
+const open = async (url, height = 900, { ticking = false } = {}) => {
   const p = await ctx.newPage()
   await p.setViewportSize({ width: 1440, height })
-  await p.clock.setFixedTime(NOW)
+  if (ticking)
+    await p.clock.install({ time: new Date((await fetch(API + '/healthz')).headers.get('date')) })
+  else await p.clock.setFixedTime(NOW)
   // Toasts are not part of these clips.
   await p.addInitScript(() =>
     document.addEventListener('DOMContentLoaded', () => {
@@ -313,6 +318,160 @@ if (want('sem')) {
     },
     // The conversation column, without the chat list beside it: as wide as the message box.
     () => column,
+  )
+  await p.close()
+}
+
+// The LMS at work: Canvas grades Lab 5 and a sync brings the score in, then Lab 7, new on Canvas,
+// is imported into the gradebook. Runs after lms.mjs, against the stand-in Canvas (canvas.py), so
+// only when asked for by name.
+if (only?.split(',').includes('lms')) {
+  const canvas = 'http://127.0.0.1:9998'
+  const course = ids.courses.ECE244H1
+  const csrf = (await ctx.cookies()).find((c) => c.name === 'semestra_csrf')?.value
+  const api = async (method, path, data) => {
+    const r = await fetch(API + path, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Semestra-CSRF': csrf,
+        Cookie: (await ctx.cookies(API)).map((c) => `${c.name}=${c.value}`).join('; '),
+      },
+      body: data && JSON.stringify(data),
+    })
+    if (!r.ok) throw new Error(`${method} ${path} ${r.status} ${await r.text()}`)
+    const t = await r.text()
+    return t && JSON.parse(t)
+  }
+  // Undo the last take: Lab 5 back to ungraded on Canvas and here, Lab 7 back to new, and the
+  // panel's recent updates cleared (they are not part of the story).
+  await fetch(canvas + '/capture/reset')
+  const book = await api('GET', `/courses/${course}/gradebook`)
+  const assessments = book.assessments ?? book.categories.flatMap((c) => c.assessments)
+  for (const a of assessments.filter((a) => /^(Lab 7|Quiz 3)/.test(a.title)))
+    await api('DELETE', `/assessments/${a.id}`)
+  await api('POST', `/programs/${ids.prog}/lms/sync`, {
+    course_id: course,
+    stages: ['assignments'],
+  })
+  const idle = async () => {
+    for (let i = 0; i < 60; i++) {
+      const { items } = await api('GET', '/jobs?kind=lms.course.sync&limit=10')
+      if (!items.some((j) => j.status === 'pending' || j.status === 'running')) return
+      await new Promise((r) => setTimeout(r, 500))
+    }
+  }
+  await idle()
+  // A score Canvas takes back stays here (the app keeps what it has), so Lab 5's score is cleared
+  // in the database itself, with the copy of it the sync compares against.
+  const db = new DatabaseSync(process.env.CAPTURE_DB ?? REPO + '/apps/api/data/semestra.db', {
+    timeout: 10_000,
+  })
+  const lab5 = assessments.find((a) => a.title === 'Lab 5').id
+  db.prepare(
+    'UPDATE grading_assessments SET points_earned = NULL, score_percentage = NULL WHERE id = ?',
+  ).run(lab5)
+  db.prepare(
+    "UPDATE lms_imported_refs SET snapshot = json_set(snapshot, '$.score', json('null')), submitted_at = NULL WHERE target_id = ?",
+  ).run(lab5)
+  db.exec('DELETE FROM lms_sync_changes')
+  // A restarted API starts its clock over, so syncs from an earlier run are in its future and
+  // "Sync now" would wait for them: bring them back to the API's now.
+  const now = new Date((await fetch(API + '/healthz')).headers.get('date'))
+  db.prepare('UPDATE lms_course_links SET synced_at = ? WHERE synced_at > ?').run(
+    ...Array(2).fill(now.toISOString().replace('T', ' ').replace('Z', '')),
+  )
+  db.close()
+  // "Sync now" waits a minute after the last sync.
+  await new Promise((r) => setTimeout(r, 62_000))
+  const p = await open(`${P}/c/${course}/grades`, 900, { ticking: true })
+  // The teacher grades Lab 5.
+  await fetch(canvas + '/capture/grade')
+  const line = p.locator('[data-sidebar=menu-button]', { hasText: /^Canvas/ }).first()
+  const panel = p.locator('[data-slot=popover-content]').first()
+  const row = (title) => p.locator('main tr', { hasText: title }).first()
+  // Focus goes back to the sync status line when its panel or the dialog opened from it closes,
+  // and its tooltip would show: take it off as soon as it lands there.
+  const unfocus = () =>
+    p
+      .waitForFunction(
+        () => {
+          const el = document.activeElement
+          if (!el?.closest('[data-sidebar]')) return false
+          el.blur()
+          return true
+        },
+        null,
+        { timeout: 2000, polling: 20 },
+      )
+      .catch(() => {})
+  // The take starts scrolled down to the table's last row, so the page only moves by the one row
+  // Lab 7 adds, while the import dialog closes.
+  await row('Final exam').evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await p.waitForTimeout(600)
+  await clip(
+    'lms',
+    p,
+    async (mark) => {
+      await mark('page', 'all')
+      await p.waitForTimeout(600)
+      await line.evaluate((el) => el.click())
+      await panel.waitFor()
+      await p.waitForTimeout(400)
+      // One shot for the sync: the panel, and beside it the gradebook down to Lab 5's score, so
+      // the score is seen arriving in both. The camera moves little: few, gentle moves read best.
+      const box = await panel.boundingBox()
+      const lab5 = await row('Lab 5').boundingBox()
+      const top = Math.min(box.y, lab5.y) - 16
+      await mark('panel', {
+        x: 0,
+        y: top,
+        width: lab5.x + lab5.width * 0.62,
+        height: Math.max(box.y + box.height, lab5.y + lab5.height) + 16 - top,
+      })
+      await p.waitForTimeout(800)
+      await panel
+        .getByRole('button', { name: /^(Sync now|立即同步)$/ })
+        .evaluate((el) => el.click())
+      // The new score arrives with the sync.
+      await panel.getByText(/9\.6/).first().waitFor({ timeout: 30000 })
+      await p.waitForTimeout(500)
+      await mark('synced')
+      await p.waitForTimeout(1800)
+      await panel
+        .getByRole('button', { name: /^Lab 7/ })
+        .locator('xpath=ancestor::*[.//button[.="Import" or .="导入"]][1]')
+        .getByRole('button', { name: /^(Import|导入)$/ })
+        .evaluate((el) => el.click())
+      await unfocus()
+      const dialog = p.getByRole('dialog').first()
+      await dialog.waitFor()
+      await p.waitForTimeout(800)
+      // Lab 7 comes with its date, time and weight, in the category Canvas puts it in.
+      const list = await dialog.locator('[type=checkbox], [role=checkbox]').first().boundingBox()
+      const item = await dialog.getByText(/^Lab 7/).boundingBox()
+      // The left of the list, at about the zoom of the other shots: the weight check on the right
+      // is about the sample's own weights.
+      await mark('review', {
+        x: list.x - 24,
+        y: list.y - 20,
+        width: 547,
+        height: item.y + item.height + 60 - list.y,
+      })
+      await p.waitForTimeout(1000)
+      await dialog.getByRole('button', { name: /^(Import|导入) \d/ }).evaluate((el) => el.click())
+      await dialog.waitFor({ state: 'hidden' })
+      // Focus goes back to the status line once the dialog has closed: its tooltip is not part of
+      // the take.
+      await unfocus()
+      await row('Lab 7').waitFor()
+      await p.waitForTimeout(150)
+      await row('Lab 7').scrollIntoViewIfNeeded()
+      // Lab 5 scored, Lab 7 in its place.
+      await mark('added', await around(row('Lab 4'), row('Lab 7')))
+      await p.waitForTimeout(2500)
+    },
+    async () => ({ x: 0, y: 0, width: 1440, height: 900 }),
   )
   await p.close()
 }

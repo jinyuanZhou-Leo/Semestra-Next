@@ -76,15 +76,66 @@ async def test_file_metadata_is_asked_once(api: Api, fake: FakeProvider):
 def test_memory_level_is_bounded_by_size():
     from datetime import UTC, datetime, timedelta
 
-    rt = LmsRuntime()
+    rt = LmsRuntime(lambda: datetime.now(UTC))
     later = datetime.now(UTC) + timedelta(minutes=5)
     rt.put("big", "c", None, later, "x" * (LRU_BYTES + 1))
-    assert rt.get("big", datetime.now(UTC)) is None
+    assert rt.get("big") is None
     rt.put("a", "c", "course:1", later, "a")
     rt.put("b", "c", "course:2", later, "b")
     rt.drop("c", "course:1")
-    assert rt.get("a", datetime.now(UTC)) is None
-    assert rt.get("b", datetime.now(UTC)) == "b"
+    assert rt.get("a") is None
+    assert rt.get("b") == "b"
+
+
+def test_memory_level_counts_what_it_holds():
+    """The bound is on the memory the entries take, keys and bookkeeping included: counted as
+    JSON while holding the Python objects, a list of numbers took three times the bound (perf
+    review 2026-12-15, 5a); the payload alone left out a third of a typical small entry."""
+    import gc
+    import hashlib
+    import tracemalloc
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime.now(UTC)
+    small = {"data": [{"id": 1}], "truncated": False}
+    large = {"data": [{"id": n, "points": n / 2} for n in range(2000)], "truncated": False}
+    for payload, count in ((small, 2000), (large, 20)):
+        rt = LmsRuntime(lambda: now)
+        gc.collect()
+        tracemalloc.start()
+        try:
+            before = tracemalloc.get_traced_memory()[0]
+            for n in range(count):
+                key = hashlib.sha256(str(n).encode()).hexdigest()
+                expires = now + timedelta(minutes=5, seconds=n)
+                rt.put(key, "c", "course:1", expires, payload)
+            gc.collect()
+            held = tracemalloc.get_traced_memory()[0] - before
+        finally:
+            tracemalloc.stop()
+        assert len(rt.lru) == count
+        assert held <= rt.lru.currsize
+
+
+def test_hits_are_copies_and_expired_entries_leave():
+    from datetime import UTC, datetime, timedelta
+
+    clock = [datetime.now(UTC)]
+    rt = LmsRuntime(lambda: clock[0])
+    payload = {"data": [{"id": 1}], "truncated": False}
+    rt.put("k", "c", None, clock[0] + timedelta(minutes=5), payload)
+    # Each hit is a copy of its own: a reader changing it changes nothing for the next.
+    hit = rt.get("k")
+    assert hit is not None
+    hit["data"].clear()
+    assert rt.get("k") == payload
+    # Once expired an entry stops counting against the bound, read again or not.
+    clock[0] += timedelta(minutes=6)
+    rt.put("other", "c", None, clock[0] + timedelta(minutes=5), payload)
+    alone = LmsRuntime(lambda: clock[0])
+    alone.put("other", "c", None, clock[0] + timedelta(minutes=5), payload)
+    assert rt.lru.currsize == alone.lru.currsize
+    assert rt.get("k") is None
 
 
 async def test_module_items_come_from_the_cached_modules(api: Api, fake: FakeProvider):
