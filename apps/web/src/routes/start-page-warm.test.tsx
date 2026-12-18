@@ -1,10 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { http, HttpResponse } from 'msw'
-import { expect, test, vi } from 'vitest'
-import { reloadOnceIfMissing } from '@/app/reload-once'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, server, user } from '@/test-utils'
-import { Route } from './_authed.index'
 
 // `/` loads the code of the page it sends to (`/p/<id>/`'s start page) while the server's answers
 // are on their way, instead of after them: one round trip fewer before the sidebar shows.
@@ -17,6 +15,18 @@ vi.mock('@/modules/academics/start-page', () => {
 vi.mock('@/app/reload-once', () => ({
   reloadOnceIfMissing: vi.fn<(error: unknown) => boolean>(() => false),
 }))
+
+// Each test loads the route afresh so the module mock above is evaluated again with that test's flags
+// (the mock factory runs on first import only).
+let Route: typeof import('./_authed.index').Route
+let reloadOnceIfMissing: typeof import('@/app/reload-once').reloadOnceIfMissing
+beforeEach(async () => {
+  imported.requested = false
+  imported.fail = false
+  vi.resetModules()
+  ;({ Route } = await import('./_authed.index'))
+  ;({ reloadOnceIfMissing } = await import('@/app/reload-once'))
+})
 
 type Hook = (context: {
   context: { queryClient: QueryClient }
@@ -46,8 +56,6 @@ test('a start page chunk that fails to load does not stop `/` from redirecting',
 })
 
 test('requests the start page code before the Programs answer arrives', async () => {
-  imported.fail = false
-  imported.requested = false
   const world = defaultWorld()
   let answer!: () => void
   const held = new Promise<void>((resolve) => (answer = resolve))
@@ -66,7 +74,6 @@ test('requests the start page code before the Programs answer arrives', async ()
 })
 
 test('the installed app launch mark does not ride along to the Program', async () => {
-  imported.fail = false
   server.use(
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),
     ...academicsHandlers(defaultWorld()),
