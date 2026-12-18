@@ -46,7 +46,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
-import { cacheChange, optimistic } from '@/app/optimistic'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
 import { MATERIALS } from '../queries'
@@ -212,27 +212,25 @@ function LinkedCourse({
     markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
   }
   // The switch flips as it is clicked, and back with a toast if the server refuses (M00 §4.7).
-  const update = useMutation({
-    ...optimistic(queryClient, withRequestId(lmsCourseLinkUpdateMutation()), {
-      scope: `lms-course-link:${courseId}`,
-      changes: ({ path, body }) => [
-        cacheChange<CourseLinkState>(
-          { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
-          (state) =>
-            state.link
-              ? {
-                  ...state,
-                  link: {
-                    ...state.link,
-                    sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
-                  },
-                }
-              : undefined,
-        ),
-      ],
-      // A newer click's value already shows: an older answer only marks its echo as seen.
-      onSuccess: (state, variables, latest) => show(state, variables, latest),
-    }),
+  const update = useOptimisticMutation(withRequestId(lmsCourseLinkUpdateMutation()), {
+    scope: `lms-course-link:${courseId}`,
+    changes: ({ path, body }) => [
+      cacheChange<CourseLinkState>(
+        { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
+        (state) =>
+          state.link
+            ? {
+                ...state,
+                link: {
+                  ...state.link,
+                  sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
+                },
+              }
+            : undefined,
+      ),
+    ],
+    // A newer click's value already shows: an older answer only marks its echo as seen.
+    onSuccess: (state, variables, latest) => show(state, variables, latest),
   })
   // Runs in the background; the sync's status line and reminders tell how it went.
   const sync = useMutation({

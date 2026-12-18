@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2, Link2Off, type LucideIcon, RefreshCw, Replace, Settings2 } from 'lucide-react'
 import { useState } from 'react'
+import { refreshed } from '@/app/api'
 import type { SettingsSectionProps } from '@/app/extensions'
 import { RowMenu, SettingRow, SettingsGroup, useSettingsDialog } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
@@ -44,7 +45,7 @@ import {
 } from '@/ui/select'
 import { Spinner } from '@/ui/spinner'
 import { useProviderUis } from '../providers'
-import { programStateTargets, refreshedTargets } from '../queries'
+import { programStateTargets, targetsFilter } from '../queries'
 import { syncSummaryOptions, syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus } from './ConnectionsSection'
@@ -61,7 +62,7 @@ export function useProgramBinding(programId: string) {
   // Refetched here at once, and waited for (1 s at most) so the dialog closes on the new state;
   // the binding's own event then finds nothing left to fetch.
   const done = {
-    onSuccess: () => refreshedTargets(queryClient, programStateTargets(programId)),
+    onSuccess: () => refreshed(queryClient, targetsFilter(programStateTargets(programId))),
     onError: toastError,
   }
   const set = useMutation({ ...lmsProgramBindingSetMutation(), ...done })

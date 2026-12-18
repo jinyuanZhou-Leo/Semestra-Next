@@ -1,6 +1,6 @@
 import type { QueryClient, QueryFilters, QueryKey } from '@tanstack/react-query'
 
-type Row = { id: string }
+type Row = { id: string; updated_at?: string }
 type Rows<T> = { items: T[] }
 
 /**
@@ -8,6 +8,8 @@ type Rows<T> = { items: T[] }
  * match (M00 §4.7): a row a list has is replaced in place, a new one goes last; a list
  * `belongs` says it does not show is left alone. So a dialog closes with its row already there,
  * and the refetch the write starts only corrects the order and what the server works out.
+ * A row that carries `updated_at` does not replace a newer one: of two edits sent together, the
+ * first answer can arrive last.
  */
 export function putInLists<T extends Row>(
   queryClient: QueryClient,
@@ -20,12 +22,19 @@ export function putInLists<T extends Row>(
     let items = list.items
     for (const row of rows) {
       const at = items.findIndex((item) => item.id === row.id)
-      if (at >= 0) items = items.with(at, row)
-      else if (belongs(key, row)) items = [...items, row]
+      if (at >= 0) {
+        if (!older(row, items[at]!)) items = items.with(at, row)
+      } else if (belongs(key, row)) items = [...items, row]
     }
     if (items !== list.items) queryClient.setQueryData<Rows<T>>(key, { ...list, items })
   }
 }
+
+/** Whether `row` was saved before `cached` (only rows that say when they were saved can tell). */
+const older = (row: Row, cached: Row) =>
+  row.updated_at !== undefined &&
+  cached.updated_at !== undefined &&
+  Date.parse(row.updated_at) < Date.parse(cached.updated_at)
 
 /** Takes rows just deleted off the cached lists `filters` match. */
 export function removeFromLists(

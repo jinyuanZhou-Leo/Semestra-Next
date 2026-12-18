@@ -11,7 +11,7 @@ import {
   lmsMaterialCountLeftOptions,
 } from '@semestra/api-client/react-query'
 import { partialMatchKey, type Query, type QueryClient } from '@tanstack/react-query'
-import { invalidateOperations, operationIdOf, refreshed } from '@/app/api'
+import { invalidateOperations, operationIdOf } from '@/app/api'
 import type { OperationId, QueryMatch, Scope } from '@/app/extensions'
 
 /**
@@ -152,25 +152,17 @@ export function courseReadTargets(courseId: string): QueryMatch[] {
   }))
 }
 
-/** Refetches the queries `targets` names (the same matches an SSE event's targets give). */
-export function invalidateTargets(queryClient: QueryClient, targets: readonly QueryMatch[]) {
-  void queryClient.invalidateQueries({
-    predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
-  })
+/** The cached queries `targets` names (the same matches an SSE event's targets give). */
+export function targetsFilter(targets: readonly QueryMatch[]) {
+  return {
+    predicate: (query: Query) =>
+      targets.some((target) => partialMatchKey(query.queryKey, [target])),
+  }
 }
 
-/**
- * `invalidateTargets`, waited for (`refreshed`, 1 s at most): for a change whose answer is not
- * what the lists that show it hold (linking a course moves it between the Program's lists), so
- * the control that made it stays busy until they show it.
- */
-export function refreshedTargets(
-  queryClient: QueryClient,
-  targets: readonly QueryMatch[],
-): Promise<void> {
-  return refreshed(queryClient, {
-    predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
-  })
+/** Refetches the queries `targets` names. */
+export function invalidateTargets(queryClient: QueryClient, targets: readonly QueryMatch[]) {
+  void queryClient.invalidateQueries(targetsFilter(targets))
 }
 
 /**

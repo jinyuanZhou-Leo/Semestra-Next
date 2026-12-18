@@ -10,7 +10,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { invalidateAcademics } from '@/modules/academics/queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { optimistic } from '@/app/optimistic'
+import { useOptimisticMutation } from '@/app/optimistic'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Plus, Trash2 } from 'lucide-react'
 import { createContext, use, useId, useState } from 'react'
@@ -64,35 +64,31 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   const passFail = result.basis === 'pass_fail'
   // Each switch and choice shows its new value as it is clicked, and goes back with a toast if
   // the server refuses it (M00 §4.7).
-  const updateCourse = useMutation({
-    ...optimistic(queryClient, academicsCourseUpdateMutation(), {
-      scope: `course-grading:${gradebook.course_id}`,
-      changes: ({ path, body }) => [
-        gradebookChange(path.course_id, (book) => ({
-          ...book,
-          include_in_gpa: body.include_in_gpa ?? book.include_in_gpa,
-        })),
-      ],
-      refresh: () => {
-        invalidateAcademics(queryClient)
-        invalidateGrading(queryClient)
-      },
-    }),
+  const updateCourse = useOptimisticMutation(academicsCourseUpdateMutation(), {
+    scope: `course-grading:${gradebook.course_id}`,
+    changes: ({ path, body }) => [
+      gradebookChange(path.course_id, (book) => ({
+        ...book,
+        include_in_gpa: body.include_in_gpa ?? book.include_in_gpa,
+      })),
+    ],
+    refresh: () => {
+      invalidateAcademics(queryClient)
+      invalidateGrading(queryClient)
+    },
   })
-  const update = useMutation({
-    ...optimistic(queryClient, gradingCourseResultUpdateMutation(), {
-      scope: `course-grading:${gradebook.course_id}`,
-      changes: ({ path, body }) => [
-        gradebookChange(path.course_id, (book) => ({
-          ...book,
-          result: {
-            ...book.result,
-            ...Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)),
-          },
-        })),
-      ],
-      refresh: () => invalidateGrading(queryClient),
-    }),
+  const update = useOptimisticMutation(gradingCourseResultUpdateMutation(), {
+    scope: `course-grading:${gradebook.course_id}`,
+    changes: ({ path, body }) => [
+      gradebookChange(path.course_id, (book) => ({
+        ...book,
+        result: {
+          ...book.result,
+          ...Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)),
+        },
+      })),
+    ],
+    refresh: () => invalidateGrading(queryClient),
   })
   const patch = (body: Parameters<typeof update.mutate>[0]['body']) =>
     update.mutate({ path: { course_id: gradebook.course_id }, body })

@@ -785,3 +785,25 @@ test('a new assessment is in the gradebook as its dialog closes, while the refet
   expect(screen.getByText('Lab report')).toBeInTheDocument()
   expect(posts).toHaveLength(1)
 })
+
+test('scores typed into two rows are sent together, not one after the other', async () => {
+  // The first row's request is held: the second row's goes out anyway.
+  const received: string[] = []
+  server.use(
+    http.patch(`${API}/assessments/:id`, async ({ params }) => {
+      received.push(String(params.id))
+      if (params.id === 'a1') await new Promise(() => {})
+      return HttpResponse.json(book.assessments[1])
+    }),
+  )
+  mount()
+  const quiz = await screen.findByRole('textbox', { name: 'Score: Quiz 1' })
+  await userEvent.clear(quiz)
+  await userEvent.type(quiz, '90')
+  await userEvent.tab()
+  await waitFor(() => expect(received).toEqual(['a1']))
+  const exam = screen.getByRole('textbox', { name: 'Score: Final exam' })
+  await userEvent.type(exam, '70')
+  await userEvent.tab()
+  await waitFor(() => expect(received).toEqual(['a1', 'a2']))
+})

@@ -199,8 +199,11 @@ export function EventTypesSection({ scope }: SettingsSectionProps) {
 function EventTypesTable({ programId, types }: { programId: string; types: EventType[] }) {
   const queryClient = useQueryClient()
   const refresh = () => invalidateSchedule(queryClient)
+  // One after another: a type has no `updated_at` to tell an older answer from a newer one, so
+  // the answers must arrive in the order the edits were made.
   const update = useMutation({
     ...scheduleEventTypeUpdateMutation(),
+    scope: { id: `schedule.event_type.update:${programId}` },
     onError: toastError,
     onSuccess: (type) => putInLists(queryClient, operation('scheduleEventTypeList'), [type]),
     onSettled: refresh,

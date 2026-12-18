@@ -3,7 +3,7 @@ import { filesItemUpdateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { FilesItemList } from '@semestra/api-client'
 import { invalidateOperations } from '@/app/api'
-import { cacheChange, optimistic } from '@/app/optimistic'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { type Target, folderTree } from './folders'
 import { courseFilesOptions, invalidateFiles, itemQueries, organizing, putItem } from './queries'
@@ -93,36 +93,36 @@ function listChange(
  */
 export function useMoveTargets() {
   const queryClient = useQueryClient()
-  return useMutation({
-    ...optimistic(
-      queryClient,
-      {
-        mutationFn: ({
-          courseId,
-          targets,
-          folderId,
-        }: {
-          courseId: string
-          targets: readonly Target[]
-          folderId: string | null
-          onDone?: () => void
-        }) =>
-          filesEntryMoveMany({
-            path: { course_id: courseId },
-            body: { ...entryIds(targets), to_folder_id: folderId },
-            throwOnError: true,
-          }),
-      },
-      {
-        scope: 'files',
-        changes: ({ courseId, targets, folderId }) => [
-          listChange(courseId, targets, { to: folderId }),
-        ],
-        onSuccess: (_data, { onDone }) => onDone?.(),
-        refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
-      },
-    ),
-  })
+  return useOptimisticMutation(
+    {
+      mutationFn: ({
+        courseId,
+        targets,
+        folderId,
+      }: {
+        courseId: string
+        targets: readonly Target[]
+        folderId: string | null
+        onDone?: () => void
+      }) =>
+        filesEntryMoveMany({
+          path: { course_id: courseId },
+          body: { ...entryIds(targets), to_folder_id: folderId },
+          throwOnError: true,
+        }),
+    },
+    {
+      // Moves and deletes in one course go out in the order they were made; other courses'
+      // go out alongside.
+      scope: 'files',
+      key: ({ courseId }) => courseId,
+      changes: ({ courseId, targets, folderId }) => [
+        listChange(courseId, targets, { to: folderId }),
+      ],
+      onSuccess: (_data, { onDone }) => onDone?.(),
+      refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+    },
+  )
 }
 
 /**
@@ -131,30 +131,30 @@ export function useMoveTargets() {
  */
 export function useDeleteTargets() {
   const queryClient = useQueryClient()
-  return useMutation({
-    ...optimistic(
-      queryClient,
-      {
-        mutationFn: ({
-          courseId,
-          targets,
-        }: {
-          courseId: string
-          targets: readonly Target[]
-          onDone?: () => void
-        }) =>
-          filesEntryDeleteMany({
-            path: { course_id: courseId },
-            body: entryIds(targets),
-            throwOnError: true,
-          }),
-      },
-      {
-        scope: 'files',
-        changes: ({ courseId, targets }) => [listChange(courseId, targets, null)],
-        onSuccess: (_data, { onDone }) => onDone?.(),
-        refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
-      },
-    ),
-  })
+  return useOptimisticMutation(
+    {
+      mutationFn: ({
+        courseId,
+        targets,
+      }: {
+        courseId: string
+        targets: readonly Target[]
+        onDone?: () => void
+      }) =>
+        filesEntryDeleteMany({
+          path: { course_id: courseId },
+          body: entryIds(targets),
+          throwOnError: true,
+        }),
+    },
+    {
+      // Moves and deletes in one course go out in the order they were made; other courses'
+      // go out alongside.
+      scope: 'files',
+      key: ({ courseId }) => courseId,
+      changes: ({ courseId, targets }) => [listChange(courseId, targets, null)],
+      onSuccess: (_data, { onDone }) => onDone?.(),
+      refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+    },
+  )
 }

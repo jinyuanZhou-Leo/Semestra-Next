@@ -22,7 +22,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { partialMatchKey, useMutation, useQueryClient } from '@tanstack/react-query'
 import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
-import { cacheChange, optimistic } from '@/app/optimistic'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -82,9 +82,13 @@ export function useTaskActions(viewing?: ViewedTerm) {
   const onPage = viewing ? { term_id: viewing.termId, list_id: viewing.listId ?? null } : undefined
   const refresh = () => invalidateTasks(queryClient)
   const shared = { onError: toastError, onSettled: refresh }
-  // Edits of tasks go to the server in the order they were made; the lists refetch once the
-  // last one is answered.
-  const inOrder = { scope: 'tasks', refresh }
+  // Edits of one task go to the server in the order they were made (edits of different tasks
+  // go out together); the lists refetch once the last one is answered.
+  const inOrder = {
+    scope: 'tasks',
+    key: ({ path }: { path: { task_id: string } }) => path.task_id,
+    refresh,
+  }
   // A new task shows in the list it was added to as soon as it is saved; the refetch then puts
   // it where the server orders it, and in the counts and other views.
   const create = useMutation({
@@ -94,63 +98,59 @@ export function useTaskActions(viewing?: ViewedTerm) {
   })
   // Edits, checking a task off and dragging it are applied to the cached lists right away, so
   // a chip or a flag changes as it is clicked.
-  const update = useMutation({
-    ...optimistic(queryClient, tasksItemUpdateMutation(), {
-      ...inOrder,
-      changes: ({ path, body }) => {
-        const { viewing: _viewing, ...fields } = body
-        return [
-          pagesChange((page) =>
-            page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
-          ),
-          // The task read on its own (an announcement's to-do) changes with the lists.
-          cacheChange<Task>(
-            { queryKey: tasksItemGetQueryKey({ path }) },
-            (one) =>
-              ({
-                ...one,
-                ...fields,
-              }) as Task,
-          ),
-        ]
-      },
-    }),
+  const update = useOptimisticMutation(tasksItemUpdateMutation(), {
+    ...inOrder,
+    changes: ({ path, body }) => {
+      const { viewing: _viewing, ...fields } = body
+      return [
+        pagesChange((page) =>
+          page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
+        ),
+        // The task read on its own (an announcement's to-do) changes with the lists.
+        cacheChange<Task>(
+          { queryKey: tasksItemGetQueryKey({ path }) },
+          (one) =>
+            ({
+              ...one,
+              ...fields,
+            }) as Task,
+        ),
+      ]
+    },
   })
-  const complete = useMutation({
-    ...optimistic(queryClient, tasksItemCompleteMutation(), {
-      ...inOrder,
-      changes: ({ path, body }) => [
-        // The task leaves the lists it no longer belongs to; the finished list fills on refetch.
-        pagesChange((page, params) => {
-          const showsFinished = params.completed === 'only' || params.view === 'completed'
-          return body.completed === showsFinished
-            ? page.items
-            : page.items.filter((t) => t.id !== path.task_id)
-        }),
-      ],
-    }),
+  const complete = useOptimisticMutation(tasksItemCompleteMutation(), {
+    ...inOrder,
+    changes: ({ path, body }) => [
+      // The task leaves the lists it no longer belongs to; the finished list fills on refetch.
+      pagesChange((page, params) => {
+        const showsFinished = params.completed === 'only' || params.view === 'completed'
+        return body.completed === showsFinished
+          ? page.items
+          : page.items.filter((t) => t.id !== path.task_id)
+      }),
+    ],
   })
-  const move = useMutation({
-    ...optimistic(queryClient, tasksItemMoveMutation(), {
-      ...inOrder,
-      changes: ({ path, body }) =>
-        // Changing list waits for the server.
-        body.list_id !== undefined
-          ? []
-          : [
-              pagesChange((page, params) => {
-                const moving = page.items.find((t) => t.id === path.task_id)
-                if (!moving || params.sort !== 'manual' || params.completed === 'only')
-                  return page.items
-                const rest = page.items.filter((t) => t.id !== path.task_id)
-                const at = body.before_task_id
-                  ? rest.findIndex((t) => t.id === body.before_task_id)
-                  : -1
-                rest.splice(at < 0 ? rest.length : at, 0, moving)
-                return rest
-              }),
-            ],
-    }),
+  const move = useOptimisticMutation(tasksItemMoveMutation(), {
+    ...inOrder,
+    // Where a task lands depends on the moves before it: every move waits for the last.
+    key: () => 'moves',
+    changes: ({ path, body }) =>
+      // Changing list waits for the server.
+      body.list_id !== undefined
+        ? []
+        : [
+            pagesChange((page, params) => {
+              const moving = page.items.find((t) => t.id === path.task_id)
+              if (!moving || params.sort !== 'manual' || params.completed === 'only')
+                return page.items
+              const rest = page.items.filter((t) => t.id !== path.task_id)
+              const at = body.before_task_id
+                ? rest.findIndex((t) => t.id === body.before_task_id)
+                : -1
+              rest.splice(at < 0 ? rest.length : at, 0, moving)
+              return rest
+            }),
+          ],
   })
   // What the server answered shows as it answers (M00 §4.7): a deleted task leaves the lists, a
   // list created or renamed is in the list of lists (a new one is opened right away).

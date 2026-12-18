@@ -5,10 +5,8 @@ import {
   aiUsageSummarizeOptions,
   filesOutdatedCountOptions,
 } from '@semestra/api-client/react-query'
-import type { Provider } from '@semestra/api-client'
 import type { QueryClient } from '@tanstack/react-query'
 import { invalidateOperations } from '@/app/api'
-import { operation, putInLists } from '@/app/cache-lists'
 import { readUiPref } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
 
@@ -76,13 +74,4 @@ export const settingsPrefetch = {
     })
     return queryClient.ensureQueryData(usageOptions(range ?? DEFAULT_USAGE_RANGE))
   },
-}
-
-/**
- * A provider the server just answered with (added or saved), put into the cached list so its
- * row shows it at once (M00 §4.7); what follows from it (which models serve) refetches.
- */
-export function putProvider(queryClient: QueryClient, provider: Provider) {
-  putInLists(queryClient, operation('aiProviderList'), [provider])
-  invalidateAi(queryClient)
 }

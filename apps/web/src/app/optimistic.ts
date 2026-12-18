@@ -1,4 +1,11 @@
-import type { QueryClient, QueryFilters, QueryKey, UseMutationOptions } from '@tanstack/react-query'
+import {
+  useMutation,
+  useQueryClient,
+  type QueryClient,
+  type QueryFilters,
+  type QueryKey,
+  type UseMutationOptions,
+} from '@tanstack/react-query'
 import { toastError } from '@/lib/errors'
 
 /**
@@ -73,75 +80,169 @@ export function restoreCached(queryClient: QueryClient, snapshot: CacheSnapshot 
     if (queryClient.getQueryData(key) === written) queryClient.setQueryData(key, before)
 }
 
-const mutationKeyOf = (scope: string) => ['optimistic', scope] as const
+/** Where one change stands in its scope (`optimistic`). */
+type Turn = {
+  /** The change before it with the same key: it is sent once that one has settled. */
+  readonly previous: Promise<void>
+  /** Lets the next change with the same key go. */
+  /** Settles when this change has: the next change with the same key waits for it. */
+  readonly own: Promise<void>
+  readonly release: () => void
+  readonly lane: string
+}
 
-/** Refetches put off while a newer change of the same scope was on its way, by scope. */
-const deferred = new Map<string, (() => void)[]>()
+/**
+ * What one client's optimistic changes are waiting on. Kept per `QueryClient`, so tests (and
+ * anything else with its own client) never wait on another client's changes.
+ */
+type Changes = {
+  /** The last change of each lane (scope and key): the next one of the lane waits for it. */
+  readonly tails: Map<string, Promise<void>>
+  /** Changes of each lane, and of each scope, made and not yet settled. */
+  readonly running: Map<string, number>
+  /** Refetches put off while a newer change of the same scope was on its way, by scope. */
+  readonly deferred: Map<string, (() => void)[]>
+}
+
+const changesByClient = new WeakMap<QueryClient, Changes>()
+
+function changesOf(queryClient: QueryClient): Changes {
+  let changes = changesByClient.get(queryClient)
+  if (!changes) {
+    changes = { tails: new Map(), running: new Map(), deferred: new Map() }
+    changesByClient.set(queryClient, changes)
+  }
+  return changes
+}
+
+function count(running: Map<string, number>, key: string, by: 1 | -1): number {
+  const next = (running.get(key) ?? 0) + by
+  if (next > 0) running.set(key, next)
+  else running.delete(key)
+  return next
+}
+
+/** The turns taken by `mutate` calls whose request has not started yet, by their variables. */
+const waiting = new WeakMap<object, Turn[]>()
 
 export type OptimisticOptions<TData, TVariables> = {
   /**
-   * What the changes are to (`tasks`, `gradebook:<course>`): changes of one scope are sent one
-   * after another, in the order they were made, so the server ends with the last one. Each still
-   * shows at once.
+   * What the changes are to (`tasks`, `gradebook:<course>`): refetches after a change wait until
+   * no change of the scope is on its way (a refetch between two changes would show the first
+   * one's result for a moment).
    */
   scope: string
+  /**
+   * What one change is to within the scope (a row's id). Changes with the same key are sent one
+   * after another, in the order they were made, so the server ends with the last one; changes
+   * of different keys go out together. Without it, every change of the scope has one key.
+   */
+  key?: (variables: TVariables) => string
   /** The cache as the change will leave it. */
   changes: (variables: TVariables) => readonly CacheChange[]
   /**
    * Writes the server's answer into the cache. Called with `latest: false` when a newer change
-   * of the scope is on its way: its value already shows, so an older answer must not replace it.
+   * with the same key is on its way: its value already shows, so an older answer must not
+   * replace it.
    */
   onSuccess?: (data: TData, variables: TVariables, latest: boolean) => void
-  /**
-   * Starts the refetch of what the change touched, once no newer change of the scope is on its
-   * way (a refetch between two changes would show the first one's result for a moment).
-   */
+  /** Starts the refetch of what the change touched, once no change of the scope is on its way. */
   refresh?: (variables: TVariables) => void
 }
 
+type Context = { snapshot: CacheSnapshot; turn: Turn }
+
 /**
- * Makes a mutation optimistic: `changes(variables)` is applied to the cache as it is called
- * (`onMutate`), and rolled back with a toast if it fails (`onError`). Changes of one `scope` go
- * to the server in order; an answer or a refetch never overwrites a newer change that is still
- * on its way. Do not add your own `onMutate`/`onError`/`onSuccess`/`onSettled`: pass `onSuccess`
- * and `refresh` here.
- *
- *     useMutation(
- *       optimistic(queryClient, withRequestId(xMutation()), {
- *         scope: `thing:${id}`,
- *         changes: (vars) => [cacheChange(…)],
- *         refresh: () => invalidateX(queryClient),
- *       }),
- *     )
+ * The options of an optimistic mutation: `changes(variables)` is applied to the cache as it is
+ * called (`onMutate`), and rolled back with a toast if it fails (`onError`). Changes with one
+ * key go to the server in order; an answer or a refetch never overwrites a newer change that is
+ * still on its way. Use it through `useOptimisticMutation`, which has no room for a caller's own
+ * callbacks to replace these.
  */
-export function optimistic<TData, TError, TVariables>(
+export function optimistic<TData, TError, TVariables extends object>(
   queryClient: QueryClient,
   options: Pick<UseMutationOptions<TData, TError, TVariables>, 'mutationFn'>,
-  { scope, changes, onSuccess, refresh }: OptimisticOptions<TData, TVariables>,
-): UseMutationOptions<TData, TError, TVariables, CacheSnapshot> {
-  const mutationKey = mutationKeyOf(scope)
-  /** Whether a newer change of the scope waits (this one counts itself while it runs). */
-  const newer = () => queryClient.isMutating({ mutationKey, exact: true }) > 1
+  { scope, key, changes, onSuccess, refresh }: OptimisticOptions<TData, TVariables>,
+): UseMutationOptions<TData, TError, TVariables, Context> {
+  const state = changesOf(queryClient)
+  const settle = (turn: Turn) => {
+    count(state.running, turn.lane, -1)
+    turn.release()
+    if (state.tails.get(turn.lane) === turn.own) state.tails.delete(turn.lane)
+  }
   return {
-    mutationFn: options.mutationFn,
-    mutationKey,
-    scope: { id: `optimistic:${scope}` },
-    onMutate: (variables) => patchCached(queryClient, changes(variables)),
-    onError: (error, _variables, snapshot) => {
-      restoreCached(queryClient, snapshot)
+    mutationFn: async (variables, context) => {
+      const turn = waiting.get(variables)?.shift()
+      if (turn) await turn.previous
+      if (!options.mutationFn) throw new Error('No mutationFn found')
+      return options.mutationFn(variables, context)
+    },
+    // Runs as `mutate` is called (nothing is awaited before it), so the turns follow the clicks.
+    onMutate: async (variables) => {
+      const lane = `${scope}\u0000${key?.(variables) ?? ''}`
+      let release = () => {}
+      const own = new Promise<void>((resolve) => (release = resolve))
+      const turn: Turn = {
+        previous: state.tails.get(lane) ?? Promise.resolve(),
+        own,
+        release,
+        lane,
+      }
+      state.tails.set(lane, own)
+      count(state.running, lane, 1)
+      count(state.running, scope, 1)
+      waiting.set(variables, [...(waiting.get(variables) ?? []), turn])
+      try {
+        return { snapshot: await patchCached(queryClient, changes(variables)), turn }
+      } catch (error) {
+        // `onSettled` gets no context: the change lets the next one go here.
+        const turns = waiting.get(variables) ?? []
+        turns.splice(turns.indexOf(turn), 1)
+        settle(turn)
+        count(state.running, scope, -1)
+        throw error
+      }
+    },
+    onError: (error, _variables, context) => {
+      restoreCached(queryClient, context?.snapshot)
       toastError(error)
     },
-    onSuccess: (data, variables) => onSuccess?.(data, variables, !newer()),
-    onSettled: (_data, _error, variables) => {
+    // A newer change with the same key counts while this one is still running.
+    onSuccess: (data, variables, context) =>
+      onSuccess?.(data, variables, (state.running.get(context.turn.lane) ?? 0) <= 1),
+    onSettled: (_data, _error, variables, context) => {
+      if (!context) return
+      settle(context.turn)
+      const others = count(state.running, scope, -1)
       if (!refresh) return
-      const waiting = deferred.get(scope) ?? []
-      waiting.push(() => refresh(variables))
-      if (newer()) {
-        deferred.set(scope, waiting)
+      const later = state.deferred.get(scope) ?? []
+      later.push(() => refresh(variables))
+      if (others > 0) {
+        state.deferred.set(scope, later)
         return
       }
-      deferred.delete(scope)
-      for (const run of waiting) run()
+      state.deferred.delete(scope)
+      for (const run of later) run()
     },
   }
+}
+
+/**
+ * An optimistic mutation (`optimistic`). Pass `onSuccess` and `refresh` in the second options;
+ * there is no way to add an `onMutate`/`onError`/`onSuccess`/`onSettled` that would replace
+ * the ones that keep the cache and the order right.
+ *
+ *     const update = useOptimisticMutation(withRequestId(xMutation()), {
+ *       scope: `thing:${id}`,
+ *       key: ({ path }) => path.row_id,
+ *       changes: (vars) => [cacheChange(…)],
+ *       refresh: () => invalidateX(queryClient),
+ *     })
+ */
+export function useOptimisticMutation<TData, TError, TVariables extends object>(
+  options: Pick<UseMutationOptions<TData, TError, TVariables>, 'mutationFn'>,
+  optimisticOptions: OptimisticOptions<TData, TVariables>,
+) {
+  const queryClient = useQueryClient()
+  return useMutation(optimistic(queryClient, options, optimisticOptions))
 }
