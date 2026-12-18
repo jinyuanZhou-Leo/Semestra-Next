@@ -114,6 +114,7 @@
     "@inlang/paraglide-js": "3.3.0",
     "@inlang/plugin-message-format": "4.6.3",
     "@playwright/test": "1.65.2",
+    "@sentry/bundler-plugins": "11.23.0",
     "@tailwindcss/typography": "0.5.20",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/router-plugin": "1.170.0",

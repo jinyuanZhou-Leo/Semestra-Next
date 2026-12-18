@@ -99,6 +99,7 @@ from semestra.core.context import (
 from semestra.core.db import Base, OwnedMixin, UTCDateTime, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import Event, events
+from semestra.core.observability import job_span
 
 log = structlog.get_logger()
 
@@ -1067,7 +1068,8 @@ class JobRunner:
     async def _execute(self, job: CoreJob) -> None:
         heartbeat = asyncio.create_task(self._heartbeat(job.id))
         try:
-            row = await self._run_handler(job)
+            with job_span(job.kind):
+                row = await self._run_handler(job)
         finally:
             heartbeat.cancel()
             # Waits for it to end (it may be writing the lease) without awaiting it: its own
