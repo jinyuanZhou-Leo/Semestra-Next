@@ -484,7 +484,9 @@ def refuse_awaitable(fn: Callable[..., Any], result: object) -> None:
 
 
 class Authenticator(Protocol):
-    async def __call__(
+    """Runs in a database thread with the request's session and commits what it noted."""
+
+    def __call__(
         self, request: Request, response: Response, db: Session, now: datetime
     ) -> Identity | None: ...
 
@@ -522,6 +524,44 @@ async def get_session(request: Request) -> AsyncIterator[Session]:
         await close_session(request.app.state, session)
 
 
+def _anonymous_ctx(request: Request, db: Session) -> Ctx:
+    request_id: str = getattr(request.state, "request_id", None) or str(uuid.uuid7())
+    return Ctx(
+        db=db,
+        user=None,
+        locale=pick_locale(request.headers.get("accept-language")),
+        now=request.app.state.now(),
+        scope=ScopeRef.parse(request.headers.get("x-semestra-scope")),
+        actor="user",
+        request_id=request_id,
+        state=request.app.state,
+    )
+
+
+def _sign_in(
+    ctx: _BaseCtx,
+    request: Request,
+    response: Response,
+    *,
+    required: bool,
+    allow_pat: bool,
+) -> None:
+    """Authenticates the request and sets who it is on `ctx` (in a database thread: `ctx.db`
+    is the request's session). Without an installed authenticator nobody is signed in."""
+    authenticator: Authenticator | None = getattr(request.app.state, "authenticator", None)
+    identity = authenticator(request, response, ctx.db, ctx.now) if authenticator else None
+    if identity is None and required:
+        raise AppError("common.unauthenticated", 401)
+    if identity is not None and identity.auth.kind == "pat" and not allow_pat:
+        raise AppError("auth.token_scope", 403)
+    if identity is None:
+        return
+    ctx.user = identity.user
+    ctx.auth = identity.auth
+    ctx.actor = "mcp" if identity.auth.kind == "pat" else "user"
+    ctx.locale = pick_locale(request.headers.get("accept-language"), identity.user.locale)
+
+
 async def _build_ctx(
     request: Request,
     response: Response,
@@ -531,31 +571,12 @@ async def _build_ctx(
     allow_pat: bool,
     authenticate: bool = True,
 ) -> Ctx:
-    now: datetime = request.app.state.now()
-    authenticator: Authenticator | None = getattr(request.app.state, "authenticator", None)
-    identity = (
-        await authenticator(request, response, db, now) if authenticator and authenticate else None
-    )
-    if identity is None and required:
-        raise AppError("common.unauthenticated", 401)
-    if identity is not None and identity.auth.kind == "pat" and not allow_pat:
-        raise AppError("auth.token_scope", 403)
-
-    user = identity.user if identity else None
-    auth = identity.auth if identity else None
-    actor: Actor = "mcp" if auth and auth.kind == "pat" else "user"
-    request_id: str = getattr(request.state, "request_id", None) or str(uuid.uuid7())
-    return Ctx(
-        db=db,
-        user=user,
-        locale=pick_locale(request.headers.get("accept-language"), user.locale if user else None),
-        now=now,
-        scope=ScopeRef.parse(request.headers.get("x-semestra-scope")),
-        actor=actor,
-        request_id=request_id,
-        auth=auth,
-        state=request.app.state,
-    )
+    ctx = _anonymous_ctx(request, db)
+    if authenticate:
+        await ctx.run(
+            lambda c: _sign_in(c, request, response, required=required, allow_pat=allow_pat)
+        )
+    return ctx
 
 
 async def get_ctx(
@@ -588,29 +609,50 @@ async def get_anonymous_ctx(
     )
 
 
-async def get_capability_ctx(
+@dataclass(frozen=True)
+class CapabilityRequest:
+    """A capability route's request before it is authenticated: `ctx` has no user yet, and
+    `sign_in(sync_ctx)` (synchronous, in a database thread) authenticates it. Capability routes
+    sign in at the start of their first database call rather than in a call of their own, which
+    saves a thread round trip per request (`Registry.invoke_http`); nothing of the capability
+    runs before it."""
+
+    ctx: Ctx
+    sign_in: Callable[[SyncCtx], None]
+
+
+def _capability_request(request: Request, response: Response, db: Session) -> CapabilityRequest:
+    def sign_in(ctx: SyncCtx) -> None:
+        # Personal access tokens are accepted here only: `Registry.invoke` then allows them
+        # just for capabilities exposed to MCP.
+        _sign_in(ctx, request, response, required=False, allow_pat=True)
+
+    return CapabilityRequest(_anonymous_ctx(request, db), sign_in)
+
+
+async def get_capability_request(
     request: Request,
     response: Response,
     db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
     _pat: PersonalAccessToken,
-) -> Ctx:
-    """Used by generated capability routes: the one place PATs are accepted (`Registry.invoke`
-    then allows them only for capabilities exposed to MCP)."""
-    return await _build_ctx(request, response, db, required=False, allow_pat=True)
+) -> CapabilityRequest:
+    """Used by generated capability routes exposed to MCP: they accept personal access
+    tokens."""
+    return _capability_request(request, response, db)
 
 
-async def get_http_capability_ctx(
+async def get_http_capability_request(
     request: Request,
     response: Response,
     db: Annotated[Session, Depends(get_session)],
     _cookie: SessionCookie,
     _token: AccessToken,
-) -> Ctx:
-    """`get_capability_ctx` for capabilities not exposed to MCP. Same behaviour; the schema just
-    does not offer personal access tokens, which `Registry.invoke` would refuse."""
-    return await _build_ctx(request, response, db, required=False, allow_pat=True)
+) -> CapabilityRequest:
+    """`get_capability_request` for capabilities not exposed to MCP. Same behaviour; the schema
+    just does not offer personal access tokens, which `Registry.invoke` would refuse."""
+    return _capability_request(request, response, db)
 
 
 @asynccontextmanager
