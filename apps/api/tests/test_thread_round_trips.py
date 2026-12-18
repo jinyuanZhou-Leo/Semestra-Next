@@ -14,6 +14,7 @@ from sqlalchemy import select
 
 from semestra.core.capability import Http, Registry, TokenPolicy, capability, mount_http, registry
 from semestra.core.context import AuthInfo, Ctx, SyncCtx
+from semestra.core.db import write_queue
 from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.auth.identity import SESSION_COOKIE
 from semestra.modules.auth.models import AuthSession
@@ -73,6 +74,10 @@ async def test_a_renewed_session_and_the_write_after_it_both_hold(
             == 1
         )
     assert not app.state.db_threads.writing
+    # The write after the renewal's commit took a turn of its own, and that turn ended too.
+    queue = write_queue(app.state.engine)
+    assert queue.holder() is None
+    assert queue.waiting == 0
 
 
 async def test_signing_in_in_that_call_still_refuses_strangers(

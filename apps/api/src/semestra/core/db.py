@@ -1,6 +1,11 @@
 import re
+import sqlite3
 import threading
+import time
 import uuid
+import weakref
+from collections import deque
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -13,6 +18,8 @@ from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.types import TypeDecorator
 
 from semestra.core.config import Settings, get_settings
+
+_log = structlog.get_logger()
 
 
 def new_id() -> str:
@@ -78,7 +85,7 @@ def _set_sqlite_pragmas(dbapi_connection: Any, _record: Any) -> None:
     cursor = dbapi_connection.cursor()
     cursor.execute("PRAGMA journal_mode=WAL")
     cursor.execute("PRAGMA foreign_keys=ON")
-    cursor.execute("PRAGMA busy_timeout=5000")
+    cursor.execute(f"PRAGMA busy_timeout={int(LOCK_TIMEOUT_SECONDS * 1000)}")
     cursor.execute("PRAGMA synchronous=NORMAL")
     # Sorts and temporary indexes in memory; 32 MB of page cache per connection (default 2 MB).
     cursor.execute("PRAGMA temp_store=MEMORY")
@@ -111,14 +118,23 @@ MAX_OVERFLOW = -1
 
 class WriteLockHeld(RuntimeError):
     """A task that holds SQLite's write lock (its session wrote and has not committed) wrote
-    through another connection. That write would wait for the lock its own task holds until
-    `busy_timeout` and fail with "database is locked"; it fails at once instead (M00 §3.4).
-    Write in the transaction that holds the lock, or commit it first."""
+    through another connection. That write would wait for the lock its own task holds; it fails
+    at once instead (M00 §3.4). Write in the transaction that holds the lock, or commit it
+    first."""
 
 
-# Set in a database thread while it works for a task that holds the write lock elsewhere
-# (`refuse_writes`); `refuse_self_wait` reads it before each statement.
-_holding = threading.local()
+# How long one transaction may hold SQLite's write lock before the writers waiting behind it give
+# up with "database is locked" (`WriteQueue`); also SQLite's own wait (`busy_timeout`), which
+# only matters for another process (a backup) or the instant between a commit and the next take.
+LOCK_TIMEOUT_SECONDS = 5.0
+# How long one writer may wait in `WriteQueue` in all, however many holders went before it: a
+# queue that long means the machine cannot keep up, and the request fails (`database is locked`)
+# instead of holding its database thread, which reads need too.
+QUEUE_WAIT_LIMIT_SECONDS = 6 * LOCK_TIMEOUT_SECONDS
+
+# Set in a database thread for each call to the task it works for (`working_for`): a write is
+# refused when that task already holds the write lock through another connection.
+_working = threading.local()
 # A raw SQL write: one that starts with a write, or a `WITH …` whose statement is one.
 _TEXT_WRITE = re.compile(
     r"^\s*(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|DROP|ALTER)\b"
@@ -140,23 +156,194 @@ def is_write(statement: str, context: Any) -> bool:
     return _TEXT_WRITE.match(statement) is not None
 
 
-def refuse_self_wait(
-    _conn: Any, _cursor: Any, statement: str, _parameters: Any, context: Any, _many: bool
-) -> None:
-    """An engine's `before_cursor_execute` listener (`core/db.make_engine`): refuses a write
-    made for a task that holds the write lock through another session (`WriteLockHeld`)."""
-    if getattr(_holding, "task", False) and is_write(statement, context):
-        raise WriteLockHeld(
-            "this task holds the write lock through another session: write in that "
-            f"transaction or commit it first ({statement.strip()[:80]})"
-        )
+def working_for(task: object | None) -> None:
+    """In a database thread: the task (an `asyncio.Task`) the coming call works for, or None
+    after it. Set around each call by `core/context`, so that `WriteQueue` can tell a task
+    waiting for its own lock."""
+    _working.task = task
 
 
-def refuse_writes(on: bool) -> None:
-    """In a database thread: whether the task it works for holds the write lock through
-    another session, so that a write here is refused (`refuse_self_wait`). Set around each
-    call by `core/context` from `DbThreads`."""
-    _holding.task = on
+class WriteQueue:
+    """SQLite's write lock, handed to this process's writers in the order they ask (M00 §3.4).
+
+    SQLite has one writer at a time, and a writer that finds the lock taken does not queue: it
+    sleeps and tries again (`busy_timeout`, up to 100 ms between tries), and gives up 5 s after
+    it began. A writer that arrives later and tries at the right moment goes first. When the
+    lock is busy (a slow machine, many writes) one writer can lose try after try and fail
+    although no transaction held the lock for anywhere near 5 s (2026-12-18 load test: every
+    failure came while the transaction holding the lock had held it for under 2 s).
+
+    So before a connection's first write (`take`, from the engine's `before_cursor_execute`)
+    it waits here, in order of arrival, and the lock is free when its turn comes. A wait never
+    fails because one holder was slow unless that holder itself held the lock for
+    `LOCK_TIMEOUT_SECONDS` (logged once, naming that transaction's first write), and no writer
+    waits longer than `QUEUE_WAIT_LIMIT_SECONDS` in all (logged per writer): past that the
+    machine cannot keep up, and the request fails rather than holding a database thread longer.
+    The queue is as long as the writers waiting in database threads (`DB_THREADS`) at most. A
+    task already holding the lock through another connection is refused at once
+    (`WriteLockHeld`): it would wait for itself.
+
+    The turn ends when the connection's transaction does (`release`: commit, rollback, close;
+    `_Connection`), or after its write when it began none (a statement that failed before it
+    began one, a schema change outside a transaction). Another process (a backup) still meets
+    SQLite's own wait."""
+
+    def __init__(
+        self, timeout: float = LOCK_TIMEOUT_SECONDS, max_wait: float = QUEUE_WAIT_LIMIT_SECONDS
+    ) -> None:
+        self.timeout = timeout
+        self.max_wait = max_wait
+        # The clock holds are measured with; replaced in tests.
+        self.clock: Callable[[], float] = time.monotonic
+        self._changed = threading.Condition()
+        self._holder: weakref.ref[Any] | None = None
+        self._holder_task: object | None = None
+        self._since = 0.0
+        self._first = ""
+        # Whether the log already named this holder (once per holding transaction, not per waiter).
+        self._reported = False
+        self._waiting: deque[object] = deque()
+
+    def holder(self) -> Any:
+        """The connection whose transaction holds the lock, if any."""
+        return self._holder() if self._holder is not None else None
+
+    @property
+    def waiting(self) -> int:
+        """How many writers wait for their turn."""
+        with self._changed:
+            return len(self._waiting)
+
+    def take(self, connection: Any, statement: str) -> None:
+        """Waits until `connection` holds the lock (nothing to do when it does already)."""
+        if self.holder() is connection:  # only `connection` itself ends its turn
+            return
+        task = getattr(_working, "task", None)
+        with self._changed:
+            if task is not None and self.holder() is not None and self._holder_task is task:
+                raise WriteLockHeld(
+                    "this task holds the write lock through another connection: write in that "
+                    f"transaction or commit it first ({statement.strip()[:80]})"
+                )
+            turn = object()
+            self._waiting.append(turn)
+            started = self.clock()
+            try:
+                while True:
+                    waited = self.clock() - started
+                    if waited >= self.max_wait:
+                        _log.warning(
+                            "db_write_queue_wait_too_long",
+                            waited_seconds=round(waited, 1),
+                            ahead=self._waiting.index(turn),
+                            write=statement.strip()[:120],
+                        )
+                        raise sqlite3.OperationalError("database is locked")
+                    if self.holder() is None:
+                        if self._waiting[0] is turn:
+                            break
+                        # The writer ahead takes it now; it wakes everyone when it does.
+                        self._changed.wait(self.max_wait - waited)
+                        continue
+                    held = self.clock() - self._since
+                    if held >= self.timeout:
+                        if not self._reported:
+                            self._reported = True
+                            _log.warning(
+                                "db_write_lock_held_too_long",
+                                held_seconds=round(held, 1),
+                                first_write=self._first,
+                            )
+                        raise sqlite3.OperationalError("database is locked")
+                    self._changed.wait(min(self.timeout - held, self.max_wait - waited))
+            except BaseException:
+                self._waiting.remove(turn)
+                self._changed.notify_all()
+                raise
+            self._waiting.popleft()
+            self._holder = weakref.ref(connection)
+            self._holder_task = task
+            self._since = self.clock()
+            self._first = statement.strip()[:120]
+            self._reported = False
+            # Those waiting with no time limit (the lock was free) measure this holder now.
+            self._changed.notify_all()
+
+    def release(self, connection: Any) -> None:
+        """Ends `connection`'s turn when it holds the lock."""
+        with self._changed:
+            if self.holder() is connection:
+                self._holder = None
+                self._holder_task = None
+                self._changed.notify_all()
+
+    def wake(self) -> None:
+        """Waiters look at the clock again (a test moved it)."""
+        with self._changed:
+            self._changed.notify_all()
+
+
+_queues: weakref.WeakKeyDictionary[Engine, WriteQueue] = weakref.WeakKeyDictionary()
+
+
+def write_queue(engine: Engine) -> WriteQueue:
+    """The engine's `WriteQueue` (a SQLite engine made by `make_engine`)."""
+    return _queues[engine]
+
+
+def _connection_class(queue: WriteQueue) -> type[sqlite3.Connection]:
+    class _Connection(sqlite3.Connection):
+        """A pysqlite connection that gives its turn back (`WriteQueue.release`) when its
+        transaction ends, after the database has ended it: commit, rollback (the pool's reset
+        too) and close all come through here."""
+
+        def commit(self) -> None:
+            try:
+                super().commit()
+            finally:
+                if not self.in_transaction:
+                    queue.release(self)
+
+        def rollback(self) -> None:
+            try:
+                super().rollback()
+            finally:
+                if not self.in_transaction:
+                    queue.release(self)
+
+        def close(self) -> None:
+            try:
+                super().close()
+            finally:
+                queue.release(self)
+
+    return _Connection
+
+
+def _queue_writes(engine: Engine, queue: WriteQueue) -> None:
+    def take(
+        conn: Any, _cursor: Any, statement: str, _parameters: Any, context: Any, _many: bool
+    ) -> None:
+        if is_write(statement, context):
+            queue.take(conn.connection.dbapi_connection, statement)
+
+    def after(
+        conn: Any, _cursor: Any, _statement: str, _parameters: Any, _context: Any, _many: bool
+    ) -> None:
+        dbapi = conn.connection.dbapi_connection
+        # Wrote outside a transaction (or its first write began none): it holds no lock now.
+        if queue.holder() is dbapi and not dbapi.in_transaction:
+            queue.release(dbapi)
+
+    def failed(context: Any) -> None:
+        dbapi = getattr(context.connection, "connection", None)
+        dbapi = getattr(dbapi, "dbapi_connection", None)
+        if dbapi is not None and queue.holder() is dbapi and not dbapi.in_transaction:
+            queue.release(dbapi)
+
+    event.listen(engine, "before_cursor_execute", take)
+    event.listen(engine, "after_cursor_execute", after)
+    event.listen(engine, "handle_error", failed)
 
 
 def make_engine(settings: Settings | None = None) -> Engine:
@@ -170,15 +357,17 @@ def make_engine(settings: Settings | None = None) -> Engine:
         return create_engine(
             url, pool_size=POOL_SIZE, max_overflow=MAX_OVERFLOW, pool_use_lifo=True
         )
+    queue = WriteQueue()
     engine = create_engine(
         url,
         pool_size=POOL_SIZE,
         max_overflow=MAX_OVERFLOW,
         pool_use_lifo=True,
-        connect_args={"check_same_thread": False},
+        connect_args={"check_same_thread": False, "factory": _connection_class(queue)},
     )
     event.listen(engine, "connect", _set_sqlite_pragmas)
-    event.listen(engine, "before_cursor_execute", refuse_self_wait)
+    _queue_writes(engine, queue)
+    _queues[engine] = queue
     return engine
 
 
