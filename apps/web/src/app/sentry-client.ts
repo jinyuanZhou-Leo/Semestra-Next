@@ -41,7 +41,7 @@ export function startSentry(dsn: string, router: AnyRouter): Report {
   init({
     dsn,
     release: `semestra@${SEMESTRA_VERSION}`,
-    environment: import.meta.env.MODE,
+    environment: import.meta.env.DEV ? 'dev' : 'prod', // the API's names (`SEMESTRA_ENV`)
     dataCollection: COLLECT_NOTHING,
     // No sessions (release health) and no console output; clicks and typing never become
     // breadcrumbs. `cleanBreadcrumb` keeps navigation and requests, URLs cleaned.

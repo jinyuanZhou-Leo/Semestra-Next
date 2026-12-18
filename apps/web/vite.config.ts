@@ -223,13 +223,6 @@ function importChain(id: string, info: (id: string) => Rolldown.ModuleInfo | nul
   return id
 }
 
-// The Sentry source-map plugin (below) injects a debug-id snippet into every chunk: a UUID that
-// does not compress, about 160 B gzip each and 8 kB over the sign-in page's 50 chunks. That is
-// source-map plumbing, not app code, and the budget guards the code, so it is measured without
-// (the real cost is in the build log of a build with the plugin: it is the plugin's own price).
-const DEBUG_ID_SNIPPET =
-  /\(function\(\)\{try\{var e=typeof globalThis[^\n]*?sentry-dbid-[0-9a-f-]{36}`\)\}catch\{\}\}\)\(\);|\n?\/\/# debugId=[0-9a-f-]{36}/g
-
 function loginBudget(): Plugin {
   return {
     name: 'semestra:login-budget',
@@ -263,14 +256,7 @@ function loginBudget(): Plugin {
         }
       }
       let bytes = 0
-      for (const name of seen) {
-        const code = byName.get(name)!.code
-        const bare = code.replace(DEBUG_ID_SNIPPET, '')
-        if (bare.includes('_sentryDebugIds')) {
-          this.warn(`${name}: the Sentry debug-id snippet has another shape; measured with it`)
-        }
-        bytes += gzipSync(bare, { level: 9 }).length
-      }
+      for (const name of seen) bytes += gzipSync(byName.get(name)!.code, { level: 9 }).length
       const kb = bytes / 1024
       this.info(
         `sign-in page JS: ${seen.size} files, ${kb.toFixed(1)} kB gzip (budget ${LOGIN_BUDGET_KB} kB)`,
