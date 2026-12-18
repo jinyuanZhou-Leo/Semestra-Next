@@ -4,6 +4,19 @@ import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 /** How long a position being restored waits for the page to grow tall enough. */
 export const RESTORE_MS = 1500
 
+/** How many history entries' positions are kept: the oldest are forgotten first. */
+export const MAX_REMEMBERED = 50
+
+/** Notes where an entry was left, newest last, forgetting the oldest beyond `MAX_REMEMBERED`. */
+export function remember(positions: Map<string, number>, key: string, top: number) {
+  positions.delete(key)
+  positions.set(key, top)
+  for (const oldest of positions.keys()) {
+    if (positions.size <= MAX_REMEMBERED) break
+    positions.delete(oldest)
+  }
+}
+
 /** What the user does to take the scroll into their own hands: restoring stops there. */
 const USER_SCROLL = ['wheel', 'touchstart', 'keydown', 'pointerdown'] as const
 
@@ -61,8 +74,8 @@ function remembered(ref: RefObject<Memory | null>): Memory {
  * would open wherever the last one was left, or at the top by accident when its content is
  * shorter. Rules: a new page (path change) opens at the top; Back and Forward restore where that
  * history entry was left; a change of only the search or the hash (`?settings=`, `?file=`, `#…`)
- * never moves it. Not the router's `scrollRestoration`: each `?settings=` push is a new entry
- * there, and it would scroll the page to the top.
+ * never moves it. Not the router's `scrollRestoration` (M02 §5.5 says why): it restores once, as
+ * the page renders, and does not wait for a page that is still a short skeleton to grow.
  */
 export function useScrollRestoration(scroller: RefObject<HTMLElement | null>) {
   const router = useRouter()
@@ -77,7 +90,9 @@ export function useScrollRestoration(scroller: RefObject<HTMLElement | null>) {
       router.history.subscribe(({ action }) => {
         const memory = remembered(memoryRef)
         const element = scroller.current
-        if (element && memory.key !== undefined) memory.positions.set(memory.key, element.scrollTop)
+        if (element && memory.key !== undefined) {
+          remember(memory.positions, memory.key, element.scrollTop)
+        }
         memory.action = action.type
       }),
     [router, scroller],
@@ -94,14 +109,15 @@ export function useScrollRestoration(scroller: RefObject<HTMLElement | null>) {
     if (!element || key === undefined) return
     if (unchanged) {
       // The first render, or only the search or hash changed: the page stays where it is.
-      memory.positions.set(key, element.scrollTop)
+      remember(memory.positions, key, element.scrollTop)
       return
     }
     memory.stop()
-    // A link to a place in the page is the page's to scroll to.
-    if (hash) return
     const back = action === 'BACK' || action === 'FORWARD' || action === 'GO'
     memory.stop = scrollTo(element, back ? (memory.positions.get(key) ?? 0) : 0)
+    // A new page with a `#place` opens at the top, then shows that place if the page has it
+    // (the page's content may not be there yet: then it stays at the top).
+    if (hash && !back) document.getElementById(hash)?.scrollIntoView()
   }, [scroller, pathname, hash, key])
 
   useEffect(() => () => remembered(memoryRef).stop(), [])
