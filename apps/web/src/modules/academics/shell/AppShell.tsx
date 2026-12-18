@@ -1,5 +1,5 @@
 import { useLocation } from '@tanstack/react-router'
-import { Fragment, type ReactNode, useEffect, useState } from 'react'
+import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { readCollapsedMirror, writeCollapsedMirror } from '@/app/boot'
 import { ShellToolbarSlot } from '@/app/host/ShellToolbar'
 import { usePreferences } from '@/app/preferences'
@@ -11,11 +11,14 @@ import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/ui/
 import { HolidayMoment } from '../holidays/HolidayMoment'
 import { isLastPageCandidate, LAST_PAGE_KEY } from '../start-page'
 import { AppSidebar } from './AppSidebar'
+import { useScrollRestoration } from './scroll-restoration'
 import { Tour } from './Tour'
 
 function ShellInset({ programId, children }: { programId: string; children: ReactNode }) {
   const { open } = useSidebar()
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
+  const scroller = useRef<HTMLDivElement>(null)
+  useScrollRestoration(scroller)
   return (
     // Pages lay out by this width (`@page-lg/main:`), not the window's: the sidebar and the
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
@@ -39,7 +42,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
         />
       </header>
       <HolidayMoment programId={programId} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>
     </SidebarInset>
