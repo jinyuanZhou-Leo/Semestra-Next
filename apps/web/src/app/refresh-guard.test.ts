@@ -14,9 +14,15 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
 const SAMPLE = `
 declare const queryClient: { invalidateQueries(f?: unknown): Promise<void>; refetchQueries(f?: unknown): Promise<void> }
+declare const query: { refetch(): Promise<void> }
 declare function invalidateTasks(q: unknown): void
 declare function refreshed(q: unknown, f: unknown): Promise<void>
+declare function save(): Promise<void>
 declare function useMutation(o: unknown): void
+const refresh = () => invalidateTasks(queryClient)
+function done() { void queryClient.invalidateQueries(); refresh() }
+const saveThenRefresh = async () => { await save(); refresh() }
+const settle = () => { refresh(); return refreshed(queryClient, {}) }
 
 export const stopped = [
   useMutation({ onSuccess: async () => { await invalidateTasks(queryClient) } }), // awaited helper
@@ -24,6 +30,9 @@ export const stopped = [
   useMutation({ onSettled: () => queryClient.invalidateQueries() }), // the client's promise
   useMutation({ onSuccess: () => Promise.all([queryClient.refetchQueries()]) }), // inside Promise.all
   async () => { await Promise.all([invalidateTasks(queryClient)]) },
+  async () => { await refresh() }, // a wrapper of this file that only starts a refetch
+  async () => { await done() }, // the same, through another wrapper
+  async () => { await query.refetch() }, // a query's own refetch
 ]
 
 export const allowed = [
@@ -31,6 +40,9 @@ export const allowed = [
   useMutation({ onSuccess: () => { void queryClient.invalidateQueries() } }),
   async () => { await refreshed(queryClient, {}) }, // the one named way to wait
   async () => { const later = async () => { await Promise.resolve() }; void invalidateTasks(queryClient); await later() },
+  async () => { await saveThenRefresh() }, // it saves first: awaiting it means something
+  async () => { await settle() }, // it waits with refreshed
+  useMutation({ onSuccess: () => refresh() }),
 ]
 `
 
@@ -58,8 +70,8 @@ function lint(filename: string): string[] {
 }
 
 test('a refetch awaited or returned from a write is stopped, a started one is not', () => {
-  // One report per stopped line (lines 8–12 of the sample), none for the allowed ones.
-  expect(lint('sample.ts')).toEqual(['8', '9', '10', '11', '12'])
+  // One report per stopped line (lines 14–21 of the sample), none for the allowed ones.
+  expect(lint('sample.ts')).toEqual(['14', '15', '16', '17', '18', '19', '20', '21'])
 })
 
 test('tests may wait for refetches', () => {

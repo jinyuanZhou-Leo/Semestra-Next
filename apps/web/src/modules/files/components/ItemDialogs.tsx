@@ -98,10 +98,10 @@ function DeleteDialog({
       }
       description={description}
       confirmLabel={m.common_delete()}
-      // They leave the list at once and come back with a toast if the server refuses.
+      // They leave the list at once and come back (still checked) with a toast if the server
+      // refuses; the selection is cleared once it has deleted them.
       onConfirm={() => {
-        remove.mutate({ courseId, targets })
-        onDone?.()
+        remove.mutate({ courseId, targets, onDone })
         onClose()
       }}
     />

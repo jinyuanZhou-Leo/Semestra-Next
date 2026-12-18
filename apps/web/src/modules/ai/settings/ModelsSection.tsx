@@ -268,8 +268,10 @@ function PurposeRow({
   const confirm = useDialogTarget<{ option: ModelOption; files: number }>()
   const update = useMutation({
     ...aiAssignmentUpdateMutation(),
-    onSuccess: () => {
+    // The row shows the chosen model with the answer (M00 §4.7); the status refetches.
+    onSuccess: (assignments) => {
       confirm.close()
+      queryClient.setQueryData(aiAssignmentGetOptions().queryKey, assignments)
       invalidateAi(queryClient)
     },
     onError: toastError,
@@ -599,7 +601,10 @@ function MaxOutputRow({ assignment }: { assignment: Assignment }) {
   const [draft, setDraft] = useState(saved?.toString() ?? '')
   const update = useMutation({
     ...aiAssignmentUpdateParamsMutation(),
-    onSuccess: () => invalidateAi(queryClient),
+    onSuccess: (assignments) => {
+      queryClient.setQueryData(aiAssignmentGetOptions().queryKey, assignments)
+      invalidateAi(queryClient)
+    },
     onError: toastError,
   })
   const tokens = draft.trim() === '' ? null : Number(draft)

@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useOfferedProviders, useProviderName, useProviderUis } from '../providers'
 import { CONNECTION_ERROR_LABEL } from '../labels'
 import { invalidateLms } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import type { LmsLogo, LmsProviderUi } from '../types'
 import { ConnectionForm } from './ConnectionForm'
 
@@ -323,8 +324,9 @@ export function ConnectionsSection() {
   }
   const remove = useMutation({
     ...lmsConnectionDeleteMutation(),
-    onSuccess: () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
+      removeFromLists(queryClient, operation('lmsConnectionList'), [path.id])
       invalidateLms(queryClient)
     },
     onError: (err) => (deleting.close(), toastError(err)),

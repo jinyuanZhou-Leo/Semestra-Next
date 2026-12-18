@@ -13,7 +13,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { CategoryBadge } from './CategoryBadge'
 
 /**
@@ -42,7 +42,10 @@ export function BatchActions({
   const update = useMutation({
     ...gradingAssessmentUpdateManyMutation(),
     onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+    onSuccess: ({ updated }) => {
+      putInGradebook(queryClient, courseId, { assessments: updated })
+      invalidateGrading(queryClient)
+    },
   })
   const change = (body: { category_id?: string | null; dropped?: boolean }) =>
     update.mutate({

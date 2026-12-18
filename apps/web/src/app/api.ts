@@ -190,29 +190,40 @@ export function invalidateOperationPrefixes(
   prefixes: readonly string[],
   options?: InvalidateOptions,
 ): void {
-  void queryClient.invalidateQueries(
-    {
-      predicate: (query) => {
-        const id = operationIdOf(query.queryKey)
-        return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
-      },
+  void queryClient.invalidateQueries(operationPrefixesFilter(prefixes), options)
+}
+
+/** The cached reads of the operations whose id starts with one of `prefixes`, as filters. */
+export function operationPrefixesFilter(prefixes: readonly string[]): InvalidateQueryFilters {
+  return {
+    predicate: (query) => {
+      const id = operationIdOf(query.queryKey)
+      return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
     },
-    options,
-  )
+  }
 }
 
 /**
  * Refetches the queries `filters` match and waits for them, `SHORT_WAIT_MS` at most (offline the
  * refetch pauses: the caller goes on without it). Only for a caller that cannot go on before the
- * fresh data (a page about to open reads it and has nothing else to show); a write that can say
- * what changed writes its answer into the cache instead.
+ * fresh data (a page about to open reads it and has nothing else to show), or a write whose
+ * answer cannot reasonably be written into what shows it (a section's weekly times and the
+ * calendars around them): a write that can say what changed writes its answer into the cache
+ * instead. `joinRunning` waits for a refetch of them already on its way (one the caller just
+ * started) instead of starting it again.
  */
 export function refreshed(
   queryClient: QueryClient,
   filters: InvalidateQueryFilters,
+  { joinRunning = false }: { joinRunning?: boolean } = {},
 ): Promise<void> {
   // oxlint-disable-next-line semestra/refresh-without-waiting -- the one bounded wait
-  return atMost(queryClient.invalidateQueries(filters))
+  return atMost(queryClient.invalidateQueries(filters, { cancelRefetch: !joinRunning }))
+}
+
+/** The cached reads of these generated operations, as filters for `refreshed`. */
+export function operationsFilter(operationIds: readonly string[]): InvalidateQueryFilters {
+  return { predicate: (query) => operationIds.includes(operationIdOf(query.queryKey)) }
 }
 
 type ProgressOptions = {

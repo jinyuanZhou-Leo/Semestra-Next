@@ -5,6 +5,7 @@ import {
   gradingCategoryReorderMutation,
   gradingCategoryUpdateMutation,
   gradingCourseResultUpdateMutation,
+  gradingGradebookGetOptions,
   academicsCourseUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { invalidateAcademics } from '@/modules/academics/queries'
@@ -41,7 +42,7 @@ import { Input } from '@/ui/input'
 import { Switch } from '@/ui/switch'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { categoryColorValue, categoryName } from '../display'
-import { gradebookChange, invalidateGrading, useGradebook } from '../queries'
+import { gradebookChange, invalidateGrading, putInGradebook, useGradebook } from '../queries'
 import { forecastOptions } from './forecast-options'
 
 /** Course "Grades" settings (M03 §5.1): how it is graded, the forecast model, categories. */
@@ -64,28 +65,34 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   // Each switch and choice shows its new value as it is clicked, and goes back with a toast if
   // the server refuses it (M00 §4.7).
   const updateCourse = useMutation({
-    ...optimistic(queryClient, academicsCourseUpdateMutation(), ({ path, body }) => [
-      gradebookChange(path.course_id, (book) => ({
-        ...book,
-        include_in_gpa: body.include_in_gpa ?? book.include_in_gpa,
-      })),
-    ]),
-    onSettled: () => {
-      invalidateAcademics(queryClient)
-      invalidateGrading(queryClient)
-    },
+    ...optimistic(queryClient, academicsCourseUpdateMutation(), {
+      scope: `course-grading:${gradebook.course_id}`,
+      changes: ({ path, body }) => [
+        gradebookChange(path.course_id, (book) => ({
+          ...book,
+          include_in_gpa: body.include_in_gpa ?? book.include_in_gpa,
+        })),
+      ],
+      refresh: () => {
+        invalidateAcademics(queryClient)
+        invalidateGrading(queryClient)
+      },
+    }),
   })
   const update = useMutation({
-    ...optimistic(queryClient, gradingCourseResultUpdateMutation(), ({ path, body }) => [
-      gradebookChange(path.course_id, (book) => ({
-        ...book,
-        result: {
-          ...book.result,
-          ...Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)),
-        },
-      })),
-    ]),
-    onSettled: () => invalidateGrading(queryClient),
+    ...optimistic(queryClient, gradingCourseResultUpdateMutation(), {
+      scope: `course-grading:${gradebook.course_id}`,
+      changes: ({ path, body }) => [
+        gradebookChange(path.course_id, (book) => ({
+          ...book,
+          result: {
+            ...book.result,
+            ...Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)),
+          },
+        })),
+      ],
+      refresh: () => invalidateGrading(queryClient),
+    }),
   })
   const patch = (body: Parameters<typeof update.mutate>[0]['body']) =>
     update.mutate({ path: { course_id: gradebook.course_id }, body })
@@ -318,18 +325,23 @@ function Categories({ gradebook }: { gradebook: Gradebook }) {
   const [addKey, setAddKey] = useState(0)
   const removing = useDialogTarget<AssessmentCategory>()
   const refresh = () => invalidateGrading(queryClient)
+  // A new or renamed category is in the table as the server answers (M00 §4.7).
+  const saved = (category: AssessmentCategory) => {
+    putInGradebook(queryClient, category.course_id, { categories: [category] })
+    refresh()
+  }
   const create = useMutation({
     ...gradingCategoryCreateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await refresh()
+    onSuccess: (category) => {
+      saved(category)
       setAdding(false)
     },
   })
   const update = useMutation({
     ...gradingCategoryUpdateMutation(),
     onError: toastError,
-    onSuccess: refresh,
+    onSuccess: saved,
   })
   const reorder = useMutation({
     ...gradingCategoryReorderMutation(),
@@ -339,9 +351,15 @@ function Categories({ gradebook }: { gradebook: Gradebook }) {
   const remove = useMutation({
     ...gradingCategoryDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: (_data, { path }) => {
       removing.close()
-      await refresh()
+      // Out of the table at once; the assessments it held follow by refetch.
+      queryClient.setQueryData<Gradebook>(
+        gradingGradebookGetOptions({ path: { course_id: gradebook.course_id } }).queryKey,
+        (book) =>
+          book && { ...book, categories: book.categories.filter((c) => c.id !== path.category_id) },
+      )
+      refresh()
     },
   })
   const categories = gradebook.categories.toSorted((a, b) => a.position - b.position)

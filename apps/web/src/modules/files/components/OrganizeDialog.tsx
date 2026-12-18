@@ -3,6 +3,7 @@ import {
   filesOrganizationApplyMutation,
   filesOrganizationDiscardMutation,
 } from '@semestra/api-client/react-query'
+import { refreshed } from '@/app/api'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Folder, FolderInput, FolderSync } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
@@ -28,7 +29,7 @@ import { Label } from '@/ui/label'
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from '@/ui/item'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { invalidateFiles } from '../queries'
+import { filesOfCourse } from '../queries'
 import { FileIcon } from './FileIcon'
 import { useOrganizeStart, useOrganizeState } from '../organizing'
 
@@ -239,8 +240,10 @@ function Review({
     groups.set(key, [...(groups.get(key) ?? []), move])
   }
   const kept = shown.filter((move) => !skipped.has(move.item_id))
-  const done = () => {
-    void invalidateFiles(queryClient, courseId)
+  // Closes once the list shows the files in their new folders (`refreshed`, 1 s at most): the
+  // answer says how many moved, not where each one is now.
+  const done = async () => {
+    await refreshed(queryClient, filesOfCourse(courseId))
     onDone()
   }
   const apply = useMutation({

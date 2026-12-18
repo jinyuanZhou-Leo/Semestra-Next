@@ -22,7 +22,7 @@ import {
 import { GRADE_MASK, percentText } from '../display'
 import { parseDecimal } from '../score'
 import { InlineInput } from './InlineInput'
-import { invalidateGrading, useGradingScale } from '../queries'
+import { invalidateGrading, putInGradebook, useGradingScale } from '../queries'
 import type { WhatIf } from '../whatif'
 import { Concealed, useHideGrades } from './GradeValue'
 import { requiredText } from './Stat'
@@ -90,7 +90,10 @@ export function CourseTarget({
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+    onSuccess: (saved) => {
+      putInGradebook(queryClient, saved.course_id, { result: saved })
+      invalidateGrading(queryClient)
+    },
   })
   const suggest = useMutation({ ...gradingScoreSuggestMutation(), onError: toastError })
   const pick = (value: string | null) => {

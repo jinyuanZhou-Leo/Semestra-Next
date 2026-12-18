@@ -9,7 +9,7 @@ import { useExtensions } from '@/app/registry'
 import { toast } from 'sonner'
 import { errorMessage, toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { invalidateAcademics, useCourses, useTerms } from './queries'
+import { invalidateAcademics, putCourses, useCourses, useTerms } from './queries'
 import {
   TERM_WIZARD_IMPORT_SOURCES,
   type TermWizardContext,
@@ -116,6 +116,7 @@ export async function createCourses(
     filled,
     data.items.map((c) => c.id),
   )
+  putCourses(queryClient, data.items)
   invalidateAcademics(queryClient)
 }
 
@@ -135,7 +136,11 @@ export function useAddCourseOptions(programId: string, termId: string) {
       body: { term_ids: [...course.term_ids, termId] },
       throwOnError: true,
     })
-      .then(() => invalidateAcademics(queryClient))
+      .then(({ data }) => {
+        // In the term's list at once, and out of the candidates to continue.
+        putCourses(queryClient, [data])
+        invalidateAcademics(queryClient)
+      })
       .catch(toastError)
   }
 

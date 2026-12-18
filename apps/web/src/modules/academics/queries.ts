@@ -9,6 +9,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { partialMatchKey, type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
+import { operation, putInLists } from '@/app/cache-lists'
 import { changedFields } from '@/app/changed-fields'
 import { atMost } from '@/lib/short-wait'
 import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
@@ -84,14 +85,42 @@ export function invalidateAcademics(queryClient: QueryClient) {
 }
 
 /**
- * Puts a Program just created into the cached list of Programs (the last one: a new Program is
- * ordered after the others), so the switcher has it as soon as it is saved.
+ * Courses the server just answered with (created, or given another term), put into the cached
+ * course lists that show them (their Program's, and each of their terms') and their own reads,
+ * so a dialog or menu closes with them there and a second click cannot add them again; the
+ * refetch the change starts then orders them as the server does.
  */
-export function addProgram(queryClient: QueryClient, program: Program) {
-  queryClient.setQueryData(academicsProgramListOptions().queryKey, (list) =>
-    list && !list.items.some((p) => p.id === program.id)
-      ? { ...list, items: [...list.items, program] }
-      : undefined,
+export function putCourses(queryClient: QueryClient, courses: readonly Course[]) {
+  for (const course of courses)
+    queryClient.setQueryData(
+      academicsCourseGetOptions({ path: { course_id: course.id } }).queryKey,
+      (cached) => (cached ? course : undefined),
+    )
+  putInLists(queryClient, operation('academicsCourseList'), courses, (key, course) => {
+    const head = key[0] as {
+      path?: { program_id?: string }
+      query?: { term_id?: string; search?: string; subject_code?: string }
+    }
+    const query = head.query ?? {}
+    return (
+      head.path?.program_id === course.program_id &&
+      !query.search &&
+      !query.subject_code &&
+      (!query.term_id || course.term_ids.includes(query.term_id))
+    )
+  })
+}
+
+/**
+ * Puts a Program just created or saved into the cached list of Programs (a new one last: it is
+ * ordered after the others) and its own read, so the switcher and its pages have it as soon as
+ * it is saved.
+ */
+export function putProgram(queryClient: QueryClient, program: Program) {
+  putInLists(queryClient, { queryKey: academicsProgramListOptions().queryKey }, [program])
+  queryClient.setQueryData(
+    academicsProgramGetOptions({ path: { program_id: program.id } }).queryKey,
+    (cached) => (cached ? program : undefined),
   )
 }
 

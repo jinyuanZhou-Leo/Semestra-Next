@@ -72,7 +72,8 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { KIND_INFO, PROVIDER_ERROR_LABEL, type Capability } from '../labels'
 import { hostOf, providerLogo } from '../presets'
-import { invalidateAi } from '../queries'
+import { invalidateAi, putProvider } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import { AddProviderFlow, CapabilityChecks, type FlowHeader, LogoTile } from './ProviderForm'
 
 function StatusBadge({ provider }: { provider: Provider }) {
@@ -168,8 +169,8 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     update.mutate(
       { path: { id: provider.id }, body },
       {
-        onSuccess: () => {
-          invalidateAi(queryClient)
+        onSuccess: (saved) => {
+          putProvider(queryClient, saved)
           onDone()
         },
       },
@@ -455,8 +456,9 @@ export function ProvidersSection() {
   }, [handled])
   const remove = useMutation({
     ...aiProviderDeleteMutation(),
-    onSuccess: () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
+      removeFromLists(queryClient, operation('aiProviderList'), [path.id])
       invalidateAi(queryClient)
     },
     onError: (err) => {
@@ -473,9 +475,10 @@ export function ProvidersSection() {
     },
     onError: toastError,
   })
+  // The switch shows the answer as its request ends, so a second click toggles from there.
   const toggle = useMutation({
     ...aiProviderUpdateMutation(),
-    onSuccess: () => invalidateAi(queryClient),
+    onSuccess: (saved) => putProvider(queryClient, saved),
     onError: toastError,
   })
   const handlers: RowHandlers = {

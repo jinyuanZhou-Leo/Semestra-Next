@@ -69,7 +69,8 @@ import { courseColor } from '../color'
 import { DeleteCourseDialog } from './DeleteCourseDialog'
 import { coursePath } from '../paths'
 import { type Pin as PinRef, usePins } from '../pins'
-import { invalidateAcademics, useColumnData, useTerms } from '../queries'
+import { invalidateAcademics, putCourses, useColumnData, useTerms } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import { COURSE_COLUMNS, type CourseColumn } from '../types'
 
 const features = sortableFeatures
@@ -306,8 +307,16 @@ export function CoursesTable({
   const deleting = useDialogTarget<readonly string[]>()
   const deletingCourse = useDialogTarget<Course>()
   const [busy, setBusy] = useState(false)
-  const update = useMutation({ ...academicsCourseUpdateMutation() })
-  const remove = useMutation({ ...academicsCourseDeleteMutation() })
+  // Each course of a batch shows its change as its request is answered (M00 §4.7).
+  const update = useMutation({
+    ...academicsCourseUpdateMutation(),
+    onSuccess: (course) => putCourses(queryClient, [course]),
+  })
+  const remove = useMutation({
+    ...academicsCourseDeleteMutation(),
+    onSuccess: (_data, { path }) =>
+      removeFromLists(queryClient, operation('academicsCourseList'), [path.course_id]),
+  })
 
   const inScope = lockTerm ? courses.filter((c) => termId && c.term_ids.includes(termId)) : courses
   const termName = (id: string) => terms.find((t) => t.id === id)?.name ?? ''

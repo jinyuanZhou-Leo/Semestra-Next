@@ -79,9 +79,8 @@ export function FileDragArea({
     setDragged([])
     setOver(null)
     if (!data || !allowed.has(data.folderId)) return
-    // Moved at once; back with a toast if the server refuses (`useMoveTargets`).
-    move.mutate({ courseId, targets, folderId: data.folderId })
-    onMoved()
+    // Moved at once; back (still checked) with a toast if the server refuses (`useMoveTargets`).
+    move.mutate({ courseId, targets, folderId: data.folderId, onDone: onMoved })
   }
   const what =
     dragged.length === 1 && dragged[0]

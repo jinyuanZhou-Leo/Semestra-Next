@@ -36,7 +36,7 @@ import { Switch } from '@/ui/switch'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { categoryColorValue } from '../display'
 import { presetOptions } from '../presets'
-import { invalidateGrading, useGradingScale, useScalePresets } from '../queries'
+import { invalidateGrading, putScale, useGradingScale, useScalePresets } from '../queries'
 import { forecastOptions } from './forecast-options'
 import { OnDemand } from '@/components/OnDemand'
 
@@ -263,8 +263,9 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: () => {
+    onSuccess: (saved) => {
       setConfirming(false)
+      putScale(queryClient, saved)
       invalidateGrading(queryClient)
     },
   })

@@ -21,6 +21,7 @@ import { API, newQueryClient, renderWithRouter, server, user } from '@/test-util
 import TodayCard from './cards/TodayCard'
 import { TodaySubtitle } from './components/TodaySubtitle'
 import { EventDialog } from './components/EventDialog'
+import { EventsTable } from './components/EventsTable'
 import schedule from './manifest'
 import { useEvents } from './queries'
 
@@ -1282,4 +1283,58 @@ describe('a new one-off event (M00 §4.7: refetches are started, not waited for)
     const onOpenChange = await addEvent(() => onlineManager.setOnline(false))
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
+})
+
+test('a deleted one-off event leaves the course table as its dialog closes, while the refetch is still out', async () => {
+  const event: OneOffEvent = {
+    id: 'e9',
+    program_id: 'p1',
+    term_id: null,
+    course_id: 'c1',
+    type_code: null,
+    title: 'Midterm review',
+    start_at: '2026-01-14T15:00:00Z',
+    end_at: '2026-01-14T16:00:00Z',
+    all_day: false,
+    start_date: null,
+    end_date: null,
+    location: null,
+    note: null,
+    source_kind: null,
+    source_ref: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+  let loaded = false
+  server.use(
+    // The list loads once; every refetch after the delete never answers.
+    http.get(`${API}/programs/:id/events`, async () => {
+      if (loaded) await new Promise(() => {})
+      loaded = true
+      return HttpResponse.json({ items: [event] })
+    }),
+    http.delete(`${API}/events/:id`, () => new HttpResponse(null, { status: 204 })),
+  )
+  function Harness() {
+    const events = useEvents('p1', { course_id: 'c1' })
+    return (
+      <EventsTable
+        events={events.data?.items ?? []}
+        types={[]}
+        timezone="America/Toronto"
+        onEdit={() => {}}
+      />
+    )
+  }
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <Harness />
+    </QueryClientProvider>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Actions for Midterm review' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete event' }))
+  const dialog = await screen.findByRole('alertdialog')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete event' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  expect(screen.queryByText('Midterm review')).not.toBeInTheDocument()
 })

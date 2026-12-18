@@ -284,8 +284,7 @@ export function MoveDialog({
                 onClick={() => {
                   if (selected === undefined) return
                   // Moved in the list at once; back with a toast if the server refuses.
-                  move.mutate({ courseId, targets, folderId: selected })
-                  onDone?.()
+                  move.mutate({ courseId, targets, folderId: selected, onDone })
                   onClose()
                 }}
               >

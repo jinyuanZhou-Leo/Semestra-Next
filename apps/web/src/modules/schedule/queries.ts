@@ -24,7 +24,13 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addMonths } from 'date-fns'
-import { invalidateOperationPrefixes, invalidateOperations, operationIdOf } from '@/app/api'
+import {
+  invalidateOperationPrefixes,
+  invalidateOperations,
+  operationIdOf,
+  operationsFilter,
+  refreshed,
+} from '@/app/api'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'
@@ -401,6 +407,19 @@ export const EVENT_QUERIES = ['scheduleEventList', 'scheduleEventGet'] as const
  */
 export function invalidateCalendar(queryClient: QueryClient, also: readonly string[] = []) {
   invalidateOperations(queryClient, [...CALENDAR_QUERIES, ...also])
+}
+
+/**
+ * After an edit of a section's times or of one of its dates: refetches everything the schedule
+ * and the calendar show, and waits (1 s at most, `refreshed`) for the course's sections and the
+ * calendars, so the dialog closes on the new times. The answer (one meeting, one exception) is
+ * not the shape those lists hold, so it is not written in.
+ */
+export function refreshedSchedule(queryClient: QueryClient): Promise<void> {
+  invalidateSchedule(queryClient)
+  return refreshed(queryClient, operationsFilter([...SECTION_QUERIES, ...CALENDAR_QUERIES]), {
+    joinRunning: true,
+  })
 }
 
 /** Refetch everything the schedule and the calendar show, after an edit of schedule data made in this tab. */

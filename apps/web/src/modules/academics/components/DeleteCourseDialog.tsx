@@ -8,6 +8,7 @@ import { m } from '@/paraglide/messages'
 import { courseLabel } from '../color'
 import { coursePath, programPath } from '../paths'
 import { invalidateAcademics } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 
 export function DeleteCourseDialog({
   course,
@@ -33,6 +34,7 @@ export function DeleteCourseDialog({
       if (here === href || here.startsWith(`${href}/`)) {
         router.history.push(programPath(course.program_id))
       }
+      removeFromLists(queryClient, operation('academicsCourseList'), [course.id])
       invalidateAcademics(queryClient)
     },
   })

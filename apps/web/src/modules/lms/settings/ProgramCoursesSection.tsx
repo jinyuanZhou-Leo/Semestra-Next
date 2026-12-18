@@ -49,7 +49,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { Spinner } from '@/ui/spinner'
 import { externalLabel } from '../external'
 import { useProviderName } from '../providers'
-import { courseLinkTargets, invalidateTargets } from '../queries'
+import { courseLinkTargets, refreshedTargets } from '../queries'
 import { syncedAgo } from '../sync/status'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
 import { UnlinkMaterials } from './UnlinkMaterials'
@@ -160,8 +160,10 @@ function CourseLinks({
 function useLinkCourse(programId: string) {
   const queryClient = useQueryClient()
   const link = useMutation({ ...lmsCourseLinkSetMutation(), onError: toastError })
+  // Resolves once the Program's lists show the link (1 s at most), so its button stays busy and
+  // cannot link the course twice.
   const refetch = (courseId: string) =>
-    invalidateTargets(queryClient, courseLinkTargets(courseId, programId))
+    refreshedTargets(queryClient, courseLinkTargets(courseId, programId))
   return {
     link: (courseId: string, external: ExternalCourse, replace = false) =>
       link
@@ -413,9 +415,10 @@ function LinkedTable({
   const sync = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })
   const remove = useMutation({
     ...lmsCourseLinkDeleteMutation(),
-    onSuccess: (_state, { path }) => {
+    // Closes once the Program's lists show the course unlinked (1 s at most).
+    onSuccess: async (_state, { path }) => {
+      await refreshedTargets(queryClient, courseLinkTargets(path.course_id, programId))
       unlinking.close()
-      void invalidateTargets(queryClient, courseLinkTargets(path.course_id, programId))
     },
     onError: (err) => (unlinking.close(), toastError(err)),
   })

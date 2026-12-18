@@ -10,6 +10,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Pencil, Tag, Trash2 } from 'lucide-react'
 import { createContext, type FormEvent, use, useId, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
+import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 import {
   DangerZone,
   RowMenu,
@@ -209,17 +210,21 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
   const refresh = () => invalidateOperations(queryClient, MEMORY_QUERIES)
   const editing = useDialogTarget<string>()
   const deleting = useDialogTarget<MemoryOut>()
+  // The table shows each answer as it comes (M00 §4.7); the refetch follows.
   const update = useMutation({
     ...agentMemoryUpdateMutation(),
     onError: toastError,
+    onSuccess: (memory) => putInLists(queryClient, operation('agentMemoryList'), [memory]),
     onSettled: refresh,
   })
   const remove = useMutation({
     ...agentMemoryDeleteMutation(),
     onError: toastError,
-    onSettled: async () => {
+    onSuccess: (_data, { path }) =>
+      removeFromLists(queryClient, operation('agentMemoryList'), [path.id]),
+    onSettled: () => {
       deleting.close()
-      await refresh()
+      refresh()
     },
   })
   const handlers: RowHandlers = {
@@ -289,7 +294,10 @@ function MemoryForm({
   const queryClient = useQueryClient()
   const save = useMutation({
     ...agentMemoryUpdateMutation(),
-    onSuccess: onSaved,
+    onSuccess: (saved) => {
+      putInLists(queryClient, operation('agentMemoryList'), [saved])
+      onSaved()
+    },
     onSettled: () => invalidateOperations(queryClient, MEMORY_QUERIES),
   })
   const byName = new Map(memories.map((other) => [other.name, other]))
@@ -429,6 +437,10 @@ export function ClearMemoriesSection() {
   const clear = useMutation({
     ...agentMemoryClearMutation(),
     onError: toastError,
+    onSuccess: () =>
+      queryClient.setQueriesData<{ items: unknown[] }>(operation('agentMemoryList'), (list) =>
+        list && list.items.length > 0 ? { ...list, items: [] } : undefined,
+      ),
     onSettled: () => {
       setOpen(false)
       invalidateOperations(queryClient, MEMORY_QUERIES)

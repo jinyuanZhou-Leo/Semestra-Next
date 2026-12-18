@@ -8,7 +8,14 @@ import {
   gradingSummaryTermOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
-import type { Assessment, AssessmentUpdateInputBody, Gradebook } from '@semestra/api-client'
+import type {
+  Assessment,
+  AssessmentCategory,
+  AssessmentUpdateInputBody,
+  CourseResult,
+  Gradebook,
+  GradingScale,
+} from '@semestra/api-client'
 import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
 import { cacheChange } from '@/app/optimistic'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
@@ -70,6 +77,44 @@ export function editedAssessment(a: Assessment, body: AssessmentUpdateInputBody)
   }
   next.status = next.score_percentage === null ? 'pending' : 'graded'
   return next
+}
+
+/**
+ * What the server just answered with (assessments and categories created or saved, the course's
+ * result settings, assessments deleted), put into the course's cached gradebook: rows replaced in
+ * place or added last, deleted ones taken out. So a dialog closes, or a control settles, with its
+ * row already showing; what the server works out from it (totals, the letter) follows by refetch.
+ */
+export function putInGradebook(
+  queryClient: QueryClient,
+  courseId: string,
+  change: {
+    assessments?: readonly Assessment[]
+    categories?: readonly AssessmentCategory[]
+    result?: CourseResult
+    removed?: readonly string[]
+  },
+) {
+  const upsert = <T extends { id: string }>(rows: T[], saved: readonly T[] = []) =>
+    saved.reduce(
+      (list, row) =>
+        list.some((r) => r.id === row.id)
+          ? list.map((r) => (r.id === row.id ? row : r))
+          : [...list, row],
+      rows,
+    )
+  queryClient.setQueryData<Gradebook>(
+    gradingGradebookGetOptions({ path: { course_id: courseId } }).queryKey,
+    (book) =>
+      book && {
+        ...book,
+        assessments: upsert(book.assessments, change.assessments).filter(
+          (a) => !change.removed?.includes(a.id),
+        ),
+        categories: upsert(book.categories, change.categories),
+        result: change.result ?? book.result,
+      },
+  )
 }
 
 export function useGradebook(courseId: string) {
@@ -180,6 +225,14 @@ export function useProgramGrades(programId: string) {
   return useQuery({
     ...programGradesOptions(programId),
   })
+}
+
+/** A Program's scale as the server just saved it, so its table shows it as the dialog closes. */
+export function putScale(queryClient: QueryClient, scale: GradingScale) {
+  queryClient.setQueryData(
+    gradingScaleGetOptions({ path: { program_id: scale.program_id } }).queryKey,
+    scale,
+  )
 }
 
 export function useGradingScale(programId: string) {

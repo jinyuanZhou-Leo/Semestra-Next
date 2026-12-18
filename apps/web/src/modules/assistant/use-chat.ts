@@ -283,8 +283,14 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
           await settle(queryClient, sessionId)
           // Another turn began as this one ended (a card decided in another tab): follow it
           // too; `othersTurn` stays true, so the effect would not run again by itself.
-          const again = queryClient.getQueryData<AgentSessionDetail>(keyOf(sessionId))
-          if (again?.generating && round < FOLLOW_AGAIN_MAX) {
+          // `settle` waits 1 s at most: when the server copy has not come by then (slow, or
+          // offline and paused), the cache still holds the streamed copy, which cannot say. Follow
+          // again then too: with no turn running, the stream ends at once and this settles
+          // again, at most `FOLLOW_AGAIN_MAX` rounds; a turn running is never missed.
+          const key = keyOf(sessionId)
+          const known = queryClient.getQueryState(key)?.fetchStatus === 'idle'
+          const again = queryClient.getQueryData<AgentSessionDetail>(key)
+          if ((!known || again?.generating) && round < FOLLOW_AGAIN_MAX) {
             await wait(300)
             if (!abort.signal.aborted) await follow(1, round + 1)
           }

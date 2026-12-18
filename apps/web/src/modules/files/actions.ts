@@ -87,7 +87,9 @@ function listChange(
 /**
  * Moves files and folders into a folder of the same course (null = its top level), in one
  * request: either all of them move or none do. They move in the list at once, and back with a
- * toast if the server refuses (M00 §4.7).
+ * toast if the server refuses (M00 §4.7). `onDone` runs once the server has moved them (even if
+ * the dialog that asked is gone): the page clears its selection then, so rows that come back
+ * after a refusal come back still checked.
  */
 export function useMoveTargets() {
   const queryClient = useQueryClient()
@@ -103,6 +105,7 @@ export function useMoveTargets() {
           courseId: string
           targets: readonly Target[]
           folderId: string | null
+          onDone?: () => void
         }) =>
           filesEntryMoveMany({
             path: { course_id: courseId },
@@ -110,15 +113,21 @@ export function useMoveTargets() {
             throwOnError: true,
           }),
       },
-      ({ courseId, targets, folderId }) => [listChange(courseId, targets, { to: folderId })],
+      {
+        scope: 'files',
+        changes: ({ courseId, targets, folderId }) => [
+          listChange(courseId, targets, { to: folderId }),
+        ],
+        onSuccess: (_data, { onDone }) => onDone?.(),
+        refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+      },
     ),
-    onSettled: (_data, _error, { courseId }) => invalidateFiles(queryClient, courseId),
   })
 }
 
 /**
  * Deletes files and folders (with everything in them) in one request: all or none. They leave
- * the list at once, and come back with a toast if the server refuses.
+ * the list at once, and come back with a toast if the server refuses; `onDone` as for moving.
  */
 export function useDeleteTargets() {
   const queryClient = useQueryClient()
@@ -126,15 +135,26 @@ export function useDeleteTargets() {
     ...optimistic(
       queryClient,
       {
-        mutationFn: ({ courseId, targets }: { courseId: string; targets: readonly Target[] }) =>
+        mutationFn: ({
+          courseId,
+          targets,
+        }: {
+          courseId: string
+          targets: readonly Target[]
+          onDone?: () => void
+        }) =>
           filesEntryDeleteMany({
             path: { course_id: courseId },
             body: entryIds(targets),
             throwOnError: true,
           }),
       },
-      ({ courseId, targets }) => [listChange(courseId, targets, null)],
+      {
+        scope: 'files',
+        changes: ({ courseId, targets }) => [listChange(courseId, targets, null)],
+        onSuccess: (_data, { onDone }) => onDone?.(),
+        refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+      },
     ),
-    onSettled: (_data, _error, { courseId }) => invalidateFiles(queryClient, courseId),
   })
 }

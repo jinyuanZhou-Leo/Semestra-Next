@@ -1990,3 +1990,31 @@ test('a deleted file leaves the list at once, and comes back with a toast when t
   expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
   expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
 })
+
+test('selected files that the server refuses to delete come back still selected', async () => {
+  server.use(
+    http.post(`${API}/courses/c1/files\\:delete`, () =>
+      HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      ),
+    ),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <Toaster />
+    </>,
+  )
+  await user.click(await screen.findByRole('checkbox', { name: 'Select syllabus.pdf' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Piazza' }))
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+  )
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  expect(await screen.findByRole('checkbox', { name: 'Select syllabus.pdf' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Select Piazza' })).toBeChecked()
+  expect(screen.getByText('2 selected')).toBeInTheDocument()
+})

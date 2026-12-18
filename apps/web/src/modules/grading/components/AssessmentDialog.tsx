@@ -36,7 +36,7 @@ import {
 import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
 import { categoryName } from '../display'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { parseDecimal, parseScore, scorePatch, scoreText } from '../score'
 
 const NO_CATEGORY = '__none__'
@@ -128,7 +128,9 @@ function AssessmentForm({
       />
     ) : null
 
-  const done = () => {
+  // The dialog closes with the server's answer, the row already in the gradebook (M00 §4.7).
+  const done = (saved: Assessment) => {
+    putInGradebook(queryClient, saved.course_id, { assessments: [saved] })
     invalidateGrading(queryClient)
     onDone()
   }

@@ -206,29 +206,33 @@ function LinkedCourse({
   const [unlinking, setUnlinking] = useState(false)
   // Each change answers with the course's link as it now is; what else it changes (the
   // Program's lists of links, the sync) follows its event.
-  const show = (state: CourseLinkState, variables: object) => {
+  const show = (state: CourseLinkState, variables: object, latest = true) => {
     const queryKey = lmsCourseLinkGetQueryKey({ path: { course_id: courseId } })
-    queryClient.setQueryData(queryKey, state)
+    if (latest) queryClient.setQueryData(queryKey, state)
     markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
   }
   // The switch flips as it is clicked, and back with a toast if the server refuses (M00 §4.7).
   const update = useMutation({
-    ...optimistic(queryClient, withRequestId(lmsCourseLinkUpdateMutation()), ({ path, body }) => [
-      cacheChange<CourseLinkState>(
-        { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
-        (state) =>
-          state.link
-            ? {
-                ...state,
-                link: {
-                  ...state.link,
-                  sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
-                },
-              }
-            : undefined,
-      ),
-    ]),
-    onSuccess: show,
+    ...optimistic(queryClient, withRequestId(lmsCourseLinkUpdateMutation()), {
+      scope: `lms-course-link:${courseId}`,
+      changes: ({ path, body }) => [
+        cacheChange<CourseLinkState>(
+          { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
+          (state) =>
+            state.link
+              ? {
+                  ...state,
+                  link: {
+                    ...state.link,
+                    sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
+                  },
+                }
+              : undefined,
+        ),
+      ],
+      // A newer click's value already shows: an older answer only marks its echo as seen.
+      onSuccess: (state, variables, latest) => show(state, variables, latest),
+    }),
   })
   // Runs in the background; the sync's status line and reminders tell how it went.
   const sync = useMutation({

@@ -756,3 +756,32 @@ test('on a phone a Pass/Fail course and a known final grade show that grade, as 
   expect(screen.getByText('91%')).toBeInTheDocument()
   expect(screen.queryByText('No assessments yet')).not.toBeInTheDocument()
 })
+
+test('a new assessment is in the gradebook as its dialog closes, while the refetch is still out', async () => {
+  // M00 §4.7: the gradebook reads once; every read after the save never answers.
+  let reads = 0
+  const posts: unknown[] = []
+  server.use(
+    http.get(`${API}/courses/c1/gradebook`, async () => {
+      reads += 1
+      if (reads > 1) await new Promise(() => {})
+      return HttpResponse.json(book)
+    }),
+    http.post(`${API}/courses/c1/assessments`, async ({ request }) => {
+      posts.push(await request.json())
+      return HttpResponse.json(assessment({ id: 'a-new', title: 'Lab report' }))
+    }),
+    http.get(`${API}/programs/p1/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+  )
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Add' }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Add assessment' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(await within(dialog).findByRole('textbox', { name: 'Title' }), 'Lab report')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByText('Lab report')).toBeInTheDocument()
+  expect(posts).toHaveLength(1)
+})

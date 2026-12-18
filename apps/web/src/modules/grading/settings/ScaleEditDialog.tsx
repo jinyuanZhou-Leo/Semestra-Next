@@ -21,7 +21,7 @@ import {
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Field, FieldError, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putScale } from '../queries'
 
 type BandValues = { min: string; max: string; points: string; letter: string }
 type BandField = keyof BandValues
@@ -146,8 +146,9 @@ export function ScaleEditDialog({
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: () => {
+    onSuccess: (saved) => {
       onOpenChange(false)
+      putScale(queryClient, saved)
       invalidateGrading(queryClient)
     },
   })

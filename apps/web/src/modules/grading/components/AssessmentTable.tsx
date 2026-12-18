@@ -29,7 +29,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { categoryName, percentText } from '../display'
 import { Concealed, PercentValue } from './GradeValue'
-import { assessmentChange, editedAssessment, invalidateGrading } from '../queries'
+import { assessmentChange, editedAssessment, invalidateGrading, putInGradebook } from '../queries'
 import { parseDecimal, parseScore, scorePatch } from '../score'
 import {
   DEFAULT_SORT,
@@ -169,16 +169,20 @@ export function AssessmentTable({
   // An edit shows in its row as it is made, and goes back with a toast if the server refuses it;
   // the course's total follows by refetch (M00 §4.7).
   const { mutate: update } = useMutation({
-    ...optimistic(queryClient, gradingAssessmentUpdateMutation(), ({ path, body }) => [
-      assessmentChange(path.assessment_id, (a) => editedAssessment(a, body)),
-    ]),
-    onSettled: () => invalidateGrading(queryClient),
+    ...optimistic(queryClient, gradingAssessmentUpdateMutation(), {
+      scope: 'assessments',
+      changes: ({ path, body }) => [
+        assessmentChange(path.assessment_id, (a) => editedAssessment(a, body)),
+      ],
+      refresh: () => invalidateGrading(queryClient),
+    }),
   })
   const remove = useMutation({
     ...gradingAssessmentDeleteMutation(),
     onError: toastError,
-    onSuccess: () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
+      putInGradebook(queryClient, courseId, { removed: [path.assessment_id] })
       invalidateGrading(queryClient)
     },
   })
