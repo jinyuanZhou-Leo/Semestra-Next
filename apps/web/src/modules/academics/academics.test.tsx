@@ -299,6 +299,53 @@ test("on the icon rail the term's courses are one entry whose menu opens them", 
   await userEvent.keyboard('{Control>}b{/Control}')
 })
 
+/** Holds the answer of `GET /courses/:id` until `release()`; `title` is what it will say. */
+function holdCourse(title: string | null) {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  server.use(
+    http.get(`${API}/courses/:id`, async ({ params }) => {
+      await held
+      const found = world.courses.find((c) => c.id === params.id)
+      if (!found || title === null)
+        return HttpResponse.json(
+          { error: { code: 'common.not_found', params: {}, request_id: 'r' } },
+          { status: 404 },
+        )
+      return HttpResponse.json({ ...found, title })
+    }),
+  )
+  return release
+}
+
+test("a course opened before its own answer shows its name from the sidebar's list, then the answer", async () => {
+  const { router } = mount('/p/p1/summary')
+  const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
+  await within(nav).findByRole('link', { name: /APS105H1/ })
+  const release = holdCourse('Fundamentals, renamed')
+  await act(() => router.navigate({ href: '/p/p1/c/c1' }))
+  // The course's answer is still out: the page header is there, not a spinner over everything.
+  expect(await screen.findByRole('heading', { name: 'APS105H1' })).toBeInTheDocument()
+  expect(screen.queryByText('Fundamentals, renamed')).not.toBeInTheDocument()
+  release()
+  // What the server says replaces the list's copy.
+  expect(await screen.findByText('Fundamentals, renamed')).toBeInTheDocument()
+})
+
+test('a course the list still has but the server no longer does is not shown as if it were there', async () => {
+  const { router } = mount('/p/p1/summary')
+  const nav = await screen.findByRole('navigation', { name: 'Main navigation' })
+  await within(nav).findByRole('link', { name: /APS105H1/ })
+  const release = holdCourse(null)
+  await act(() => router.navigate({ href: '/p/p1/c/c1' }))
+  expect(await screen.findByRole('heading', { name: 'APS105H1' })).toBeInTheDocument()
+  release()
+  // The real answer decides: the page leaves for the Program (M02 §5.1), the header does not stay.
+  await waitFor(() => expect(router.state.location.pathname).not.toBe('/p/p1/c/c1'))
+})
+
 test("a past term's course page puts that term in the sidebar, and it stays there", async () => {
   const { router } = mount('/p/p1/c/c3?fromTerm=t1')
   const nav = await screen.findByRole('navigation', { name: 'Main navigation' })

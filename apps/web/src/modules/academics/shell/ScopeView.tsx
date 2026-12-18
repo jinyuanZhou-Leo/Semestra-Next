@@ -4,7 +4,7 @@ import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { ScopePage } from '@/app/host/ScopePage'
 import { usePages } from '@/app/registry'
 import { SearchX } from 'lucide-react'
-import { AsyncBoundary } from '@/components/AsyncBoundary'
+import { AsyncBoundary, Loading } from '@/components/AsyncBoundary'
 import { formatDate } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
@@ -148,10 +148,12 @@ export function CourseView({
 }) {
   const program = useProgram(programId)
   const terms = useTerms(programId)
-  const course = useCourse(courseId)
+  // Cold, the course's header comes from a list in the cache while its own answer is out.
+  const course = useCourse(courseId, { listed: true })
+  const standIn = course.isPlaceholderData
   const termId = course.data ? courseTermId(course.data, terms.data?.items, fromTerm) : undefined
   // The sidebar follows the course's term, as on that term's own pages (M02 §5.1).
-  useRememberViewedTerm(programId, terms.data ? termId : undefined)
+  useRememberViewedTerm(programId, terms.data && !standIn ? termId : undefined)
   // Waits for the term: without one the list would be the whole Program's.
   const termCourses =
     useCourses(programId, termId, { enabled: termId !== undefined }).data?.items ?? []
@@ -168,7 +170,8 @@ export function CourseView({
       {(p) => (
         <AsyncBoundary query={course}>
           {(c) => {
-            if (c.program_id !== programId) return <NotFound />
+            // Only the course's own answer says it is not in this Program.
+            if (c.program_id !== programId) return standIn ? <Loading /> : <NotFound />
             const list = terms.data?.items ?? []
             return (
               <>
@@ -182,9 +185,13 @@ export function CourseView({
                   termCourses={termCourses}
                   subtitle={c.code && c.title !== c.code ? c.title : null}
                 />
-                <div className="flex flex-1 flex-col px-6 pt-4 pb-6 *:not-data-[slot=skeleton]:flex-1">
-                  <ScopePage scope={scope} pageId={pageId} />
-                </div>
+                {standIn ? (
+                  <Loading />
+                ) : (
+                  <div className="flex flex-1 flex-col px-6 pt-4 pb-6 *:not-data-[slot=skeleton]:flex-1">
+                    <ScopePage scope={scope} pageId={pageId} />
+                  </div>
+                )}
               </>
             )
           }}
