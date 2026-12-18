@@ -15,11 +15,12 @@ import hashlib
 import json
 import threading
 from collections import defaultdict
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
-from cachetools import LRUCache
+from cachetools import TLRUCache
 from pydantic import BaseModel
 from starlette.datastructures import State
 
@@ -43,17 +44,31 @@ class Entry:
     payload: bytes
 
 
+# What an entry holds besides its payload: the key (a sha256 hex string), the `Entry`, its
+# expiry and the cache's own bookkeeping for it (measured on CPython 3.14,
+# `test_memory_level_counts_what_it_holds`).
+ENTRY_OVERHEAD = 512
+
+
 def _size(entry: Entry) -> int:
-    return len(entry.payload)
+    return len(entry.payload) + ENTRY_OVERHEAD
+
+
+def _expires(_key: str, entry: Entry, _now: datetime) -> datetime:
+    return entry.expires
 
 
 class LmsRuntime:
-    """Per-app state of the module (`app.state.lms`)."""
+    """Per-app state of the module (`app.state.lms`). `now` is the app's clock."""
 
-    def __init__(self) -> None:
-        self.lru: LRUCache[str, Entry] = LRUCache(maxsize=LRU_BYTES, getsizeof=_size)
+    def __init__(self, now: Callable[[], datetime]) -> None:
+        # Entries leave when they expire, not only when read again, so stale ones do not hold
+        # on to the bound.
+        self.lru = TLRUCache[str, Entry, datetime](
+            maxsize=LRU_BYTES, ttu=_expires, timer=now, getsizeof=_size
+        )
         # Reads use the cache on the event loop and synchronous code drops entries in database
-        # threads; `LRUCache` is not thread-safe, so every use of `lru` holds this.
+        # threads; `TLRUCache` is not thread-safe, so every use of `lru` holds this.
         self._lru_lock = threading.Lock()
         # Renewed sign-in credentials (`service.fresh`) until they are stored, by connection,
         # with the stored credentials they replace: new ones saved by the user win.
@@ -76,23 +91,17 @@ class LmsRuntime:
         """One renewal at a time per connection; the others use its result."""
         return self._renewal_locks[connection_id]
 
-    def get(self, key: str, now: datetime) -> Any | None:
+    def get(self, key: str) -> Any | None:
         with self._lru_lock:
             hit = self.lru.get(key)
-            if hit is None:
-                return None
-            if hit.expires <= now:
-                del self.lru[key]
-                return None
-            payload = hit.payload
-        return json.loads(payload)
+        return None if hit is None else json.loads(hit.payload)
 
     def put(
         self, key: str, connection_id: str, scope: str | None, expires: datetime, payload: Any
     ) -> None:
         encoded = json.dumps(payload, separators=(",", ":")).encode()
         with self._lru_lock:
-            if len(encoded) > LRU_BYTES:
+            if len(encoded) + ENTRY_OVERHEAD > LRU_BYTES:
                 self.lru.pop(key, None)  # too big to keep: read again next time
                 return
             self.lru[key] = Entry(connection_id, scope, expires, encoded)
@@ -108,7 +117,7 @@ class LmsRuntime:
                 for k, e in self.lru.items()
                 if e.connection_id == connection_id and (scope is None or e.scope == scope)
             ]:
-                del self.lru[key]
+                self.lru.pop(key, None)  # it may have expired meanwhile
 
 
 _runtime_lock = threading.Lock()
@@ -120,7 +129,7 @@ def runtime(state: State) -> LmsRuntime:
         with _runtime_lock:  # made on first use, which may be in a database thread
             rt = getattr(state, "lms", None)
             if rt is None:
-                rt = state.lms = LmsRuntime()
+                rt = state.lms = LmsRuntime(lambda: state.now())
     return rt
 
 
@@ -130,7 +139,7 @@ def cache_key(user_id: str, connection_id: str, method: str, params: dict[str, A
 
 
 def get(ctx: AnyCtx, key: str) -> Any | None:
-    return runtime(ctx.state).get(key, ctx.now)
+    return runtime(ctx.state).get(key)
 
 
 def put(

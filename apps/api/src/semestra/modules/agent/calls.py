@@ -89,12 +89,16 @@ def move(ctx: SyncCtx, row: AgentCall, to: CallStatus, **values: Any) -> bool:
 # --- reading --------------------------------------------------------------------------------
 
 
+# A conversation's calls in the order they were made.
+_ORDER = (AgentCall.created_at, AgentCall.message_id, AgentCall.position)
+
+
 def of_session(ctx: SyncCtx, session_id: str) -> list[AgentCall]:
     return list(
         ctx.db.scalars(
             select(AgentCall)
             .where(AgentCall.session_id == session_id, AgentCall.user_id == ctx.user_id)
-            .order_by(AgentCall.created_at, AgentCall.message_id, AgentCall.position)
+            .order_by(*_ORDER)
         ).all()
     )
 
@@ -110,9 +114,7 @@ def full_result(ctx: SyncCtx, session_id: str, call_id: str) -> tuple[str, str] 
             AgentCall.call_id == call_id,
             AgentCall.full.is_not(None),
         )
-        .order_by(
-            AgentCall.created_at.desc(), AgentCall.message_id.desc(), AgentCall.position.desc()
-        )
+        .order_by(*(c.desc() for c in _ORDER))
         .limit(1)
     ).first()
     if row is None or row.full is None:
