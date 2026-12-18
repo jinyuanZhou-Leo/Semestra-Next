@@ -123,8 +123,10 @@ class AgentCall(Base, OwnedMixin):
     memory: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None, nullable=True)
     # The files the result quoted (M07 citations: `[[cite:<id>]]` in the answer).
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
-    # The uncut result when the model got it cut (`read_tool_result` reads on in it).
-    full: Mapped[str | None] = mapped_column(String, default=None)
+    # The uncut result when the model got it cut (`read_tool_result` reads on in it). Deferred:
+    # it can be large, and the rows of a conversation are read every turn (`calls.full_result`
+    # reads it when asked for).
+    full: Mapped[str | None] = mapped_column(String, default=None, deferred=True)
     # The user note that told the model a card's outcome, when the conversation had moved on
     # before the decision: what ran belongs to the answer of that note (regenerate, edit).
     note_id: Mapped[str | None] = mapped_column(
