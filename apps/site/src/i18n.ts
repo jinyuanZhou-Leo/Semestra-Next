@@ -48,9 +48,7 @@ export const copy = {
         '课程、截止、待办，同框呈现',
         '拖一下就改期，周、月、列表与课表视图随心切换。',
       ] as Item,
-      filters: ['想看什么，只看什么', '按类型与课程筛选。'] as Item,
       subscribe: ['订阅到你的日历', '一条链接，同步到 Google 日历、Apple 日历与 Outlook。'] as Item,
-      meetings: ['所有事件，一处搞定', '讲座、小课、实验，各归其位。'] as Item,
       import: ['轻松配置', '从 LMS、日历文件或课程大纲导入，不必手动填写。'] as Item,
     },
     grades: {
@@ -61,8 +59,6 @@ export const copy = {
       forecast: ['预测与模拟', '按已有成绩推算剩余考核，也能代入假设。'] as Item,
       plan: ['设立目标', '定下目标绩点，每项考核要考多少，一算便知。'] as Item,
       scales: ['国际通用', '内置多伦多大学、美国 4.0、澳大利亚 7 分制等标准，也可自定义。'] as Item,
-      passfail: ['通过与否，也有数', '通过/不通过的课也能记录考核，提前知道能否通过。'] as Item,
-      hide: ['低调模式', '成绩先藏起来，想看时再看。'] as Item,
       prev: '上一张',
       next: '下一张',
     },
@@ -71,9 +67,6 @@ export const copy = {
       sub: '它熟悉你的课程、成绩与安排，有问必答。',
       memory: ['越用，越懂你', '记住你的偏好与学习习惯。'] as Item,
       mcp: ['你熟悉的 AI，也懂你的学业', '通过 MCP 连接 ChatGPT、Claude、Cursor 等工具。'] as Item,
-      refs: ['@ 文件，/ 技能', '输入 @ 引用课程文件，输入 / 选择技能。'] as Item,
-      ask: ['拿不准，先问你', '需要你拿主意时，Sem 给出选项让你挑。'] as Item,
-      recall: ['聊过的，都记得', '以前聊过的，随时翻得出来。'] as Item,
       routines: [
         '自动任务，按时开工',
         '让 Sem 按时或在课程有新动态时替你做事，只在需要你时才通知你。',
@@ -99,11 +92,9 @@ export const copy = {
       eyebrow: 'LMS 深度集成',
       h2: '作业成绩，打包搞定。',
       sub: '课程绑定 LMS，作业、测验、公告与成绩自动同步。现已支持 Canvas。',
+      notes: ['老师一出分，这里就跟上。', '新作业，连同权重一键导入。'],
       cards: [
-        ['后台同步，自动跟随', '平台一有变化就跟上，只在需要你拿主意时才打扰你。'],
-        ['权重分类，一并带来', '作业组对应成绩分类，已出的分数一起导入。'],
         ['Sem 也读得懂', '关于课程的问题，Sem 会去 LMS 里找答案。'],
-        ['作业详情，就地打开', '说明、提交与老师反馈一处看全，LMS 连不上也能看。'],
         ['课件，自动归档', '课程资料按原来的文件夹同步到文件，搜得到，Sem 也读得到。'],
         ['公告，不再错过', '重要公告标记、搜索，一键加入待办；截止有变，第一时间发现。'],
       ] as Item[],
@@ -120,7 +111,6 @@ export const copy = {
       bullets: [
         ['上课与截止提醒', '提前多久，你说了算；每天早上，还有一份当日摘要。'],
         ['LMS 动态', '新成绩、作业变更与公告，及时送达。'],
-        ['免打扰时段', '安静时段，一律不打扰。'],
       ] as Item[],
     },
     palette: {
@@ -137,14 +127,11 @@ export const copy = {
       open: ['开源，可私有化部署', '一条 Docker 命令，部署到你自己的服务器。'] as Item,
       mobile: ['口袋里的今天', '在手机上看安排、清待办、问 Sem。'] as Item,
       plugins: ['看板，由你布置', '卡片随意排列，小工具按需添加。'] as Item,
-      passkey: ['通行密钥', '用指纹或面容登录，不用记密码。'] as Item,
       data: ['数据随时带走', '一键导出，随时恢复。'] as Item,
       reminders: [
         'Apple 提醒事项',
         '私有化部署时，待办与 iPhone、Mac 上的提醒事项双向同步。',
       ] as Item,
-      limit: ['AI 花费，心中有数', '设定每月上限，用量与费用按模型列明。'] as Item,
-      holiday: ['节日小惊喜', '逢年过节，Semestra 也换上节日装扮。'] as Item,
     },
     close: {
       h2: '下一个学期，从容开始。',
@@ -206,14 +193,9 @@ export const copy = {
         'Classes, deadlines and tasks. Together.',
         'Drag to reschedule. Week, month, list or timetable, your call.',
       ] as Item,
-      filters: ['See only what matters.', 'Filter by type and course.'] as Item,
       subscribe: [
         'On every calendar you use.',
         'One link syncs with Google Calendar, Apple Calendar and Outlook.',
-      ] as Item,
-      meetings: [
-        'Every event. One place.',
-        'Lectures, tutorials and labs, each in its place.',
       ] as Item,
       import: [
         "Import. Don't retype.",
@@ -243,14 +225,6 @@ export const copy = {
         'Fluent in every scale.',
         'University of Toronto, US 4.0, Australian 7-point and more, or your own.',
       ] as Item,
-      passfail: [
-        'Pass/fail, accounted for.',
-        "Track assessments in pass/fail courses too, and know early whether you'll pass.",
-      ] as Item,
-      hide: [
-        'Keep it private.',
-        'Keep your grades out of sight until you want to see them.',
-      ] as Item,
       prev: 'Previous',
       next: 'Next',
     },
@@ -261,15 +235,6 @@ export const copy = {
       mcp: [
         'Your AI tools, fluent in your semester.',
         'Connect ChatGPT, Claude, Cursor and more through MCP.',
-      ] as Item,
-      refs: ['@ files. / skills.', 'Type @ to attach a course file, or / to pick a skill.'] as Item,
-      ask: [
-        'Asks before it guesses.',
-        'When the call is yours, Sem gives you options to choose from.',
-      ] as Item,
-      recall: [
-        'Remembers the conversation.',
-        'Anything you talked about before, back in a moment.',
       ] as Item,
       routines: [
         'Routines that run on their own.',
@@ -299,17 +264,9 @@ export const copy = {
       eyebrow: 'Deep LMS integration',
       h2: 'Your LMS. Built right in.',
       sub: 'Link your courses once. Assignments, quizzes, announcements and grades stay in sync. Canvas is supported today.',
+      notes: ['A grade lands. It is already here.', 'New work comes in, weights and all.'],
       cards: [
-        [
-          'Syncs in the background',
-          'Keeps up with every change, and only interrupts you when it needs your call.',
-        ],
-        ['The weights come along', 'Assignment groups become grade categories, scores included.'],
         ['Sem reads it too', 'Ask about a course and Sem looks it up on your LMS.'],
-        [
-          'Assignment details, right there',
-          'Instructions, your submission and feedback in one place, even when your LMS is down.',
-        ],
         [
           'Course materials, filed for you',
           'Course files sync into Semestra in their original folders, searchable and readable by Sem.',
@@ -335,7 +292,6 @@ export const copy = {
           'As early as you like, plus a summary of your day each morning.',
         ],
         ['LMS updates', 'New grades, changed assignments and announcements, as they happen.'],
-        ['Quiet hours', 'Quiet hours stay quiet.'],
       ] as Item[],
     },
     palette: {
@@ -361,17 +317,11 @@ export const copy = {
         'Check your day, clear tasks and ask Sem on your phone.',
       ] as Item,
       plugins: ['Your board, your way', 'Arrange cards and add the tools you want.'] as Item,
-      passkey: ['Passkeys', 'Sign in with your fingerprint or face instead of a password.'] as Item,
       data: ['Your data goes where you go', 'Export it all. Restore it anytime.'] as Item,
       reminders: [
         'Apple Reminders',
         'Self-host, and your tasks sync both ways with Reminders on iPhone and Mac.',
       ] as Item,
-      limit: [
-        'AI spending, in check',
-        'Set a monthly limit and see usage and cost by model.',
-      ] as Item,
-      holiday: ['A little holiday cheer', 'Semestra dresses up for the holidays too.'] as Item,
     },
     close: {
       h2: 'Next semester starts calmer.',

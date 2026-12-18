@@ -2,11 +2,6 @@
 import '@/styles/site.css'
 import {
   ArrowUpDown,
-  AtSign,
-  EyeOff,
-  History,
-  KeyRound,
-  MessageCircleQuestion,
   ArrowUpRight,
   Blocks,
   BellRing,
@@ -25,7 +20,6 @@ import {
   Keyboard,
   Link,
   ListChecks,
-  MoonStar,
   Plug,
   Megaphone,
   Smartphone,
@@ -35,19 +29,13 @@ import {
   Sun,
   Target,
   CircleCheck,
-  ClipboardList,
-  Scale,
   School,
   BookOpen,
-  BadgeCheck,
   CalendarClock,
   ClipboardPaste,
-  FileText,
   FolderSync,
   Layers,
   ListTodo,
-  PartyPopper,
-  Wallet,
 } from 'lucide-react'
 import { Nav } from '@/components/Nav'
 import { ExploreButton, GitHubButton, StartButton, StartLink } from '@/components/Cta'
@@ -74,7 +62,7 @@ const integrations = [
 ]
 const todayIcons = [Clock, Flag]
 const tasksIcons = [Sparkles, CircleCheck, ClipboardPaste]
-const notifyIcons = [Clock, Megaphone, MoonStar]
+const notifyIcons = [Clock, Megaphone]
 const paletteIcons = [Search, ArrowUpDown]
 // The captions follow their clip: each shows for a stretch of the scroll (a fraction of the block,
 // see landing.ts), between moments video.mjs noted while recording.
@@ -86,17 +74,16 @@ const beat = (clip: string, ...marks: string[]) => {
 // Sem's notes: from the start to Sem at work, its work, then the changes until you decide.
 const semNotes = beat(`sem-dark-${l}`, 'sent', 'proposed', 'decide').slice(0, 3)
 const tasksBeats = beat(`quickadd-light-${l}`, 'added')
-const lmsIcons = [ClipboardList, Scale, BookOpen, FileText, FolderSync, Megaphone]
+// The LMS notes: Canvas's score arriving, then the new assignment brought in.
+const lmsNotes = beat(`lms-light-${l}`, 'panel', 'scored', 'review', 'added').filter((_, i) => i === 1 || i === 3)
+const lmsIcons = [BookOpen, FolderSync, Megaphone]
 const more = [
   [Cpu, t.more.local],
   [Code, t.more.open],
   [Smartphone, t.more.mobile],
   [Blocks, t.more.plugins],
-  [KeyRound, t.more.passkey],
   [Download, t.more.data],
   [ListTodo, t.more.reminders],
-  [Wallet, t.more.limit],
-  [PartyPopper, t.more.holiday],
 ] as const
 const login = `${APP_URL}/login`
 ---
@@ -199,19 +186,11 @@ const login = `${APP_URL}/login`
               <div class="t"><h3>{t.calendar.week[0]}</h3><p>{t.calendar.week[1]}</p></div>
               <div class="peek"><Shot src="parts/week" lang={lang} width={1600} height={1391} /></div>
             </div>
-            <div class="card" data-reveal style="--d: 1">
-              <div class="t"><h3>{t.calendar.filters[0]}</h3><p>{t.calendar.filters[1]}</p></div>
-              <div class="peek"><Shot style="width: 72%" src="parts/filters" lang={lang} width={512} height={690} /></div>
-            </div>
-            <div class="card text" data-reveal style="--d: 2">
+            <div class="card text" data-reveal style="--d: 1">
               <div class="t"><h3>{t.calendar.subscribe[0]}</h3><p>{t.calendar.subscribe[1]}</p></div>
               <div class="big-ic"><Link aria-hidden="true" /></div>
             </div>
-            <div class="card span2" data-reveal>
-              <div class="t"><h3>{t.calendar.meetings[0]}</h3><p>{t.calendar.meetings[1]}</p></div>
-              <div class="peek center"><Shot cut src="parts/meetings" lang={lang} width={1600} height={315} /></div>
-            </div>
-            <div class="card text" data-reveal style="--d: 1">
+            <div class="card text" data-reveal style="--d: 2">
               <div class="t"><h3>{t.calendar.import[0]}</h3><p>{t.calendar.import[1]}</p></div>
               <div class="big-ic"><Import aria-hidden="true" /></div>
             </div>
@@ -256,14 +235,6 @@ const login = `${APP_URL}/login`
               <div class="t"><h3>{t.grades.scales[0]}</h3><p>{t.grades.scales[1]}</p></div>
               <div class="big-ic"><SlidersHorizontal aria-hidden="true" /></div>
             </div>
-            <div class="card">
-              <div class="t"><h3>{t.grades.passfail[0]}</h3><p>{t.grades.passfail[1]}</p></div>
-              <div class="big-ic"><BadgeCheck aria-hidden="true" /></div>
-            </div>
-            <div class="card">
-              <div class="t"><h3>{t.grades.hide[0]}</h3><p>{t.grades.hide[1]}</p></div>
-              <div class="big-ic"><EyeOff aria-hidden="true" /></div>
-            </div>
           </div>
         </div>
       </section>
@@ -276,7 +247,7 @@ const login = `${APP_URL}/login`
           <p class="sub" data-reveal style="--d: 2">{t.sem.sub}</p>
           <div class="scrub stage-scrub" style="--len: 640vh">
             <div class="pin stage-pin">
-              <div class="sem-stage">
+              <div class="clip-stage">
                 <Clip dark src="clips/sem" lang={lang} width={2400} height={2680} camera={clips[`sem-dark-${l}`].focus} aspect={1.6} />
                 <!-- Words only where the take does not speak for itself, on the side the camera leaves free. -->
                 <ol class="beats notes">
@@ -295,18 +266,6 @@ const login = `${APP_URL}/login`
             <div class="card text" data-reveal style="--d: 1">
               <div class="t"><h3>{t.sem.memory[0]}</h3><p>{t.sem.memory[1]}</p></div>
               <div class="big-ic"><Bookmark aria-hidden="true" /></div>
-            </div>
-            <div class="card text" data-reveal>
-              <div class="t"><h3>{t.sem.refs[0]}</h3><p>{t.sem.refs[1]}</p></div>
-              <div class="big-ic"><AtSign aria-hidden="true" /></div>
-            </div>
-            <div class="card text" data-reveal style="--d: 1">
-              <div class="t"><h3>{t.sem.ask[0]}</h3><p>{t.sem.ask[1]}</p></div>
-              <div class="big-ic"><MessageCircleQuestion aria-hidden="true" /></div>
-            </div>
-            <div class="card text" data-reveal style="--d: 2">
-              <div class="t"><h3>{t.sem.recall[0]}</h3><p>{t.sem.recall[1]}</p></div>
-              <div class="big-ic"><History aria-hidden="true" /></div>
             </div>
             <div class="card text span2" data-reveal>
               <div class="t"><h3>{t.sem.routines[0]}</h3><p>{t.sem.routines[1]}</p></div>
@@ -351,9 +310,17 @@ const login = `${APP_URL}/login`
           <span class="eyebrow" data-reveal><School aria-hidden="true" />{t.lms.eyebrow}</span>
           <h2 class="h2" data-reveal style="--d: 1">{t.lms.h2}</h2>
           <p class="sub" data-reveal style="--d: 2">{t.lms.sub}</p>
-          <div class="lms-stage" data-reveal style="--d: 2">
-            <Shot src="parts/lms" lang={lang} width={1600} height={1138} />
-            <Shot cut class="lms-sync" src="parts/lmssync" lang={lang} width={840} height={550} />
+          <div class="scrub stage-scrub" style="--len: 520vh">
+            <div class="pin stage-pin">
+              <div class="clip-stage">
+                <Clip src="clips/lms" lang={lang} width={2400} height={1500} camera={clips[`lms-light-${l}`].focus} aspect={1.6} />
+                <ol class="beats notes">
+                  {t.lms.notes.map((text, i) => (
+                    <li data-beat={lmsNotes[i]} data-at={i === 0 ? 'top' : 'bottom'}>{text}</li>
+                  ))}
+                </ol>
+              </div>
+            </div>
           </div>
           <div class="mini">
             {t.lms.cards.map(([title, text], i) => {

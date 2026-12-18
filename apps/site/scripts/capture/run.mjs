@@ -46,5 +46,7 @@ node('clean.mjs')
 // The LMS last: once it is connected, its new-assignments toast shows up on every page.
 node('lms.mjs')
 for (const [scheme, locale] of combos) node('lmsparts.mjs', scheme, locale)
+// Its clip resets what the last take left (a minute apart: "Sync now" waits that long).
+for (const [scheme, locale] of combos) node('video.mjs', scheme, locale, 'lms')
 
 await import('./convert.mjs')
