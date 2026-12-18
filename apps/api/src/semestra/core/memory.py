@@ -19,11 +19,17 @@ _M_ARENA_MAX = -8  # mallopt parameter, glibc's malloc.h
 
 def limit_malloc_arenas(arenas: int = ARENA_MAX) -> bool:
     """Caps glibc's malloc arenas, for the threads that allocate after this call. Does nothing
-    elsewhere (macOS, musl) or when `MALLOC_ARENA_MAX` is set (the operator's choice wins).
-    Returns whether the cap was set."""
-    if not sys.platform.startswith("linux") or "MALLOC_ARENA_MAX" in os.environ:
+    elsewhere (macOS, musl) or when the operator set it (`MALLOC_ARENA_MAX`, or
+    `glibc.malloc.arena_max` in `GLIBC_TUNABLES`): their choice wins. Returns whether the cap
+    was set."""
+    if not sys.platform.startswith("linux") or _set_by_operator():
         return False
     libc = ctypes.CDLL(None)
     if not hasattr(libc, "gnu_get_libc_version") or not hasattr(libc, "mallopt"):
         return False
     return libc.mallopt(_M_ARENA_MAX, arenas) == 1
+
+
+def _set_by_operator() -> bool:
+    tunables = os.environ.get("GLIBC_TUNABLES", "")
+    return "MALLOC_ARENA_MAX" in os.environ or "glibc.malloc.arena_max=" in tunables
