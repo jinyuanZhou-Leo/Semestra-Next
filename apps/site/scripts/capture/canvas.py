@@ -93,6 +93,18 @@ TABS = [
     {"id": "syllabus", "label": "Syllabus", "type": "internal", "position": 7},
 ]
 
+# What the teacher does on Canvas while the LMS clip records (video.mjs): /capture/grade grades
+# Lab 5, so the next sync brings the score in; /capture/reset takes it back before the next take.
+def grade_lab5(graded=True):
+    lab5 = ECE244[0]["assignments"][4]
+    if graded:
+        lab5["submission"] = submission(9.6, "2026-10-20T20:00:00Z", "2026-10-21T12:00:00Z")
+        lab5["updated_at"] = "2026-10-21T12:00:00Z"
+    else:
+        lab5["submission"] = submission()
+        lab5["updated_at"] = "2026-10-20T15:00:00Z"
+
+
 ANNOUNCEMENTS = [
     {"id": 9101, "context_code": "course_101", "title": "Lab 7 is posted", "message": "<p>Lab 7 (hash tables) is now on Canvas. Start early: the autotester opens on Monday.</p>", "user_name": "Prof. Lee", "posted_at": "2026-10-20T16:00:00Z", "read_state": "unread", "html_url": f"{BASE}/courses/101/discussion_topics/9101"},
     {"id": 9102, "context_code": "course_103", "title": "Midterm room assignments", "message": "<p>The midterm is on Tuesday, Oct 27 at 6 PM in EX 100. Bring your T-Card.</p>", "user_name": "Prof. Ahmed", "posted_at": "2026-10-19T14:00:00Z", "read_state": "unread", "html_url": f"{BASE}/courses/103/discussion_topics/9102"},
@@ -144,6 +156,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         url = urlsplit(self.path)
+        if url.path in ("/capture/grade", "/capture/reset"):
+            grade_lab5(url.path == "/capture/grade")
+            return self._send(200, {})
         body = route(url.path, parse_qs(url.query))
         if body is None:
             self._send(404, {"errors": [{"message": "The specified resource does not exist."}]})
