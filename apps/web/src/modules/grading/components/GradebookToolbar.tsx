@@ -23,7 +23,7 @@ import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { type AssessmentFilter, FILTERS, filterLabel } from '../filter'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { AddMenu } from './AddMenu'
 import { PlanBar } from './PlanBar'
 import { OfficialGradeDialog } from '../on-demand'
@@ -164,7 +164,10 @@ function MoreMenu({
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+    onSuccess: (saved) => {
+      putInGradebook(queryClient, saved.course_id, { result: saved })
+      invalidateGrading(queryClient)
+    },
   })
   // A pass/fail course's official result is the pass or fail itself.
   const passFail = result.basis === 'pass_fail'

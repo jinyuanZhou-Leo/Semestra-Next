@@ -34,7 +34,9 @@ export function ExportSection() {
   const start = useMutation({
     ...portabilityExportStartMutation(),
     onError: toastError,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: portabilityExportListQueryKey() }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: portabilityExportListQueryKey() })
+    },
   })
   const filesBytes = usage.data?.used_bytes ?? 0
   const items = exports.data?.items ?? []

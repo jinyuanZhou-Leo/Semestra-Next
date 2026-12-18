@@ -4,6 +4,7 @@ import {
   accountTokenListQueryKey,
   accountTokenRevokeMutation,
 } from '@semestra/api-client/react-query'
+import { removeFromLists } from '@/app/cache-lists'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Ban, History, KeyRound, Plus, Unplug } from 'lucide-react'
@@ -145,12 +146,15 @@ export function ConnectionsSection() {
   }
   const items = tokens.data?.items ?? []
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: accountTokenListQueryKey() })
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: accountTokenListQueryKey() })
+  }
   const revoke = useMutation({
     ...accountTokenRevokeMutation(),
-    onSuccess: () => {
+    onSuccess: (_data, { path }) => {
       revoking.close()
-      void refresh()
+      removeFromLists(queryClient, { queryKey: accountTokenListQueryKey() }, [path.id])
+      refresh()
     },
     onError: (err) => (revoking.close(), toastError(err)),
   })

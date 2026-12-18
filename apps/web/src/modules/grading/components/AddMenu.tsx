@@ -14,7 +14,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { ASSESSMENT_IMPORT_SOURCES, type AssessmentImportSource } from '../types'
 
 /**
@@ -33,7 +33,8 @@ export function useImportSource(programId: string, courseId: string) {
         path: { course_id: courseId },
         body: { assessments: drafts },
       })
-      await invalidateGrading(queryClient)
+      putInGradebook(queryClient, courseId, { assessments: result.created })
+      invalidateGrading(queryClient)
       toast.success(m.grading_import_done({ count: result.created.length }))
     } catch (error) {
       toastError(error)

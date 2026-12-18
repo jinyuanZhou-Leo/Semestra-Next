@@ -159,6 +159,9 @@ class Settings(BaseSettings):
     serve_web: bool = False  # all-in-one image: serve the built SPA from this process
     web_dist_dir: Path = Path("./web")
     sentry_dsn: str = ""  # empty disables error tracking
+    # Share of requests and jobs whose trace is sent (0 turns tracing off); unset = 1.0 outside
+    # prod and 0.1 in prod.
+    sentry_traces_sample_rate: float | None = Field(default=None, ge=0, le=1)
     backup_dir: str = ""  # non-empty enables the built-in daily backup into this directory
     backup_keep: int = 7  # database snapshots to keep per database
 

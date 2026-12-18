@@ -60,7 +60,7 @@ export function useMarkRead(courseId: string | undefined, id: string | undefined
     }).then(
       () => {
         markAnnouncementsUpToDate(queryClient, request.id, courseId)
-        return queryClient.invalidateQueries({ queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
+        void queryClient.invalidateQueries({ queryKey: [{ _id: 'lmsAnnouncementUnread' }] })
       },
       // Best effort: the announcement is open either way; the next refetch shows it unread.
       () => {},

@@ -44,7 +44,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { dayLabel, timeRange, weekLabel } from '../labels'
 import { useOpenOccurrence } from '../open'
 import { isMeeting, isOneOff, occurrenceColor } from '../occurrence'
-import { invalidateSchedule } from '../queries'
+import { refreshedSchedule } from '../queries'
 import { wallDate } from '../time'
 import { IconAction } from '@/components/IconAction'
 
@@ -116,8 +116,9 @@ export function OccurrenceDetails({
   const popup = useRef<HTMLDivElement>(null)
   const source = useCalendarSources().find((s) => s.source === o.source)
   const openItem = useOpenOccurrence(programId)(o)
+  // Closes once the section and the calendars show the change (`refreshedSchedule`, 1 s at most).
   const done = async () => {
-    await invalidateSchedule(queryClient)
+    await refreshedSchedule(queryClient)
     onOpenChange(false)
   }
   const cancel = useMutation({

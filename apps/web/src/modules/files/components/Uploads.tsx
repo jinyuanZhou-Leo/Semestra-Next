@@ -155,7 +155,7 @@ export function useUploads(): Uploads {
         running.current -= 1
         pump()
         if (running.current > 0 || queue.current.length > 0) return
-        for (const courseId of touched.current) void invalidateFiles(queryClient, courseId)
+        for (const courseId of touched.current) invalidateFiles(queryClient, courseId)
         touched.current.clear()
       })
     }

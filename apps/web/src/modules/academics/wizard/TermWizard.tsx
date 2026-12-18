@@ -36,6 +36,7 @@ import {
   useTermClashes,
 } from '../components/TermClashes'
 import { termPath } from '../paths'
+import { addTerm } from '../cache'
 import { invalidateAcademics, useCourses, useProgram, useTerms } from '../queries'
 import { runImportCallbacks, useCourseSources } from '../add-courses'
 import type { CourseDraft, TermWizardImportSource } from '../types'
@@ -248,7 +249,9 @@ function Wizard({
       forget()
       await runImportCallbacks(sources, rows, result.course_ids)
       await discardImports(sources, programId)
-      await invalidateAcademics(queryClient)
+      // The term's page reads the list of terms: it opens with the new term already in it.
+      addTerm(queryClient, result.term)
+      invalidateAcademics(queryClient)
       if (onCreated) onCreated(result)
       else {
         setOpen(false)

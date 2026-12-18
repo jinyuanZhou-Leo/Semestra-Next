@@ -43,7 +43,7 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
       path: { program_id: programId },
       body: { connection_id: connection.id },
     })
-    await invalidateTargets(queryClient, programStateTargets(programId))
+    invalidateTargets(queryClient, programStateTargets(programId))
   }
 
   if (!connections.data || !binding.data) return <Skeleton className="h-40 w-full rounded-2xl" />

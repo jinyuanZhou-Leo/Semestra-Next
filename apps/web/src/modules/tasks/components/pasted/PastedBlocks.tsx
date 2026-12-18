@@ -207,7 +207,7 @@ export function Failed({ session, anchor, compact }: BlockProps) {
     importsSessionRetry({ path: { session_id: session.id }, throwOnError: true })
       .then(({ data }) => {
         storeSession(queryClient, data)
-        return invalidateOperations(queryClient, ['importsSessionList'])
+        invalidateOperations(queryClient, ['importsSessionList'])
       })
       .catch(toastError)
       .finally(() => setRetrying(false))

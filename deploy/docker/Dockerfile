@@ -106,9 +106,11 @@ ARG VITE_API_ORIGIN=""
 # Optional, baked into the bundle. The published image is shared by every self-hosted install, so
 # releases leave these empty; set them with --build-arg on your own build.
 ARG VITE_SENTRY_DSN=""
+ARG VITE_SENTRY_TRACES_SAMPLE_RATE=""
 ARG VITE_EMAIL_DOMAINS=""
 ENV VITE_API_ORIGIN=${VITE_API_ORIGIN} \
     VITE_SENTRY_DSN=${VITE_SENTRY_DSN} \
+    VITE_SENTRY_TRACES_SAMPLE_RATE=${VITE_SENTRY_TRACES_SAMPLE_RATE} \
     VITE_EMAIL_DOMAINS=${VITE_EMAIL_DOMAINS}
 RUN pnpm --filter @semestra/web build
 

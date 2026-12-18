@@ -12,7 +12,7 @@ import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { dayLabel, timeRange, typeName } from '../labels'
-import { invalidateSchedule } from '../queries'
+import { invalidateSchedule, removeEvent } from '../queries'
 import { wallDate } from '../time'
 import { ActionsHeader } from './ActionsHeader'
 
@@ -135,7 +135,11 @@ export function EventsTable({
   const remove = useMutation({
     ...scheduleEventDeleteMutation(),
     onError: toastError,
-    onSuccess: () => deleting.close(),
+    // Out of the table as the dialog closes; the calendars follow by refetch.
+    onSuccess: (_data, { path }) => {
+      removeEvent(queryClient, path.event_id)
+      deleting.close()
+    },
     onSettled: () => invalidateSchedule(queryClient),
   })
   const sorted = events.toSorted((a, b) => a.start_at.localeCompare(b.start_at))

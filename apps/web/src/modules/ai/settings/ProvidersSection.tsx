@@ -73,6 +73,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { KIND_INFO, PROVIDER_ERROR_LABEL, type Capability } from '../labels'
 import { hostOf, providerLogo } from '../presets'
 import { invalidateAi } from '../queries'
+import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 import { AddProviderFlow, CapabilityChecks, type FlowHeader, LogoTile } from './ProviderForm'
 
 function StatusBadge({ provider }: { provider: Provider }) {
@@ -168,8 +169,10 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     update.mutate(
       { path: { id: provider.id }, body },
       {
-        onSuccess: async () => {
-          await invalidateAi(queryClient)
+        onSuccess: (saved) => {
+          // The row shows what was saved at once (M00 §4.7); which models serve refetches.
+          putInLists(queryClient, operation('aiProviderList'), [saved])
+          invalidateAi(queryClient)
           onDone()
         },
       },
@@ -455,9 +458,10 @@ export function ProvidersSection() {
   }, [handled])
   const remove = useMutation({
     ...aiProviderDeleteMutation(),
-    onSuccess: async () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
-      await invalidateAi(queryClient)
+      removeFromLists(queryClient, operation('aiProviderList'), [path.id])
+      invalidateAi(queryClient)
     },
     onError: (err) => {
       deleting.close()
@@ -466,16 +470,20 @@ export function ProvidersSection() {
   })
   const test = useMutation({
     ...aiProviderTestMutation(),
-    onSuccess: async (check) => {
-      await invalidateAi(queryClient)
+    onSuccess: (check) => {
+      invalidateAi(queryClient)
       if (check.ok) toast.success(m.ai_provider_test_ok())
       else toast.error(errorMessage({ error: { code: check.error_code, params: {} } }))
     },
     onError: toastError,
   })
+  // The switch shows the answer as its request ends, so a second click toggles from there.
   const toggle = useMutation({
     ...aiProviderUpdateMutation(),
-    onSuccess: () => invalidateAi(queryClient),
+    onSuccess: (saved) => {
+      putInLists(queryClient, operation('aiProviderList'), [saved])
+      invalidateAi(queryClient)
+    },
     onError: toastError,
   })
   const handlers: RowHandlers = {
