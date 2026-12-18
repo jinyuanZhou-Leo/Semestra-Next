@@ -364,7 +364,9 @@ if (only?.split(',').includes('lms')) {
   await idle()
   // A score Canvas takes back stays here (the app keeps what it has), so Lab 5's score is cleared
   // in the database itself, with the copy of it the sync compares against.
-  const db = new DatabaseSync(process.env.CAPTURE_DB ?? REPO + '/apps/api/data/semestra.db')
+  const db = new DatabaseSync(process.env.CAPTURE_DB ?? REPO + '/apps/api/data/semestra.db', {
+    timeout: 10_000,
+  })
   const lab5 = assessments.find((a) => a.title === 'Lab 5').id
   db.prepare(
     'UPDATE grading_assessments SET points_earned = NULL, score_percentage = NULL WHERE id = ?',
@@ -373,6 +375,12 @@ if (only?.split(',').includes('lms')) {
     "UPDATE lms_imported_refs SET snapshot = json_set(snapshot, '$.score', json('null')), submitted_at = NULL WHERE target_id = ?",
   ).run(lab5)
   db.exec('DELETE FROM lms_sync_changes')
+  // A restarted API starts its clock over, so syncs from an earlier run are in its future and
+  // "Sync now" would wait for them: bring them back to the API's now.
+  const now = new Date((await fetch(API + '/healthz')).headers.get('date'))
+  db.prepare('UPDATE lms_course_links SET synced_at = ? WHERE synced_at > ?').run(
+    ...Array(2).fill(now.toISOString().replace('T', ' ').replace('Z', '')),
+  )
   db.close()
   // "Sync now" waits a minute after the last sync.
   await new Promise((r) => setTimeout(r, 62_000))
