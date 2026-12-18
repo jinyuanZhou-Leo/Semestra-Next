@@ -66,23 +66,28 @@ test('a fetch of a changed query on its way cannot overwrite the change', async 
 
 type Edit = { row: string; value: number }
 
-/** Requests of a test, each answered when the test says. */
+/** Requests of a test, each answered (or refused) when the test says. */
 function requests() {
   const sent: Edit[] = []
-  const answers: (() => void)[] = []
+  const answers: { resolve: () => void; reject: () => void }[] = []
   const mutationFn = (edit: Edit) => {
     sent.push(edit)
-    return new Promise<Edit>((resolve) => answers.push(() => resolve(edit)))
+    return new Promise<Edit>((resolve, reject) =>
+      answers.push({ resolve: () => resolve(edit), reject: () => reject(new Error('refused')) }),
+    )
   }
   return { sent, answers, mutationFn }
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+type Rows = Record<string, number>
+const rows = { queryKey: ['rows'] }
+
 function edits(
   queryClient: QueryClient,
   mutationFn: (edit: Edit) => Promise<Edit>,
-  refreshed: string[],
+  { written = [], refresh = () => {} }: { written?: Edit[]; refresh?: (edit: Edit) => void } = {},
 ) {
   return new MutationObserver(
     queryClient,
@@ -91,44 +96,106 @@ function edits(
       { mutationFn },
       {
         scope: 'rows',
-        key: ({ row }) => row,
-        changes: () => [],
-        refresh: ({ row }) => refreshed.push(row),
+        changes: ({ row, value }) => [cacheChange<Rows>(rows, (r) => ({ ...r, [row]: value }))],
+        onSuccess: (edit, _variables, latest) => {
+          if (latest) written.push(edit)
+        },
+        refresh,
       },
     ),
   )
 }
 
-test('edits of different rows go out together, edits of one row one after another', async () => {
+test('edits of a scope show at once and go out in the order they were made', async () => {
   const queryClient = new QueryClient()
+  queryClient.setQueryData<Rows>(['rows'], { a: 0, b: 0 })
   const { sent, answers, mutationFn } = requests()
-  const refreshed: string[] = []
-  const observer = edits(queryClient, mutationFn, refreshed)
+  const written: Edit[] = []
+  const refreshed: Edit[] = []
+  const observer = edits(queryClient, mutationFn, { written, refresh: (e) => refreshed.push(e) })
   const done = [
     observer.mutate({ row: 'a', value: 1 }),
     observer.mutate({ row: 'b', value: 1 }),
     observer.mutate({ row: 'a', value: 2 }),
   ]
   await tick()
-  // Row b's edit does not wait for row a's.
-  expect(sent).toEqual([
-    { row: 'a', value: 1 },
-    { row: 'b', value: 1 },
-  ])
-  answers[0]!()
+  expect(queryClient.getQueryData(['rows'])).toEqual({ a: 2, b: 1 })
+  expect(sent).toEqual([{ row: 'a', value: 1 }])
+  answers[0]!.resolve()
+  await tick()
+  answers[1]!.resolve()
   await tick()
   expect(sent).toEqual([
     { row: 'a', value: 1 },
     { row: 'b', value: 1 },
     { row: 'a', value: 2 },
   ])
-  // Nothing refetches while a change of the scope is on its way.
-  answers[1]!()
-  await tick()
+  // An older answer is not written while a newer change is on its way, nor refetched over it.
+  expect(written).toEqual([])
   expect(refreshed).toEqual([])
-  answers[2]!()
+  answers[2]!.resolve()
   await Promise.all(done)
-  expect(refreshed.toSorted()).toEqual(['a', 'a', 'b'])
+  expect(written).toEqual([{ row: 'a', value: 2 }])
+  // One refetch, after the last.
+  expect(refreshed).toEqual([{ row: 'a', value: 2 }])
+})
+
+test('one variables object sent twice goes out twice, in order', async () => {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData<Rows>(['rows'], { a: 0 })
+  const { sent, answers, mutationFn } = requests()
+  const observer = edits(queryClient, mutationFn)
+  const edit = { row: 'a', value: 1 }
+  const done = [observer.mutate(edit), observer.mutate(edit)]
+  await tick()
+  answers[0]!.resolve()
+  await tick()
+  answers[1]!.resolve()
+  await Promise.all(done)
+  expect(sent).toEqual([edit, edit])
+})
+
+test('a refused change rolls back only what nothing wrote over since', async () => {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData<Rows>(['rows'], { a: 0 })
+  const { answers, mutationFn } = requests()
+  const observer = edits(queryClient, mutationFn)
+  const first = observer.mutate({ row: 'a', value: 1 }).catch(() => undefined)
+  const second = observer.mutate({ row: 'a', value: 2 })
+  await tick()
+  answers[0]!.reject()
+  await first
+  // The newer change still shows.
+  expect(queryClient.getQueryData(['rows'])).toEqual({ a: 2 })
+  await tick()
+  answers[1]!.reject()
+  await second.catch(() => undefined)
+  expect(queryClient.getQueryData(['rows'])).toEqual({ a: 1 })
+})
+
+test('a refresh that throws neither rolls the change back nor runs again', async () => {
+  const queryClient = new QueryClient()
+  queryClient.setQueryData<Rows>(['rows'], { a: 0 })
+  const { answers, mutationFn } = requests()
+  let runs = 0
+  const observer = edits(queryClient, mutationFn, {
+    refresh: () => {
+      runs += 1
+      throw new Error('refresh')
+    },
+  })
+  const unhandled: unknown[] = []
+  const onUnhandled = (reason: unknown) => unhandled.push(reason)
+  process.on('unhandledRejection', onUnhandled)
+  const done = observer.mutate({ row: 'a', value: 1 })
+  await tick()
+  answers[0]!.resolve()
+  await expect(done).resolves.toEqual({ row: 'a', value: 1 })
+  await tick()
+  process.off('unhandledRejection', onUnhandled)
+  expect(runs).toBe(1)
+  expect(unhandled).toHaveLength(1)
+  expect(queryClient.getQueryData(['rows'])).toEqual({ a: 1 })
 })
 
 test('changes of one scope in another client do not wait for each other', async () => {
@@ -136,13 +203,16 @@ test('changes of one scope in another client do not wait for each other', async 
   const second = new QueryClient()
   const one = requests()
   const other = requests()
-  edits(first, one.mutationFn, []).mutate({ row: 'a', value: 1 })
-  const refreshed: string[] = []
-  const done = edits(second, other.mutationFn, refreshed).mutate({ row: 'a', value: 2 })
+  void edits(first, one.mutationFn).mutate({ row: 'a', value: 1 })
+  const refreshed: Edit[] = []
+  const done = edits(second, other.mutationFn, { refresh: (e) => refreshed.push(e) }).mutate({
+    row: 'a',
+    value: 2,
+  })
   await tick()
   expect(other.sent).toEqual([{ row: 'a', value: 2 }])
-  other.answers[0]!()
+  other.answers[0]!.resolve()
   await done
   // The first client's change still on its way does not hold the second's refetch back.
-  expect(refreshed).toEqual(['a'])
+  expect(refreshed).toEqual([{ row: 'a', value: 2 }])
 })

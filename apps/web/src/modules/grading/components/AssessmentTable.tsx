@@ -168,10 +168,9 @@ export function AssessmentTable({
   // and would make every cell that reads the table's actions render again.
   // An edit shows in its row as it is made, and goes back with a toast if the server refuses it;
   // the course's total follows by refetch (M00 §4.7).
-  // Edits of one assessment go out in order; edits of different ones go out together.
+  // Edits in one gradebook go out in the order they were made.
   const { mutate: update } = useOptimisticMutation(gradingAssessmentUpdateMutation(), {
-    scope: 'assessments',
-    key: ({ path }) => path.assessment_id,
+    scope: `assessments:${courseId}`,
     changes: ({ path, body }) => [
       assessmentChange(path.assessment_id, (a) => editedAssessment(a, body)),
     ],

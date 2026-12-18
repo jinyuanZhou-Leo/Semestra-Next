@@ -55,7 +55,7 @@ export function FileDragArea({
 }) {
   // A small move first, so a click on a name still opens it.
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
-  const move = useMoveTargets()
+  const move = useMoveTargets(courseId)
   const [dragged, setDragged] = useState<Target[]>([])
   const [over, setOver] = useState<DropData | null>(null)
   // Where the picked-up entries may go, worked out once per drag rather than per drop target.
@@ -80,7 +80,7 @@ export function FileDragArea({
     setOver(null)
     if (!data || !allowed.has(data.folderId)) return
     // Moved at once; back (still checked) with a toast if the server refuses (`useMoveTargets`).
-    move.mutate({ courseId, targets, folderId: data.folderId, onDone: onMoved })
+    move.mutate({ targets, folderId: data.folderId, onDone: onMoved })
   }
   const what =
     dragged.length === 1 && dragged[0]

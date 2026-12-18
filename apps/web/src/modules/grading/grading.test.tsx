@@ -786,14 +786,15 @@ test('a new assessment is in the gradebook as its dialog closes, while the refet
   expect(posts).toHaveLength(1)
 })
 
-test('scores typed into two rows are sent together, not one after the other', async () => {
-  // The first row's request is held: the second row's goes out anyway.
+test('scores typed into two rows go out in the order they were typed', async () => {
+  // The first row's request is held: the second row's waits for its answer.
   const received: string[] = []
+  let answerFirst: () => void = () => {}
   server.use(
     http.patch(`${API}/assessments/:id`, async ({ params }) => {
       received.push(String(params.id))
-      if (params.id === 'a1') await new Promise(() => {})
-      return HttpResponse.json(book.assessments[1])
+      if (params.id === 'a1') await new Promise<void>((resolve) => (answerFirst = resolve))
+      return HttpResponse.json(book.assessments.find((a) => a.id === params.id))
     }),
   )
   mount()
@@ -805,5 +806,8 @@ test('scores typed into two rows are sent together, not one after the other', as
   const exam = screen.getByRole('textbox', { name: 'Score: Final exam' })
   await userEvent.type(exam, '70')
   await userEvent.tab()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(received).toEqual(['a1'])
+  answerFirst()
   await waitFor(() => expect(received).toEqual(['a1', 'a2']))
 })

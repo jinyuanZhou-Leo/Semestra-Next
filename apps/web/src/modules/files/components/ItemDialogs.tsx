@@ -60,7 +60,7 @@ function DeleteDialog({
   onClose: () => void
   onDone?: () => void
 } & Shown) {
-  const remove = useDeleteTargets()
+  const remove = useDeleteTargets(courseId)
   const tree = folderTree(folders)
   const only = targets.length === 1 ? targets[0] : undefined
   const deleted = targets.flatMap((t) =>
@@ -101,7 +101,7 @@ function DeleteDialog({
       // They leave the list at once and come back (still checked) with a toast if the server
       // refuses; the selection is cleared once it has deleted them.
       onConfirm={() => {
-        remove.mutate({ courseId, targets, onDone })
+        remove.mutate({ targets, onDone })
         onClose()
       }}
     />

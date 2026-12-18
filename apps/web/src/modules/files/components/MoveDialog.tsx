@@ -184,7 +184,7 @@ export function MoveDialog({
   onDone?: () => void
 }) {
   const queryClient = useQueryClient()
-  const move = useMoveTargets()
+  const move = useMoveTargets(courseId)
   const createFolder = useMutation({
     ...filesFolderCreateMutation(),
     // In the tree at once, so it can be picked.
@@ -284,7 +284,7 @@ export function MoveDialog({
                 onClick={() => {
                   if (selected === undefined) return
                   // Moved in the list at once; back with a toast if the server refuses.
-                  move.mutate({ courseId, targets, folderId: selected, onDone })
+                  move.mutate({ targets, folderId: selected, onDone })
                   onClose()
                 }}
               >

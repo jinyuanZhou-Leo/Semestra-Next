@@ -82,13 +82,10 @@ export function useTaskActions(viewing?: ViewedTerm) {
   const onPage = viewing ? { term_id: viewing.termId, list_id: viewing.listId ?? null } : undefined
   const refresh = () => invalidateTasks(queryClient)
   const shared = { onError: toastError, onSettled: refresh }
-  // Edits of one task go to the server in the order they were made (edits of different tasks
-  // go out together); the lists refetch once the last one is answered.
-  const inOrder = {
-    scope: 'tasks',
-    key: ({ path }: { path: { task_id: string } }) => path.task_id,
-    refresh,
-  }
+  // Edits, check-offs and moves go to the server one after another, in the order they were
+  // made (where a task lands depends on the moves before it); each shows at once, and the lists
+  // refetch once the last one is answered.
+  const inOrder = { scope: 'tasks', refresh }
   // A new task shows in the list it was added to as soon as it is saved; the refetch then puts
   // it where the server orders it, and in the counts and other views.
   const create = useMutation({
@@ -132,8 +129,6 @@ export function useTaskActions(viewing?: ViewedTerm) {
   })
   const move = useOptimisticMutation(tasksItemMoveMutation(), {
     ...inOrder,
-    // Where a task lands depends on the moves before it: every move waits for the last.
-    key: () => 'moves',
     changes: ({ path, body }) =>
       // Changing list waits for the server.
       body.list_id !== undefined

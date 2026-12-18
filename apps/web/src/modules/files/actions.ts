@@ -85,22 +85,20 @@ function listChange(
 }
 
 /**
- * Moves files and folders into a folder of the same course (null = its top level), in one
+ * Moves files and folders of the course into one of its folders (null = its top level), in one
  * request: either all of them move or none do. They move in the list at once, and back with a
  * toast if the server refuses (M00 §4.7). `onDone` runs once the server has moved them (even if
  * the dialog that asked is gone): the page clears its selection then, so rows that come back
  * after a refusal come back still checked.
  */
-export function useMoveTargets() {
+export function useMoveTargets(courseId: string) {
   const queryClient = useQueryClient()
   return useOptimisticMutation(
     {
       mutationFn: ({
-        courseId,
         targets,
         folderId,
       }: {
-        courseId: string
         targets: readonly Target[]
         folderId: string | null
         onDone?: () => void
@@ -112,15 +110,11 @@ export function useMoveTargets() {
         }),
     },
     {
-      // Moves and deletes in one course go out in the order they were made; other courses'
-      // go out alongside.
-      scope: 'files',
-      key: ({ courseId }) => courseId,
-      changes: ({ courseId, targets, folderId }) => [
-        listChange(courseId, targets, { to: folderId }),
-      ],
+      // Moves and deletes in one course go out in the order they were made.
+      scope: `files:${courseId}`,
+      changes: ({ targets, folderId }) => [listChange(courseId, targets, { to: folderId })],
       onSuccess: (_data, { onDone }) => onDone?.(),
-      refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+      refresh: () => invalidateFiles(queryClient, courseId),
     },
   )
 }
@@ -129,18 +123,11 @@ export function useMoveTargets() {
  * Deletes files and folders (with everything in them) in one request: all or none. They leave
  * the list at once, and come back with a toast if the server refuses; `onDone` as for moving.
  */
-export function useDeleteTargets() {
+export function useDeleteTargets(courseId: string) {
   const queryClient = useQueryClient()
   return useOptimisticMutation(
     {
-      mutationFn: ({
-        courseId,
-        targets,
-      }: {
-        courseId: string
-        targets: readonly Target[]
-        onDone?: () => void
-      }) =>
+      mutationFn: ({ targets }: { targets: readonly Target[]; onDone?: () => void }) =>
         filesEntryDeleteMany({
           path: { course_id: courseId },
           body: entryIds(targets),
@@ -148,13 +135,11 @@ export function useDeleteTargets() {
         }),
     },
     {
-      // Moves and deletes in one course go out in the order they were made; other courses'
-      // go out alongside.
-      scope: 'files',
-      key: ({ courseId }) => courseId,
-      changes: ({ courseId, targets }) => [listChange(courseId, targets, null)],
+      // Moves and deletes in one course go out in the order they were made.
+      scope: `files:${courseId}`,
+      changes: ({ targets }) => [listChange(courseId, targets, null)],
       onSuccess: (_data, { onDone }) => onDone?.(),
-      refresh: ({ courseId }) => invalidateFiles(queryClient, courseId),
+      refresh: () => invalidateFiles(queryClient, courseId),
     },
   )
 }
