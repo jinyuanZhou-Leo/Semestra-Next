@@ -100,6 +100,20 @@ describe('with a DSN', () => {
     expect(console.error).toHaveBeenCalledWith(early, '\n  at Page')
   })
 
+  it('starts the SDK at the first error when the page never renders', async () => {
+    const { initSentry } = await load('https://key@example.invalid/1')
+    initSentry(router)
+    const crash = new Error('before the first render')
+    window.dispatchEvent(new ErrorEvent('error', { error: crash }))
+    await started()
+    await vi.waitFor(() => expect(sdk.captureException).toHaveBeenCalledOnce())
+    expect(sdk.captureException.mock.calls[0]![0]).toBe(crash)
+    // The first render afterwards does not start it a second time.
+    firstRender()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(sdk.init).toHaveBeenCalledOnce()
+  })
+
   it('keeps only a few errors while the SDK downloads', async () => {
     const { initSentry, onCaughtError } = await load('https://key@example.invalid/1')
     initSentry(router)

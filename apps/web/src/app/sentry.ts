@@ -8,9 +8,14 @@ type Early = Parameters<Report>
 let report: Report | undefined
 const early: Early[] = []
 
+let startLoading: (() => void) | undefined
+
 function hold(...args: Early) {
   if (report) report(...args)
   else if (early.length < EARLY_LIMIT) early.push(args)
+  // An app that fails before its first page renders never gets to the usual moment, which is
+  // exactly when a report matters: the first early error starts the download.
+  startLoading?.()
 }
 
 const onError = (event: ErrorEvent) => hold(event.error ?? event.message, { mechanism: 'onerror' })
@@ -28,10 +33,14 @@ export function initSentry(router: AnyRouter): void {
   addEventListener('unhandledrejection', onRejection)
   // The SDK (about 57 kB gzip) downloads after the first page has rendered, not with the requests
   // and scripts the page needs to get there.
-  const stopWaiting = router.subscribe('onRendered', () => {
+  let requested = false
+  startLoading = () => {
+    if (requested) return
+    requested = true
     stopWaiting()
     load(DSN, router)
-  })
+  }
+  const stopWaiting = router.subscribe('onRendered', startLoading)
 }
 
 function load(dsn: string, router: AnyRouter) {
