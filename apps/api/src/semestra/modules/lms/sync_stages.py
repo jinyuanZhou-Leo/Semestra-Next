@@ -22,7 +22,7 @@ async def course(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound)
 
 def _write(ctx: SyncCtx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> StageResult:
     result = StageResult()
-    hold(ctx, link)
+    hold(ctx, link, b.row)
     with one_item(ctx, link, result, "course", link.external_course_id):
         service.refresh_link(ctx, link, b, external)
     return result

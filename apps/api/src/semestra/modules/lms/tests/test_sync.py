@@ -2,22 +2,28 @@
 platform, what the user changed too is asked about, new and removed assignments wait for the
 user, and the scheduler syncs what is due."""
 
+import asyncio
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import event, select
 
 from semestra.core.context import system_ctx
 from semestra.core.jobs import BACKGROUND
 from semestra.modules.lms import sync
 from semestra.modules.lms.errors import lms_error
-from semestra.modules.lms.schemas.dto import CourseTotal, Submission
+from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
+from semestra.modules.lms.schemas.dto import Assignment, CourseTotal, Submission
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, SyncFailures, report
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.modules.notifications import service as notifications
-from semestra.testing import Clock, collect_events
+from semestra.testing import Clock, collect_events, direct_session
 
 pytestmark = pytest.mark.usefixtures("fake")
 
@@ -28,18 +34,56 @@ async def _course(api: Api, *external_ids: str) -> tuple[str, str]:
     course = await api.course(program_id, term_id)
     await api.link(course, "101")
     if external_ids:
-        started = await api.call(
-            "POST",
-            f"/courses/{course}/lms/imports:assignments",
-            json={"external_ids": list(external_ids)},
-        )
-        await api.commit(started["session_id"])
+        await _import_assignments(api, course, *external_ids)
     return program_id, course
+
+
+async def _import_assignments(api: Api, course: str, *external_ids: str) -> None:
+    started = await api.call(
+        "POST", f"/courses/{course}/lms/imports:assignments", json={"external_ids": external_ids}
+    )
+    await api.commit(started["session_id"])
 
 
 async def _assessments(api: Api, course: str) -> dict[str, dict[str, Any]]:
     items = (await api.call("GET", f"/courses/{course}/assessments"))["items"]
     return {a["source_ref"].rsplit(":", 1)[-1]: a for a in items if a["source_ref"]}
+
+
+@contextmanager
+def _record_sql(app: FastAPI) -> Iterator[list[str]]:
+    statements: list[str] = []
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    event.listen(app.state.engine, "before_cursor_execute", record)
+    try:
+        yield statements
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", record)
+
+
+async def test_unchanged_imports_do_not_query_each_target(
+    api: Api, app: FastAPI, fake: FakeProvider
+):
+    """Both graded and ungraded imports are compared without per-item reads."""
+    fake.course_assignments["101"].extend(
+        Assignment(external_id=f"t{i}", name=f"Reading {i}") for i in range(3)
+    )
+    program_id, course = await _course(api, "a1", "t0")
+    await api.sync(program_id)
+
+    async def unchanged() -> None:
+        await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
+        with _record_sql(app) as statements:
+            await api.run_jobs()
+        for table in ("grading_assessments", "tasks_items"):
+            assert sum(s.startswith(f"SELECT {table}.") for s in statements) == 1
+
+    await unchanged()
+    await _import_assignments(api, course, "a2", "a3", "t1", "t2")
+    await unchanged()
 
 
 async def test_imported_assignments_follow_the_platform(api: Api, fake: FakeProvider, clock: Clock):
@@ -114,13 +158,93 @@ async def test_imported_assignments_follow_the_platform(api: Api, fake: FakeProv
     ]
 
 
+async def test_sync_keeps_a_title_answer_given_while_it_reads_the_new_due_date(
+    api: Api, app: FastAPI, fake: FakeProvider
+):
+    program_id, course = await _course(api, "a1", "a2", "a3")
+    await api.sync(program_id)
+    midterm = (await _assessments(api, course))["a3"]
+    await api.call("PATCH", f"/assessments/{midterm['id']}", json={"title": "Mine"})
+    labs = fake.course_assignments["101"]
+    labs[2] = labs[2].model_copy(update={"name": "Exam"})
+    [asked] = (await api.sync(program_id))["pending"]
+    labs[2] = labs[2].model_copy(update={"due_at": datetime(2026, 3, 8, 15, tzinfo=UTC)})
+
+    # The first mirror read follows the import refs, before the stage takes the write lock.
+    # Only pause the job, not the HTTP request reading the same course to return its status.
+    loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+    release = threading.Event()
+    armed = True
+
+    def pause(_conn: Any, _cursor: Any, sql: str, *_: Any) -> None:
+        nonlocal armed
+        if (
+            armed
+            and sql.startswith("SELECT lms_assignments.")
+            and "WHERE lms_assignments.link_id =" in sql
+        ):
+            armed = False
+            loop.call_soon_threadsafe(ready.set)
+            assert release.wait(10)
+
+    event.listen(app.state.engine, "after_cursor_execute", pause)
+    syncing = asyncio.create_task(api.sync(program_id))
+    try:
+        await asyncio.wait_for(ready.wait(), timeout=5)
+        answered = await api.call(
+            "POST", f"/lms/sync/items/{asked['id']}/fields/title:resolve", json={"choice": "mine"}
+        )
+        assert not answered["pending"]
+    finally:
+        release.set()
+        try:
+            status = await syncing
+        finally:
+            event.remove(app.state.engine, "after_cursor_execute", pause)
+
+    assert not status["pending"]
+    midterm = (await _assessments(api, course))["a3"]
+    assert (midterm["title"], midterm["due_date"]) == ("Mine", "2026-03-08")
+    # Updating the due date must not have overwritten the title snapshot with its old value.
+    assert not (await api.sync(program_id))["pending"]
+
+
+async def test_rows_read_before_the_write_lock_are_read_again_under_it(api: Api, app: FastAPI):
+    """`sync.hold` is the one place that keeps a stage or a user's answer from comparing against,
+    or writing back, a row it read before the lock: what was committed meanwhile shows once it
+    holds the lock, without each caller reading its rows again."""
+    program_id, course = await _course(api, "a1")
+    await api.sync(program_id)
+
+    def read(c: Any) -> tuple[LmsCourseLink, LmsImportedRef]:
+        link = c.db.scalar(select(LmsCourseLink).where(LmsCourseLink.course_id == course))
+        ref = c.db.scalar(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id))
+        return link, ref
+
+    async with system_ctx(app.state) as ctx:
+        link, ref = await ctx.run(read)
+        assert await ctx.run(lambda _c: ref.snapshot.get("title")) != "Changed meanwhile"
+        # Another transaction commits while this one waits on the platform, holding no lock.
+        with direct_session(app) as db:
+            row = db.get(LmsImportedRef, ref.id)
+            assert row is not None
+            row.snapshot = {**row.snapshot, "title": "Changed meanwhile"}
+            db.commit()
+
+        def held(c: Any) -> object:
+            sync.hold(c, link)
+            return ref.snapshot.get("title")
+
+        assert await ctx.run(held) == "Changed meanwhile"
+        await ctx.rollback()
+
+
 async def test_a_date_a_repeating_to_do_cannot_take_is_asked_about_not_failed(
     api: Api, fake: FakeProvider
 ):
     """A to-do the user made repeat can't be due past the repeat's end (M05 §3.4): the
     platform's later date is asked about instead of followed, and the rest of the sync goes on."""
-    from semestra.modules.lms.schemas.dto import Assignment
-
     labs = fake.course_assignments["101"]
     labs.append(
         Assignment(external_id="a9", name="Reading", due_at=datetime(2026, 2, 9, 17, tzinfo=UTC))
@@ -340,10 +464,7 @@ async def test_new_assignments_wait_for_the_user(api: Api, fake: FakeProvider):
     assert [i["title"] for i in status["pending"]] == ["Lab 2", "Midterm"]
 
     # Importing one takes it off the list; one gone from the platform goes too.
-    started = await api.call(
-        "POST", f"/courses/{course}/lms/imports:assignments", json={"external_ids": ["a3"]}
-    )
-    await api.commit(started["session_id"])
+    await _import_assignments(api, course, "a3")
     assert [i["id"] for i in (await api.status(program_id))[
         "pending"
     ]] == [lab2["id"]]  # fmt: skip
@@ -551,6 +672,20 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
         assert await queued_while_away()
 
 
+async def test_a_settings_change_queues_first_syncs_before_the_one_already_synced(
+    api: Api, fake: FakeProvider
+):
+    program_id, term_id, _ = await setup_program(api)
+    await api.link(await api.course(program_id, term_id), "101")
+    await api.sync(program_id)
+    await api.link(await api.course(program_id, term_id), "102")
+    fake.calls.clear()
+    body = {"scope_type": "program", "scope_id": program_id, "values": {"entry_folders": False}}
+    await api.call("PATCH", "/me/settings/lms.materials", json=body)
+    await api.run_jobs()
+    assert [ext for kind, ext in fake.calls if kind == "get_course"] == ["102", "101"]
+
+
 async def test_a_sync_the_user_asks_for_counts_its_courses(
     api: Api, app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ):
@@ -732,8 +867,6 @@ async def test_imported_items_follow_their_due_when_the_program_changes_zone(
     """An assessment and a to-do keep a wall-clock due in the Program's zone (M03 §2); the
     platform's due is a moment, so a change of zone reads it anew at once. That is not a change
     on the platform: nothing is logged or asked, and a due the user set stays theirs."""
-    from semestra.modules.lms.schemas.dto import Assignment
-
     due = datetime(2026, 3, 6, 4, 59, tzinfo=UTC)
     fake.course_assignments["101"] += [
         Assignment(external_id="a4", name="Reading 9", points=0, due_at=due),
