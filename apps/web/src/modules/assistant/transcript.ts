@@ -409,20 +409,9 @@ export function withUserMessage(
 }
 
 /**
- * The id each sent message was shown with before the server named it, by the server's id: the
- * message keeps its place in the transcript (its React key) when its id changes, so the bubble
- * is not mounted again. Only this page's sends, a few per visit.
- */
-const shownAs = new Map<string, string>()
-
-/** The key a message's item renders with: the id it was first shown with. */
-export function itemKey(id: string): string {
-  return shownAs.get(id) ?? id
-}
-
-/**
  * The message sent as `pending` was stored as `stored` (the turn's `start` names it): it takes
- * that id, so it can be edited, and keeps its key. Unchanged when it is not here.
+ * that id, so it can be edited. Unchanged when it is not here. (The conversation keeps rendering
+ * it under the id it was first shown with: `useChat().itemKey`.)
  */
 export function withStoredId(
   detail: AgentSessionDetail,
@@ -430,10 +419,26 @@ export function withStoredId(
   stored: string,
 ): AgentSessionDetail {
   if (!detail.messages.some((m) => m.id === pending)) return detail
-  shownAs.set(stored, itemKey(pending))
   return {
     ...detail,
     messages: detail.messages.map((m) => (m.id === pending ? { ...m, id: stored } : m)),
+  }
+}
+
+/**
+ * The message sent as `id`, with everything it carries: added, or, when the draft of a new
+ * conversation already shows it (its text only), completed with the attachments uploaded to the
+ * conversation meanwhile.
+ */
+export function withSentMessage(
+  detail: AgentSessionDetail,
+  id: string,
+  blocks: Block[],
+): AgentSessionDetail {
+  if (!detail.messages.some((m) => m.id === id)) return withUserMessage(detail, id, blocks)
+  return {
+    ...detail,
+    messages: detail.messages.map((m) => (m.id === id ? { ...m, content: blocks } : m)),
   }
 }
 

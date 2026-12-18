@@ -22,6 +22,7 @@ import {
   chipBlocks,
   withEditedMessage,
   withoutMessage,
+  withSentMessage,
   withStoredId,
   withUserMessage,
 } from './transcript'
@@ -155,14 +156,14 @@ function eventHandler(
   id: string,
   restart: boolean,
   onCompaction: (status: CompactionStatus, until: string | null) => void,
-  sent: string | null = null,
+  sent: { id: string; onStored: (stored: string) => void } | null = null,
 ) {
   let failed: ChatError | null = null
   const apply = (d: AgentSessionDetail, event: AgentEvent) => {
     if (event.event !== 'start') return applyEvent(d, event)
     if (restart) return restartFrom(d, event.data.after)
     // The message this turn sends was stored just before the turn: it is the row `start` names.
-    return sent && event.data.after ? withStoredId(d, sent, event.data.after) : d
+    return sent && event.data.after ? withStoredId(d, sent.id, event.data.after) : d
   }
   const batch = batcher((events) =>
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
@@ -179,6 +180,7 @@ function eventHandler(
       onCompaction(event.data.status, event.data.until ?? null)
       return
     }
+    if (event.event === 'start' && sent && event.data.after) sent.onStored(event.data.after)
     batch.push(event)
     if (event.event === 'title') void invalidateOperations(queryClient, LIST_QUERIES)
     if (event.event === 'call' && event.data.memory) {
@@ -244,6 +246,11 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   const [firstSend, setFirstSend] = useState<FirstSend | null>(null)
   // The same, for the creation to put into the conversation when it is done.
   const firstSent = useRef<FirstSend | null>(null)
+  // Stop pressed while the first send waits for its conversation.
+  const cancelFirst = useRef<(() => void) | null>(null)
+  // The id each message sent from here was first shown with, by the id the server gave it: its
+  // React key, so the bubble is not mounted again when it is renamed or re-read.
+  const [shownAs, setShownAs] = useState<Readonly<Record<string, string>>>({})
   const shownId = sessionId ?? created
 
   const detail = useQuery(sessionQueryOptions(shownId))
@@ -272,7 +279,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
         setCompaction(compactionOf(status, until))
         onCompaction?.(status)
       },
-      sent,
+      sent === null
+        ? null
+        : {
+            id: sent,
+            onStored: (stored) =>
+              setShownAs((current) => ({ ...current, [stored]: current[sent] ?? sent })),
+          },
     )
     streaming.add(id)
     const result = await streamTurn(
@@ -409,6 +422,7 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   async function sendOnce(input: SendInput): Promise<boolean> {
     setBusy(true)
     setError(null)
+    stopped.current = false
     const pending = `pending-${Date.now()}`
     const typed = chipBlocks(input.text.trim(), input.references ?? [])
     // A new conversation shows the message (and "Thinking") while it is created, not after.
@@ -420,17 +434,29 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
       firstSent.current = first
       setFirstSend(first)
     }
-    const id = await ensureSession(input.scope, input.temporary, input.model).catch(
-      (err: unknown) => {
+    const cancelled = new Promise<null>((resolve) => {
+      cancelFirst.current = () => resolve(null)
+    })
+    const id = await Promise.race([
+      ensureSession(input.scope, input.temporary, input.model).catch((err: unknown) => {
         const apiError = toApiError(err)
         setError({ code: apiError.code, params: apiError.params })
         return null
-      },
-    )
-    if (id === null) {
-      // Not created (offline, the server failing): the message goes back into the input.
+      }),
+      cancelled,
+    ])
+    cancelFirst.current = null
+    if (id === null || stopped.current) {
+      // Not created (offline, the server failing), or stopped before the turn: nothing was sent,
+      // so the message goes back into the input. A conversation still being created arrives
+      // empty.
       firstSent.current = null
       setFirstSend(null)
+      if (id !== null) {
+        queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
+          current ? withoutMessage(current, pending) : undefined,
+        )
+      }
       setBusy(false)
       return false
     }
@@ -444,11 +470,9 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
         name: att?.name ?? '',
       })
     }
-    // Already there when this send created the conversation.
+    // Already there (its text) when this send created the conversation.
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
-      current && !current.messages.some((message) => message.id === pending)
-        ? withUserMessage(current, pending, blocks)
-        : undefined,
+      current ? withSentMessage(current, pending, blocks) : undefined,
     )
     return run(
       id,
@@ -544,8 +568,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   }
 
   async function stop() {
-    if (!shownId) return
     stopped.current = true
+    // The first send is still waiting for its conversation: it does not start the turn.
+    if (cancelFirst.current) {
+      cancelFirst.current()
+      return
+    }
+    if (!shownId) return
     try {
       await agentSessionStop({ path: { id: shownId }, throwOnError: true })
     } catch {
@@ -574,5 +603,7 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     edit,
     compact,
     stop,
+    /** The React key of a message's item: the id it was first shown with. */
+    itemKey: (id: string) => shownAs[id] ?? id,
   }
 }

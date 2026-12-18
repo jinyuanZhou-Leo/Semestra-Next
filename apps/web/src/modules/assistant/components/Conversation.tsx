@@ -105,7 +105,6 @@ import {
   buildItems,
   citationsOf,
   compactingItems,
-  itemKey,
   pausedReason,
   type ViewItem,
 } from '../transcript'
@@ -714,7 +713,7 @@ export function Conversation({
   // Its actions are called by name, not as methods of `chat`, which is new on every render: a
   // callback that called `chat.send` would be new on every render too, and so would the rows and
   // the input it is given to (the compiler keeps a callback only while what it uses is the same).
-  const { send, edit, regenerate, retry, resume, decide, ensureSession, stop } = chat
+  const { send, edit, regenerate, retry, resume, decide, ensureSession, stop, itemKey } = chat
   const compactTurns = chat.compact
   const draftKey = sessionId ?? newKey
   const [draft] = useState(() => conversationDrafts.get(draftKey))
