@@ -16,6 +16,7 @@ import {
 } from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
 import { changedFields } from '@/app/changed-fields'
+import { newestCached } from '@/lib/newest-cached'
 import { atMost } from '@/lib/short-wait'
 import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
 import {
@@ -83,14 +84,11 @@ export function useCourses(programId: string, termId?: string, { enabled = true 
  * moved course's sake: it only stands in until the course's own answer.
  */
 function listedCourse(queryClient: QueryClient, courseId: string): Course | undefined {
-  return queryClient
-    .getQueryCache()
-    .findAll({ queryKey: [{ _id: 'academicsCourseList' }], type: 'all' })
-    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)
-    .map((query) =>
-      (query.state.data as CoursePage | undefined)?.items.find((c) => c.id === courseId),
-    )
-    .find((course) => course !== undefined)
+  return newestCached(
+    queryClient,
+    { queryKey: [{ _id: 'academicsCourseList' }] },
+    (page: CoursePage) => page.items.find((c) => c.id === courseId),
+  )
 }
 
 /**
