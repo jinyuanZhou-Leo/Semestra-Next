@@ -7,11 +7,9 @@ import { HOST_KEPT_QUERIES } from './app/host/kept'
 import { installKeptQueries } from './app/kept-queries'
 import { QUERY_DEFAULTS } from './app/query-client'
 import { RouteError } from './app/host/RouteError'
-import { initSentry } from './app/sentry'
+import { initSentry, onCaughtError } from './app/sentry'
 import './app/theme.css'
 import { routeTree } from './routeTree.gen'
-
-void initSentry()
 
 const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS })
 // What was shown last time shows at once when the app is opened again (before any read starts).
@@ -30,6 +28,8 @@ const router = createRouter({
   defaultErrorComponent: RouteError,
 })
 
+initSentry(router)
+
 declare module '@tanstack/react-router' {
   interface Register {
     router: typeof router
@@ -42,7 +42,8 @@ const stopBoot = router.subscribe('onRendered', () => {
   requestAnimationFrame(() => document.getElementById('boot')?.remove())
 })
 
-createRoot(document.getElementById('root')!).render(
+// Errors the boundaries catch (the router's, plugins') are reported too (only with a Sentry DSN).
+createRoot(document.getElementById('root')!, { onCaughtError }).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />

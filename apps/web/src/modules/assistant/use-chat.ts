@@ -9,6 +9,7 @@ import { agentSessionGetQueryKey } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { invalidateOperations, toApiError } from '@/app/api'
+import { refreshed } from '@/app/refreshed'
 import { randomId } from '@/lib/random-id'
 import { preloadMarkdown } from './components/Markdown'
 import { MEMORY_QUERIES } from './memory'
@@ -190,12 +191,13 @@ function eventHandler(
   return { onEvent, flush: batch.flush, failure: () => failed }
 }
 
-/** After a turn: the server copy replaces the streamed one. */
-async function settle(queryClient: QueryClient, id: string) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: keyOf(id) }),
-    invalidateOperations(queryClient, LIST_QUERIES),
-  ])
+/**
+ * After a turn: the server copy replaces the streamed one. Waited for (`refreshed`, bounded):
+ * what follows reads it (whether another turn began).
+ */
+function settle(queryClient: QueryClient, id: string) {
+  invalidateOperations(queryClient, LIST_QUERIES)
+  return refreshed(queryClient, { queryKey: keyOf(id) })
 }
 
 export function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {
@@ -335,8 +337,14 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
           await settle(queryClient, sessionId)
           // Another turn began as this one ended (a card decided in another tab): follow it
           // too; `othersTurn` stays true, so the effect would not run again by itself.
-          const again = queryClient.getQueryData<AgentSessionDetail>(keyOf(sessionId))
-          if (again?.generating && round < FOLLOW_AGAIN_MAX) {
+          // `settle` waits 1 s at most: when the server copy has not come by then (slow, or
+          // offline and paused), the cache still holds the streamed copy, which cannot say. Follow
+          // again then too: with no turn running, the stream ends at once and this settles
+          // again, at most `FOLLOW_AGAIN_MAX` rounds; a turn running is never missed.
+          const key = keyOf(sessionId)
+          const known = queryClient.getQueryState(key)?.fetchStatus === 'idle'
+          const again = queryClient.getQueryData<AgentSessionDetail>(key)
+          if ((!known || again?.generating) && round < FOLLOW_AGAIN_MAX) {
             await wait(300)
             if (!abort.signal.aborted) await follow(1, round + 1)
           }

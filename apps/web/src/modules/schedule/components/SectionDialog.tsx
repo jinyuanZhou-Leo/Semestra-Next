@@ -37,7 +37,7 @@ import { Switch } from '@/ui/switch'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { ScrollArea } from '@/ui/scroll-area'
 import { typeName } from '../labels'
-import { invalidateSchedule, useEventTypes } from '../queries'
+import { invalidateSchedule, refreshedSchedule, useEventTypes } from '../queries'
 import { nextSectionCode, wholeTerm } from '../sections'
 
 /** A time row; `id` is the meeting it edits, absent for a new one. */
@@ -306,9 +306,15 @@ export function SectionDialog({
   // added and deleted together, so a failed save leaves nothing half done.
   const save = useMutation({
     ...scheduleSectionSaveMutation(),
-    onError: toastError,
-    onSettled: () => invalidateSchedule(queryClient),
-    onSuccess: () => onOpenChange(false),
+    onError: (error) => {
+      toastError(error)
+      invalidateSchedule(queryClient)
+    },
+    // Closes once the section and the calendars show the change (1 s at most).
+    onSuccess: async () => {
+      await refreshedSchedule(queryClient)
+      onOpenChange(false)
+    },
   })
 
   const trimmed = code.trim()

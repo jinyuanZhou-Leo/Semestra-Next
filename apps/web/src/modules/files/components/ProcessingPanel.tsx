@@ -1,4 +1,5 @@
 import type { ProcessingFile } from '@semestra/api-client'
+import { refreshed } from '@/app/refreshed'
 import { filesItemReprocess } from '@semestra/api-client'
 import {
   filesProcessingCancelAllMutation,
@@ -57,29 +58,34 @@ export default function ProcessingPanel({ onClose }: { onClose: () => void }) {
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() }),
-      queryClient.invalidateQueries({ queryKey: filesProcessingSummaryQueryKey() }),
-    ])
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: filesProcessingSummaryQueryKey() })
+  }
   const stopAll = useMutation({
     ...filesProcessingCancelAllMutation(),
     onSuccess: () => {
       setStopping(false)
-      void refresh()
+      refresh()
     },
     onError: toastError,
   })
   const retryAll = useMutation({
     ...filesProcessingRetryMutation(),
-    onSuccess: () => void refresh(),
+    onSuccess: () => refresh(),
     onError: toastError,
   })
   const retry = async (file: ProcessingFile) => {
     setRetrying((ids) => [...ids, file.job.id])
     try {
       await filesItemReprocess({ path: { item_id: file.item_id }, throwOnError: true })
-      await refresh()
+      // Its row stays busy until the list shows it queued again (1 s at most).
+      refresh()
+      await refreshed(
+        queryClient,
+        { queryKey: filesProcessingListQueryKey() },
+        { joinRunning: true },
+      )
     } catch (error) {
       toastError(error)
     }

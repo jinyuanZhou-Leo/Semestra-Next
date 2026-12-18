@@ -52,6 +52,7 @@ import {
 import { ColorPicker } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
+import { putCourses } from '../cache'
 import { invalidateAcademics, useCourse, useTerms } from '../queries'
 import { listText, termUsageText } from '../term-usage'
 import { COURSE_INFO_FILLS, type CourseInfoFill } from '../types'
@@ -217,13 +218,15 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
   )
   const { queue } = useAutosave<CourseUpdateInputBody>({
     save: async (body) => {
+      let saved: Course
       try {
-        await update.mutateAsync({ path: { course_id: course.id }, body })
+        saved = await update.mutateAsync({ path: { course_id: course.id }, body })
       } catch (error) {
         toastError(error)
         throw error
       }
-      await invalidateAcademics(queryClient)
+      putCourses(queryClient, [saved])
+      invalidateAcademics(queryClient)
     },
   })
   const [color, setColor] = useState<ColorRef | null>(course.color)

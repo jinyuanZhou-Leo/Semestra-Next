@@ -152,6 +152,7 @@ export async function serverQueryData<TQueryFnData, TError, TQueryKey extends Qu
     meta: { ...options.meta, fresh: true },
   })
   if (!isKeptCopy(queryClient, options.queryKey)) return data
+  // oxlint-disable-next-line semestra/refresh-without-waiting -- a decision that must read the server
   await queryClient.refetchQueries(
     { queryKey: options.queryKey, exact: true },
     { throwOnError: true },
@@ -242,9 +243,13 @@ export async function dropKeptQueries(
   matches: readonly KeptQueryMatch[],
 ): Promise<void> {
   const loaded = await loadKeptQueries()
-  if (loaded) await loaded.dropKeptQueries(queryClient, operations, matches)
-  else
-    await Promise.all(operations.map((id) => queryClient.resetQueries({ queryKey: [{ _id: id }] })))
+  if (loaded) {
+    await loaded.dropKeptQueries(queryClient, operations, matches)
+    return
+  }
+  // Not a write: the caller waits for the queries to start over.
+  // oxlint-disable-next-line semestra/refresh-without-waiting
+  await Promise.all(operations.map((id) => queryClient.resetQueries({ queryKey: [{ _id: id }] })))
 }
 
 /**

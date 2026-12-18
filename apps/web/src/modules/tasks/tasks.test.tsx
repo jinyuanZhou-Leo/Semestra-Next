@@ -1080,6 +1080,46 @@ test('the empty row at the end adds tasks one after another', async () => {
   expect(log.creates).toHaveLength(1)
 })
 
+test('a new task shows with the answer to its save, while the refetch it starts is still out', async () => {
+  renderTasksPage()
+  await screen.findByText('Lab report')
+  // From now on no list or count answers (M00 §4.7: refetches are started, not waited for).
+  server.use(
+    http.get(`${API}/programs/p1/tasks`, () => new Promise<never>(() => {})),
+    http.get(`${API}/programs/p1/task-counts`, () => new Promise<never>(() => {})),
+  )
+  await userEvent.click(screen.getAllByRole('button', { name: 'New task' }).at(-1)!)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), 'Problem set 4{Enter}')
+  expect(await screen.findByText('Problem set 4')).toBeInTheDocument()
+})
+
+test('an edit to a task shows at once and goes back when the server refuses it', async () => {
+  const noAnswer = () => {}
+  let answer: (response: Response) => void = noAnswer
+  server.use(
+    http.patch(`${API}/tasks/:id`, () => new Promise<Response>((resolve) => (answer = resolve))),
+  )
+  renderTasksPage()
+  const edit = await screen.findByRole('button', { name: 'Edit title: Read chapter 3' })
+  // Lists no longer answer: what shows comes from the edit and its rollback alone.
+  server.use(http.get(`${API}/programs/p1/tasks`, () => new Promise<never>(() => {})))
+  await userEvent.click(edit)
+  const title = screen.getByRole('textbox', { name: 'Title' })
+  await userEvent.clear(title)
+  await userEvent.type(title, 'Read chapter 4{Enter}')
+  expect(await screen.findByText('Read chapter 4')).toBeInTheDocument()
+  await waitFor(() => expect(answer).not.toBe(noAnswer))
+  answer(
+    HttpResponse.json(
+      { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+      { status: 500 },
+    ),
+  )
+  // Rolled back by the shared optimistic helper (`app/optimistic.ts`), which also toasts.
+  expect(await screen.findByText('Read chapter 3')).toBeInTheDocument()
+  expect(screen.queryByText('Read chapter 4')).toBeNull()
+})
+
 test('a new title sets the date, priority and course it names; a pressed word stays text', async () => {
   renderTasksPage()
   await screen.findByText('Lab report')

@@ -56,7 +56,7 @@ function catalog(initial: Record<string, boolean>, { failUninstall = false } = {
       }
       installed[id] = false
       calls.push(`uninstall ${id} purge=${new URL(request.url).searchParams.get('purge_data')}`)
-      return new HttpResponse(null, { status: 204 })
+      return HttpResponse.json(entry(id, 'plugin', false))
     }),
   )
   return calls
@@ -118,6 +118,37 @@ test('installing and uninstalling move a plugin between the groups', async () =>
   expect(
     within(screen.getByRole('region', { name: 'Installed' })).queryByText('abacus'),
   ).not.toBeInTheDocument()
+})
+
+test('an install shows with its answer, while the catalog refetch it starts is still out', async () => {
+  // M00 §4.7: the catalog reads once; every read after the install never answers. The plugin
+  // must still move to "Installed", so its button cannot be clicked to install it again.
+  const calls = catalog({ abacus: true })
+  let reads = 0
+  server.use(
+    http.get(`${API}/plugins/catalog`, async () => {
+      reads += 1
+      if (reads > 1) await new Promise(() => {})
+      return HttpResponse.json({
+        items: [
+          entry('plugins', 'core', true),
+          entry('template', 'plugin', false),
+          entry('abacus', 'plugin', true, 'Counts beads'),
+        ],
+      })
+    }),
+  )
+  renderCatalog()
+  const user = userEvent.setup()
+  const available = await screen.findByRole('region', { name: 'Not installed' })
+  await user.click(within(available).getByRole('button', { name: 'Install' }))
+  await waitFor(() =>
+    expect(screen.queryByRole('region', { name: 'Not installed' })).not.toBeInTheDocument(),
+  )
+  expect(
+    within(screen.getByRole('region', { name: 'Installed' })).getByText('Module template'),
+  ).toBeInTheDocument()
+  expect(calls).toEqual(['install template'])
 })
 
 test('a card opens a details dialog that lists what the plugin adds and installs it', async () => {

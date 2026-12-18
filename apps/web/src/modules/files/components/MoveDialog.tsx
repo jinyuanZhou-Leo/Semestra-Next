@@ -5,7 +5,6 @@ import { Check, ChevronRight, Folder, FolderPlus, FolderRoot } from 'lucide-reac
 import { useState } from 'react'
 import { COLLAPSE } from '@/lib/collapse'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { errorMessage } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
 import { SearchInput } from '@/components/SearchInput'
@@ -21,7 +20,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/ui/dialog'
-import { FieldError } from '@/ui/field'
 import { useMoveTargets } from '../actions'
 import {
   MAX_FOLDER_DEPTH,
@@ -35,7 +33,7 @@ import {
   targetName,
   targetParent,
 } from '../folders'
-import { invalidateFiles } from '../queries'
+import { invalidateFiles, putFolder } from '../queries'
 import { NameDialog } from './NameDialog'
 
 /** Courses with up to this many folders open with the whole tree expanded. */
@@ -186,10 +184,14 @@ export function MoveDialog({
   onDone?: () => void
 }) {
   const queryClient = useQueryClient()
-  const move = useMoveTargets()
+  const move = useMoveTargets(courseId)
   const createFolder = useMutation({
     ...filesFolderCreateMutation(),
-    onSuccess: () => invalidateFiles(queryClient, courseId),
+    // In the tree at once, so it can be picked.
+    onSuccess: (folder) => {
+      putFolder(queryClient, folder)
+      invalidateFiles(queryClient, courseId)
+    },
   })
   const tree = folderTree(folders)
   const [selected, setSelected] = useState<string | null | undefined>(undefined)
@@ -230,13 +232,12 @@ export function MoveDialog({
     targets.length === 1 && targets[0]
       ? m.files_move_title({ name: targetName(targets[0]) })
       : m.files_move_title_many({ count: targets.length })
-  const pending = move.isPending
 
   return (
     <>
       <Dialog
         open={open}
-        onOpenChange={(next) => !next && !pending && onClose()}
+        onOpenChange={(next) => !next && onClose()}
         onOpenChangeComplete={onOpenChangeComplete}
       >
         <DialogContent className="sm:max-w-lg">
@@ -270,37 +271,24 @@ export function MoveDialog({
                 </div>
               </ScrollArea>
             </fieldset>
-            {move.error ? <FieldError>{errorMessage(move.error)}</FieldError> : null}
           </div>
           <DialogFooter className="sm:justify-between">
-            <Button
-              variant="outline"
-              disabled={!canCreate || pending}
-              onClick={() => naming.show(true)}
-            >
+            <Button variant="outline" disabled={!canCreate} onClick={() => naming.show(true)}>
               <FolderPlus aria-hidden />
               {m.files_new_folder()}
             </Button>
             <div className="flex flex-col-reverse gap-2 sm:flex-row">
-              <DialogClose render={<Button variant="outline" disabled={pending} />}>
-                {m.common_cancel()}
-              </DialogClose>
+              <DialogClose render={<Button variant="outline" />}>{m.common_cancel()}</DialogClose>
               <Button
-                disabled={selected === undefined || !pickable.has(selected) || pending}
+                disabled={selected === undefined || !pickable.has(selected)}
                 onClick={() => {
                   if (selected === undefined) return
-                  move.mutate(
-                    { courseId, targets, folderId: selected },
-                    {
-                      onSuccess: () => {
-                        onDone?.()
-                        onClose()
-                      },
-                    },
-                  )
+                  // Moved in the list at once; back with a toast if the server refuses.
+                  move.mutate({ targets, folderId: selected, onDone })
+                  onClose()
                 }}
               >
-                {pending ? m.common_saving() : m.files_move_here()}
+                {m.files_move_here()}
               </Button>
             </div>
           </DialogFooter>

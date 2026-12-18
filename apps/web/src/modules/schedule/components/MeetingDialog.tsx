@@ -26,7 +26,7 @@ import { FieldError } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { sectionLabel } from '../labels'
-import { invalidateSchedule } from '../queries'
+import { refreshedSchedule } from '../queries'
 
 /**
  * Edits one time of a section (M04 §5.3): its day, hours, room and an optional title. What the
@@ -56,8 +56,9 @@ export function MeetingDialog({
   const [touched, setTouched] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
+  // Closes once the section and the calendars show the change (`refreshedSchedule`, 1 s at most).
   const done = async () => {
-    await invalidateSchedule(queryClient)
+    await refreshedSchedule(queryClient)
     onOpenChange(false)
   }
   const update = useMutation({
@@ -68,9 +69,9 @@ export function MeetingDialog({
   const remove = useMutation({
     ...scheduleMeetingDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       setDeleting(false)
-      await done()
+      return done()
     },
   })
 

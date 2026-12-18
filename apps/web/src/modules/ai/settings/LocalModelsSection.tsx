@@ -201,19 +201,19 @@ export function LocalModelsSection() {
   })
   const download = useMutation({
     ...aiLocalModelDownloadMutation(),
-    onSuccess: async (result, { body }) => {
+    onSuccess: (result, { body }) => {
       const jobId = result.job_id
       if (jobId) setJobs((current) => ({ ...current, [`${body.purpose}:${body.model}`]: jobId }))
-      await invalidateAi(queryClient)
+      invalidateAi(queryClient)
     },
     onError: toastError,
   })
   const deleting = useDialogTarget<LocalRow>()
   const remove = useMutation({
     ...aiLocalModelDeleteMutation(),
-    onSuccess: async () => {
+    onSuccess: () => {
       deleting.close()
-      await invalidateAi(queryClient)
+      invalidateAi(queryClient)
     },
     onError: (err) => {
       deleting.close()

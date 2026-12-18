@@ -9,6 +9,7 @@ import { useExtensions } from '@/app/registry'
 import { toast } from 'sonner'
 import { errorMessage, toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
+import { putCourses } from './cache'
 import { invalidateAcademics, useCourses, useTerms } from './queries'
 import {
   TERM_WIZARD_IMPORT_SOURCES,
@@ -116,7 +117,8 @@ export async function createCourses(
     filled,
     data.items.map((c) => c.id),
   )
-  await invalidateAcademics(queryClient)
+  putCourses(queryClient, data.items)
+  invalidateAcademics(queryClient)
 }
 
 /** What the add-course menu offers for a term, and the two actions that need no dialog. */
@@ -135,7 +137,11 @@ export function useAddCourseOptions(programId: string, termId: string) {
       body: { term_ids: [...course.term_ids, termId] },
       throwOnError: true,
     })
-      .then(() => invalidateAcademics(queryClient))
+      .then(({ data }) => {
+        // In the term's list at once, and out of the candidates to continue.
+        putCourses(queryClient, [data])
+        invalidateAcademics(queryClient)
+      })
       .catch(toastError)
   }
 

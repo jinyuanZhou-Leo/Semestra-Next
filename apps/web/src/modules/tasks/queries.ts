@@ -1,4 +1,4 @@
-import type { Task } from '@semestra/api-client'
+import type { SavedTask, Task, TaskPage, TasksItemQueryData } from '@semestra/api-client'
 import {
   settingsValueGetOptions,
   tasksItemCountOptions,
@@ -211,7 +211,63 @@ export const taskQueryKeys = {
 
 /** Refetch everything the tasks module shows, after a change made from this tab. */
 export function invalidateTasks(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['tasks'])
+  invalidateOperationPrefixes(queryClient, ['tasks'])
+}
+
+type TaskListQuery = NonNullable<TasksItemQueryData['query']>
+
+/**
+ * Whether a list read with `query` shows a task just created, as far as the task itself tells:
+ * lists of open tasks, all of them or the flagged, of its list and course. A term's list shows it
+ * when it was added there and the server kept it there (`left_for`). Lists filtered by date,
+ * source or search, and later pages, wait for the refetch.
+ */
+function listShows(
+  query: TaskListQuery,
+  task: SavedTask,
+  viewing: { term_id?: string | null } | null | undefined,
+): boolean {
+  if (query.search || query.due_from || query.due_to || query.source_kind || query.source_refs)
+    return false
+  if (query.cursor || query.fields || query.completed === 'only') return false
+  if (
+    query.view !== undefined &&
+    query.view !== 'all' &&
+    !(query.view === 'flagged' && task.flagged)
+  )
+    return false
+  if (query.list_id != null && query.list_id !== task.list_id) return false
+  if (query.course_id != null && query.course_id !== task.course_id) return false
+  if (query.term_id != null && (viewing?.term_id !== query.term_id || task.left_for)) return false
+  return true
+}
+
+/**
+ * Puts a task just created into the cached lists that show it (`listShows`), so its row appears
+ * with the server's answer; in a list sorted by hand at its position, else last until the
+ * refetch the creation starts puts it in its place.
+ */
+export function addTask(
+  queryClient: QueryClient,
+  saved: SavedTask,
+  viewing: { term_id?: string | null } | null | undefined,
+) {
+  const { left_for: _leftFor, ...task } = saved
+  for (const [key, page] of queryClient.getQueriesData<TaskPage>({
+    predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
+  })) {
+    const head = key[0] as { path?: { program_id?: string }; query?: TaskListQuery }
+    if (!page || head.path?.program_id !== task.program_id) continue
+    if (!listShows(head.query ?? {}, saved, viewing)) continue
+    if (page.items.some((t) => t.id === task.id)) continue
+    const items = [...page.items]
+    const at =
+      head.query?.sort === undefined || head.query.sort === 'manual'
+        ? items.findIndex((t) => t.position > task.position)
+        : -1
+    items.splice(at < 0 ? items.length : at, 0, task)
+    queryClient.setQueryData<TaskPage>(key, { ...page, items, total: page.total + 1 })
+  }
 }
 
 export type { Task }

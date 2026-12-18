@@ -1,6 +1,7 @@
 import { client, filesItemList } from '@semestra/api-client'
 import type {
   FilesItemList,
+  FolderOut,
   ItemOut,
   OrganizeState,
   PendingOrganizeList,
@@ -123,7 +124,7 @@ export function filesOfCourse(courseId: string): QueryFilters {
 
 /** Refetch what a change to one course's files made from this tab can affect. */
 export function invalidateFiles(queryClient: QueryClient, courseId: string) {
-  return queryClient.invalidateQueries(filesOfCourse(courseId))
+  void queryClient.invalidateQueries(filesOfCourse(courseId))
 }
 
 /**
@@ -147,6 +148,23 @@ export function putUploaded(queryClient: QueryClient, courseId: string, uploaded
       }),
     }
   })
+}
+
+/**
+ * A folder just created or renamed, put in its course's list with the server's answer, so the
+ * page (and the move dialog's tree) shows it at once; the refetch the change starts follows.
+ */
+export function putFolder(queryClient: QueryClient, folder: FolderOut) {
+  queryClient.setQueryData(courseFilesOptions(folder.course_id).queryKey, (list) =>
+    list
+      ? {
+          ...list,
+          folders: list.folders.some((f) => f.id === folder.id)
+            ? list.folders.map((f) => (f.id === folder.id ? folder : f))
+            : [...list.folders, folder],
+        }
+      : undefined,
+  )
 }
 
 /** Whether `item` is at least as new as `cached` (a list fetched after it is kept). */

@@ -120,7 +120,8 @@ description: 所有设置都是 deploy/selfhost/.env 里的环境变量。
 | `SEMESTRA_SECRET_KEY`      | 自动生成 | 签发会话和令牌                                         |
 | `SEMESTRA_ENCRYPTION_KEY`  | 自动生成 | 加密已保存的模型服务商的 API 密钥和 LMS 访问令牌的 Fernet 密钥     |
 | `SEMESTRA_LOG_LEVEL`       | `INFO`   | 日志级别                                               |
-| `SEMESTRA_SENTRY_DSN`      | （空）   | 把错误报告给 Sentry；为空则关闭                        |
+| `SEMESTRA_SENTRY_DSN`      | （空）   | 把错误和耗时报告给你的 Sentry 项目；为空则关闭。不发送请求内容、Cookie、带 id 的地址和登录的是谁 |
+| `SEMESTRA_SENTRY_TRACES_SAMPLE_RATE` | `0` | 上报耗时的请求和后台任务所占的比例，`0` 到 `1`；`0` 表示只上报错误（上报耗时会消耗 Sentry 的 span 配额）。没有设置 DSN 时不起作用 |
 
 只有在 `SEMESTRA_AUTO_SECRETS=true` 时容器才会生成密钥，compose 文件已经设置了它。签名[通知](/docs/notifications)用的密钥由 `SEMESTRA_SECRET_KEY` 派生；更换后，各浏览器会在下次打开 Semestra 时重新订阅。通知需要 HTTPS（或 `localhost`），服务器也要能通过 HTTPS 访问浏览器的推送服务。`SEMESTRA_SKIP_MIGRATIONS=true`
 会在启动时跳过迁移。

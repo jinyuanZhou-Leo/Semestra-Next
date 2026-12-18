@@ -8,6 +8,7 @@ import { m } from '@/paraglide/messages'
 import { courseLabel } from '../color'
 import { coursePath, programPath } from '../paths'
 import { invalidateAcademics } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 
 export function DeleteCourseDialog({
   course,
@@ -26,14 +27,15 @@ export function DeleteCourseDialog({
   const remove = useMutation({
     ...academicsCourseDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       onOpenChange(false)
       const here = router.state.location.pathname
       const href = coursePath(course.program_id, course.id)
       if (here === href || here.startsWith(`${href}/`)) {
         router.history.push(programPath(course.program_id))
       }
-      await invalidateAcademics(queryClient)
+      removeFromLists(queryClient, operation('academicsCourseList'), [course.id])
+      invalidateAcademics(queryClient)
     },
   })
   return (

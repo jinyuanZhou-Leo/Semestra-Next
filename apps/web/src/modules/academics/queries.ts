@@ -1,4 +1,4 @@
-import type { Course, Program, Term } from '@semestra/api-client'
+import type { Course, CoursePage, Program, Term } from '@semestra/api-client'
 import {
   academicsCourseGetOptions,
   academicsCourseListOptions,
@@ -7,9 +7,16 @@ import {
   academicsTermGetOptions,
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
-import { partialMatchKey, type QueryClient, useQueries, useQuery } from '@tanstack/react-query'
+import {
+  partialMatchKey,
+  type QueryClient,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { invalidateOperationPrefixes } from '@/app/api'
 import { changedFields } from '@/app/changed-fields'
+import { newestCached } from '@/lib/newest-cached'
 import { atMost } from '@/lib/short-wait'
 import { type ModuleManifest, type QueryMatch, type Scope, preload } from '@/app/extensions'
 import {
@@ -71,16 +78,38 @@ export function useCourses(programId: string, termId?: string, { enabled = true 
   })
 }
 
-export function useCourse(courseId: string, { enabled = true } = {}) {
+/**
+ * The course as the lists already read have it (the sidebar's, the courses table's): the same
+ * `Course` the course's own read returns, newest list first. Not from a list for a deleted or
+ * moved course's sake: it only stands in until the course's own answer.
+ */
+function listedCourse(queryClient: QueryClient, courseId: string): Course | undefined {
+  return newestCached(
+    queryClient,
+    { queryKey: [{ _id: 'academicsCourseList' }] },
+    (page: CoursePage) => page.items.find((c) => c.id === courseId),
+  )
+}
+
+/**
+ * `listed`: until the course's own answer comes, stand in with the course from a list already in
+ * the cache (`isPlaceholderData`), so a page opened cold (⌘K, a link not hovered first) shows the
+ * course's header at once. Only for what is shown: whatever decides something (the course is gone,
+ * it is in another Program, the term to remember) waits for the real answer, and a failed answer
+ * replaces the stand-in with the error.
+ */
+export function useCourse(courseId: string, { enabled = true, listed = false } = {}) {
+  const queryClient = useQueryClient()
   return useQuery({
     ...academicsCourseGetOptions({ path: { course_id: courseId } }),
     enabled,
+    placeholderData: listed ? () => listedCourse(queryClient, courseId) : undefined,
   })
 }
 
 /** Refetch everything the academics module shows, after a change made from this tab. */
 export function invalidateAcademics(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['academics'])
+  invalidateOperationPrefixes(queryClient, ['academics'])
 }
 
 /**
@@ -120,7 +149,7 @@ export function invalidateTermChange(
     program_id: term.program_id,
     fields,
   }).filter(({ _id }) => _id !== 'academicsTermGet')
-  return queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
   })
 }

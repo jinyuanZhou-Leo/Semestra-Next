@@ -19,7 +19,7 @@ import { Input } from '@/ui/input'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { parseDecimal } from '../score'
 
 /** The official final grade, which replaces the computed one (M03 §5.1). */
@@ -77,8 +77,9 @@ function OfficialGradeForm({ result, onDone }: { result: CourseResult; onDone: (
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateGrading(queryClient)
+    onSuccess: (saved) => {
+      putInGradebook(queryClient, saved.course_id, { result: saved })
+      invalidateGrading(queryClient)
       onDone()
     },
   })
@@ -133,8 +134,9 @@ function OfficialResultForm({ result, onDone }: { result: CourseResult; onDone: 
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateGrading(queryClient)
+    onSuccess: (saved) => {
+      putInGradebook(queryClient, saved.course_id, { result: saved })
+      invalidateGrading(queryClient)
       onDone()
     },
   })

@@ -9,7 +9,8 @@ import { useQuery } from '@tanstack/react-query'
 import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
-import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { toast } from 'sonner'
+import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -1928,4 +1929,92 @@ test('a picture shows a spinner until it arrives, zooms from the page bar, and s
   fireEvent.error(picture)
   expect(await within(dialog).findByText("The file couldn't be shown")).toBeInTheDocument()
   expect(within(dialog).getByRole('button', { name: 'Retry' })).toBeInTheDocument()
+})
+
+test('a new folder is listed when the dialog closes, with its answer, while the refetch is still out', async () => {
+  let loaded = false
+  server.use(
+    // The list loads once; refetches after the save never answer (M00 §4.7: not waited for).
+    http.get(`${API}/courses/c1/files`, async () => {
+      if (loaded) await new Promise(() => {})
+      loaded = true
+      return HttpResponse.json({ folders: [], items, next_cursor: null })
+    }),
+    http.post(`${API}/courses/c1/folders`, () =>
+      HttpResponse.json(makeFolder('f9', 'Week 9'), { status: 201 }),
+    ),
+  )
+  const user = userEvent.setup()
+  mount()
+  await user.click(await screen.findByRole('button', { name: 'New' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'New folder' }))
+  const dialog = await screen.findByRole('dialog', { name: 'New folder' })
+  await user.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Week 9')
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(screen.getByRole('button', { name: 'Week 9' })).toBeInTheDocument()
+})
+
+test('a deleted file leaves the list at once, and comes back with a toast when the server refuses', async () => {
+  onTestFinished(() => void toast.dismiss())
+  const noAnswer = () => {}
+  let answer: (response: Response) => void = noAnswer
+  server.use(
+    http.post(
+      `${API}/courses/c1/files\\:delete`,
+      () => new Promise<Response>((resolve) => (answer = resolve)),
+    ),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <Toaster />
+    </>,
+  )
+  await user.click(await screen.findByRole('button', { name: 'Actions for syllabus.pdf' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+  )
+  // Gone, and the confirmation closed, before the server answers.
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'syllabus.pdf' })).toBeNull())
+  expect(screen.queryByRole('alertdialog')).toBeNull()
+  await waitFor(() => expect(answer).not.toBe(noAnswer))
+  answer(
+    HttpResponse.json(
+      { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+      { status: 500 },
+    ),
+  )
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+})
+
+test('selected files that the server refuses to delete come back still selected', async () => {
+  server.use(
+    http.post(`${API}/courses/c1/files\\:delete`, () =>
+      HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      ),
+    ),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <Toaster />
+    </>,
+  )
+  await user.click(await screen.findByRole('checkbox', { name: 'Select syllabus.pdf' }))
+  await user.click(screen.getByRole('checkbox', { name: 'Select Piazza' }))
+  await user.click(screen.getByRole('button', { name: 'Delete' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
+  )
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  expect(await screen.findByRole('checkbox', { name: 'Select syllabus.pdf' })).toBeChecked()
+  expect(screen.getByRole('checkbox', { name: 'Select Piazza' })).toBeChecked()
+  expect(screen.getByText('2 selected')).toBeInTheDocument()
 })

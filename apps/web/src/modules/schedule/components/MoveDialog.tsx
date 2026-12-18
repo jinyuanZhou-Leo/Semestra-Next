@@ -19,7 +19,7 @@ import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
 import { TIME_INPUT } from '@/lib/time-input'
 import { Textarea } from '@/ui/textarea'
-import { invalidateSchedule } from '../queries'
+import { refreshedSchedule } from '../queries'
 
 export type MoveTarget = {
   meetingId: string
@@ -56,8 +56,9 @@ export function MoveDialog({
   const save = useMutation({
     ...scheduleExceptionUpsertMutation(),
     onError: toastError,
+    // Closes once the section and the calendars show the change (1 s at most).
     onSuccess: async () => {
-      await invalidateSchedule(queryClient)
+      await refreshedSchedule(queryClient)
       onOpenChange(false)
     },
   })

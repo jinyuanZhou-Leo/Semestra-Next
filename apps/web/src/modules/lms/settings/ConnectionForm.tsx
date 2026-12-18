@@ -14,6 +14,7 @@ import { Field, FieldError, FieldGroup, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Spinner } from '@/ui/spinner'
 import { useProviderUis } from '../providers'
+import { operation, putInLists } from '@/app/cache-lists'
 import { invalidateLms } from '../queries'
 import type { LmsFormStep } from '../types'
 
@@ -91,7 +92,9 @@ export function ConnectionForm({
     if (!result) return
     setCredentials({})
     setSignIn('')
-    await invalidateLms(queryClient)
+    // The list has the connection when the form closes (M00 §4.7); the rest refetches.
+    putInLists(queryClient, operation('lmsConnectionList'), [result])
+    invalidateLms(queryClient)
     onSaved(result)
   }
 

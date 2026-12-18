@@ -284,7 +284,7 @@ function BoardView({
       queryClient.setQueryData(key, await saveLayout(ref, next))
     } catch (err) {
       // Cards added in this session already exist on the server: refetch instead of restoring.
-      await queryClient.invalidateQueries({ queryKey: key })
+      void queryClient.invalidateQueries({ queryKey: key })
       toast.error(m.board_save_failed())
       toastError(err)
       setSaving(false)
@@ -450,7 +450,7 @@ function BoardView({
   async function resetDefault() {
     try {
       await layoutsTemplateReset({ path: { scope_type: ref.scope_type }, throwOnError: true })
-      await queryClient.invalidateQueries({ queryKey: [{ _id: 'layoutsBoardGet' }] })
+      void queryClient.invalidateQueries({ queryKey: [{ _id: 'layoutsBoardGet' }] })
       toast.success(m.board_default_reset_done())
     } catch (err) {
       toastError(err)

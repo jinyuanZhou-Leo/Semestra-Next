@@ -86,4 +86,5 @@ SEMESTRA_VERSION=dev
 | 参数                 | 作用                                                              |
 | -------------------- | ----------------------------------------------------------------- |
 | `VITE_EMAIL_DOMAINS` | 登录页输入 `@` 后提示的域名，例如 `school.edu,gmail.com`          |
-| `VITE_SENTRY_DSN`    | 把浏览器里的错误报告给你的 Sentry 项目                            |
+| `VITE_SENTRY_DSN`    | 把浏览器里的错误和耗时报告给你的 Sentry 项目                      |
+| `VITE_SENTRY_TRACES_SAMPLE_RATE` | 上报耗时的页面打开次数所占的比例，`0` 到 `1`（默认 `0`）；`0` 表示只上报错误 |
