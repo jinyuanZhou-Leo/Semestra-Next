@@ -18,6 +18,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 from structlog.testing import capture_logs
 
+from semestra.core.context import own_session
 from semestra.core.db import WriteQueue, write_queue
 from semestra.modules.settings.models import SettingsUiState
 
@@ -138,6 +139,8 @@ async def test_a_transaction_holding_the_lock_too_long_fails_those_waiting_and_i
     await asyncio.to_thread(holder.wrote.wait)
     waiting = await Writer(app, user.id, "waiting", taken).start()
     await _until(lambda: queue.waiting == 1)
+    also = await Writer(app, user.id, "also", taken).start()
+    await _until(lambda: queue.waiting == 2)
 
     with capture_logs() as logs:
         clock.advance(4.9)
@@ -145,8 +148,11 @@ async def test_a_transaction_holding_the_lock_too_long_fails_those_waiting_and_i
         assert not waiting.wrote.is_set()
         clock.advance(0.1)
         await asyncio.to_thread(waiting.wrote.wait)
-    assert isinstance(waiting.error, OperationalError)
-    assert "database is locked" in str(waiting.error)
+        await asyncio.to_thread(also.wrote.wait)
+    for writer in (waiting, also):
+        assert isinstance(writer.error, OperationalError)
+        assert "database is locked" in str(writer.error)
+    # Named once for the transaction, not once for every writer it failed.
     [entry] = [e for e in logs if e["event"] == "db_write_lock_held_too_long"]
     assert entry["held_seconds"] == 5.0
     assert entry["first_write"].startswith("INSERT INTO settings_ui_state")
@@ -156,6 +162,65 @@ async def test_a_transaction_holding_the_lock_too_long_fails_those_waiting_and_i
     after = await Writer(app, user.id, "after", taken).start()
     await after.finish()
     assert after.error is None
+
+
+async def test_no_writer_waits_longer_than_the_queue_limit_in_all(
+    app, make_user, queue, monkeypatch
+):
+    monkeypatch.setattr(queue, "max_wait", 6)
+    clock = Clock(queue)
+    user = await make_user()
+    taken: list[str] = []
+    holder = await Writer(app, user.id, "holder", taken).start()
+    await asyncio.to_thread(holder.wrote.wait)
+    first = await Writer(app, user.id, "first", taken).start()
+    await _until(lambda: queue.waiting == 1)
+    second = await Writer(app, user.id, "second", taken).start()
+    await _until(lambda: queue.waiting == 2)
+
+    clock.advance(4)
+    await holder.finish()
+    await asyncio.to_thread(first.wrote.wait)
+    with capture_logs() as logs:
+        clock.advance(1.9)
+        await asyncio.sleep(0.05)
+        assert not second.wrote.is_set()
+        # 6 s in the queue; `first` has held the lock for only 2 s.
+        clock.advance(0.1)
+        await asyncio.to_thread(second.wrote.wait)
+    assert isinstance(second.error, OperationalError)
+    [entry] = [e for e in logs if e["event"] == "db_write_queue_wait_too_long"]
+    assert entry["waited_seconds"] == 6.0
+    assert entry["ahead"] == 0
+    assert not [e for e in logs if e["event"] == "db_write_lock_held_too_long"]
+    assert queue.waiting == 0
+
+    await first.finish()
+    assert first.error is None
+    assert taken == ["holder", "first"]
+
+
+async def test_a_task_writes_again_after_committing_in_the_same_call(app, make_user, queue):
+    user = await make_user()
+
+    def write_commit_write(db: Session) -> list[bool]:
+        held: list[bool] = []
+        db.execute(insert(SettingsUiState).values(user_id=user.id, key="one", value=1))
+        held.append(queue.holder() is not None)
+        db.commit()
+        held.append(queue.holder() is not None)
+        # The same session, then another one, in the same call for the same task: neither is
+        # refused as waiting for itself, nor queued behind the turn just ended.
+        db.execute(insert(SettingsUiState).values(user_id=user.id, key="two", value=1))
+        db.commit()
+        with app.state.session_factory() as other:
+            other.execute(insert(SettingsUiState).values(user_id=user.id, key="three", value=1))
+            other.commit()
+        return held
+
+    assert await own_session(app.state, write_commit_write) == [True, False]
+    assert queue.holder() is None
+    assert queue.waiting == 0
 
 
 @pytest.mark.parametrize(

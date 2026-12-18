@@ -127,6 +127,10 @@ class WriteLockHeld(RuntimeError):
 # up with "database is locked" (`WriteQueue`); also SQLite's own wait (`busy_timeout`), which
 # only matters for another process (a backup) or the instant between a commit and the next take.
 LOCK_TIMEOUT_SECONDS = 5.0
+# How long one writer may wait in `WriteQueue` in all, however many holders went before it: a
+# queue that long means the machine cannot keep up, and the request fails (`database is locked`)
+# instead of holding its database thread, which reads need too.
+QUEUE_WAIT_LIMIT_SECONDS = 6 * LOCK_TIMEOUT_SECONDS
 
 # Set in a database thread for each call to the task it works for (`working_for`): a write is
 # refused when that task already holds the write lock through another connection.
@@ -171,19 +175,24 @@ class WriteQueue:
 
     So before a connection's first write (`take`, from the engine's `before_cursor_execute`)
     it waits here, in order of arrival, and the lock is free when its turn comes. A wait never
-    fails because the queue was long: a writer gives up (`database is locked`) only once the
-    transaction holding the lock has held it for `LOCK_TIMEOUT_SECONDS` itself, and the log
-    names that transaction's first write. The queue is as long as the writers waiting in
-    database threads (`DB_THREADS`) at most. A task already holding the lock through another
-    connection is refused at once (`WriteLockHeld`): it would wait for itself.
+    fails because one holder was slow unless that holder itself held the lock for
+    `LOCK_TIMEOUT_SECONDS` (logged once, naming that transaction's first write), and no writer
+    waits longer than `QUEUE_WAIT_LIMIT_SECONDS` in all (logged per writer): past that the
+    machine cannot keep up, and the request fails rather than holding a database thread longer.
+    The queue is as long as the writers waiting in database threads (`DB_THREADS`) at most. A
+    task already holding the lock through another connection is refused at once
+    (`WriteLockHeld`): it would wait for itself.
 
     The turn ends when the connection's transaction does (`release`: commit, rollback, close;
     `_Connection`), or after its write when it began none (a statement that failed before it
     began one, a schema change outside a transaction). Another process (a backup) still meets
     SQLite's own wait."""
 
-    def __init__(self, timeout: float = LOCK_TIMEOUT_SECONDS) -> None:
+    def __init__(
+        self, timeout: float = LOCK_TIMEOUT_SECONDS, max_wait: float = QUEUE_WAIT_LIMIT_SECONDS
+    ) -> None:
         self.timeout = timeout
+        self.max_wait = max_wait
         # The clock holds are measured with; replaced in tests.
         self.clock: Callable[[], float] = time.monotonic
         self._changed = threading.Condition()
@@ -191,6 +200,8 @@ class WriteQueue:
         self._holder_task: object | None = None
         self._since = 0.0
         self._first = ""
+        # Whether the log already named this holder (once per holding transaction, not per waiter).
+        self._reported = False
         self._waiting: deque[object] = deque()
 
     def holder(self) -> Any:
@@ -216,23 +227,35 @@ class WriteQueue:
                 )
             turn = object()
             self._waiting.append(turn)
+            started = self.clock()
             try:
                 while True:
+                    waited = self.clock() - started
+                    if waited >= self.max_wait:
+                        _log.warning(
+                            "db_write_queue_wait_too_long",
+                            waited_seconds=round(waited, 1),
+                            ahead=self._waiting.index(turn),
+                            write=statement.strip()[:120],
+                        )
+                        raise sqlite3.OperationalError("database is locked")
                     if self.holder() is None:
                         if self._waiting[0] is turn:
                             break
                         # The writer ahead takes it now; it wakes everyone when it does.
-                        self._changed.wait()
+                        self._changed.wait(self.max_wait - waited)
                         continue
                     held = self.clock() - self._since
                     if held >= self.timeout:
-                        _log.warning(
-                            "db_write_lock_held_too_long",
-                            held_seconds=round(held, 1),
-                            first_write=self._first,
-                        )
+                        if not self._reported:
+                            self._reported = True
+                            _log.warning(
+                                "db_write_lock_held_too_long",
+                                held_seconds=round(held, 1),
+                                first_write=self._first,
+                            )
                         raise sqlite3.OperationalError("database is locked")
-                    self._changed.wait(self.timeout - held)
+                    self._changed.wait(min(self.timeout - held, self.max_wait - waited))
             except BaseException:
                 self._waiting.remove(turn)
                 self._changed.notify_all()
@@ -242,6 +265,7 @@ class WriteQueue:
             self._holder_task = task
             self._since = self.clock()
             self._first = statement.strip()[:120]
+            self._reported = False
             # Those waiting with no time limit (the lock was free) measure this holder now.
             self._changed.notify_all()
 
