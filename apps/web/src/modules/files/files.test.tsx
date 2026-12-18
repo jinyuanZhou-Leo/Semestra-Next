@@ -311,6 +311,105 @@ test('files dropped anywhere on the page are uploaded to the course', async () =
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
 })
 
+/** Drops files on the page, as the window's drop zone takes them. */
+function dropFiles(picked: File[]) {
+  const dataTransfer = { types: ['Files'], files: picked }
+  fireEvent.dragEnter(window, { dataTransfer })
+  fireEvent.drop(window, { dataTransfer })
+}
+
+const uploadsPanel = () => screen.getByRole('region', { name: 'Uploads' })
+
+test('dropped files show in the uploads panel while the duplicate check is on its way', async () => {
+  let answer = () => {}
+  server.use(
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, async () => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return HttpResponse.json({ duplicates: [] })
+    }),
+  )
+  mount()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['hello'], 'notes.txt'), new File(['bye'], 'more.txt')])
+
+  expect(await within(uploadsPanel()).findByText('notes.txt')).toBeInTheDocument()
+  expect(within(uploadsPanel()).getByText('more.txt')).toBeInTheDocument()
+  expect(uploads).toHaveLength(0)
+  answer()
+  expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+  expect(uploads).toHaveLength(2)
+})
+
+test('only a file the size of one already there is hashed for the duplicate check', async () => {
+  const checked: DuplicateCheckInputBody[] = []
+  server.use(
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, async ({ request }) => {
+      checked.push((await request.json()) as DuplicateCheckInputBody)
+      return HttpResponse.json({ duplicates: [] })
+    }),
+  )
+  mount()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  // syllabus.pdf is 2048 bytes: a file of that size may be it under another name.
+  dropFiles([new File([new Uint8Array(2048)], 'copy.pdf'), new File(['hello'], 'notes.txt')])
+
+  await waitFor(() => expect(checked).toHaveLength(1))
+  const sent = checked[0]!.files
+  const copy = sent.find((f) => f.name === 'copy.pdf')
+  const notes = sent.find((f) => f.name === 'notes.txt')
+  expect(copy).toMatchObject({ name: 'copy.pdf', size: 2048 })
+  expect(copy!.sha256).toMatch(/^[0-9a-f]{64}$/)
+  expect(notes).toMatchObject({ name: 'notes.txt', size: 5, sha256: null })
+  expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+})
+
+test('files upload three at a time, and a failed one can be tried again', async () => {
+  const waiting: (() => void)[] = []
+  let inFlight = 0
+  let most = 0
+  let answered = 0
+  server.use(
+    http.post(`${API}/courses/c1/files`, async () => {
+      inFlight += 1
+      most = Math.max(most, inFlight)
+      await new Promise<void>((resolve) => waiting.push(resolve))
+      inFlight -= 1
+      answered += 1
+      if (answered === 2) {
+        return HttpResponse.json(
+          { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+          { status: 500, headers: CORS },
+        )
+      }
+      return HttpResponse.json(
+        { items: [item({ id: `new${answered}`, display_name: `notes ${answered}.txt` })] },
+        { headers: CORS },
+      )
+    }),
+  )
+  const user = userEvent.setup()
+  mount()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([1, 2, 3, 4, 5].map((n) => new File([`file ${n}`], `notes ${n}.txt`)))
+
+  await waitFor(() => expect(waiting).toHaveLength(3))
+  for (let released = 0; released < 5; released++) {
+    await waitFor(() => expect(waiting.length).toBeGreaterThan(0))
+    waiting.shift()!()
+  }
+  expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+  expect(most).toBe(3)
+  const panel = uploadsPanel()
+  expect(within(panel).getAllByLabelText('Uploaded')).toHaveLength(4)
+  expect(within(panel).getAllByLabelText('Upload failed')).toHaveLength(1)
+
+  await user.click(within(panel).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(waiting).toHaveLength(1))
+  waiting.shift()!()
+  await waitFor(() => expect(within(panel).getAllByLabelText('Uploaded')).toHaveLength(5))
+  expect(within(panel).queryByLabelText('Upload failed')).not.toBeInTheDocument()
+})
+
 test('the modified column lists the most recent files first, then the oldest', async () => {
   items = [
     item({ id: 'a', display_name: 'old.pdf', modified_at: '2026-01-01T12:00:00Z' }),
@@ -332,6 +431,7 @@ test('the modified column lists the most recent files first, then the oldest', a
 
 test('uploading many files fetches the list once, and each file shows as soon as it is in', async () => {
   const fetches = { list: 0, usage: 0 }
+  let started = 0
   let sent = 0
   server.use(
     http.get(`${API}/courses/c1/files`, () => {
@@ -349,9 +449,11 @@ test('uploading many files fetches the list once, and each file shows as soon as
       })
     }),
     // Each upload's event comes before its answer, naming the request (`origin`), as the API's;
-    // the previous file's event is dealt with while the next one is on its way.
+    // the uploads run side by side and end one after another, so each file's event is dealt
+    // with while the later ones are on their way.
     http.post(`${API}/courses/c1/files`, async ({ request }) => {
-      await delay(COALESCE_MS * 2)
+      started += 1
+      await delay(COALESCE_MS * 2 * started)
       sent += 1
       const added = item({ id: `new${sent}`, display_name: `notes ${sent}.txt` })
       items = [...items, added]
