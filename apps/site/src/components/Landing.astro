@@ -74,8 +74,8 @@ const beat = (clip: string, ...marks: string[]) => {
 // Sem's notes: from the start to Sem at work, its work, then the changes until you decide.
 const semNotes = beat(`sem-dark-${l}`, 'sent', 'proposed', 'decide').slice(0, 3)
 const tasksBeats = beat(`quickadd-light-${l}`, 'added')
-// The LMS notes: Canvas's score arriving, then the new assignment brought in.
-const lmsNotes = beat(`lms-light-${l}`, 'panel', 'scored', 'review', 'added').filter((_, i) => i === 1 || i === 3)
+// The LMS notes: from Canvas's score arriving, then while the new assignment is brought in.
+const lmsNotes = beat(`lms-light-${l}`, 'synced', 'review', 'added').slice(1, 3)
 const lmsIcons = [BookOpen, FolderSync, Megaphone]
 const more = [
   [Cpu, t.more.local],

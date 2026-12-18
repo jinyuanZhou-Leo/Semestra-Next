@@ -382,6 +382,25 @@ if (only?.split(',').includes('lms')) {
   const line = p.locator('[data-sidebar=menu-button]', { hasText: /^Canvas/ }).first()
   const panel = p.locator('[data-slot=popover-content]').first()
   const row = (title) => p.locator('main tr', { hasText: title }).first()
+  // Focus goes back to the sync status line when its panel or the dialog opened from it closes,
+  // and its tooltip would show: take it off as soon as it lands there.
+  const unfocus = () =>
+    p
+      .waitForFunction(
+        () => {
+          const el = document.activeElement
+          if (!el?.closest('[data-sidebar]')) return false
+          el.blur()
+          return true
+        },
+        null,
+        { timeout: 2000, polling: 20 },
+      )
+      .catch(() => {})
+  // The take starts scrolled down to the table's last row, so the page only moves by the one row
+  // Lab 7 adds, while the import dialog closes.
+  await row('Final exam').evaluate((el) => el.scrollIntoView({ block: 'end' }))
+  await p.waitForTimeout(600)
   await clip(
     'lms',
     p,
@@ -391,8 +410,17 @@ if (only?.split(',').includes('lms')) {
       await line.evaluate((el) => el.click())
       await panel.waitFor()
       await p.waitForTimeout(400)
-      // What came from Canvas and waits for a decision.
-      await mark('panel', await holder(panel, 0))
+      // One shot for the sync: the panel, and beside it the gradebook down to Lab 5's score, so
+      // the score is seen arriving in both. The camera moves little: few, gentle moves read best.
+      const box = await panel.boundingBox()
+      const lab5 = await row('Lab 5').boundingBox()
+      const top = Math.min(box.y, lab5.y) - 16
+      await mark('panel', {
+        x: 0,
+        y: top,
+        width: lab5.x + lab5.width * 0.62,
+        height: Math.max(box.y + box.height, lab5.y + lab5.height) + 16 - top,
+      })
       await p.waitForTimeout(800)
       await panel
         .getByRole('button', { name: /^(Sync now|立即同步)$/ })
@@ -400,51 +428,39 @@ if (only?.split(',').includes('lms')) {
       // The new score arrives with the sync.
       await panel.getByText(/9\.6/).first().waitFor({ timeout: 30000 })
       await p.waitForTimeout(500)
-      await mark('synced', await holder(panel, 0))
-      await p.waitForTimeout(1000)
-      // And it is in the gradebook already.
-      // The row from its title to its score.
-      const lab5 = await row('Lab 5').boundingBox()
-      await mark('scored', {
-        ...lab5,
-        y: lab5.y - 20,
-        width: lab5.width * 0.62,
-        height: lab5.height + 40,
-      })
-      await p.waitForTimeout(1000)
+      await mark('synced')
+      await p.waitForTimeout(1800)
       await panel
         .getByRole('button', { name: /^Lab 7/ })
         .locator('xpath=ancestor::*[.//button[.="Import" or .="导入"]][1]')
         .getByRole('button', { name: /^(Import|导入)$/ })
         .evaluate((el) => el.click())
+      await unfocus()
       const dialog = p.getByRole('dialog').first()
       await dialog.waitFor()
       await p.waitForTimeout(800)
       // Lab 7 comes with its date, time and weight, in the category Canvas puts it in.
-      const list = dialog.locator('[type=checkbox], [role=checkbox]').first()
-      const top = await list.boundingBox()
+      const list = await dialog.locator('[type=checkbox], [role=checkbox]').first().boundingBox()
       const item = await dialog.getByText(/^Lab 7/).boundingBox()
-      // The left of the list: the weight check on the right is about the sample's own weights.
+      // The left of the list, at about the zoom of the other shots: the weight check on the right
+      // is about the sample's own weights.
       await mark('review', {
-        x: top.x - 24,
-        y: top.y - 20,
-        width: 560,
-        height: item.y + item.height + 60 - top.y,
+        x: list.x - 24,
+        y: list.y - 20,
+        width: 547,
+        height: item.y + item.height + 60 - list.y,
       })
       await p.waitForTimeout(1000)
       await dialog.getByRole('button', { name: /^(Import|导入) \d/ }).evaluate((el) => el.click())
       await dialog.waitFor({ state: 'hidden' })
+      // Focus goes back to the status line once the dialog has closed: its tooltip is not part of
+      // the take.
+      await unfocus()
       await row('Lab 7').waitFor()
+      await p.waitForTimeout(150)
       await row('Lab 7').scrollIntoViewIfNeeded()
-      // Focus goes back to the status line once the dialog has closed: its tooltip is not part
-      // of the take.
-      await p.waitForTimeout(600)
-      await p.evaluate(() => document.activeElement?.blur())
-      await p.keyboard.press('Escape')
-      await p.waitForTimeout(800)
-      // Lab 5 scored, Lab 7 in its place: the rows from their titles to their scores.
-      const rows = await around(row('Lab 5'), row('Lab 7'))
-      await mark('added', { ...rows, width: rows.width * 0.62 })
+      // Lab 5 scored, Lab 7 in its place.
+      await mark('added', await around(row('Lab 4'), row('Lab 7')))
       await p.waitForTimeout(2500)
     },
     async () => ({ x: 0, y: 0, width: 1440, height: 900 }),
