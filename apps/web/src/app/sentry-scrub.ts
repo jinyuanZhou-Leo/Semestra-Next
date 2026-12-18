@@ -1,12 +1,16 @@
 // What may leave the browser in Sentry events, spans and breadcrumbs (see `sentry-client.ts`).
 // Pure functions, so the rules are tested without the SDK.
 
-/** A path segment that is a fixed word of the app or its API (`p`, `calendar-feed`) or a route's `$param`. */
-const STATIC_SEGMENT = /^(?:[a-z]+(?:[-_.][a-z]+)*|\{?-?\$\w+\}?)$/
+/**
+ * The path segments that are fixed words of the app or its API (`p`, `calendar-feed`) and a
+ * route's `$param`s, listed at build time from the OpenAPI paths and the route tree
+ * (`build/url-words.ts`). Anything else in a path is a value: an id, a slug, a folder or file name.
+ */
+const STATIC_SEGMENTS: ReadonlySet<string> = new Set(SENTRY_URL_WORDS)
 
 /**
  * A URL without credentials, query string and fragment, and with every path segment that is not a
- * fixed word (ids, codes, file names, anything the user typed) replaced by `:id`:
+ * fixed word of the app (ids, codes, file names, anything the user typed) replaced by `:id`:
  * `https://api.example/programs/0192…/calendar-feed?token=x` → `https://api.example/programs/:id/calendar-feed`.
  */
 export function cleanUrl(url: string): string {
@@ -15,7 +19,7 @@ export function cleanUrl(url: string): string {
   const path = head
     .slice(origin.length)
     .split('/')
-    .map((segment) => (segment === '' || STATIC_SEGMENT.test(segment) ? segment : ':id'))
+    .map((segment) => (segment === '' || STATIC_SEGMENTS.has(segment) ? segment : ':id'))
     .join('/')
   return origin.replace(/\/\/[^/@]*@/, '//') + path
 }
@@ -94,7 +98,10 @@ type EventLike = {
 export function cleanEvent<T extends EventLike>(event: T): T {
   delete event.user
   if (event.request) event.request = { url: event.request.url && cleanUrl(event.request.url) }
-  if (event.transaction?.startsWith('/')) event.transaction = routePattern(event.transaction)
+  // A route id, or (when no route matched) the page's own path, which the browser SDK uses as the name.
+  if (event.transaction?.startsWith('/')) {
+    event.transaction = cleanUrl(routePattern(event.transaction))
+  }
   if (event.contexts?.trace?.data) {
     event.contexts.trace.data = cleanAttributes(event.contexts.trace.data)
   }
@@ -121,10 +128,10 @@ export function cleanBreadcrumb<T extends BreadcrumbLike>(crumb: T): T | null {
 }
 
 /**
- * The share of traces sent, from `VITE_SENTRY_TRACES_SAMPLE_RATE` (0 to 1; 0 turns tracing off):
- * everything while developing, a tenth of production traffic by default.
+ * The share of traces sent, from `VITE_SENTRY_TRACES_SAMPLE_RATE` (0 to 1): none unless it is set,
+ * because tracing spends the project's span quota.
  */
-export function tracesSampleRate(configured: string | undefined, dev: boolean): number {
+export function tracesSampleRate(configured: string | undefined): number {
   const rate = configured?.trim() ? Number(configured) : Number.NaN
-  return rate >= 0 && rate <= 1 ? rate : dev ? 1 : 0.1
+  return rate >= 0 && rate <= 1 ? rate : 0
 }

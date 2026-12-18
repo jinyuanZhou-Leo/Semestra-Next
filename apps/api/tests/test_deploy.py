@@ -15,6 +15,7 @@ from semestra.cli import main as cli_main
 from semestra.core.backup import BACKUP_INTERVAL_SECONDS, run_backup, seconds_until_due
 from semestra.core.config import Settings
 from semestra.core.observability import (  # pyright: ignore[reportPrivateUsage]
+    _sample,
     _scrub,
     init_sentry,
     traces_sample_rate,
@@ -426,23 +427,22 @@ def test_sentry_sends_errors_and_traces_without_user_data(
     )
 
 
-def test_sentry_trace_rate_defaults_to_all_outside_prod_and_a_tenth_in_prod() -> None:
-    assert traces_sample_rate(Settings(env="dev")) == 1.0
-    assert (
-        traces_sample_rate(Settings(env="prod", secret_key="s", encryption_key=_FERNET_KEY)) == 0.1
-    )
-    assert (
-        traces_sample_rate(
-            Settings(
-                env="prod",
-                secret_key="s",
-                encryption_key=_FERNET_KEY,
-                sentry_traces_sample_rate=0.5,
-            )
-        )
-        == 0.5
-    )
-    assert traces_sample_rate(Settings(env="dev", sentry_traces_sample_rate=0)) == 0
+def test_sentry_trace_rate_is_zero_unless_set() -> None:
+    assert traces_sample_rate(Settings(env="dev")) == 0
+    assert traces_sample_rate(Settings(env="prod", secret_key="s", encryption_key=_FERNET_KEY)) == 0
+    assert traces_sample_rate(Settings(env="dev", sentry_traces_sample_rate=0.5)) == 0.5
+
+
+@pytest.mark.parametrize(
+    ("follow_parent", "parent_sampled", "expected"),
+    [(True, True, 1.0), (True, False, 0.0), (True, None, 0.25), (False, True, 0.25)],
+)
+def test_sentry_follows_a_sampling_decision_only_when_the_frontend_is_served_here(
+    follow_parent: bool, parent_sampled: bool | None, expected: float
+) -> None:
+    sample = _sample(0.25, follow_parent)
+    context = {"transaction_context": {"op": "http.server"}, "parent_sampled": parent_sampled}
+    assert sample(context) == expected
 
 
 async def test_cors_allows_the_sentry_trace_headers(client: AsyncClient) -> None:

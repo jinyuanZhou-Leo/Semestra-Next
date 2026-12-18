@@ -60,9 +60,8 @@ _active = False
 
 
 def traces_sample_rate(settings: Settings) -> float:
-    if settings.sentry_traces_sample_rate is not None:
-        return settings.sentry_traces_sample_rate
-    return 0.1 if settings.is_prod else 1.0
+    """Errors only unless a rate is set: tracing spends the project's span quota."""
+    return settings.sentry_traces_sample_rate or 0.0
 
 
 def _clean_text(text: str) -> str:
@@ -141,14 +140,16 @@ def _scrub_span(span: Any, hint: Any) -> Any:
     return span
 
 
-def _sample(rate: float) -> Any:
+def _sample(rate: float, follow_parent: bool) -> Any:
     def sample(context: dict[str, Any]) -> float:
         if context["transaction_context"].get("op") not in _ROOT_OPS:
             return 0
         asgi = context.get("asgi_scope")
         if asgi is not None and _UNTRACED_PATH.fullmatch(asgi.get("path", "")):
             return 0
-        parent = context.get("parent_sampled")  # a frontend's trace continues with its decision
+        # A frontend's trace continues with its decision, but only one served from here: anyone
+        # can send the header, and elsewhere it would let a request choose to be traced.
+        parent = context.get("parent_sampled") if follow_parent else None
         return float(parent) if parent is not None else rate
 
     return sample
@@ -184,7 +185,7 @@ def init_sentry(settings: Settings) -> bool:
         },
         max_request_body_size="never",
         # Not `traces_sample_rate`: only requests and jobs may start a trace (`_sample`).
-        traces_sampler=_sample(traces_sample_rate(settings)),
+        traces_sampler=_sample(traces_sample_rate(settings), settings.serve_web),
         # Third parties (the LMS, model providers) get no trace headers.
         trace_propagation_targets=[],
         before_send=_scrub,

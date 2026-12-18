@@ -20,6 +20,17 @@ describe('cleanUrl', () => {
     )
   })
 
+  it('keeps only the words of the app’s routes, not slugs, folder names or file names', () => {
+    // `/courses/{course_id}/lms/pages/{ref}` and `/folders/{folder_id}`: the words stay, what fills
+    // the braces goes, however much it looks like a word.
+    expect(cleanUrl('/courses/c1/lms/pages/week-3-reading')).toBe('/courses/:id/lms/pages/:id')
+    expect(cleanUrl('/courses/c1/folders/lectures')).toBe('/courses/:id/folders/:id')
+    expect(cleanUrl('https://app.example.com/files/lecture-notes.pdf')).toBe(
+      'https://app.example.com/files/:id',
+    )
+    expect(cleanUrl('/p/$programId/$secret')).toBe('/p/$programId/:id')
+  })
+
   it('keeps route patterns', () => {
     expect(cleanUrl('/p/$programId/assistant/{-$sessionId}')).toBe(
       '/p/$programId/assistant/{-$sessionId}',
@@ -42,8 +53,8 @@ describe('cleanSpan', () => {
       name: '/_authed/p/$programId/$page',
       attributes: {
         'url.template': '/_authed/p/$programId/$page',
-        'url.path': `/p/${ID}/grades`,
-        'url.full': `https://app.example.com/p/${ID}/grades?name=Ann#top`,
+        'url.path': `/p/${ID}/files`,
+        'url.full': `https://app.example.com/p/${ID}/files?name=Ann#top`,
         'url.path.parameter.programId': ID,
         'params.programId': ID,
         'browser.web_vital.lcp.element': 'div > h1[title="Ann\'s thesis"]',
@@ -54,8 +65,8 @@ describe('cleanSpan', () => {
     expect(span.name).toBe('/p/$programId/$page')
     expect(span.attributes).toEqual({
       'url.template': '/p/$programId/$page',
-      'url.path': '/p/:id/grades',
-      'url.full': 'https://app.example.com/p/:id/grades',
+      'url.path': '/p/:id/files',
+      'url.full': 'https://app.example.com/p/:id/files',
       'sentry.op': 'navigation',
     })
   })
@@ -90,18 +101,24 @@ describe('cleanEvent', () => {
     ])
   })
 
+  it('names an error by its route, or by the page address when no route matched, without ids', () => {
+    const name = (transaction: string) => cleanEvent({ transaction }).transaction
+    expect(name('/_authed/p/$programId/c/$courseId/$page')).toBe('/p/$programId/c/$courseId/$page')
+    expect(name(`/p/${ID}/c/mat137/files`)).toBe('/p/:id/c/:id/files')
+  })
+
   it('drops breadcrumbs of what the user did', () => {
     expect(cleanBreadcrumb({ category: 'ui.input' })).toBeNull()
   })
 })
 
 describe('tracesSampleRate', () => {
-  it('uses the configured share, else 1 in development and 0.1 in production', () => {
-    expect(tracesSampleRate('0.5', false)).toBe(0.5)
-    expect(tracesSampleRate('0', false)).toBe(0)
-    expect(tracesSampleRate(undefined, true)).toBe(1)
-    expect(tracesSampleRate('', false)).toBe(0.1)
-    expect(tracesSampleRate('7', false)).toBe(0.1)
-    expect(tracesSampleRate('lots', true)).toBe(1)
+  it('uses the configured share and is 0 otherwise', () => {
+    expect(tracesSampleRate('0.5')).toBe(0.5)
+    expect(tracesSampleRate('0')).toBe(0)
+    expect(tracesSampleRate(undefined)).toBe(0)
+    expect(tracesSampleRate('')).toBe(0)
+    expect(tracesSampleRate('7')).toBe(0)
+    expect(tracesSampleRate('lots')).toBe(0)
   })
 })

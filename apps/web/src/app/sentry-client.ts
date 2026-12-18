@@ -37,7 +37,7 @@ export type Report = (error: unknown, how: { componentStack?: string; mechanism?
 
 /** Starts the SDK; the router is what names transactions after route patterns. */
 export function startSentry(dsn: string, router: AnyRouter): Report {
-  const rate = tracesSampleRate(import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE, import.meta.env.DEV)
+  const rate = tracesSampleRate(import.meta.env.VITE_SENTRY_TRACES_SAMPLE_RATE)
   init({
     dsn,
     release: `semestra@${SEMESTRA_VERSION}`,

@@ -14,7 +14,15 @@ const sdk = vi.hoisted(() => ({
 }))
 vi.mock('@sentry/react', () => sdk)
 
-const router = {} as never
+// A router that has rendered its first page when the test says so.
+const rendered = vi.hoisted(() => ({ listeners: new Set<() => void>() }))
+const router = {
+  subscribe: (_event: string, listener: () => void) => {
+    rendered.listeners.add(listener)
+    return () => rendered.listeners.delete(listener)
+  },
+} as never
+const firstRender = () => [...rendered.listeners].forEach((listener) => listener())
 
 /** `app/sentry.ts` as a build with (or without) a DSN sees it. */
 async function load(dsn: string | undefined, traces?: string) {
@@ -26,12 +34,18 @@ async function load(dsn: string | undefined, traces?: string) {
 }
 
 const options = () => sdk.init.mock.calls[0]![0]
+/** Starts the SDK the way the app does: the first page has rendered. */
+const start = async () => {
+  firstRender()
+  await started()
+}
 const started = () => vi.waitFor(() => expect(sdk.init).toHaveBeenCalledOnce())
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => {
+  rendered.listeners.clear()
   vi.unstubAllEnvs()
   vi.clearAllMocks()
 })
@@ -47,6 +61,21 @@ describe('without a DSN', () => {
 })
 
 describe('with a DSN', () => {
+  it('does not download the SDK until the first page has rendered', async () => {
+    const { initSentry } = await load('https://key@example.invalid/1')
+    const loaded = vi.fn<() => void>()
+    vi.doMock('./sentry-client', () => {
+      loaded()
+      return { startSentry: () => () => {} }
+    })
+    initSentry(router)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(loaded).not.toHaveBeenCalled()
+    firstRender()
+    await vi.waitFor(() => expect(loaded).toHaveBeenCalledOnce())
+    vi.doUnmock('./sentry-client')
+  })
+
   it('reports what was raised before the SDK loaded, once it has started, and never twice', async () => {
     const { initSentry, onCaughtError } = await load('https://key@example.invalid/1')
     initSentry(router)
@@ -55,7 +84,7 @@ describe('with a DSN', () => {
     onCaughtError!(early, { componentStack: '\n  at Page' })
     window.dispatchEvent(new ErrorEvent('error', { error: new Error('global') }))
     expect(sdk.init).not.toHaveBeenCalled()
-    await started()
+    await start()
 
     expect(sdk.captureReactException).toHaveBeenCalledWith(
       early,
@@ -75,14 +104,14 @@ describe('with a DSN', () => {
     const { initSentry, onCaughtError } = await load('https://key@example.invalid/1')
     initSentry(router)
     for (let i = 0; i < 50; i++) onCaughtError!(new Error(String(i)), { componentStack: 'x' })
-    await started()
+    await start()
     expect(sdk.captureReactException.mock.calls.length).toBeLessThan(50)
   })
 
   it('reports no expected failures: answers below 500, cancelled requests, not-found', async () => {
     const { initSentry } = await load('https://key@example.invalid/1')
     initSentry(router)
-    await started()
+    await start()
     const { beforeSend } = options()
     // The module registry was reset: the same `ApiError` the client's filter knows.
     const { ApiError } = await import('./api')
@@ -93,14 +122,14 @@ describe('with a DSN', () => {
     expect(send(new DOMException('Aborted', 'AbortError'))).toBeNull()
     expect(send(new TypeError('Failed to fetch'))).toBeNull()
     expect(send(notFound())).toBeNull()
-    expect(send(new ApiError('unknown', {}, 500))).toMatchObject({ request: { url: '/p/x' } })
+    expect(send(new ApiError('unknown', {}, 500))).toMatchObject({ request: { url: '/p/:id' } })
     expect(send(new Error('bug'))).not.toBeNull()
   })
 
   it('collects nothing, sends no trace headers to another origin, and has no Session Replay', async () => {
     const { initSentry } = await load('https://key@example.invalid/1', '0.25')
     initSentry(router)
-    await started()
+    await start()
     const config = options()
     expect(config).toMatchObject({
       release: expect.stringMatching(/^semestra@/),
@@ -120,7 +149,7 @@ describe('with a DSN', () => {
   it('traces nothing when the sample rate is 0', async () => {
     const { initSentry } = await load('https://key@example.invalid/1', '0')
     initSentry(router)
-    await started()
+    await start()
     expect(options()).not.toHaveProperty('tracesSampleRate')
     const names = options()
       .integrations([{ name: 'Console' }, { name: 'Dedupe' }])

@@ -5,10 +5,11 @@ import path from 'node:path'
 import { paraglideVitePlugin } from '@inlang/paraglide-js'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
-import { sentryVitePlugin } from '@sentry/bundler-plugins/vite'
 import react from '@vitejs/plugin-react'
 import { type Plugin, type Rolldown, defineConfig, normalizePath } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
+import { sentrySourceMaps, withoutDebugIds } from './build/sentry-source-maps'
+import { urlWords } from './build/url-words'
 
 const { version } = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'),
@@ -183,13 +184,9 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // page's too; 258.3 kB once date-fns, about 14 kB, and the signed-in pages' error messages, about
 // 8 kB, loaded only when signed in (measured on main with #755–#757), with the budget brought down
 // to that plus about 2 kB to keep the saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
-// release. Raise it on purpose, with the reason in the commit, not to get a build through.
-const { SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL } = process.env
-const UPLOADS_SOURCE_MAPS = Boolean(SENTRY_AUTH_TOKEN && SENTRY_ORG && SENTRY_PROJECT)
-// A build that uploads source maps (`sentrySourceMaps`) gets 8 kB more: Sentry's plugin puts a debug
-// id, which does not compress, into each of the page's 50 or so chunks. Other builds, CI's included,
-// keep the limit for our own code.
-const LOGIN_BUDGET_KB = UPLOADS_SOURCE_MAPS ? 268 : 260
+// release. Source map uploads add a debug id script to each chunk; it is taken out before measuring
+// (`withoutDebugIds`), so every build has the same budget. Raise it on purpose, with the reason in the commit, not to get a build through.
+const LOGIN_BUDGET_KB = 260
 
 // Code that loads once signed in, which the sign-in page must not import (a route file's loader
 // does: it loads with the route tree). The build fails with the import chain.
@@ -261,7 +258,8 @@ function loginBudget(): Plugin {
         }
       }
       let bytes = 0
-      for (const name of seen) bytes += gzipSync(byName.get(name)!.code, { level: 9 }).length
+      for (const name of seen)
+        bytes += gzipSync(withoutDebugIds(byName.get(name)!.code), { level: 9 }).length
       const kb = bytes / 1024
       this.info(
         `sign-in page JS: ${seen.size} files, ${kb.toFixed(1)} kB gzip (budget ${LOGIN_BUDGET_KB} kB)`,
@@ -275,30 +273,12 @@ function loginBudget(): Plugin {
   }
 }
 
-// Source maps for Sentry, only when a build has everything to upload them (a build environment
-// variable, not Vite's .env files). The plugin turns on hidden maps, uploads them by debug id and
-// keeps them out of dist (`delete`). Same release name as the SDK's (`app/sentry-client.ts`), so the
-// release is not injected into the chunks (that renames the entry on every release). A Sentry that
-// cannot be reached warns instead of failing the build.
-function sentrySourceMaps(): Plugin[] {
-  if (!UPLOADS_SOURCE_MAPS) return []
-  return sentryVitePlugin({
-    authToken: SENTRY_AUTH_TOKEN,
-    org: SENTRY_ORG,
-    project: SENTRY_PROJECT,
-    ...(SENTRY_URL && { url: SENTRY_URL }),
-    telemetry: false,
-    release: { name: `semestra@${version}`, inject: false, setCommits: false, deploy: false },
-    sourcemaps: { delete: true },
-    errorHandler: (error) =>
-      console.warn(`Source maps were not uploaded to Sentry: ${error.message}`),
-  }) as Plugin[]
-}
-
 export default defineConfig({
   define: {
     // Shown on the settings "About" section.
     SEMESTRA_VERSION: JSON.stringify(version),
+    // Only the error reporting chunk uses it (`app/sentry-scrub.ts`).
+    SENTRY_URL_WORDS: JSON.stringify(urlWords()),
     SEMESTRA_BUILD_TIME: JSON.stringify(new Date().toISOString()),
   },
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
@@ -330,7 +310,7 @@ export default defineConfig({
       })),
     }),
     // Last: it must see the final chunks.
-    ...sentrySourceMaps(),
+    ...sentrySourceMaps(process.env, version),
   ],
   build: {
     rolldownOptions: { output: { codeSplitting: { groups: vendorGroups } } },

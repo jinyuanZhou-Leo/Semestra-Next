@@ -11,4 +11,5 @@ interface ImportMetaEnv {
 
 /** Injected by Vite (`define` in vite.config.ts and vitest.config.ts). */
 declare const SEMESTRA_VERSION: string
+declare const SENTRY_URL_WORDS: readonly string[]
 declare const SEMESTRA_BUILD_TIME: string

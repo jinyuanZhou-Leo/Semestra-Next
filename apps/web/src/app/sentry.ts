@@ -19,16 +19,25 @@ const onRejection = (event: PromiseRejectionEvent) =>
 
 /**
  * Optional error and performance tracking. Without `VITE_SENTRY_DSN` the SDK is never even
- * downloaded and none of this is in the build. Errors raised while the SDK downloads wait here
- * (a few of them) and are reported once it has started.
+ * downloaded and none of this is in the build. Errors raised until the SDK has downloaded and
+ * started wait here (a few of them) and are reported then.
  */
 export function initSentry(router: AnyRouter): void {
   if (!DSN) return
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onRejection)
+  // The SDK (about 57 kB gzip) downloads after the first page has rendered, not with the requests
+  // and scripts the page needs to get there.
+  const stopWaiting = router.subscribe('onRendered', () => {
+    stopWaiting()
+    load(DSN, router)
+  })
+}
+
+function load(dsn: string, router: AnyRouter) {
   import('./sentry-client').then(
     ({ startSentry }) => {
-      const start = startSentry(DSN, router)
+      const start = startSentry(dsn, router)
       // From here the SDK's own handlers catch these, so ours go (in the same step: nothing is
       // caught twice or missed).
       removeEventListener('error', onError)
