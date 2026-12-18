@@ -249,14 +249,12 @@ def items_of(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> list[Item]:
     mats = [
         m
         for m in ctx.db.scalars(
-            select(LmsMaterial)
-            .where(
+            select(LmsMaterial).where(
                 LmsMaterial.user_id == ctx.user_id,
                 LmsMaterial.link_id.in_(syncing),
                 (LmsMaterial.state == "synced")
                 | ((LmsMaterial.state == "absent") & LmsMaterial.quiet),
             )
-            .execution_options(populate_existing=True)
         )
         if (c := checks.get((m.link_id, m.kind, m.external_id))) is not None
         and still(c, AREA_OF.get(m.kind, "files"))

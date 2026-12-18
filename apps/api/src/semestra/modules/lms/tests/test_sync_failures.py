@@ -288,6 +288,38 @@ async def _files(api: Api, course: str) -> tuple[dict[str, Any], dict[str, Any]]
     return {f["id"]: f for f in got["folders"]}, {i["display_name"]: i for i in got["items"]}
 
 
+async def test_row7_one_unreadable_import_does_not_block_the_batch(
+    api: Api,
+    app: FastAPI,
+    fake: FakeProvider,
+    expect_sync_failures: SyncFailures,
+    capsys: pytest.CaptureFixture[str],
+):
+    program_id, course = await _course(api, "a1", "a2")
+    await api.sync(program_id)
+    assessments = await _assessments(api, course)
+    labs = fake.course_assignments["101"]
+    for i in range(2):
+        labs[i] = labs[i].model_copy(update={"name": f"Revised {i + 1}"})
+
+    def fail_read(_conn: Any, _cursor: Any, sql: str, params: Any, *_: Any) -> None:
+        if sql.startswith("SELECT grading_assessments.") and assessments["a1"]["id"] in params:
+            raise RuntimeError("unreadable assessment")
+
+    event.listen(app.state.engine, "before_cursor_execute", fail_read)
+    try:
+        await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
+        await api.run_jobs()
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", fail_read)
+    logs = capsys.readouterr().out
+    assert "lms.sync_target_batch_failed" in logs
+    assert expect_sync_failures.items() == [("assignment", "a1", "common.internal")]
+    assessments = await _assessments(api, course)
+    assert assessments["a1"]["title"] == "Lab 1"
+    assert assessments["a2"]["title"] == "Revised 2"
+
+
 @pytest.mark.usefixtures("poison")
 @pytest.mark.parametrize("stage", STAGES)
 async def test_row7_an_item_that_fails_is_left_as_it_was(

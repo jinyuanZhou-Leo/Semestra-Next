@@ -195,10 +195,8 @@ class _Run:
     failed: set[Key] = field(default_factory=lambda: set[Key]())
 
 
-def _known(ctx: SyncCtx, link: LmsCourseLink, *, again: bool = False) -> dict[Key, LmsMaterial]:
+def _known(ctx: SyncCtx, link: LmsCourseLink) -> dict[Key, LmsMaterial]:
     query = select(LmsMaterial).where(LmsMaterial.link_id == link.id)
-    if again:
-        query = query.execution_options(populate_existing=True)
     return {(r.kind, r.external_id): r for r in ctx.db.scalars(query)}
 
 
@@ -316,7 +314,7 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
     new items are left for another batch), and what `_write` goes on with. None when the sync
     was turned off meanwhile."""
     link, b, found, result = r.link, r.b, r.found, r.result
-    hold(ctx, link)
+    hold(ctx, link, b.row)
     r.sync_round.save(ctx, link, material_reads.READABLE)
     # Under the lock: the user may have turned the sync off (and removed what it left) while the
     # platform was read; bringing it all back now would undo that.
@@ -324,7 +322,7 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
     if not cfg.sync:
         return None
     # Read again under the write lock: the user may have answered (deleted, moved) meanwhile.
-    known = _known(ctx, link, again=True)
+    known = _known(ctx, link)
     rows = {
         x.id: x
         for x in sources.find_items(

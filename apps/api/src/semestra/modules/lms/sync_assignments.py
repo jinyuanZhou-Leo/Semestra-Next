@@ -26,6 +26,7 @@ from dataclasses import dataclass, field
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import structlog
 from sqlalchemy import select
 
 from semestra.core.context import Ctx, SyncCtx
@@ -76,6 +77,8 @@ from semestra.modules.lms.sync import (
 from semestra.modules.lms.sync_round import Asked, SyncRound, one_by_one
 from semestra.modules.tasks.models import TasksItem
 
+log = structlog.get_logger()
+
 FIELDS: dict[str, tuple[SyncField, ...]] = {
     "assessment": ("title", "due_at", "weight", "score", "dropped"),
     "task": ("title", "due_at"),
@@ -116,8 +119,11 @@ def _task_values(row: TasksItem) -> dict[str, Any]:
     return {"title": row.title, "due_at": due}
 
 
-def local_values(ctx: SyncCtx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
-    """The Semestra values of each imported ref's object, by ref id (missing objects left out)."""
+type _Target = GradingAssessment | TasksItem
+
+
+def _targets(ctx: SyncCtx, refs: list[LmsImportedRef]) -> dict[str, _Target]:
+    """The imported objects by ref id, in at most one read per kind."""
     assessments = grading.find_assessment_rows(
         ctx, [r.target_id for r in refs if r.target_kind == "assessment" and r.target_id]
     )
@@ -134,13 +140,22 @@ def local_values(ctx: SyncCtx, refs: list[LmsImportedRef]) -> dict[str, dict[str
         if task_ids
         else {}
     )
-    out: dict[str, dict[str, Any]] = {}
+    out: dict[str, _Target] = {}
     for ref in refs:
         if ref.target_kind == "assessment" and ref.target_id in assessments:
-            out[ref.id] = _assessment_values(assessments[ref.target_id])
+            out[ref.id] = assessments[ref.target_id]
         elif ref.target_kind == "task" and ref.target_id in tasks:
-            out[ref.id] = _task_values(tasks[ref.target_id])
+            out[ref.id] = tasks[ref.target_id]
     return out
+
+
+def _values(row: _Target) -> dict[str, Any]:
+    return _assessment_values(row) if isinstance(row, GradingAssessment) else _task_values(row)
+
+
+def local_values(ctx: SyncCtx, refs: list[LmsImportedRef]) -> dict[str, dict[str, Any]]:
+    """The Semestra values of each imported ref's object, by ref id (missing objects left out)."""
+    return {key: _values(row) for key, row in _targets(ctx, refs).items()}
 
 
 @dataclass(frozen=True)
@@ -418,28 +433,25 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
             sync_round.like(part, AREA)
     # Only what has a state to change is read on its own (table 3c, row 10): an imported or
     # ignored assignment. The others stay in the mirror until a list read whole leaves them out.
-    stored, rows_before = await ctx.run(_tracked, link)
-    tracked = {r.external_id for r in stored}
-    presences = await _presences(
-        ctx,
-        link,
-        b,
-        sync_round,
-        [
-            *((r.external_id, True) for r in stored),
-            *((e, False) for e in rows_before if e not in tracked),
-        ],
-        listed=by_id,
-    )
+    tracked = await ctx.run(_tracked, link)
+    presences = await _presences(ctx, link, b, sync_round, tracked.items(), listed=by_id)
     return await ctx.run(_apply, link, b, sync_round, listed, side, presences, first, failed)
 
 
-def _tracked(
-    ctx: SyncCtx, link: LmsCourseLink
-) -> tuple[list[LmsImportedRef], dict[str, LmsAssignment]]:
-    """The course's refs, and its mirror rows by external id."""
-    stored = list(ctx.db.scalars(select(LmsImportedRef).where(LmsImportedRef.link_id == link.id)))
-    return stored, {r.external_id: r for r in facts.mirror_rows(ctx, link.id)}
+def _tracked(ctx: SyncCtx, link: LmsCourseLink) -> dict[str, bool]:
+    """Each external id of the course's mirror and import records, and whether it has an import
+    record: all `_presences` needs. The records themselves are read in `_apply`, under the lock."""
+    tracked = {
+        ext: True
+        for ext in ctx.db.scalars(
+            select(LmsImportedRef.external_id).where(LmsImportedRef.link_id == link.id)
+        )
+    }
+    for ext in ctx.db.scalars(
+        select(LmsAssignment.external_id).where(LmsAssignment.link_id == link.id)
+    ):
+        tracked.setdefault(ext, False)
+    return tracked
 
 
 def _apply(
@@ -455,7 +467,7 @@ def _apply(
 ) -> StageResult:
     """What the stage read, written under the write lock."""
     by_id = {str(a["external_id"]): a for a in listed}
-    hold(ctx, link)
+    hold(ctx, link, b.row)
     sync_round.save(ctx, link, [KIND])
     refs = {
         r.external_id: r
@@ -481,7 +493,17 @@ def _apply(
     def follow(c: SyncCtx) -> frozenset[str]:
         return lms_settings.followed(lms_settings.account(c))
 
-    s = _Shared(Shared(zone), Shared(weights), Shared(follow), Shared(completes_submitted))
+    # Load under the write lock. Keep the session's rows, not a snapshot of their values:
+    # a time zone correction or another item's writes may change them before comparison.
+    try:
+        targets = _targets(ctx, [ref for ext, ref in refs.items() if ext in by_id])
+    except Exception:
+        # A row that cannot be read must fail only its own item (table 5b, row 7).
+        log.exception(
+            "lms.sync_target_batch_failed", course_id=link.course_id, request_id=ctx.request_id
+        )
+        targets = None
+    s = _Shared(Shared(zone), Shared(weights), Shared(follow), Shared(completes_submitted), targets)
     for ext in dict.fromkeys([*by_id, *refs, *rows]):
         out = _Done()
         title = _title(by_id.get(ext), refs.get(ext), rows.get(ext))
@@ -519,6 +541,7 @@ class _Shared:
     weights: Shared[dict[str, Any]]
     follow: Shared[frozenset[str]]
     completes: Shared[bool]
+    targets: dict[str, _Target] | None
 
 
 @dataclass
@@ -605,8 +628,9 @@ def _one(
             # Normally done when the zone changed (`rezone_program`); here for a sync that read
             # the import record before that.
             rezone(ctx, [ref], tz)
-            local = (local_values(ctx, [ref])).get(ref.id)
-            if local is not None:  # else its object is being deleted
+            targets = s.targets if s.targets is not None else _targets(ctx, [ref])
+            if (target := targets.get(ref.id)) is not None:  # else its object is being deleted
+                local = _values(target)
                 platform = snapshot(a, s.weights.get(ctx).get(ext))
                 if ref.target_kind != "assessment":
                     platform.pop("score", None)
@@ -706,7 +730,7 @@ def _ref(ctx: SyncCtx, ref_id: str) -> tuple[LmsImportedRef, LmsCourseLink]:
     link = ctx.db.get(LmsCourseLink, ref.link_id)
     assert link is not None
     hold(ctx, link)
-    ref = ctx.db.get(LmsImportedRef, ref_id, populate_existing=True)
+    ref = ctx.db.get(LmsImportedRef, ref_id)  # as of the lock: None if deleted meanwhile
     if ref is None:
         raise not_found("lms_item", ref_id)
     return ref, link
@@ -820,7 +844,7 @@ def revert(ctx: SyncCtx, change_id: str, *, undone: bool = True) -> str:
     if change is None:
         raise not_found("lms_change", change_id)
     ref, link = _ref(ctx, change.ref_id)
-    change = ctx.db.get(LmsSyncChange, change_id, populate_existing=True)
+    change = ctx.db.get(LmsSyncChange, change_id)  # as of the lock (`hold` in `_ref`)
     if change is None:
         raise not_found("lms_change", change_id)
     if (change.reverted_at is not None) == undone:

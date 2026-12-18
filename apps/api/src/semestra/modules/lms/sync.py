@@ -40,7 +40,7 @@ from starlette.datastructures import State
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.errors import AppError
 from semestra.core.events import events
-from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
+from semestra.core.jobs import CoreJob, JobCtx, enqueue_many, job_handler, periodic
 from semestra.modules.academics import service as academics
 from semestra.modules.auth import service as auth
 from semestra.modules.lms import rules, service
@@ -347,18 +347,28 @@ def register_sync_stage(
     _stages[name] = SyncStage(name, order, run, enabled, tuple(parts), reads)
 
 
-def hold(ctx: SyncCtx, link: LmsCourseLink) -> None:
+def hold(ctx: SyncCtx, link: LmsCourseLink, *also: object) -> None:
     """Takes the database's write lock for the rest of `ctx`'s transaction, so that what is read
     next stays as read until it commits. SQLite (pysqlite) opens a transaction only at the first
     write, so a sync stage and the user's answer about the same course could each read before
     the other's commit and then write over it. A stage calls it after reading the platform (not
     before: the lock would stop every write while it waits on the network), the user's answers
-    before reading what they change."""
+    before reading what they change.
+
+    Rows the session read before the lock may have changed since; once it is held, every row
+    the session has is marked to be read again on its next use (in this thread), so code after
+    `hold` never compares against a copy from before the lock. Writes made before it are
+    flushed first. `link`, and the rows in `also` the caller goes on using without querying them
+    again (the connection, `Bound.row`), are read again at once, not on first use inside an
+    item's savepoint."""
     ctx.db.execute(
         update(LmsCourseLink)
         .where(LmsCourseLink.id == link.id)
         .values(updated_at=LmsCourseLink.updated_at)
     )
+    ctx.db.expire_all()
+    for row in (link, *also):
+        ctx.db.refresh(row)
 
 
 def stages() -> list[SyncStage]:
@@ -815,10 +825,23 @@ def queue(
     already queued is not queued twice; one syncing now syncs again once it ends, as that run
     may have read the course before what this asks for (a restore, a changed setting). Returns
     how many were queued."""
+    if not links:
+        return 0
     only = list(stages) if stages is not None else None
-    for link in links:
-        payload = SyncPayload(course_id=link.course_id, manual=manual, stages=only)
-        enqueue(ctx, JOB, payload, dedupe_key=_dedupe(link.course_id, only), again=True)
+    # A course never synced first: until then its pages show nothing from the platform.
+    ordered = sorted(links, key=lambda li: li.synced_at is not None)
+    enqueue_many(
+        ctx,
+        JOB,
+        [
+            (
+                SyncPayload(course_id=link.course_id, manual=manual, stages=only),
+                _dedupe(link.course_id, only),
+            )
+            for link in ordered
+        ],
+        again=True,
+    )
     for program_id in {li.program_id for li in links}:
         events.publish(ctx, UPDATED, {"program_id": program_id})
     return len(links)

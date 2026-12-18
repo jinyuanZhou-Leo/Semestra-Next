@@ -14326,7 +14326,7 @@ export const JobWaitingSchema = {
         reason: {
             type: 'string',
             title: 'Reason',
-            description: 'What the running job waits for: `ai.provider_busy` (the provider\'s limit of requests at a time) or `ai.rate_limited`.'
+            description: 'What the running job waits for: `ai.provider_busy` (the provider\'s limit of requests at a time), `ai.rate_limited` or `files.parse_slot` (a free file reader).'
         },
         until: {
             anyOf: [

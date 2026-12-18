@@ -1,4 +1,6 @@
 import asyncio
+import threading
+from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -103,6 +105,14 @@ async def background(ctx: JobCtx, payload: Payload) -> Result:
 
 @job_handler("test.one_at_a_time", at_once=1)
 async def one_at_a_time(ctx: JobCtx, payload: Payload) -> Result:
+    return Result()
+
+
+@job_handler("test.blocker")
+@job_handler("test.followers", priority=-1)
+async def paused(ctx: JobCtx, payload: Payload) -> Result:
+    ctx.state.started.put_nowait(payload.name)
+    await ctx.state.release[payload.name].wait()
     return Result()
 
 
@@ -453,6 +463,12 @@ class FakeSleep:
         """Workers asleep until they are woken (nothing is due)."""
         return sum(1 for s in self.asleep if s.until is None and not s.wake.is_set())
 
+    async def wait_for_sleepers(self, count: int) -> None:
+        async def settled() -> bool:
+            return self.sleeping == count
+
+        await until(settled)
+
     async def __call__(self, wake: asyncio.Event, seconds: float) -> None:
         self.slept.append(seconds)
         if wake.is_set():
@@ -493,6 +509,108 @@ async def until(check: Any) -> None:
             return
         await asyncio.sleep(0.01)
     raise AssertionError("not reached")
+
+
+@pytest.fixture
+async def idle_workers(
+    app: FastAPI, client: AsyncClient, clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[FakeSleep]:
+    del client  # starts the app
+    runner = app.state.jobs = JobRunner(app.state, concurrency=3, background=1)
+    sleep = FakeSleep(clock, runner)
+    monkeypatch.setattr(jobs, "_sleep", sleep)
+    runner.start()
+    try:
+        await sleep.wait_for_sleepers(4)
+        yield sleep
+    finally:
+        await runner.stop()
+
+
+async def queue_batch(app: FastAPI, user_id: str, kind: str, count: int) -> None:
+    async with system_ctx(app.state, user_id) as ctx:
+        await ctx.run(jobs.enqueue_many, kind, [(Payload(name=str(i)), None) for i in range(count)])
+        await ctx.commit()
+    await run_after_commit(ctx)
+
+
+async def test_one_at_a_time_batch_does_not_race_for_each_claim(
+    app: FastAPI, make_user: MakeUser, idle_workers: FakeSleep
+):
+    user = await make_user()
+    count = 12
+    statements: list[str] = []
+
+    def record(*args: Any) -> None:
+        statements.append(args[2])
+
+    event.listen(app.state.engine, "before_cursor_execute", record)
+    try:
+        await queue_batch(app, user.id, "test.one_at_a_time", count)
+        # The commit wakes just one worker, before the loop gives it a chance to run.
+        assert idle_workers.sleeping == 3
+        await idle_workers.wait_for_sleepers(4)
+    finally:
+        event.remove(app.state.engine, "before_cursor_execute", record)
+    with direct_session(app) as db:
+        assert db.scalars(select(CoreJob.status)).all() == ["succeeded"] * count
+    picks = [s for s in statements if s.startswith("SELECT core_jobs.id ") and "ORDER BY" in s]
+    takes = [s for s in statements if s.startswith("UPDATE core_jobs SET") and "claimed_at=" in s]
+    assert len(takes) == count  # no failed UPDATE competing for an already taken job
+    assert len(picks) == count
+
+
+@pytest.mark.parametrize("blocked", [False, True])
+async def test_a_batch_fills_all_workers_as_soon_as_it_can_run(
+    app: FastAPI, make_user: MakeUser, idle_workers: FakeSleep, blocked: bool
+):
+    user = await make_user()
+    started = app.state.started = asyncio.Queue[str]()
+    names = {"0", "1", "2"}
+    release = app.state.release = {name: asyncio.Event() for name in names | {"first"}}
+    async with asyncio.timeout(5):
+        if blocked:
+            await start(app, user.id, "test.blocker", name="first")
+            assert await started.get() == "first"
+            await idle_workers.wait_for_sleepers(3)
+        await queue_batch(app, user.id, "test.followers", len(names))
+        if blocked:
+            assert idle_workers.sleeping == 2  # the busy worker did not take the wake
+            await idle_workers.wait_for_sleepers(3)
+            assert started.empty()  # all three still behind the higher priority job
+            release["first"].set()
+        # No follower can finish before all three have started.
+        assert {await started.get() for _ in names} == names
+        for name in names:
+            release[name].set()
+        await idle_workers.wait_for_sleepers(4)
+
+
+async def test_enqueue_while_the_last_worker_checks_when_to_sleep(
+    app: FastAPI, make_user: MakeUser, idle_workers: FakeSleep
+):
+    user = await make_user()
+    loop = asyncio.get_running_loop()
+    read, resume = asyncio.Event(), threading.Event()
+
+    def pause_after_read(*args: Any) -> None:
+        if "min(core_jobs.run_after)" in args[2] and not resume.is_set():
+            loop.call_soon_threadsafe(read.set)
+            resume.wait(5)
+
+    engine = app.state.engine
+    event.listen(engine, "after_cursor_execute", pause_after_read)
+    try:
+        idle_workers.runner.wake(jobs.BACKGROUND)  # only one worker in this pool
+        await asyncio.wait_for(read.wait(), 5)
+        # Its last read before sleep found nothing. No other worker can take this wake.
+        job_id = await start(app, user.id, "test.background")
+        resume.set()
+        await idle_workers.wait_for_sleepers(4)
+        assert (await get(app, job_id)).status == "succeeded"
+    finally:
+        resume.set()
+        event.remove(engine, "after_cursor_execute", pause_after_read)
 
 
 async def test_idle_workers_sleep_until_the_next_job_is_due(

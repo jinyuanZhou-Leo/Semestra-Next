@@ -465,6 +465,7 @@
   "job_pending": "等待中",
   "job_running": "处理中…",
   "job_cancelled": "已停止",
+  "job_waiting_parse_slot": "等待解析文件",
   "job_waiting_provider_busy": "等待服务商空闲",
   "job_waiting_rate_limited": "服务商限流，约 {seconds} 秒后继续",
   "job_waiting_rate_limited_soon": "服务商限流，稍后继续",

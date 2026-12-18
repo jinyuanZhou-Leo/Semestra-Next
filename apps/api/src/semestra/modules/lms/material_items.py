@@ -19,7 +19,7 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import register_content_source, sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
-from semestra.modules.lms import announcements, reads, service, sync_state
+from semestra.modules.lms import announcements, reads, rules, service, sync_state
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.html import with_math
 from semestra.modules.lms.materials import enter
@@ -182,7 +182,7 @@ def source_names(ctx: SyncCtx, course_ids: Sequence[str]) -> dict[str, str]:
     return {course_id: get_provider(kind).display_name for course_id, kind in found.all()}
 
 
-register_content_source("lms", open_source, source_names)
+register_content_source("lms", open_source, source_names, transient_errors=rules.PASSING)
 
 
 @events.subscribe("lms.course.unlinking", in_transaction=True)
@@ -250,8 +250,7 @@ def restore(ctx: SyncCtx, material_id: str) -> str:
         raise not_found("lms_material", material_id)
     link = ctx.db.get(LmsCourseLink, mat.link_id)
     assert link is not None
-    hold(ctx, link)
-    ctx.db.refresh(mat)
+    hold(ctx, link)  # `mat` is read again below, as of the lock
     if mat.state != "dismissed" or not _restorable(ctx, link):
         raise lms_error("lms.sync_nothing_to_resolve")
     enter(mat, "restored", ctx.now)
@@ -270,13 +269,11 @@ def restore_all(ctx: SyncCtx, program_id: str) -> None:
     by_id = {li.id: li for li in links}
     restored: dict[str, LmsCourseLink] = {}
     for mat in ctx.db.scalars(
-        select(LmsMaterial)
-        .where(
+        select(LmsMaterial).where(
             LmsMaterial.user_id == ctx.user_id,
             LmsMaterial.link_id.in_(list(by_id)),
             LmsMaterial.state == "dismissed",
         )
-        .execution_options(populate_existing=True)
     ):
         enter(mat, "restored", ctx.now)
         restored[mat.link_id] = by_id[mat.link_id]
@@ -360,9 +357,7 @@ def _left(ctx: SyncCtx, link: LmsCourseLink) -> tuple[list[LmsMaterial], list[Fi
     mats = [
         m
         for m in ctx.db.scalars(
-            select(LmsMaterial)
-            .where(LmsMaterial.link_id == link.id, LmsMaterial.state == "synced")
-            .execution_options(populate_existing=True)
+            select(LmsMaterial).where(LmsMaterial.link_id == link.id, LmsMaterial.state == "synced")
         )
         if m.item_id
     ]

@@ -28,6 +28,7 @@ function jobWaitsUntil(job: Waits): number | null {
 /** What a waiting job waits for, e.g. "Rate limited by the provider, continuing in about 40 s". */
 function jobWaitingText(job: Waits, now: number) {
   const reason = job.status === 'running' ? job.waiting?.reason : null
+  if (reason === 'files.parse_slot') return m.job_waiting_parse_slot()
   if (reason === 'ai.provider_busy') return m.job_waiting_provider_busy()
   if (reason === 'ai.rate_limited') {
     const until = jobWaitsUntil(job)
@@ -104,7 +105,7 @@ export function useJob(jobId: string | null | undefined, seed?: JobOut) {
     job,
     status: job?.status,
     progress: job?.progress ?? 0,
-    /** True while queued or waiting for the provider (`stageLabel` then says what for). */
+    /** True while queued or waiting for a resource (`stageLabel` then says what for). */
     waiting,
     /** What the job does now, or what it waits for ("约 30 秒后继续"), for every place it shows. */
     stageLabel: job ? (waiting ? jobWaitingText(job, now) : jobStageLabel(job)) : '',
