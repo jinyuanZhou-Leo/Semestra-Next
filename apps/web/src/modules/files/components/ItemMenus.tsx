@@ -31,7 +31,7 @@ import {
 } from '@/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useUpdateItem } from '../actions'
-import { contentUrl, invalidateFiles } from '../queries'
+import { contentUrl, invalidateFiles, putItem } from '../queries'
 import { useHandlers } from './browser'
 import { useItemActions } from './ItemActions'
 import { copyLabel } from './Origin'
@@ -168,7 +168,10 @@ function CopyItems({ item, source }: { item: ItemOut; source: string }) {
   const queryClient = useQueryClient()
   const options = {
     onError: toastError,
-    onSuccess: (saved: ItemOut) => invalidateFiles(queryClient, saved.course_id),
+    onSuccess: (saved: ItemOut) => {
+      putItem(queryClient, saved)
+      invalidateFiles(queryClient, saved.course_id)
+    },
   }
   const keep = useMutation({ ...filesItemKeepCopyMutation(), ...options })
   const drop = useMutation({ ...filesItemDropCopyMutation(), ...options })
@@ -204,7 +207,10 @@ function ReprocessItem({ item }: { item: ItemOut }) {
   const reprocess = useMutation({
     ...filesItemReprocessMutation(),
     onError: toastError,
-    onSuccess: (saved) => invalidateFiles(queryClient, saved.course_id),
+    onSuccess: (saved) => {
+      putItem(queryClient, saved)
+      invalidateFiles(queryClient, saved.course_id)
+    },
   })
   return (
     <DropdownMenuItem onClick={() => reprocess.mutate({ path: { item_id: item.id } })}>

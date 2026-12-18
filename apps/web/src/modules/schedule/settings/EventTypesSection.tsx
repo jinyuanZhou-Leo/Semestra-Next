@@ -6,7 +6,8 @@ import {
   scheduleEventTypeUpdateMutation,
 } from '@semestra/api-client/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { partialMatchKey, useMutation, useQueryClient } from '@tanstack/react-query'
+import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 import { Ban, Plus, Shapes, Trash2 } from 'lucide-react'
 import { createContext, type FormEvent, use, useId, useState } from 'react'
 import type { SettingsSectionProps } from '@/app/extensions'
@@ -198,9 +199,13 @@ export function EventTypesSection({ scope }: SettingsSectionProps) {
 function EventTypesTable({ programId, types }: { programId: string; types: EventType[] }) {
   const queryClient = useQueryClient()
   const refresh = () => invalidateSchedule(queryClient)
+  // One after another: a type has no `updated_at` to tell an older answer from a newer one, so
+  // the answers must arrive in the order the edits were made.
   const update = useMutation({
     ...scheduleEventTypeUpdateMutation(),
+    scope: { id: `schedule.event_type.update:${programId}` },
     onError: toastError,
+    onSuccess: (type) => putInLists(queryClient, operation('scheduleEventTypeList'), [type]),
     onSettled: refresh,
   })
   const reorder = useMutation({
@@ -212,9 +217,11 @@ function EventTypesTable({ programId, types }: { programId: string; types: Event
   const remove = useMutation({
     ...scheduleEventTypeDeleteMutation(),
     onError: toastError,
-    onSettled: async () => {
+    onSuccess: (_data, { path }) =>
+      removeFromLists(queryClient, operation('scheduleEventTypeList'), [path.event_type_id]),
+    onSettled: () => {
       deleting.close()
-      await refresh()
+      refresh()
     },
   })
   const [adding, setAdding] = useState(false)
@@ -294,8 +301,12 @@ function AddEventTypeDialog({
   const create = useMutation({
     ...scheduleEventTypeCreateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateSchedule(queryClient)
+    // The dialog closes with the new type already in the table (M00 §4.7).
+    onSuccess: (type) => {
+      putInLists(queryClient, operation('scheduleEventTypeList'), [type], (key) =>
+        partialMatchKey(key, [{ path: { program_id: type.program_id } }]),
+      )
+      invalidateSchedule(queryClient)
       onOpenChange(false)
     },
   })

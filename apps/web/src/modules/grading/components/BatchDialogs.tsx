@@ -24,7 +24,7 @@ import {
 } from '@/ui/dialog'
 import { FieldError } from '@/ui/field'
 import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '@/ui/input-group'
-import { invalidateGrading } from '../queries'
+import { invalidateGrading, putInGradebook } from '../queries'
 import { parseDecimal } from '../score'
 
 /** A batch action that asks first: the checked assessments, as they were when it started. */
@@ -63,10 +63,11 @@ function DeleteDialog({ courseId, assessments, close, onDeleted, ...props }: Dia
   const remove = useMutation({
     ...gradingAssessmentDeleteManyMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: (_data, { body }) => {
       close()
       onDeleted()
-      await invalidateGrading(queryClient)
+      putInGradebook(queryClient, courseId, { removed: body.assessment_ids })
+      invalidateGrading(queryClient)
     },
   })
   return (
@@ -99,9 +100,10 @@ function WeightDialog({ assessments, courseId, close, ...props }: DialogProps) {
   const update = useMutation({
     ...gradingAssessmentUpdateManyMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: ({ updated }) => {
       close()
-      await invalidateGrading(queryClient)
+      putInGradebook(queryClient, courseId, { assessments: updated })
+      invalidateGrading(queryClient)
     },
   })
   return (

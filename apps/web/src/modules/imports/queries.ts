@@ -1,4 +1,5 @@
 import {
+  type ImportSession,
   type ImportSessionDetail,
   type ImportsItemUpdateData,
   type ImportsSessionCommitResponse,
@@ -147,13 +148,23 @@ export function useSessionActions(sessionId: string) {
       path: { session_id: sessionId },
       throwOnError: true,
     }).then(
-      () => true,
+      ({ data }) => {
+        // Off the lists of unfinished imports at once (the status line, the menus' "Reading").
+        queryClient.setQueriesData<{ items: ImportSession[] }>(
+          { queryKey: [{ _id: 'importsSessionList', query: { unfinished: true } }] },
+          (list) =>
+            list?.items.some((s) => s.id === data.id)
+              ? { ...list, items: list.items.filter((s) => s.id !== data.id) }
+              : undefined,
+        )
+        return true
+      },
       (error: unknown) => {
         toastError(error)
         return false
       },
     )
-    await invalidateOperations(queryClient, ['importsSessionGet', 'importsSessionList'])
+    invalidateOperations(queryClient, ['importsSessionGet', 'importsSessionList'])
     setDiscarding(false)
     return done
   }

@@ -36,7 +36,7 @@ import { Switch } from '@/ui/switch'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { categoryColorValue } from '../display'
 import { presetOptions } from '../presets'
-import { invalidateGrading, useGradingScale, useScalePresets } from '../queries'
+import { invalidateGrading, putScale, useGradingScale, useScalePresets } from '../queries'
 import { forecastOptions } from './forecast-options'
 import { OnDemand } from '@/components/OnDemand'
 
@@ -61,7 +61,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
         toastError(error)
         throw error
       }
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   const attributionId = useId()
@@ -263,9 +263,10 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: (saved) => {
       setConfirming(false)
-      await invalidateGrading(queryClient)
+      putScale(queryClient, saved)
+      invalidateGrading(queryClient)
     },
   })
   const bands = scale.bands.toSorted((a, b) => a.min - b.min)

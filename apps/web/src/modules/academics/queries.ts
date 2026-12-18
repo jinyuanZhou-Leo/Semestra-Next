@@ -109,7 +109,7 @@ export function useCourse(courseId: string, { enabled = true, listed = false } =
 
 /** Refetch everything the academics module shows, after a change made from this tab. */
 export function invalidateAcademics(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['academics'])
+  invalidateOperationPrefixes(queryClient, ['academics'])
 }
 
 /**
@@ -149,7 +149,7 @@ export function invalidateTermChange(
     program_id: term.program_id,
     fields,
   }).filter(({ _id }) => _id !== 'academicsTermGet')
-  return queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
   })
 }

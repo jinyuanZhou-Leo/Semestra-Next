@@ -19,7 +19,7 @@ export const AI_QUERIES = [
 ]
 
 export function invalidateAi(queryClient: QueryClient) {
-  return invalidateOperations(queryClient, AI_QUERIES)
+  invalidateOperations(queryClient, AI_QUERIES)
 }
 
 /** The usage page's range: today, the last 7 or 30 days, or all time (UI state `ai.usage_range`). */

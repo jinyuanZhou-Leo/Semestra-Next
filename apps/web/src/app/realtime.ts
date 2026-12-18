@@ -108,12 +108,12 @@ function invalidate(queryClient: QueryClient, pending: Pending) {
 
 /** A query fetching now that already reads the change: fetched again only if that fails. */
 function refetchIfFails(queryClient: QueryClient, query: Query) {
-  void query.promise?.catch(() =>
-    queryClient.invalidateQueries(
+  void query.promise?.catch(() => {
+    void queryClient.invalidateQueries(
       { queryKey: query.queryKey, exact: true },
       { cancelRefetch: false },
-    ),
-  )
+    )
+  })
 }
 
 /** A query fetching now: once that request is done, it is fetched once more. */

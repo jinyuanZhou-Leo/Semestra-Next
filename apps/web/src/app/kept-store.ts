@@ -340,9 +340,9 @@ export function watchKeptQueries(queryClient: QueryClient): void {
       action.error.status === 404
     ) {
       unconfirmed.delete(query)
-      void atMost(persister.removeQueries({ queryKey: query.queryKey, exact: true })).then(() =>
-        queryClient.resetQueries({ queryKey: query.queryKey, exact: true }),
-      )
+      void atMost(persister.removeQueries({ queryKey: query.queryKey, exact: true })).then(() => {
+        void queryClient.resetQueries({ queryKey: query.queryKey, exact: true })
+      })
     }
   })
 }
@@ -474,5 +474,6 @@ export async function dropKeptQueries(
   const keys = operations.flatMap((id) => matches.map((match) => [{ ...match, _id: id }]))
   // The kept copies go first: a query that starts over before that is restored from its copy.
   await atMost(Promise.all(keys.map((queryKey) => persister.removeQueries({ queryKey }))))
+  // oxlint-disable-next-line semestra/refresh-without-waiting -- not a write: the caller waits for the queries to start over
   await Promise.all(keys.map((queryKey) => queryClient.resetQueries({ queryKey })))
 }

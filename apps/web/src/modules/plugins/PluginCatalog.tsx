@@ -16,6 +16,7 @@ import * as motionM from 'motion/react-m'
 import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
+import { operation, putInLists } from '@/app/cache-lists'
 import type { ModuleManifest } from '@/app/extensions'
 import { useAllModules } from '@/app/registry'
 import { useMotionPreference } from '@/app/theme'
@@ -77,19 +78,23 @@ function usePluginActions() {
   const [pending, setPending] = useState<readonly string[]>([])
   const start = (id: string) => setPending((ids) => [...ids, id])
   const finish = (id: string) => setPending((ids) => ids.filter((other) => other !== id))
-  const refresh = () =>
+  // The catalog takes the plugin as the server answered it, so its button shows the new state
+  // as soon as the request ends; what depends on it (boards, card settings) refetches.
+  const saved = (plugin: PluginOut) => {
+    putInLists(queryClient, operation('pluginsCatalogList'), [plugin])
     invalidateOperations(queryClient, [
       'pluginsCatalogList',
       'layoutsBoardGet',
       'layoutsCardGetSettings',
     ])
+  }
 
   const install = async (entry: Entry) => {
     const id = entry.plugin.id
     start(id)
     try {
-      await pluginsPluginInstall({ path: { plugin_id: id }, throwOnError: true })
-      await refresh()
+      const { data } = await pluginsPluginInstall({ path: { plugin_id: id }, throwOnError: true })
+      saved(data)
       toast.success(m.plugins_installed_toast({ name: entry.name }))
     } catch (err) {
       toastError(err)
@@ -103,14 +108,14 @@ function usePluginActions() {
     start(id)
     let done = false
     try {
-      await pluginsPluginUninstall({
+      const { data } = await pluginsPluginUninstall({
         path: { plugin_id: id },
         query: { purge_data: purge },
         throwOnError: true,
       })
       // Deleted data may include remembered UI state (a running timer): forget this tab's copy.
       if (purge) queryClient.removeQueries({ queryKey: ['ui-pref'] })
-      await refresh()
+      saved(data)
       toast.success(m.plugins_uninstalled_toast({ name: entry.name }))
       done = true
     } catch (err) {

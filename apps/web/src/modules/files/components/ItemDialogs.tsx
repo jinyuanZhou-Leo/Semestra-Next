@@ -4,14 +4,12 @@ import {
   filesFolderUpdateMutation,
   filesLinkCreateMutation,
 } from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { FieldError } from '@/ui/field'
 import { useDeleteTargets, useUpdateItem } from '../actions'
 import { type Target, folderTree, itemsInside, targetName } from '../folders'
-import { invalidateFiles } from '../queries'
+import { invalidateFiles, putFolder, putUploaded } from '../queries'
 import { InfoDialog } from './InfoDialog'
 import { MoveDialog } from './MoveDialog'
 import { NameDialog } from './NameDialog'
@@ -28,13 +26,23 @@ export type ItemAction =
 /** Whether the dialog is open, and the page's hook to forget the action once it has closed. */
 type Shown = { open: boolean; onOpenChangeComplete: (open: boolean) => void }
 
-function useFilesMutation<T>(options: T) {
+/**
+ * A folder or link saved from here is written into the course's list with the server's answer,
+ * so the dialog closes with the row there (M00 §4.7); the rest of what it changes refetches.
+ */
+function useFilesMutation<T>(options: T, put: (queryClient: QueryClient, saved: never) => void) {
   const queryClient = useQueryClient()
   return {
     ...options,
-    onSuccess: (saved: { course_id: string }) => invalidateFiles(queryClient, saved.course_id),
+    onSuccess: (saved: { course_id: string }) => {
+      put(queryClient, saved as never)
+      invalidateFiles(queryClient, saved.course_id)
+    },
   }
 }
+
+const putLink = (queryClient: QueryClient, item: ItemOut) =>
+  putUploaded(queryClient, item.course_id, [item])
 
 function DeleteDialog({
   courseId,
@@ -52,7 +60,7 @@ function DeleteDialog({
   onClose: () => void
   onDone?: () => void
 } & Shown) {
-  const remove = useDeleteTargets()
+  const remove = useDeleteTargets(courseId)
   const tree = folderTree(folders)
   const only = targets.length === 1 ? targets[0] : undefined
   const deleted = targets.flatMap((t) =>
@@ -90,19 +98,12 @@ function DeleteDialog({
       }
       description={description}
       confirmLabel={m.common_delete()}
-      pending={remove.isPending}
-      extra={remove.error ? <FieldError>{errorMessage(remove.error)}</FieldError> : null}
-      onConfirm={() =>
-        remove.mutate(
-          { courseId, targets },
-          {
-            onSuccess: () => {
-              onDone?.()
-              onClose()
-            },
-          },
-        )
-      }
+      // They leave the list at once and come back (still checked) with a toast if the server
+      // refuses; the selection is cleared once it has deleted them.
+      onConfirm={() => {
+        remove.mutate({ targets, onDone })
+        onClose()
+      }}
     />
   )
 }
@@ -126,9 +127,9 @@ export function ItemDialogs({
   onDone?: () => void
 } & Shown) {
   const updateItem = useUpdateItem()
-  const updateFolder = useMutation({ ...useFilesMutation(filesFolderUpdateMutation()) })
-  const createFolder = useMutation({ ...useFilesMutation(filesFolderCreateMutation()) })
-  const createLink = useMutation({ ...useFilesMutation(filesLinkCreateMutation()) })
+  const updateFolder = useMutation({ ...useFilesMutation(filesFolderUpdateMutation(), putFolder) })
+  const createFolder = useMutation({ ...useFilesMutation(filesFolderCreateMutation(), putFolder) })
+  const createLink = useMutation({ ...useFilesMutation(filesLinkCreateMutation(), putLink) })
   const close = () => {
     for (const mutation of [updateItem, updateFolder, createFolder, createLink]) mutation.reset()
     onClose()

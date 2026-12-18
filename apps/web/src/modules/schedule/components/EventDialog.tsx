@@ -41,7 +41,7 @@ import { Textarea } from '@/ui/textarea'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { typeName } from '../labels'
-import { invalidateSchedule, useEventTypes } from '../queries'
+import { invalidateSchedule, putEvent, removeEvent, useEventTypes } from '../queries'
 import { toWall } from '../time'
 
 function calendarDay(value: string): string {
@@ -159,26 +159,33 @@ export function EventDialog({
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }))
 
-  const done = async () => {
-    await invalidateSchedule(queryClient)
+  // The dialog closes with the server's answer: the event is put into the lists of events at
+  // once, and the calendars refetch without being waited for (M00 §4.7).
+  const done = () => {
+    invalidateSchedule(queryClient)
     onOpenChange(false)
+  }
+  const saved = (answer: OneOffEvent) => {
+    putEvent(queryClient, answer)
+    done()
   }
   const create = useMutation({
     ...scheduleEventCreateMutation(),
     onError: toastError,
-    onSuccess: done,
+    onSuccess: saved,
   })
   const update = useMutation({
     ...scheduleEventUpdateMutation(),
     onError: toastError,
-    onSuccess: done,
+    onSuccess: saved,
   })
   const remove = useMutation({
     ...scheduleEventDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: (_data, { path }) => {
       setDeleting(false)
-      await done()
+      removeEvent(queryClient, path.event_id)
+      done()
     },
   })
   const pending = create.isPending || update.isPending

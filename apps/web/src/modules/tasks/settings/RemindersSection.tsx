@@ -1,4 +1,5 @@
 import type { CaldavConnectionOut, CaldavNewConnection } from '@semestra/api-client'
+import { removeFromLists } from '@/app/cache-lists'
 import { caldavConnectionSetupLink } from '@semestra/api-client'
 import {
   caldavConnectionCreateMutation,
@@ -149,14 +150,15 @@ export default function RemindersSection({ scope }: SettingsSectionProps) {
   const setUp = useDialogTarget<NewDevice>()
   const resetting = useDialogTarget<Device>()
   const disconnecting = useDialogTarget<Device>()
-  const refresh = () =>
-    queryClient.invalidateQueries({
+  const refresh = () => {
+    void queryClient.invalidateQueries({
       queryKey: caldavConnectionListQueryKey({ path: { program_id: programId } }),
     })
+  }
   const showNew = (device: NewDevice) => {
     resetting.close()
     setUp.show(device)
-    void refresh()
+    refresh()
   }
   const create = useMutation({
     ...caldavConnectionCreateMutation(),
@@ -170,9 +172,14 @@ export default function RemindersSection({ scope }: SettingsSectionProps) {
   })
   const remove = useMutation({
     ...caldavConnectionDeleteMutation(),
-    onSuccess: () => {
+    onSuccess: (_data, { path }) => {
       disconnecting.close()
-      void refresh()
+      removeFromLists(
+        queryClient,
+        { queryKey: caldavConnectionListQueryKey({ path: { program_id: programId } }) },
+        [path.connection_id],
+      )
+      refresh()
     },
     onError: (err) => (disconnecting.close(), toastError(err)),
   })
