@@ -442,6 +442,30 @@ test('a failed upload tried again is checked for duplicates again', async () => 
   expect(uploadsTried).toBe(1)
 })
 
+test('"Upload anyway" on one batch does not skip the duplicates of the next one waiting', async () => {
+  let checkedBatches = 0
+  server.use(
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, () => {
+      checkedBatches += 1
+      return HttpResponse.json({ duplicates: [0] })
+    }),
+  )
+  const user = userEvent.setup()
+  mount()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['one'], 'syllabus.pdf')])
+  const first = await screen.findByRole('alertdialog', { name: 'Some files already exist' })
+  dropFiles([new File(['two'], 'syllabus.pdf')])
+  // Both batches are waiting for the question; the second is shown after the first is answered.
+  await waitFor(() => expect(checkedBatches).toBe(2))
+  await user.click(within(first).getByRole('button', { name: 'Upload anyway' }))
+  await waitFor(() => expect(uploads).toHaveLength(1))
+
+  const second = await screen.findByRole('alertdialog', { name: 'Some files already exist' })
+  await user.click(within(second).getByRole('button', { name: 'Upload anyway' }))
+  await waitFor(() => expect(uploads).toHaveLength(2))
+})
+
 test('the modified column lists the most recent files first, then the oldest', async () => {
   items = [
     item({ id: 'a', display_name: 'old.pdf', modified_at: '2026-01-01T12:00:00Z' }),
