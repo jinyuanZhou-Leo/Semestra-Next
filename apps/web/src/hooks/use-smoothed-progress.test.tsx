@@ -16,11 +16,11 @@ test('catches up with real progress and creeps while it stalls', () => {
   act(() => vi.advanceTimersByTime(30_000))
   const after33s = result.current
   expect(after33s).toBeGreaterThan(55)
-  expect(after33s).toBeLessThan(65)
+  expect(after33s).toBeLessThan(60)
   // Still moving a minute later: a single long model call does not look frozen.
   act(() => vi.advanceTimersByTime(60_000))
   expect(result.current).toBeGreaterThan(after33s)
-  expect(result.current).toBeLessThan(65)
+  expect(result.current).toBeLessThan(60)
 
   // The real value overtakes the bar without it ever going back.
   rerender({ p: 70, running: true })
@@ -39,9 +39,13 @@ test('catches up with real progress and creeps while it stalls', () => {
   expect(result.current).toBe(10)
 })
 
-test('creeps only within the stage that is running when its end is known', () => {
-  const { result } = renderHook(() => useSmoothedProgress(50, true, 56))
-  act(() => vi.advanceTimersByTime(300_000))
-  expect(result.current).toBeGreaterThan(54)
-  expect(result.current).toBeLessThan(56)
+test('a new task restarts from its own value even when the old bar was only a little ahead', () => {
+  const { result, rerender } = renderHook(({ p }) => useSmoothedProgress(p, true), {
+    initialProps: { p: 12 },
+  })
+  act(() => vi.advanceTimersByTime(60_000))
+  expect(result.current).toBeGreaterThan(12)
+  // Real progress drops by less than the creep budget: still a new task, not a creep to keep.
+  rerender({ p: 8 })
+  expect(result.current).toBe(8)
 })

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { creepBudget, PROGRESS_CREEP_BUDGET, smoothedProgressTarget } from './smoothed-progress'
+import { PROGRESS_CREEP_BUDGET, smoothedProgressTarget } from './smoothed-progress'
 
 test('holds the real value until progress stalls', () => {
   expect(smoothedProgressTarget(40, 0)).toBe(40)
@@ -26,19 +26,7 @@ test('only ever goes forward as the stall lasts', () => {
   }
 })
 
-test('stays under 95 and under the end of a stage that is known', () => {
+test('stays under 95', () => {
   expect(smoothedProgressTarget(90, 600_000)).toBeLessThan(95)
-  expect(smoothedProgressTarget(90, 600_000, 100)).toBeLessThan(95)
-  const inStage = smoothedProgressTarget(50, 600_000, 58)
-  expect(inStage).toBeGreaterThan(50)
-  expect(inStage).toBeLessThan(58)
-  // A stage with no room left, or an end behind the real value, does not creep.
-  expect(smoothedProgressTarget(50, 600_000, 50)).toBe(50)
-  expect(smoothedProgressTarget(50, 600_000, 40)).toBe(50)
-})
-
-test('a longer stage may creep further than the fixed budget, never past its end', () => {
-  expect(creepBudget(10)).toBe(PROGRESS_CREEP_BUDGET)
-  expect(creepBudget(10, 60)).toBe(50)
-  expect(creepBudget(10, 12)).toBe(2)
+  expect(smoothedProgressTarget(95, 600_000)).toBe(95)
 })

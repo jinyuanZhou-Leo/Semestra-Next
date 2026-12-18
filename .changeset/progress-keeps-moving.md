@@ -2,8 +2,8 @@
 "@semestra/web": patch
 ---
 
-<!-- area: ai -->
+<!-- area: general -->
 <!-- en -->
 Progress bars keep moving during long AI steps instead of looking stuck.
 <!-- zh -->
-AI 处理较长的步骤时，进度条不再停住不动。
+优化长任务的进度条：停顿时继续缓慢前进
