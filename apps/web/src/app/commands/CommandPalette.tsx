@@ -31,6 +31,7 @@ import { useCommandContext } from './context'
 import { type PinyinInitials, usePinyinMatch } from './pinyin'
 import { type Matchable, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
+import { newestCached } from '@/lib/newest-cached'
 
 const RECENT_KEY = 'commands.recent'
 const SEARCH_MIN_LENGTH = 2
@@ -205,15 +206,14 @@ function EntryItem({ entry, onSelect }: { entry: Entry; onSelect: (entry: Entry)
  * `palette` id) are not shown.
  */
 function lastAnswer(queryClient: QueryClient, providerId: string, palette: string) {
-  return queryClient
-    .getQueryCache()
-    .findAll({
-      queryKey: ['commandPaletteSearch', providerId],
-      predicate: (query) => query.queryKey[4] === palette && query.state.status === 'success',
-    })
-    .toSorted((a, b) => b.state.dataUpdatedAt - a.state.dataUpdatedAt)[0]?.state.data as
-    | Awaited<ReturnType<SearchProviderContribution['search']>>
-    | undefined
+  return newestCached(
+    queryClient,
+    {
+      queryKey: [{ _id: 'commandPaletteSearch', provider: providerId, palette }],
+      predicate: (query) => query.state.status === 'success',
+    },
+    (answer: Awaited<ReturnType<SearchProviderContribution['search']>>) => answer,
+  )
 }
 
 function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () => void }) {
@@ -238,7 +238,11 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   const palette = useId()
   const results = useQueries({
     queries: providers.map((provider) => ({
-      queryKey: ['commandPaletteSearch', provider.id, searchText, ctx.scope, palette],
+      queryKey: [
+        { _id: 'commandPaletteSearch', provider: provider.id, palette },
+        searchText,
+        ctx.scope,
+      ],
       queryFn: () => provider.search(searchText, ctx.scope, ctx.queryClient),
       enabled: searching,
       // Typing on keeps the lines already there until the new ones arrive, instead of the groups
@@ -284,10 +288,11 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     ) : null
 
   // One group per provider, so what a result is reads from its heading.
-  // Old answers kept while the new ones load, or while the debounce still holds the text back.
+  // Old answers kept while the new ones load. While the debounce holds the text back, the lines
+  // are still the current ones (as before): they stay selectable.
   const searchGroups = searching
     ? providers.map((provider, index) => {
-        const stale = results[index]?.isPlaceholderData === true || searchText !== text
+        const stale = results[index]?.isPlaceholderData === true
         return {
           provider,
           entries: (results[index]?.data ?? []).map((hit): Entry => ({

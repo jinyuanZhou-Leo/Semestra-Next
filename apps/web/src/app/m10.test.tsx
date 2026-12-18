@@ -603,6 +603,16 @@ test('a new query keeps the old results on screen, and Enter opens a fresh one, 
   await waitFor(() => expect(router.state.location.pathname).toBe('/fresh'))
 })
 
+test('while the debounce holds a new query back the lines stay selectable, and Enter opens the first', async () => {
+  const { router, user } = await searchPalette([provider('Tasks', 10, 0, ['old'])])
+  const line = await screen.findByRole('option', { name: 'old' })
+  // Typed on, Enter pressed before the search for the longer text has even started.
+  await user.type(screen.getByRole('combobox', { name: 'Command palette' }), '3{Enter}')
+  expect(line).not.toHaveAttribute('aria-disabled', 'true')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/old'))
+  expect(ask).not.toHaveBeenCalled()
+})
+
 test('a line picked with the arrow keys stays picked when more results arrive above it', async () => {
   const { router, user } = await searchPalette([
     provider('Tasks', 10, 300, ['lab1']),
