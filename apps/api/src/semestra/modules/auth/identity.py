@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from semestra.core.auth_schemes import SESSION_COOKIE
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Identity, session_thread
+from semestra.core.context import AuthInfo, Identity
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthPersonalAccessToken, AuthSession, AuthUser
@@ -147,20 +147,13 @@ def _from_cookie(
     )
 
 
-async def authenticate(
+def authenticate(
     request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
-    return await session_thread(
-        request.app.state, db, _authenticate_and_commit, request, response, db, now
-    )
-
-
-def _authenticate_and_commit(
-    request: Request, response: Response, db: Session, now: datetime
-) -> Identity | None:
-    """Authenticates in a transaction of its own: what it notes (a renewed session, a token's
-    last use) is kept whatever the request does next, and the request's own work starts with no
-    connection held, so a handler that waits on the network first holds none (M00 §3.4)."""
+    """The core's `Authenticator`, run in a database thread. Authenticates in a transaction of
+    its own: what it notes (a renewed session, a token's last use) is kept whatever the request
+    does next, and the request's own work starts with no connection held, so a handler that
+    waits on the network first holds none (M00 §3.4)."""
     identity = _authenticate(request, response, db, now)
     db.commit()
     return identity
