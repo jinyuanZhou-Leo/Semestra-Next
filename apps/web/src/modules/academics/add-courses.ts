@@ -9,7 +9,8 @@ import { useExtensions } from '@/app/registry'
 import { toast } from 'sonner'
 import { errorMessage, toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { invalidateAcademics, putCourses, useCourses, useTerms } from './queries'
+import { putCourses } from './cache'
+import { invalidateAcademics, useCourses, useTerms } from './queries'
 import {
   TERM_WIZARD_IMPORT_SOURCES,
   type TermWizardContext,

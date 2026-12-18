@@ -52,7 +52,8 @@ import {
 import { ColorPicker } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { DeleteCourseDialog } from '../components/DeleteCourseDialog'
-import { invalidateAcademics, putCourses, useCourse, useTerms } from '../queries'
+import { putCourses } from '../cache'
+import { invalidateAcademics, useCourse, useTerms } from '../queries'
 import { listText, termUsageText } from '../term-usage'
 import { COURSE_INFO_FILLS, type CourseInfoFill } from '../types'
 

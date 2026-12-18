@@ -24,13 +24,8 @@ import {
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addMonths } from 'date-fns'
-import {
-  invalidateOperationPrefixes,
-  invalidateOperations,
-  operationIdOf,
-  operationsFilter,
-  refreshed,
-} from '@/app/api'
+import { invalidateOperationPrefixes, invalidateOperations, operationIdOf } from '@/app/api'
+import { operationsFilter, refreshed } from '@/app/refreshed'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'

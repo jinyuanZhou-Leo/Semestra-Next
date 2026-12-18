@@ -29,7 +29,8 @@ import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
 import { TimezoneSelect } from '../components/TimezoneSelect'
-import { invalidateAcademics, putProgram, useCourses, usePrograms, useProgram } from '../queries'
+import { putProgram } from '../cache'
+import { invalidateAcademics, useCourses, usePrograms, useProgram } from '../queries'
 
 /** Program "basics" (M02 §5.2 settings): name, school, time zone, credits; delete. */
 export function ProgramBasicsSection({ scope }: SettingsSectionProps) {

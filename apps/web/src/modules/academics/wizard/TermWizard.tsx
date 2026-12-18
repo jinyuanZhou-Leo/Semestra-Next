@@ -36,7 +36,8 @@ import {
   useTermClashes,
 } from '../components/TermClashes'
 import { termPath } from '../paths'
-import { addTerm, invalidateAcademics, useCourses, useProgram, useTerms } from '../queries'
+import { addTerm } from '../cache'
+import { invalidateAcademics, useCourses, useProgram, useTerms } from '../queries'
 import { runImportCallbacks, useCourseSources } from '../add-courses'
 import type { CourseDraft, TermWizardImportSource } from '../types'
 import { CourseRowsEditor } from './CourseRowsEditor'

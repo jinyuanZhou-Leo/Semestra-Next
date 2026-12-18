@@ -22,7 +22,7 @@ import {
   Settings2,
 } from 'lucide-react'
 import { createContext, use, useState } from 'react'
-import { refreshed } from '@/app/api'
+import { refreshed } from '@/app/refreshed'
 import type { SettingsSectionProps } from '@/app/extensions'
 import {
   RowMenu,

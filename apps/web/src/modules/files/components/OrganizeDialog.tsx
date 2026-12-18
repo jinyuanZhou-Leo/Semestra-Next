@@ -3,7 +3,7 @@ import {
   filesOrganizationApplyMutation,
   filesOrganizationDiscardMutation,
 } from '@semestra/api-client/react-query'
-import { refreshed } from '@/app/api'
+import { refreshed } from '@/app/refreshed'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Folder, FolderInput, FolderSync } from 'lucide-react'
 import { useState, type ReactNode } from 'react'

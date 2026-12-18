@@ -9,7 +9,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2, Link2Off, type LucideIcon, RefreshCw, Replace, Settings2 } from 'lucide-react'
 import { useState } from 'react'
-import { refreshed } from '@/app/api'
+import { refreshed } from '@/app/refreshed'
 import type { SettingsSectionProps } from '@/app/extensions'
 import { RowMenu, SettingRow, SettingsGroup, useSettingsDialog } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'

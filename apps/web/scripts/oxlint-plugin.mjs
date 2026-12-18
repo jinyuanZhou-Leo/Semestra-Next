@@ -7,7 +7,7 @@
 // and for ever while offline (the refetch pauses). So the promise of a refetch must not flow out:
 // not awaited, not returned, not the body of an arrow function. Invalidate helpers
 // (`invalidateOperations`, each module's `invalidateX`) return void. A caller that truly needs the
-// fresh data first waits with `refreshed()` from `@/app/api`, which is bounded (`atMost`).
+// fresh data first waits with `refreshed()` from `@/app/refreshed`, which is bounded (`atMost`).
 //
 // What it reports, exactly:
 // - `await`, `return` or an arrow function's body that is a refetch call or holds one (in
@@ -150,10 +150,10 @@ function refreshWrappers(program) {
 }
 
 const MESSAGE =
-  'Start the refetch, do not wait for it (M00 §4.7): drop the await/return (write `void` before a query client call). To wait for fresh data before going on, use refreshed() from @/app/api.'
+  'Start the refetch, do not wait for it (M00 §4.7): drop the await/return (write `void` before a query client call). To wait for fresh data before going on, use refreshed() from @/app/refreshed.'
 
 const WRAPPER_MESSAGE =
-  'This function only starts a refetch (M00 §4.7): awaiting it waits for nothing, or for the refetch. Call it without await; to wait for fresh data, use refreshed() from @/app/api.'
+  'This function only starts a refetch (M00 §4.7): awaiting it waits for nothing, or for the refetch. Call it without await; to wait for fresh data, use refreshed() from @/app/refreshed.'
 
 const refreshWithoutWaiting = {
   create(context) {

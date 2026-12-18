@@ -15,7 +15,8 @@ import {
 } from '@/ui/dialog'
 import { openNewTerm } from '../new-term'
 import { programPath } from '../paths'
-import { putProgram, invalidateAcademics } from '../queries'
+import { putProgram } from '../cache'
+import { invalidateAcademics } from '../queries'
 import { ProgramForm } from './ProgramForm'
 
 /** "New Program" from the Program switcher or the account menu; opens its term wizard next. */

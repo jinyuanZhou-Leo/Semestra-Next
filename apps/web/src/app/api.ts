@@ -5,7 +5,6 @@ import type {
   QueryClient,
   QueryKey,
 } from '@tanstack/react-query'
-import { atMost } from '@/lib/short-wait'
 import { isReauthPending, isSignedIn, requestReauth } from './session-expiry'
 import { randomId } from '@/lib/random-id'
 import { requestAnswered, requestSent } from './own-requests'
@@ -168,7 +167,7 @@ export function operationIdOf(queryKey: QueryKey): string {
  * (TanStack Query waits for that promise before `mutate`'s callbacks run and `isPending` turns
  * false, so a dialog stayed open for a second round trip, and for good offline, where the refetch
  * pauses). `semestra/refresh-without-waiting` (scripts/oxlint-plugin.mjs) checks it. The one way
- * to wait for fresh data is `refreshed()`.
+ * to wait for fresh data is `refreshed()` (`app/refreshed.ts`, kept out of the sign-in page).
  */
 
 /** Refetches every cached query of these generated operations (e.g. `['layoutsBoardGet']`). */
@@ -201,29 +200,6 @@ export function operationPrefixesFilter(prefixes: readonly string[]): Invalidate
       return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
     },
   }
-}
-
-/**
- * Refetches the queries `filters` match and waits for them, `SHORT_WAIT_MS` at most (offline the
- * refetch pauses: the caller goes on without it). Only for a caller that cannot go on before the
- * fresh data (a page about to open reads it and has nothing else to show), or a write whose
- * answer cannot reasonably be written into what shows it (a section's weekly times and the
- * calendars around them): a write that can say what changed writes its answer into the cache
- * instead. `joinRunning` waits for a refetch of them already on its way (one the caller just
- * started) instead of starting it again.
- */
-export function refreshed(
-  queryClient: QueryClient,
-  filters: InvalidateQueryFilters,
-  { joinRunning = false }: { joinRunning?: boolean } = {},
-): Promise<void> {
-  // oxlint-disable-next-line semestra/refresh-without-waiting -- the one bounded wait
-  return atMost(queryClient.invalidateQueries(filters, { cancelRefetch: !joinRunning }))
-}
-
-/** The cached reads of these generated operations, as filters for `refreshed`. */
-export function operationsFilter(operationIds: readonly string[]): InvalidateQueryFilters {
-  return { predicate: (query) => operationIds.includes(operationIdOf(query.queryKey)) }
 }
 
 type ProgressOptions = {
