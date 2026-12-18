@@ -184,7 +184,12 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // 8 kB, loaded only when signed in (measured on main with #755–#757), with the budget brought down
 // to that plus about 2 kB to keep the saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
 // release. Raise it on purpose, with the reason in the commit, not to get a build through.
-const LOGIN_BUDGET_KB = 260
+const { SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL } = process.env
+const UPLOADS_SOURCE_MAPS = Boolean(SENTRY_AUTH_TOKEN && SENTRY_ORG && SENTRY_PROJECT)
+// A build that uploads source maps (`sentrySourceMaps`) gets 8 kB more: Sentry's plugin puts a debug
+// id, which does not compress, into each of the page's 50 or so chunks. Other builds, CI's included,
+// keep the limit for our own code.
+const LOGIN_BUDGET_KB = UPLOADS_SOURCE_MAPS ? 268 : 260
 
 // Code that loads once signed in, which the sign-in page must not import (a route file's loader
 // does: it loads with the route tree). The build fails with the import chain.
@@ -275,9 +280,8 @@ function loginBudget(): Plugin {
 // keeps them out of dist (`delete`). Same release name as the SDK's (`app/sentry-client.ts`), so the
 // release is not injected into the chunks (that renames the entry on every release). A Sentry that
 // cannot be reached warns instead of failing the build.
-const { SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL } = process.env
 function sentrySourceMaps(): Plugin[] {
-  if (!SENTRY_AUTH_TOKEN || !SENTRY_ORG || !SENTRY_PROJECT) return []
+  if (!UPLOADS_SOURCE_MAPS) return []
   return sentryVitePlugin({
     authToken: SENTRY_AUTH_TOKEN,
     org: SENTRY_ORG,
