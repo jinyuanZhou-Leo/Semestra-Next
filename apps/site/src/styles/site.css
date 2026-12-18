@@ -671,21 +671,6 @@ section.s {
   border-radius: 16px;
 }
 
-/* LMS: the Canvas tab, with the sync panel over its corner */
-.lms-stage {
-  position: relative;
-  margin-top: 48px;
-}
-.lms-stage > .shot {
-  border-radius: 16px;
-}
-.lms-sync {
-  position: absolute;
-  width: 27%;
-  right: -3%;
-  bottom: -8%;
-}
-
 /* Everyday */
 .mini {
   display: grid;
@@ -874,11 +859,6 @@ footer .legal {
       transform: none;
     }
   }
-  .lms-sync {
-    width: 46%;
-    right: -2%;
-    bottom: -10%;
-  }
   .float.b {
     width: 78%;
     right: -4%;
@@ -1022,7 +1002,7 @@ footer .legal {
   opacity: 1;
   transform: none;
 }
-/* Sem's clip as a stage: one long take that fills the screen while it plays. It is wider than the
+/* Sem's and the LMS's clips as a stage: one long take that fills the screen while it plays. It is wider than the
    page column and grows into place as it arrives (landing.ts). Its few words sit inside the frame,
    on a shade over the edge the camera leaves free. */
 .stage-scrub {
@@ -1035,14 +1015,14 @@ footer .legal {
   justify-content: center;
   align-items: center;
 }
-.sem-stage {
+.clip-stage {
   position: relative;
   width: min(96vw, calc((100vh - 64px - 64px) * 1.6));
   flex: none;
   scale: var(--grow, 1);
   transform-origin: 50% 30%;
 }
-.sem-stage .shot {
+.clip-stage .shot {
   border-radius: 20px;
 }
 .notes {
