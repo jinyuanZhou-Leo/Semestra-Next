@@ -1,6 +1,6 @@
 // Pieces of the real UI for the site's feature cards: one call per scheme and locale.
 import { readFileSync } from 'node:fs'
-import { OUT, WEB, NOW, around, exitPlan, launch, part } from './env.mjs'
+import { OUT, WEB, NOW, exitPlan, launch, part } from './env.mjs'
 
 const ids = JSON.parse(readFileSync(OUT + '/ids.json', 'utf8'))
 const [scheme = 'light', locale = 'en-US'] = process.argv.slice(2)
@@ -42,11 +42,6 @@ await p.close()
 // Tall enough that the week grid needs no inner scrolling.
 p = await open(`${P}/t/${ids.fall}/calendar`, 1700)
 await part(p, `week-${tag}`, p.locator('.semestra-calendar').first())
-await part(
-  p,
-  `filters-${tag}`,
-  await around(p.locator('fieldset').first(), p.locator('fieldset').nth(1)),
-)
 await p.close()
 
 // Tall enough for the whole gradebook below the summary cards.
@@ -79,15 +74,6 @@ await p.waitForTimeout(2500)
 // Plan mode turns the forecast card into the plan.
 await part(p, `gpaplan-${tag}`, p.locator('aside section').nth(1), { cut: true })
 await exitPlan(p)
-await p.close()
-
-p = await open(`${P}/c/${ids.courses.ECE244H1}/schedule`, 1500)
-await part(
-  p,
-  `meetings-${tag}`,
-  p.locator('main div:has(> table), main [data-slot=table-container]').first(),
-  { cut: true },
-)
 await p.close()
 
 // Notification reminders: the settings group, as the settings dialog shows it.
