@@ -439,8 +439,11 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     })
     const id = await Promise.race([
       ensureSession(input.scope, input.temporary, input.model).catch((err: unknown) => {
-        const apiError = toApiError(err)
-        setError({ code: apiError.code, params: apiError.params })
+        // A creation that fails after the user pressed Stop is not an error: the send is cancelled.
+        if (!stopped.current) {
+          const apiError = toApiError(err)
+          setError({ code: apiError.code, params: apiError.params })
+        }
         return null
       }),
       cancelled,

@@ -748,6 +748,34 @@ test('Stop while the new conversation is created sends nothing and puts the mess
   expect(input.textContent).toBe('Hello')
 })
 
+test('Stop while the new conversation is created shows no error when the creation then fails', async () => {
+  let fail: () => void = () => {}
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          fail = () =>
+            resolve(
+              HttpResponse.json(
+                { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+                { status: 500 },
+              ),
+            )
+        }),
+    ),
+  )
+  renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(input.textContent).toBe('Hello'))
+  fail()
+  await whenIdle()
+  expect(screen.queryByText('Something went wrong. Try again.')).not.toBeInTheDocument()
+  expect(srv.sent).toEqual([])
+})
+
 test("the first message keeps its attachments when the conversation's creation had already begun", async () => {
   let create: (() => void) | null = null
   let answer: (() => void) | null = null
