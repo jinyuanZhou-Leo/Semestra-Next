@@ -13,7 +13,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from semestra.core.capability import Http, Registry, TokenPolicy, capability, mount_http, registry
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import AuthInfo, Ctx, SyncCtx
+from semestra.modules.agent.runtime import agent_ctx
 from semestra.modules.auth.identity import SESSION_COOKIE
 from semestra.modules.auth.models import AuthSession
 from semestra.modules.plugins.service import installed_ids
@@ -184,3 +185,36 @@ async def test_no_part_of_a_capability_runs_before_admission(
         for _ in range(2)
         for part in ("check", "handler")
     ]
+
+
+async def test_a_token_call_under_the_token_policy_skips_the_single_call(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: LoginAs,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """An MCP tool call arrives signed in with a personal access token, and the token policy
+    (always set in production) waits: `invoke` goes straight to the steps from the event loop,
+    without a database call that would only find that out (review of #779)."""
+    ran: list[str] = []
+    reg = _registry(registry._token_policy, ran)  # pyright: ignore[reportPrivateUsage]
+    entered: list[str] = []
+    here = reg._invoke_here  # pyright: ignore[reportPrivateUsage]
+
+    def spy(ctx: SyncCtx, cap: Any, *args: Any) -> Any:
+        entered.append(cap.name)
+        return here(ctx, cap, *args)
+
+    monkeypatch.setattr(reg, "_invoke_here", spy)
+    user = await make_user()
+    await login_as(client, user)
+    made = (
+        await client.post("/account/tokens", json={"name": "w", "scopes": ["read", "write"]})
+    ).json()
+    async with agent_ctx(app.state, user.id, scope=None, actor="mcp") as ctx:
+        ctx.auth = AuthInfo(kind="pat", token_id=made["id"], scopes=("read", "write"))
+        await reg.invoke(ctx, "test.sync.open", {"text": "hi"}, "mcp")
+        await ctx.commit()
+    assert ran == ["sync.open.check", "sync.open.handler"]
+    assert entered == [], "a database call that only returned"

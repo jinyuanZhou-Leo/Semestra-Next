@@ -337,7 +337,7 @@ class Registry:
         steps run one by one from the event loop."""
         cap = self.get(name)
         args = raw_args or {}
-        if self._synchronous(cap, surface):
+        if self._synchronous(ctx, cap, surface, sign_in):
             ran = await ctx.run(self._invoke_here, cap, args, surface, sign_in)
             # None: signed in, and the token policy goes on from the event loop.
             inp, out = ran or await self._invoke_waiting(ctx, cap, args, surface)
@@ -349,7 +349,18 @@ class Registry:
             return out
         return await agent_output.shape(ctx, cap, inp, out)
 
-    def _synchronous(self, cap: Capability, surface: Surface) -> bool:
+    def _synchronous(
+        self,
+        ctx: Ctx,
+        cap: Capability,
+        surface: Surface,
+        sign_in: Callable[[SyncCtx], None] | None,
+    ) -> bool:
+        """Whether `invoke` runs in one database call. Not for a request already signed in
+        with a personal access token while a token policy is set: the policy waits, and the
+        call would only find that out in the thread."""
+        if sign_in is None and _token(ctx) is not None and self._token_policy is not None:
+            return False
         parts: list[Callable[..., Any] | None] = [cap.handler, cap.check]
         if surface != "http":
             parts += [arg.fill for arg in self.context_args(cap).values()]
