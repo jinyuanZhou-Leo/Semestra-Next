@@ -1,6 +1,6 @@
-import { useQueries } from '@tanstack/react-query'
+import { type QueryClient, useQueries } from '@tanstack/react-query'
 import { ChevronRight, CornerDownLeft, FileText, Sparkles } from 'lucide-react'
-import { Fragment, type KeyboardEvent, type ReactNode, useState } from 'react'
+import { Fragment, type KeyboardEvent, type ReactNode, useId, useState } from 'react'
 import { m } from '@/paraglide/messages'
 import {
   Command,
@@ -17,6 +17,7 @@ import type {
   CommandContext,
   CommandContribution,
   ModuleManifest,
+  SearchProviderContribution,
   Scope,
 } from '../extensions'
 import { scopePath } from '../extensions'
@@ -30,6 +31,7 @@ import { useCommandContext } from './context'
 import { type PinyinInitials, usePinyinMatch } from './pinyin'
 import { type Matchable, pushRecent, rank } from './rank'
 import { useDebounced } from '@/hooks/use-debounced'
+import { newestCached } from '@/lib/newest-cached'
 
 const RECENT_KEY = 'commands.recent'
 const SEARCH_MIN_LENGTH = 2
@@ -48,6 +50,8 @@ type Entry = Matchable & {
   hotkey?: string
   /** Opens a second list instead of running. */
   opens?: boolean
+  /** An answer to an earlier query, kept on screen while the new one loads: dimmed, not selectable. */
+  stale?: boolean
   select: () => void | Promise<void>
 }
 
@@ -167,7 +171,7 @@ function ChildEntries({
 function EntryItem({ entry, onSelect }: { entry: Entry; onSelect: (entry: Entry) => void }) {
   const Icon = entry.icon
   return (
-    <CommandItem value={entry.key} onSelect={() => onSelect(entry)}>
+    <CommandItem value={entry.key} disabled={entry.stale} onSelect={() => onSelect(entry)}>
       {entry.dot ? (
         <span
           aria-hidden
@@ -195,6 +199,23 @@ function EntryItem({ entry, onSelect }: { entry: Entry; onSelect: (entry: Entry)
   )
 }
 
+/**
+ * The newest answer this palette got from a provider, for the lines kept while a new query loads.
+ * `keepPreviousData` cannot do it here: `useQueries` makes a new observer for every key, and the
+ * previous data belongs to the observer. Answers from an earlier opening of the palette (another
+ * `palette` id) are not shown.
+ */
+function lastAnswer(queryClient: QueryClient, providerId: string, palette: string) {
+  return newestCached(
+    queryClient,
+    {
+      queryKey: [{ _id: 'commandPaletteSearch', provider: providerId, palette }],
+      predicate: (query) => query.state.status === 'success',
+    },
+    (answer: Awaited<ReturnType<SearchProviderContribution['search']>>) => answer,
+  )
+}
+
 function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () => void }) {
   const ctx = useCommandContext()
   const modules = useModules()
@@ -214,11 +235,19 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   const providers = modules
     .flatMap((module) => module.searchProviders ?? [])
     .toSorted((a, b) => a.order - b.order)
+  const palette = useId()
   const results = useQueries({
     queries: providers.map((provider) => ({
-      queryKey: ['commandPaletteSearch', provider.id, searchText, ctx.scope],
+      queryKey: [
+        { _id: 'commandPaletteSearch', provider: provider.id, palette },
+        searchText,
+        ctx.scope,
+      ],
       queryFn: () => provider.search(searchText, ctx.scope, ctx.queryClient),
       enabled: searching,
+      // Typing on keeps the lines already there until the new ones arrive, instead of the groups
+      // vanishing and coming back; those lines are old answers, which Enter must not open.
+      placeholderData: () => lastAnswer(ctx.queryClient, provider.id, palette),
     })),
   })
   const assistant = modules.find((module) => module.assistant)?.assistant
@@ -259,17 +288,23 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
     ) : null
 
   // One group per provider, so what a result is reads from its heading.
+  // Old answers kept while the new ones load. While the debounce holds the text back, the lines
+  // are still the current ones (as before): they stay selectable.
   const searchGroups = searching
-    ? providers.map((provider, index) => ({
-        provider,
-        entries: (results[index]?.data ?? []).map((hit): Entry => ({
-          key: `search:${provider.id}:${hit.id}`,
-          title: hit.title,
-          subtitle: hit.subtitle,
-          icon: hit.icon ?? provider.icon,
-          select: () => ctx.navigate(hit.to),
-        })),
-      }))
+    ? providers.map((provider, index) => {
+        const stale = results[index]?.isPlaceholderData === true
+        return {
+          provider,
+          entries: (results[index]?.data ?? []).map((hit): Entry => ({
+            key: `search:${provider.id}:${hit.id}`,
+            title: hit.title,
+            subtitle: hit.subtitle,
+            icon: hit.icon ?? provider.icon,
+            stale,
+            select: () => ctx.navigate(hit.to),
+          })),
+        }
+      })
     : []
   const navigationShown = slash
     ? []
@@ -280,8 +315,11 @@ function PaletteBody({ initialQuery, close }: { initialQuery: string; close: () 
   // selected, also when search results arrive after "Ask Sem" was the only line: Enter then opens
   // the best match, not the question. A line the user picked stays picked as more results arrive.
   const firstKey =
-    [...navigationShown, ...searchGroups.flatMap((g) => g.entries), ...actionsShown][0]?.key ??
-    (asking ? ASK_KEY : '')
+    [
+      ...navigationShown,
+      ...searchGroups.flatMap((g) => g.entries).filter((entry) => !entry.stale),
+      ...actionsShown,
+    ][0]?.key ?? (asking ? ASK_KEY : '')
   const [selected, setSelected] = useState(firstKey)
   const [picked, setPicked] = useState(false)
   const [shownFirst, setShownFirst] = useState(firstKey)

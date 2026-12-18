@@ -52,6 +52,7 @@ import { type SectionTime, sectionTimes } from '../sections'
 import { useTodayIn } from '../time'
 import {
   invalidateSchedule,
+  refreshedSchedule,
   useCalendarSettingsState,
   useEvents,
   useEventTypes,
@@ -139,20 +140,26 @@ function TermSchedule({
   const sectionDelete = useDialogTarget<Section>()
   const removeSection = useMutation({
     ...scheduleSectionDeleteMutation(),
-    onError: toastError,
-    onSuccess: () => sectionDelete.close(),
-    onSettled: () => invalidateSchedule(queryClient),
+    onError: (error) => {
+      toastError(error)
+      invalidateSchedule(queryClient)
+    },
+    onSuccess: async () => {
+      await refreshedSchedule(queryClient)
+      sectionDelete.close()
+    },
   })
 
+  // Busy until the table shows the change (`refreshedSchedule`, 1 s at most).
   const setEnabled = useMutation({
     ...scheduleMeetingSetEnabledMutation(),
     onError: toastError,
-    onSettled: () => invalidateSchedule(queryClient),
+    onSettled: () => refreshedSchedule(queryClient),
   })
   const restore = useMutation({
     ...scheduleExceptionDeleteMutation(),
     onError: toastError,
-    onSettled: () => invalidateSchedule(queryClient),
+    onSettled: () => refreshedSchedule(queryClient),
   })
   const toggle = (ids: string[], enabled: boolean) =>
     setEnabled.mutate({ path: { course_id: course.id }, body: { meeting_ids: ids, enabled } })

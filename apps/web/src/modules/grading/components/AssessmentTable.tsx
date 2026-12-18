@@ -5,6 +5,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type Cell, FlexRender, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useOptimisticMutation } from '@/app/optimistic'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
 import { Fragment, type ReactNode, memo } from 'react'
 import { useSortableTable } from '@/lib/sortable-table'
@@ -28,7 +29,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { categoryName, percentText } from '../display'
 import { Concealed, PercentValue } from './GradeValue'
-import { invalidateGrading } from '../queries'
+import { assessmentChange, editedAssessment, invalidateGrading, putInGradebook } from '../queries'
 import { parseDecimal, parseScore, scorePatch } from '../score'
 import {
   DEFAULT_SORT,
@@ -165,17 +166,23 @@ export function AssessmentTable({
 
   // `mutate` alone: it stays the same function, while the mutation object is new on every render
   // and would make every cell that reads the table's actions render again.
-  const { mutate: update } = useMutation({
-    ...gradingAssessmentUpdateMutation(),
-    onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+  // An edit shows in its row as it is made, and goes back with a toast if the server refuses it;
+  // the course's total follows by refetch (M00 §4.7).
+  // Edits in one gradebook go out in the order they were made.
+  const { mutate: update } = useOptimisticMutation(gradingAssessmentUpdateMutation(), {
+    scope: `assessments:${courseId}`,
+    changes: ({ path, body }) => [
+      assessmentChange(path.assessment_id, (a) => editedAssessment(a, body)),
+    ],
+    refresh: () => invalidateGrading(queryClient),
   })
   const remove = useMutation({
     ...gradingAssessmentDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
-      await invalidateGrading(queryClient)
+      putInGradebook(queryClient, courseId, { removed: [path.assessment_id] })
+      invalidateGrading(queryClient)
     },
   })
 

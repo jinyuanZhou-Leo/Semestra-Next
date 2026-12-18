@@ -8,6 +8,8 @@ import { tanstackRouter } from '@tanstack/router-plugin/vite'
 import react from '@vitejs/plugin-react'
 import { type Plugin, type Rolldown, defineConfig, normalizePath } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
+import { sentrySourceMaps, withoutDebugIds } from './build/sentry-source-maps'
+import { urlWords } from './build/url-words'
 
 const { version } = JSON.parse(
   readFileSync(path.resolve(import.meta.dirname, 'package.json'), 'utf8'),
@@ -182,7 +184,8 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // page's too; 258.3 kB once date-fns, about 14 kB, and the signed-in pages' error messages, about
 // 8 kB, loaded only when signed in (measured on main with #755–#757), with the budget brought down
 // to that plus about 2 kB to keep the saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
-// release. Raise it on purpose, with the reason in the commit, not to get a build through.
+// release. Source map uploads add a debug id script to each chunk; it is taken out before measuring
+// (`withoutDebugIds`), so every build has the same budget. Raise it on purpose, with the reason in the commit, not to get a build through.
 const LOGIN_BUDGET_KB = 260
 
 // Code that loads once signed in, which the sign-in page must not import (a route file's loader
@@ -255,7 +258,8 @@ function loginBudget(): Plugin {
         }
       }
       let bytes = 0
-      for (const name of seen) bytes += gzipSync(byName.get(name)!.code, { level: 9 }).length
+      for (const name of seen)
+        bytes += gzipSync(withoutDebugIds(byName.get(name)!.code), { level: 9 }).length
       const kb = bytes / 1024
       this.info(
         `sign-in page JS: ${seen.size} files, ${kb.toFixed(1)} kB gzip (budget ${LOGIN_BUDGET_KB} kB)`,
@@ -273,6 +277,8 @@ export default defineConfig({
   define: {
     // Shown on the settings "About" section.
     SEMESTRA_VERSION: JSON.stringify(version),
+    // Only the error reporting chunk uses it (`app/sentry-scrub.ts`).
+    SENTRY_URL_WORDS: JSON.stringify(urlWords()),
     SEMESTRA_BUILD_TIME: JSON.stringify(new Date().toISOString()),
   },
   resolve: { alias: { '@': path.resolve(import.meta.dirname, 'src') } },
@@ -303,6 +309,8 @@ export default defineConfig({
         rename: { stripBase: true },
       })),
     }),
+    // Last: it must see the final chunks.
+    ...sentrySourceMaps(process.env, version),
   ],
   build: {
     rolldownOptions: { output: { codeSplitting: { groups: vendorGroups } } },

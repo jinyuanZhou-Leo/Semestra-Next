@@ -37,7 +37,7 @@ import { Textarea } from '@/ui/textarea'
 import { sectionLabel } from '../labels'
 import type { SectionTime } from '../sections'
 import { useTerms } from '@/modules/academics/queries'
-import { invalidateSchedule, occurrenceOptions } from '../queries'
+import { refreshedSchedule, occurrenceOptions } from '../queries'
 import { weekdayName } from '@/lib/format'
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/
@@ -133,8 +133,9 @@ export function ExceptionDialog({
   const save = useMutation({
     ...scheduleExceptionUpsertMutation(),
     onError: toastError,
+    // Closes once the section and the calendars show the change (1 s at most).
     onSuccess: async () => {
-      await invalidateSchedule(queryClient)
+      await refreshedSchedule(queryClient)
       onOpenChange(false)
     },
   })

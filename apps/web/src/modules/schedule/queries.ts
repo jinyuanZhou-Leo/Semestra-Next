@@ -1,6 +1,8 @@
 import type {
   CalendarOccurrenceListData,
   Occurrence,
+  OneOffEvent,
+  OneOffEventList,
   Occurrences,
   Section,
   Term,
@@ -23,6 +25,7 @@ import {
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
 import { addMonths } from 'date-fns'
 import { invalidateOperationPrefixes, invalidateOperations, operationIdOf } from '@/app/api'
+import { operationsFilter, refreshed } from '@/app/refreshed'
 import type { ModuleManifest, Scope } from '@/app/extensions'
 import { PREFERENCES_STALE } from '@/app/preferences'
 import { readUiPref } from '@/app/ui-pref'
@@ -67,6 +70,47 @@ export function useEvents(programId: string, query: { course_id?: string; term_i
   return useQuery({
     ...scheduleEventListOptions({ path: { program_id: programId }, query }),
   })
+}
+
+/**
+ * Puts a one-off event just saved into the cached lists of events where it belongs now (in start
+ * order, as the server lists them) and takes it off those it left, so a course's events show it
+ * with the server's answer. The calendars follow by refetch (`invalidateSchedule`).
+ */
+export function putEvent(queryClient: QueryClient, event: OneOffEvent) {
+  for (const [key, list] of queryClient.getQueriesData<OneOffEventList>({
+    predicate: (q) => operationIdOf(q.queryKey) === 'scheduleEventList',
+  })) {
+    const head = key[0] as {
+      path?: { program_id?: string }
+      query?: { course_id?: string | null; term_id?: string | null; source_refs?: unknown }
+    }
+    if (!list || head.path?.program_id !== event.program_id || head.query?.source_refs) continue
+    const belongs =
+      (head.query?.course_id == null || head.query.course_id === event.course_id) &&
+      (head.query?.term_id == null || head.query.term_id === event.term_id)
+    const others = list.items.filter((e) => e.id !== event.id)
+    if (!belongs && others.length === list.items.length) continue
+    const items = belongs
+      ? [...others, event].sort((a, b) =>
+          a.start_at === b.start_at
+            ? a.id.localeCompare(b.id)
+            : a.start_at.localeCompare(b.start_at),
+        )
+      : others
+    queryClient.setQueryData<OneOffEventList>(key, { ...list, items })
+  }
+}
+
+/** Takes a one-off event just deleted off the cached lists of events. */
+export function removeEvent(queryClient: QueryClient, eventId: string) {
+  queryClient.setQueriesData<OneOffEventList>(
+    { predicate: (q) => operationIdOf(q.queryKey) === 'scheduleEventList' },
+    (list) =>
+      list?.items.some((e) => e.id === eventId)
+        ? { ...list, items: list.items.filter((e) => e.id !== eventId) }
+        : undefined,
+  )
 }
 
 export function useFeed(programId: string) {
@@ -357,10 +401,23 @@ export const EVENT_QUERIES = ['scheduleEventList', 'scheduleEventGet'] as const
  * sections, a one-off's event). The change's echo then refetches nothing more.
  */
 export function invalidateCalendar(queryClient: QueryClient, also: readonly string[] = []) {
-  return invalidateOperations(queryClient, [...CALENDAR_QUERIES, ...also])
+  invalidateOperations(queryClient, [...CALENDAR_QUERIES, ...also])
+}
+
+/**
+ * After an edit of a section's times or of one of its dates: refetches everything the schedule
+ * and the calendar show, and waits (1 s at most, `refreshed`) for the course's sections and the
+ * calendars, so the dialog closes on the new times. The answer (one meeting, one exception) is
+ * not the shape those lists hold, so it is not written in.
+ */
+export function refreshedSchedule(queryClient: QueryClient): Promise<void> {
+  invalidateSchedule(queryClient)
+  return refreshed(queryClient, operationsFilter([...SECTION_QUERIES, ...CALENDAR_QUERIES]), {
+    joinRunning: true,
+  })
 }
 
 /** Refetch everything the schedule and the calendar show, after an edit of schedule data made in this tab. */
 export function invalidateSchedule(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
+  invalidateOperationPrefixes(queryClient, ['schedule', 'calendar'])
 }

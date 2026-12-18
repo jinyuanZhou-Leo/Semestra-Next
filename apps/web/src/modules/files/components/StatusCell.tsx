@@ -10,7 +10,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { invalidateFiles } from '../queries'
+import { invalidateFiles, putItem } from '../queries'
 
 /**
  * Where a file is in the document pipeline (M07 §6.1). Ready and unsupported files show nothing:
@@ -25,7 +25,11 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
   const retry = useMutation({
     ...filesItemReprocessMutation(),
     onError: toastError,
-    onSuccess: (saved) => invalidateFiles(queryClient, saved.course_id),
+    // The file shows as queued with the answer, so the retry button goes away at once.
+    onSuccess: (saved) => {
+      putItem(queryClient, saved)
+      invalidateFiles(queryClient, saved.course_id)
+    },
   })
 
   if (item.doc_status === 'pending' || item.doc_status === 'processing') {

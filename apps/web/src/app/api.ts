@@ -1,5 +1,10 @@
 import { client } from '@semestra/api-client'
-import type { InvalidateOptions, QueryClient, QueryKey } from '@tanstack/react-query'
+import type {
+  InvalidateOptions,
+  InvalidateQueryFilters,
+  QueryClient,
+  QueryKey,
+} from '@tanstack/react-query'
 import { isReauthPending, isSignedIn, requestReauth } from './session-expiry'
 import { randomId } from '@/lib/random-id'
 import { requestAnswered, requestSent } from './own-requests'
@@ -155,9 +160,22 @@ export function operationIdOf(queryKey: QueryKey): string {
   return typeof id === 'string' ? id : ''
 }
 
+/*
+ * Refreshing after a write (M00 §4.7): a write is done once the server answered it, so what it
+ * changed is refetched without anyone waiting for it. These helpers start the refetch and return
+ * nothing; a mutation's `onSuccess`/`onSettled` must not return or await a refetch either
+ * (TanStack Query waits for that promise before `mutate`'s callbacks run and `isPending` turns
+ * false, so a dialog stayed open for a second round trip, and for good offline, where the refetch
+ * pauses). `semestra/refresh-without-waiting` (scripts/oxlint-plugin.mjs) checks it. The one way
+ * to wait for fresh data is `refreshed()` (`app/refreshed.ts`, kept out of the sign-in page).
+ */
+
 /** Refetches every cached query of these generated operations (e.g. `['layoutsBoardGet']`). */
-export function invalidateOperations(queryClient: QueryClient, operationIds: readonly string[]) {
-  return queryClient.invalidateQueries({
+export function invalidateOperations(
+  queryClient: QueryClient,
+  operationIds: readonly string[],
+): void {
+  void queryClient.invalidateQueries({
     predicate: (query) => operationIds.includes(operationIdOf(query.queryKey)),
   })
 }
@@ -170,16 +188,18 @@ export function invalidateOperationPrefixes(
   queryClient: QueryClient,
   prefixes: readonly string[],
   options?: InvalidateOptions,
-) {
-  return queryClient.invalidateQueries(
-    {
-      predicate: (query) => {
-        const id = operationIdOf(query.queryKey)
-        return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
-      },
+): void {
+  void queryClient.invalidateQueries(operationPrefixesFilter(prefixes), options)
+}
+
+/** The cached reads of the operations whose id starts with one of `prefixes`, as filters. */
+export function operationPrefixesFilter(prefixes: readonly string[]): InvalidateQueryFilters {
+  return {
+    predicate: (query) => {
+      const id = operationIdOf(query.queryKey)
+      return id !== '' && prefixes.some((prefix) => id.startsWith(prefix))
     },
-    options,
-  )
+  }
 }
 
 type ProgressOptions = {

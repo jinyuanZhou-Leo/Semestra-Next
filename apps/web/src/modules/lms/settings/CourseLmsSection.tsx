@@ -46,6 +46,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
 import { MATERIALS } from '../queries'
@@ -205,15 +206,31 @@ function LinkedCourse({
   const [unlinking, setUnlinking] = useState(false)
   // Each change answers with the course's link as it now is; what else it changes (the
   // Program's lists of links, the sync) follows its event.
-  const show = (state: CourseLinkState, variables: object) => {
+  const show = (state: CourseLinkState, variables: object, latest = true) => {
     const queryKey = lmsCourseLinkGetQueryKey({ path: { course_id: courseId } })
-    queryClient.setQueryData(queryKey, state)
+    if (latest) queryClient.setQueryData(queryKey, state)
     markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
   }
-  const update = useMutation({
-    ...withRequestId(lmsCourseLinkUpdateMutation()),
-    onSuccess: show,
-    onError: toastError,
+  // The switch flips as it is clicked, and back with a toast if the server refuses (M00 §4.7).
+  const update = useOptimisticMutation(withRequestId(lmsCourseLinkUpdateMutation()), {
+    scope: `lms-course-link:${courseId}`,
+    changes: ({ path, body }) => [
+      cacheChange<CourseLinkState>(
+        { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
+        (state) =>
+          state.link
+            ? {
+                ...state,
+                link: {
+                  ...state.link,
+                  sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
+                },
+              }
+            : undefined,
+      ),
+    ],
+    // A newer click's value already shows: an older answer only marks its echo as seen.
+    onSuccess: (state, variables, latest) => show(state, variables, latest),
   })
   // Runs in the background; the sync's status line and reminders tell how it went.
   const sync = useMutation({
@@ -317,7 +334,6 @@ function LinkedCourse({
           <Switch
             id={syncId}
             checked={link.sync_enabled}
-            disabled={update.isPending}
             onCheckedChange={(on) =>
               update.mutate({ path: { course_id: courseId }, body: { sync_enabled: on } })
             }

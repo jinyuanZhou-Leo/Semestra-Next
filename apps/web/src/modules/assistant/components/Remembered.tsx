@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, BookmarkX } from 'lucide-react'
 import { useState } from 'react'
 import { invalidateOperations } from '@/app/api'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -26,9 +27,12 @@ export function Remembered({ steps }: { steps: Step[] }) {
   const memories = useQuery({ ...agentMemoryListOptions(), enabled: saved.length > 0 })
   const queryClient = useQueryClient()
   const refresh = () => invalidateOperations(queryClient, MEMORY_QUERIES)
+  // The line goes away with the answer, not a refetch later (M00 §4.7).
   const remove = useMutation({
     ...agentMemoryDeleteMutation(),
     onError: toastError,
+    onSuccess: (_data, { path }) =>
+      removeFromLists(queryClient, operation('agentMemoryList'), [path.id]),
     onSettled: refresh,
   })
   const restore = useMutation({

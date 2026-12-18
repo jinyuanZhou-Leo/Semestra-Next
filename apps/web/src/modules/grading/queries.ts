@@ -8,7 +8,16 @@ import {
   gradingSummaryTermOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
-import { invalidateOperationPrefixes } from '@/app/api'
+import type {
+  Assessment,
+  AssessmentCategory,
+  AssessmentUpdateInputBody,
+  CourseResult,
+  Gradebook,
+  GradingScale,
+} from '@semestra/api-client'
+import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
+import { cacheChange } from '@/app/optimistic'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
 import { courseListOptions } from '@/modules/academics/queries'
@@ -20,6 +29,93 @@ import {
 } from './types'
 
 type AssessmentQuery = NonNullable<AssessmentColumn['query']>
+
+/**
+ * A change shown at once in a course's gradebook (`optimistic`): the switches and choices of its
+ * settings, an assessment's own fields. What the server works out from it (the course's total,
+ * its letter) follows by refetch.
+ */
+export function gradebookChange(courseId: string, patch: (gradebook: Gradebook) => Gradebook) {
+  return cacheChange<Gradebook>(
+    { queryKey: gradingGradebookGetOptions({ path: { course_id: courseId } }).queryKey },
+    patch,
+  )
+}
+
+/** Every cached gradebook with `assessmentId` changed by `patch` (the rest left alone). */
+export function assessmentChange(
+  assessmentId: string,
+  patch: (assessment: Assessment) => Assessment,
+) {
+  return cacheChange<Gradebook>(
+    { predicate: (query) => operationIdOf(query.queryKey) === 'gradingGradebookGet' },
+    (book) =>
+      book.assessments.some((a) => a.id === assessmentId)
+        ? {
+            ...book,
+            assessments: book.assessments.map((a) => (a.id === assessmentId ? patch(a) : a)),
+          }
+        : undefined,
+  )
+}
+
+/**
+ * An assessment with an edit applied as the server would store it, for showing it at once: a
+ * score in points also gives its percentage, a percentage (or clearing) drops the points.
+ */
+export function editedAssessment(a: Assessment, body: AssessmentUpdateInputBody): Assessment {
+  const fields = Object.fromEntries(
+    Object.entries(body).filter(([, value]) => value !== undefined),
+  ) as Partial<Assessment>
+  const next = { ...a, ...fields }
+  if (body.points_earned != null && body.points_possible != null)
+    next.score_percentage =
+      body.points_possible > 0 ? (body.points_earned / body.points_possible) * 100 : null
+  else if ('score_percentage' in fields) {
+    next.points_earned = null
+    next.points_possible = null
+  }
+  next.status = next.score_percentage === null ? 'pending' : 'graded'
+  return next
+}
+
+/**
+ * What the server just answered with (assessments and categories created or saved, the course's
+ * result settings, assessments deleted), put into the course's cached gradebook: rows replaced in
+ * place or added last, deleted ones taken out. So a dialog closes, or a control settles, with its
+ * row already showing; what the server works out from it (totals, the letter) follows by refetch.
+ */
+export function putInGradebook(
+  queryClient: QueryClient,
+  courseId: string,
+  change: {
+    assessments?: readonly Assessment[]
+    categories?: readonly AssessmentCategory[]
+    result?: CourseResult
+    removed?: readonly string[]
+  },
+) {
+  const upsert = <T extends { id: string }>(rows: T[], saved: readonly T[] = []) =>
+    saved.reduce(
+      (list, row) =>
+        list.some((r) => r.id === row.id)
+          ? list.map((r) => (r.id === row.id ? row : r))
+          : [...list, row],
+      rows,
+    )
+  queryClient.setQueryData<Gradebook>(
+    gradingGradebookGetOptions({ path: { course_id: courseId } }).queryKey,
+    (book) =>
+      book && {
+        ...book,
+        assessments: upsert(book.assessments, change.assessments).filter(
+          (a) => !change.removed?.includes(a.id),
+        ),
+        categories: upsert(book.categories, change.categories),
+        result: change.result ?? book.result,
+      },
+  )
+}
 
 export function useGradebook(courseId: string) {
   return useQuery({
@@ -131,6 +227,14 @@ export function useProgramGrades(programId: string) {
   })
 }
 
+/** A Program's scale as the server just saved it, so its table shows it as the dialog closes. */
+export function putScale(queryClient: QueryClient, scale: GradingScale) {
+  queryClient.setQueryData(
+    gradingScaleGetOptions({ path: { program_id: scale.program_id } }).queryKey,
+    scale,
+  )
+}
+
 export function useGradingScale(programId: string) {
   return useQuery({
     ...gradingScaleGetOptions({ path: { program_id: programId } }),
@@ -148,7 +252,7 @@ export function useScalePresets() {
  * other's reads.
  */
 export function invalidateGrading(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['grading'], { cancelRefetch: false })
+  invalidateOperationPrefixes(queryClient, ['grading'], { cancelRefetch: false })
 }
 
 /** `prefetch` of the grading settings sections (M11 §5.2). */

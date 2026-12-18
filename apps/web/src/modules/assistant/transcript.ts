@@ -408,6 +408,45 @@ export function withUserMessage(
   return { ...detail, messages: [...detail.messages, newMessage(id, 'user', blocks)] }
 }
 
+/**
+ * The message sent as `pending` was stored as `stored` (the turn's `start` names it): it takes
+ * that id, so it can be edited. Unchanged when it is not here. (The conversation keeps rendering
+ * it under the id it was first shown with: `useChat().itemKey`.)
+ */
+export function withStoredId(
+  detail: AgentSessionDetail,
+  pending: string,
+  stored: string,
+): AgentSessionDetail {
+  if (!detail.messages.some((m) => m.id === pending)) return detail
+  return {
+    ...detail,
+    messages: detail.messages.map((m) => (m.id === pending ? { ...m, id: stored } : m)),
+  }
+}
+
+/**
+ * The message sent as `id`, with everything it carries: added, or, when the draft of a new
+ * conversation already shows it (its text only), completed with the attachments uploaded to the
+ * conversation meanwhile.
+ */
+export function withSentMessage(
+  detail: AgentSessionDetail,
+  id: string,
+  blocks: Block[],
+): AgentSessionDetail {
+  if (!detail.messages.some((m) => m.id === id)) return withUserMessage(detail, id, blocks)
+  return {
+    ...detail,
+    messages: detail.messages.map((m) => (m.id === id ? { ...m, content: blocks } : m)),
+  }
+}
+
+/** A sent message the server did not take: it leaves the transcript. */
+export function withoutMessage(detail: AgentSessionDetail, id: string): AgentSessionDetail {
+  return { ...detail, messages: detail.messages.filter((m) => m.id !== id) }
+}
+
 /** What the server stores for what was written: skills first, then the text and references. */
 export function chipBlocks(text: string, references: readonly MessageReference[]): Block[] {
   return [

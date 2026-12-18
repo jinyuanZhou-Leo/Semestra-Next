@@ -38,6 +38,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useOfferedProviders, useProviderName, useProviderUis } from '../providers'
 import { CONNECTION_ERROR_LABEL } from '../labels'
 import { invalidateLms } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import type { LmsLogo, LmsProviderUi } from '../types'
 import { ConnectionForm } from './ConnectionForm'
 
@@ -305,8 +306,8 @@ export function ConnectionsSection() {
   const deleting = useDialogTarget<Connection>()
   const check = useMutation({
     ...lmsConnectionValidateMutation(),
-    onSuccess: async (result) => {
-      await invalidateLms(queryClient)
+    onSuccess: (result) => {
+      invalidateLms(queryClient)
       if (result.ok) toast.success(m.lms_connection_check_ok())
       else
         toast.error(
@@ -323,9 +324,10 @@ export function ConnectionsSection() {
   }
   const remove = useMutation({
     ...lmsConnectionDeleteMutation(),
-    onSuccess: async () => {
+    onSuccess: (_data, { path }) => {
       deleting.close()
-      await invalidateLms(queryClient)
+      removeFromLists(queryClient, operation('lmsConnectionList'), [path.id])
+      invalidateLms(queryClient)
     },
     onError: (err) => (deleting.close(), toastError(err)),
   })

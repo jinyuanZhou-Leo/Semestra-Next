@@ -6,6 +6,7 @@ import subprocess
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -13,7 +14,12 @@ from httpx import ASGITransport, AsyncClient
 from semestra.cli import main as cli_main
 from semestra.core.backup import BACKUP_INTERVAL_SECONDS, run_backup, seconds_until_due
 from semestra.core.config import Settings
-from semestra.core.observability import _scrub, init_sentry  # pyright: ignore[reportPrivateUsage]
+from semestra.core.observability import (  # pyright: ignore[reportPrivateUsage]
+    _sample,
+    _scrub,
+    init_sentry,
+    traces_sample_rate,
+)
 from semestra.main import create_app
 
 
@@ -208,7 +214,7 @@ from sentry_sdk.transport import Transport
 from semestra.core.config import Settings
 from semestra.core.observability import init_sentry
 
-sent = []
+sent, outgoing = [], []
 class Keep(Transport):
     def capture_envelope(self, envelope):
         sent.extend(item.payload.json for item in envelope.items if item.payload.json)
@@ -239,9 +245,218 @@ def test_sentry_scrub_drops_request_content_and_user() -> None:
         "exception": {"values": []},
     }
     out = _scrub(event, {})
-    assert out["request"] == {"url": "https://x/y"}
+    assert out["request"] == {}  # the URL too: it can carry a feed token
     assert "user" not in out
     assert "exception" in out
+
+
+# Runs in a process of its own (Sentry's client is global). Everything the app would send goes to
+# `sent`; `SECRET` stands for what must never be in it (the test builds it, so that it is not in
+# this source, which Sentry would attach to a stack frame).
+_SENTRY_SCENARIO = """
+import asyncio, json, os, sys
+import httpx, sentry_sdk, structlog
+from pydantic import BaseModel
+from sqlalchemy import text
+from sentry_sdk.transport import Transport
+from semestra.core.config import Settings
+from semestra.core.context import db_thread, system_ctx
+from semestra.core.errors import AppError
+from semestra.core.jobs import JobCtx, enqueue, job_handler
+from semestra.core.observability import init_sentry
+from semestra.main import create_app
+from semestra.modules.auth.models import AuthUser
+
+SECRET = os.environ["TEST_SECRET"]
+sent, outgoing = [], []
+class Keep(Transport):
+    def capture_envelope(self, envelope):
+        sent.append({"headers": envelope.headers, "items": [
+            {"type": i.headers["type"], "payload": i.payload.json} for i in envelope.items]})
+
+class Empty(BaseModel):
+    pass
+
+@job_handler("test.sentry")
+async def run(ctx: JobCtx, payload: Empty) -> Empty:
+    await ctx.run(lambda c: c.db.execute(text("SELECT 1")))
+    def answer(request):
+        outgoing.extend(request.headers.keys())
+        return httpx.Response(200)
+    mock = httpx.MockTransport(answer)
+    async with httpx.AsyncClient(transport=mock) as http:
+        await http.get(f"https://canvas.example.edu/api/{SECRET}?access_token={SECRET}")
+    with sentry_sdk.start_span(name="chat", attributes={"gen_ai.request.messages": SECRET}):
+        pass
+    return Empty()
+
+class Model(BaseModel):
+    number: int
+
+async def main():
+    log = structlog.get_logger()
+    app = create_app(Settings())
+    sentry_sdk.get_client().transport = Keep(sentry_sdk.get_client().options)
+    async with app.router.lifespan_context(app):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://test"
+        ) as client:
+            headers = {"sentry-trace": "0123456789abcdef0123456789abcdef-0123456789abcdef-1"}
+            for path in [f"/feeds/{SECRET}.ics?t={SECRET}", f"/nope/{SECRET}", "/healthz",
+                         "/events/stream"]:
+                await client.get(path, headers=headers)
+        now = app.state.now()
+        user = AuthUser(email="s@example.com", email_verified_at=now, display_name="S",
+                        created_at=now, updated_at=now)
+        def insert():
+            with app.state.session_factory() as db:
+                db.add(user)
+                db.commit()
+        await db_thread(app.state, insert)
+        async with system_ctx(app.state, user.id) as ctx:
+            await ctx.run(lambda c: enqueue(c, "test.sentry", Empty()))
+            await ctx.commit()
+        await app.state.jobs.run_until_idle()  # also the idle polling after the job
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError as exc:
+            log.exception("t_dup", kind="k", note=SECRET)
+            sentry_sdk.capture_exception(exc)  # what an integration does with the same error
+        log.error("t_message", capability="c", note=SECRET)
+        try:
+            raise AppError("x.y", 404)
+        except AppError:
+            log.exception("t_expected")
+        try:
+            Model(number=SECRET)
+        except ValueError:
+            log.exception("t_validation")
+        def bad_insert():
+            with app.state.session_factory() as db:
+                db.execute(text("INSERT INTO auth_users (id, email) VALUES (:i, 'x')"),
+                           {"i": SECRET})
+        try:
+            await db_thread(app.state, bad_insert)
+        except Exception:
+            log.exception("t_sql")
+    sentry_sdk.flush()
+    print(json.dumps({"sent": sent, "outgoing": outgoing}, default=str))
+
+asyncio.run(main())
+"""
+
+
+def _sentry_run(settings: Settings, secret: str, tmp_path: Path) -> dict[str, Any]:
+    env = {
+        **os.environ,
+        "SEMESTRA_ENV": "test",
+        "SEMESTRA_DATA_DIR": str(tmp_path),
+        "SEMESTRA_DATABASE_URL": settings.database_url,
+        "SEMESTRA_STORAGE_LOCAL_ROOT": str(tmp_path / "storage"),
+        "SEMESTRA_SENTRY_DSN": "https://key@example.invalid/1",
+        "SEMESTRA_SENTRY_TRACES_SAMPLE_RATE": "1",
+        "SEMESTRA_JOBS_AUTOSTART": "false",
+        "SEMESTRA_AI_WARM_UP": "false",
+        "TEST_SECRET": secret,
+    }
+    run = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", _SENTRY_SCENARIO],
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return json.loads(run.stdout.splitlines()[-1])
+
+
+def test_sentry_sends_errors_and_traces_without_user_data(
+    settings: Settings, tmp_path: Path
+) -> None:
+    secret = "tok" + "en-" + "7f3a9c"
+    run = _sentry_run(settings, secret, tmp_path)
+    sent: list[dict[str, Any]] = run["sent"]
+    # The LMS and model providers are not told about our traces.
+    assert not {"sentry-trace", "baggage"} & set(run["outgoing"])
+    assert secret not in json.dumps(sent)  # anywhere: headers, events, spans, attributes
+    events = [i["payload"] for e in sent for i in e["items"] if i["type"] == "event"]
+    spans = [
+        s for e in sent for i in e["items"] if i["type"] == "span" for s in i["payload"]["items"]
+    ]
+
+    def tagged(name: str) -> list[dict[str, Any]]:
+        return [e for e in events if (e.get("tags") or {}).get("log_event") == name]
+
+    # Errors logged through structlog arrive, once even when an integration saw them too.
+    [dup] = tagged("t_dup")
+    assert dup["exception"]["values"][0]["value"] == "boom"
+    assert dup["tags"]["kind"] == "k"
+    assert "note" not in dup["tags"]
+    [message] = tagged("t_message")
+    assert message["message"] == "t_message"
+    assert message["tags"]["capability"] == "c"
+    assert tagged("t_expected") == []  # an AppError below 500 is an answer, not a fault
+    # No rejected input, bound SQL values, URLs, user, breadcrumbs or headers.
+    [validation] = tagged("t_validation")
+    assert "input_value=<removed>" in validation["exception"]["values"][0]["value"]
+    [sql] = tagged("t_sql")
+    assert "[parameters: removed]" in sql["exception"]["values"][-1]["value"]
+    for event in events:
+        assert "user" not in event
+        assert "breadcrumbs" not in event
+        assert "url" not in (event.get("request") or {})
+
+    # Traces: requests by route, jobs by kind; no polling, health checks or event streams.
+    def val(span: dict[str, Any], key: str) -> Any:
+        return (span["attributes"].get(key) or {}).get("value")
+
+    roots = {s["name"] for s in spans if s["is_segment"]}
+    assert roots == {"/feeds/{token}.ics", "GET <unmatched>", "job test.sentry"}
+    job = next(s for s in spans if s["name"] == "job test.sentry")
+    children = [s for s in spans if s.get("parent_span_id") == job["span_id"] and s != job]
+    assert any(val(s, "sentry.op") == "db" for s in children)
+    [client] = [s for s in spans if val(s, "sentry.op") == "http.client"]
+    assert client["name"] == "GET canvas.example.edu"
+    assert not [s for s in spans if any("messages" in k for k in s["attributes"])]
+    feed = next(s for s in spans if s["name"] == "/feeds/{token}.ics")
+    assert val(feed, "http.response.status_code") == 404
+    assert not [k for s in spans for k in s["attributes"] if k.startswith(("url.", "http.query"))]
+    assert all(
+        e["headers"].get("trace", {}).get("release", "semestra@").startswith("semestra@")
+        for e in sent
+    )
+
+
+def test_sentry_trace_rate_is_zero_unless_set() -> None:
+    assert traces_sample_rate(Settings(env="dev")) == 0
+    assert traces_sample_rate(Settings(env="prod", secret_key="s", encryption_key=_FERNET_KEY)) == 0
+    assert traces_sample_rate(Settings(env="dev", sentry_traces_sample_rate=0.5)) == 0.5
+
+
+@pytest.mark.parametrize(
+    ("follow_parent", "parent_sampled", "expected"),
+    [(True, True, 1.0), (True, False, 0.0), (True, None, 0.25), (False, True, 0.25)],
+)
+def test_sentry_follows_a_sampling_decision_only_when_the_frontend_is_served_here(
+    follow_parent: bool, parent_sampled: bool | None, expected: float
+) -> None:
+    sample = _sample(0.25, follow_parent)
+    context = {"transaction_context": {"op": "http.server"}, "parent_sampled": parent_sampled}
+    assert sample(context) == expected
+
+
+async def test_cors_allows_the_sentry_trace_headers(client: AsyncClient) -> None:
+    r = await client.options(
+        "/healthz",
+        headers={
+            "Origin": "http://localhost:5173",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "sentry-trace, baggage",
+        },
+    )
+    assert r.status_code == 200
+    allowed = {h.strip() for h in r.headers["access-control-allow-headers"].split(",")}
+    assert {"sentry-trace", "baggage"} <= allowed
 
 
 def test_settings_read_generated_secrets_file(tmp_path: Path) -> None:

@@ -41,6 +41,7 @@ import {
 } from '../labels'
 import { defaultRegion, hostOf, PRESETS, type ProviderPreset } from '../presets'
 import { invalidateAi } from '../queries'
+import { operation, putInLists } from '@/app/cache-lists'
 
 /** Chat-like purposes a typed default model is used for (compatible endpoints, Ollama). */
 const MODEL_PURPOSES: readonly AiPurpose[] = ['chat', 'extraction', 'title']
@@ -277,7 +278,9 @@ function ProviderForm({
           .catch(() => undefined)
       }
     }
-    await invalidateAi(queryClient)
+    // The list has the provider when the dialog closes (M00 §4.7).
+    putInLists(queryClient, operation('aiProviderList'), [provider])
+    invalidateAi(queryClient)
     setApiKey('')
     onSaved(provider)
   }

@@ -17,7 +17,7 @@ import {
   createRouter,
   useNavigate,
 } from '@tanstack/react-router'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
@@ -45,6 +45,7 @@ import { groupSessions, SessionList } from './components/SessionList'
 import { ApprovalsSection } from './settings/ApprovalsSection'
 import { MemorySection } from './settings/MemorySection'
 import { usePageScope } from './scope'
+import { useChat } from './use-chat'
 import { type AgentEvent, type RememberedMemory, streamAgent } from './stream'
 import { applyEvent, buildItems, lastTypedUser, restartFrom, withEditedMessage } from './transcript'
 
@@ -647,6 +648,178 @@ test('a question streams in as Markdown', async () => {
     body: { text: 'Hello' },
   })
   expect(input.textContent).toBe('')
+})
+
+/** The user's sent messages in the transcript (not the text in the input). */
+const sentBubbles = (text: string) =>
+  screen.queryAllByText(text).filter((el) => !el.closest('[role="textbox"]'))
+
+test("a new conversation's first message and Thinking show before the conversation exists", async () => {
+  let create: () => void = () => {}
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          create = () => resolve(HttpResponse.json(srv.detail.session))
+        }),
+    ),
+  )
+  srv.reply = () => {
+    srv.detail.messages = [
+      msg('u1', 'user', [{ type: 'text', text: 'Hello' }]),
+      msg('a1', 'assistant', [{ type: 'text', text: 'Hi there' }]),
+    ]
+    return sse([
+      ['start', { after: 'u1' }],
+      ['message_start', { message_id: 'a1' }],
+      ['text_delta', { message_id: 'a1', text: 'Hi there' }],
+      ['message_end', { message_id: 'a1', stopped: false, input_tokens: 1, output_tokens: 1 }],
+    ])
+  }
+  const view = renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  // The conversation is still being created.
+  const [bubble] = sentBubbles('Hello')
+  expect(bubble).toBeDefined()
+  expect(screen.getByText('Thinking…')).toBeInTheDocument()
+  expect(input.textContent).toBe('')
+  expect(view.created()).toBeNull()
+
+  create()
+  expect(await screen.findByText('Hi there')).toBeInTheDocument()
+  expect(view.created()).toBe('s1')
+  expect(srv.sent[0]).toMatchObject({ path: '/agent/sessions/s1/messages' })
+  // The server copy (message `u1`) took the sent message's place: the same bubble, not a new one.
+  await waitFor(() => expect(screen.queryByText('Thinking…')).not.toBeInTheDocument())
+  const after = sentBubbles('Hello')
+  expect(after).toHaveLength(1)
+  expect(after[0]).toBe(bubble)
+})
+
+test('when the new conversation cannot be created, the message goes back into the input', async () => {
+  server.use(
+    http.post(`${API}/agent/sessions`, () =>
+      HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      ),
+    ),
+  )
+  const view = renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  expect(sentBubbles('Hello')).toEqual([])
+  expect(screen.queryByText('Thinking…')).not.toBeInTheDocument()
+  await waitFor(() => expect(input.textContent).toBe('Hello'))
+  expect(view.created()).toBeNull()
+  expect(srv.sent).toEqual([])
+})
+
+test('Stop while the new conversation is created sends nothing and puts the message back', async () => {
+  let create: () => void = () => {}
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          create = () => resolve(HttpResponse.json(srv.detail.session))
+        }),
+    ),
+  )
+  const view = renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  expect(sentBubbles('Hello')).toHaveLength(1)
+  // No turn yet, so nothing to tell the server: the stop is only this page's.
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  expect(sentBubbles('Hello')).toEqual([])
+  expect(screen.queryByText('Thinking…')).not.toBeInTheDocument()
+  await waitFor(() => expect(input.textContent).toBe('Hello'))
+
+  // The conversation it was creating arrives empty, and the message is not sent into it.
+  create()
+  await waitFor(() => expect(view.created()).toBe('s1'))
+  await whenIdle()
+  expect(srv.sent).toEqual([])
+  expect(sentBubbles('Hello')).toEqual([])
+  expect(input.textContent).toBe('Hello')
+})
+
+test('Stop while the new conversation is created shows no error when the creation then fails', async () => {
+  let fail: () => void = () => {}
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          fail = () =>
+            resolve(
+              HttpResponse.json(
+                { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+                { status: 500 },
+              ),
+            )
+        }),
+    ),
+  )
+  renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Stop' }))
+  await waitFor(() => expect(input.textContent).toBe('Hello'))
+  fail()
+  await whenIdle()
+  expect(screen.queryByText('Something went wrong. Try again.')).not.toBeInTheDocument()
+  expect(srv.sent).toEqual([])
+})
+
+test("the first message keeps its attachments when the conversation's creation had already begun", async () => {
+  let create: (() => void) | null = null
+  let answer: (() => void) | null = null
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          create = () => resolve(HttpResponse.json(srv.detail.session))
+        }),
+    ),
+    http.post(
+      `${API}/agent/sessions/s1/messages`,
+      () =>
+        new Promise<Response>((resolve) => {
+          answer = () => resolve(sse([]))
+        }),
+    ),
+  )
+  const client = newQueryClient()
+  const { result } = renderHook(() => useChat(null, () => {}), {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    ),
+  })
+  // An upload started the creation; the file is in by the time the message goes.
+  const creating = result.current.ensureSession(null)
+  let sending: Promise<boolean> = Promise.resolve(false)
+  act(() => {
+    sending = result.current.send({ text: 'See this', attachmentIds: ['att1'] })
+  })
+  await waitFor(() => expect(create).not.toBeNull())
+  create!()
+  await act(() => creating)
+  await waitFor(() => expect(result.current.detail?.session.id).toBe('s1'))
+  await waitFor(() =>
+    expect(result.current.detail?.messages.at(-1)?.content).toEqual([
+      { type: 'text', text: 'See this' },
+      { type: 'file_ref', attachment_id: 'att1', name: '' },
+    ]),
+  )
+  await waitFor(() => expect(answer).not.toBeNull())
+  answer!()
+  await act(() => sending)
 })
 
 test('the temporary chat button turns the empty state into its explanation', async () => {

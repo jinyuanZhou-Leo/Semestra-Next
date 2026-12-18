@@ -10,6 +10,7 @@ import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { coursePath, programPath, termPath } from '../paths'
 import { invalidateAcademics } from '../queries'
+import { operation, removeFromLists } from '@/app/cache-lists'
 import { termUsageText } from '../term-usage'
 
 /** Deleting a term says first how many courses go with it, how many year-long ones stay, and
@@ -32,7 +33,7 @@ export function DeleteTermDialog({
   const remove = useMutation({
     ...academicsTermDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       onOpenChange(false)
       const here = router.state.location.pathname
       // Leave pages that no longer exist: the term's own, or a course deleted along with it.
@@ -43,7 +44,13 @@ export function DeleteTermDialog({
       if (gone.some((href) => here === href || here.startsWith(`${href}/`))) {
         router.history.push(programPath(term.program_id))
       }
-      await invalidateAcademics(queryClient)
+      removeFromLists(queryClient, operation('academicsTermList'), [term.id])
+      removeFromLists(
+        queryClient,
+        operation('academicsCourseList'),
+        preview.data?.deleted_course_ids ?? [],
+      )
+      invalidateAcademics(queryClient)
     },
   })
   const counts = preview.data

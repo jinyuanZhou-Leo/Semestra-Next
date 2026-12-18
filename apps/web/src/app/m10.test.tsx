@@ -10,7 +10,7 @@ import { API, renderWithRouter, server } from '@/test-utils'
 import { SidebarProvider } from '@/ui/sidebar'
 import { openCommandPalette } from './commands'
 import { CommandCenter } from './commands/CommandCenter'
-import type { ModuleManifest, Scope } from './extensions'
+import type { ModuleManifest, Scope, SearchProviderContribution } from './extensions'
 import { Board } from './board/Board'
 import { orderPages, useSaveNav } from './host/nav'
 import { navOptions } from './host/nav-options'
@@ -516,7 +516,7 @@ function provider(id: string, order: number, ms: number, titles: string[]) {
   }
 }
 
-async function searchPalette(providers: ReturnType<typeof provider>[]) {
+async function searchPalette(providers: SearchProviderContribution[]) {
   const searching: ModuleManifest = {
     ...template,
     id: 'searching',
@@ -561,6 +561,55 @@ test('search results come in a group per provider and Enter opens the first one'
   // "Ask Sem" was the only line before the results came; the best match is chosen now.
   await user.keyboard('{Enter}')
   await waitFor(() => expect(router.state.location.pathname).toBe('/lab3'))
+  expect(ask).not.toHaveBeenCalled()
+})
+
+test('a new query keeps the old results on screen, and Enter opens a fresh one, not an old one', async () => {
+  // The provider answers "lab" at once and holds the answer to "lab3" until the test lets go.
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const asked: string[] = []
+  const heldProvider = {
+    id: 'Tasks',
+    title: () => 'Tasks',
+    icon: File,
+    order: 10,
+    search: async (query: string) => {
+      asked.push(query)
+      if (query === 'lab3') {
+        await held
+        return [{ id: 'fresh', title: 'lab3 report', to: '/fresh' }]
+      }
+      return [{ id: 'old', title: 'lab old', to: '/old' }]
+    },
+  }
+  const { router, user } = await searchPalette([heldProvider])
+  expect(await screen.findByRole('option', { name: 'lab old' })).toBeInTheDocument()
+  await user.type(screen.getByRole('combobox', { name: 'Command palette' }), '3')
+  // Past the debounce the request for "lab3" is out, and still the old line is there.
+  await waitFor(() => expect(asked).toContain('lab3'))
+  expect(screen.getByRole('option', { name: 'lab old' })).toBeInTheDocument()
+  // The old line is not what Enter opens: the first line is chosen among current results only.
+  expect(screen.getByRole('option', { name: 'lab old' })).not.toHaveAttribute(
+    'aria-selected',
+    'true',
+  )
+  release()
+  expect(await screen.findByRole('option', { name: 'lab3 report' })).toBeInTheDocument()
+  expect(screen.queryByRole('option', { name: 'lab old' })).not.toBeInTheDocument()
+  await user.keyboard('{Enter}')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/fresh'))
+})
+
+test('while the debounce holds a new query back the lines stay selectable, and Enter opens the first', async () => {
+  const { router, user } = await searchPalette([provider('Tasks', 10, 0, ['old'])])
+  const line = await screen.findByRole('option', { name: 'old' })
+  // Typed on, Enter pressed before the search for the longer text has even started.
+  await user.type(screen.getByRole('combobox', { name: 'Command palette' }), '3{Enter}')
+  expect(line).not.toHaveAttribute('aria-disabled', 'true')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/old'))
   expect(ask).not.toHaveBeenCalled()
 })
 

@@ -15,6 +15,7 @@ import {
 } from '@/ui/dialog'
 import { openNewTerm } from '../new-term'
 import { programPath } from '../paths'
+import { putProgram } from '../cache'
 import { invalidateAcademics } from '../queries'
 import { ProgramForm } from './ProgramForm'
 
@@ -31,8 +32,9 @@ export function CreateProgramDialog({
   const create = useMutation({
     ...academicsProgramCreateMutation(),
     onError: toastError,
-    onSuccess: async (program) => {
-      await invalidateAcademics(queryClient)
+    onSuccess: (program) => {
+      putProgram(queryClient, program)
+      invalidateAcademics(queryClient)
       onOpenChange(false)
       router.history.push(programPath(program.id))
       openNewTerm(program.id)
