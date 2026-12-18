@@ -233,11 +233,7 @@ async def _read_result(ctx: RunContext[Turn], call_id: str, offset: int) -> str:
     found = turn.full.get(call_id)
     if found is None:
         async with agent_ctx(turn.state, turn.user_id, scope=None) as c:
-            rows = await c.run(calls.of_session, turn.session_id)
-        # The latest: ids can repeat across answers.
-        row = next((r for r in reversed(rows) if r.call_id == call_id and r.full), None)
-        if row is not None and row.full is not None:
-            found = (row.capability, row.full)
+            found = await c.run(calls.full_result, turn.session_id, call_id)
     if found is None:
         params = {"kind": "call", "id": call_id}
         return tools.serialize({"error": {"code": "common.not_found", "params": params}})
