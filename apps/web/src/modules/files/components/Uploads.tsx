@@ -161,9 +161,9 @@ export function useUploads(): Uploads {
     }
   }
 
+  // The jobs are in `sending` from the check on (`check`).
   const send = (jobs: readonly Job[]) => {
     for (const job of jobs) {
-      sending.current.set(job.file, { courseId: job.target.courseId, file: job.entry })
       touched.current.add(job.target.courseId)
       patch(job.key, { status: 'queued' })
     }
@@ -171,11 +171,14 @@ export function useUploads(): Uploads {
     pump()
   }
 
+  // Checked again: the failed attempt may have been stored before it failed (the answer lost),
+  // and then the file is already there.
   const retry = (key: string) => {
     const job = failed.current.get(key)
     if (!job) return
     failed.current.delete(key)
-    send([job])
+    patch(key, { status: 'checking', loaded: 0, error: undefined })
+    check([job], job.target)
   }
 
   const start = (files: readonly File[], target: UploadTarget) => {
@@ -194,18 +197,12 @@ export function useUploads(): Uploads {
       return
     }
     if (plan.accepted.length === 0) return
-    // What was picked before this batch, still on its way: compared with, like the course's files.
-    const earlier = [...sending.current].filter(([, s]) => s.courseId === target.courseId)
-    const batch: Job[] = plan.accepted.map((file) => {
-      const entry: DuplicateFile = {
-        name: file.name,
-        size: file.size,
-        sha256: null,
-        folder_id: target.folderId,
-      }
-      sending.current.set(file, { courseId: target.courseId, file: entry })
-      return { key: randomId(), file, entry, target }
-    })
+    const batch: Job[] = plan.accepted.map((file) => ({
+      key: randomId(),
+      file,
+      entry: { name: file.name, size: file.size, sha256: null, folder_id: target.folderId },
+      target,
+    }))
     // The rows show at once, while the check runs.
     const added: Row[] = batch.map(({ key, file }) => ({
       key,
@@ -215,9 +212,20 @@ export function useUploads(): Uploads {
       loaded: 0,
     }))
     setRows((current) => [...current.filter((r) => r.status !== 'done'), ...added])
+    check(batch, target)
+  }
+
+  /** The duplicate check for a batch (new, or a failed file tried again), then its upload. */
+  const check = (batch: readonly Job[], target: UploadTarget) => {
+    // What was picked before this batch, still on its way: compared with, like the course's files.
+    const earlier = [...sending.current].filter(([, s]) => s.courseId === target.courseId)
+    for (const { file, entry } of batch) {
+      sending.current.set(file, { courseId: target.courseId, file: entry })
+    }
     // Hashes only what could match by its bytes alone: a file the size of one already there or
     // on its way (and that one, if it has no hash yet). One file at a time, so only one is read
-    // into memory.
+    // into memory. The course's list may be a kept or stale copy: the hash it skips is only
+    // the bytes rule; the same name and size is still caught on the server.
     const sizes = hashedSizes(queryClient, target.courseId)
     const earlierSizes = new Set(earlier.map(([file]) => file.size))
     const toHash = batch
@@ -247,7 +255,7 @@ export function useUploads(): Uploads {
         })
         if (data.duplicates.length === 0) return send(batch)
         const dupes = new Set(data.duplicates)
-        ask({ all: batch, dupes: batch.filter((_, i) => dupes.has(i)), into: target })
+        ask({ all: [...batch], dupes: batch.filter((_, i) => dupes.has(i)), into: target })
       })
       .catch(() => send(batch))
   }

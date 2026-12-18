@@ -410,6 +410,38 @@ test('files upload three at a time, and a failed one can be tried again', async 
   expect(within(panel).queryByLabelText('Upload failed')).not.toBeInTheDocument()
 })
 
+test('a failed upload tried again is checked for duplicates again', async () => {
+  let checks = 0
+  let uploadsTried = 0
+  server.use(
+    // The first attempt was stored, but its answer was lost: the second check finds it.
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, () => {
+      checks += 1
+      return HttpResponse.json({ duplicates: checks === 1 ? [] : [0] })
+    }),
+    http.post(`${API}/courses/c1/files`, () => {
+      uploadsTried += 1
+      return HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500, headers: CORS },
+      )
+    }),
+  )
+  const user = userEvent.setup()
+  mount()
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['hello'], 'notes.txt')])
+  const panel = uploadsPanel()
+  expect(await within(panel).findByLabelText('Upload failed')).toBeInTheDocument()
+
+  await user.click(within(panel).getByRole('button', { name: 'Retry' }))
+  expect(await screen.findByText('Some files already exist')).toBeInTheDocument()
+  expect(checks).toBe(2)
+  await user.click(screen.getByRole('button', { name: 'Skip these' }))
+  await waitFor(() => expect(within(panel).queryByText('notes.txt')).not.toBeInTheDocument())
+  expect(uploadsTried).toBe(1)
+})
+
 test('the modified column lists the most recent files first, then the oldest', async () => {
   items = [
     item({ id: 'a', display_name: 'old.pdf', modified_at: '2026-01-01T12:00:00Z' }),
@@ -431,7 +463,8 @@ test('the modified column lists the most recent files first, then the oldest', a
 
 test('uploading many files fetches the list once, and each file shows as soon as it is in', async () => {
   const fetches = { list: 0, usage: 0 }
-  let started = 0
+  // Each upload waits until the test lets it end.
+  const waiting: (() => void)[] = []
   let sent = 0
   server.use(
     http.get(`${API}/courses/c1/files`, () => {
@@ -452,8 +485,7 @@ test('uploading many files fetches the list once, and each file shows as soon as
     // the uploads run side by side and end one after another, so each file's event is dealt
     // with while the later ones are on their way.
     http.post(`${API}/courses/c1/files`, async ({ request }) => {
-      started += 1
-      await delay(COALESCE_MS * 2 * started)
+      await new Promise<void>((resolve) => waiting.push(resolve))
       sent += 1
       const added = item({ id: `new${sent}`, display_name: `notes ${sent}.txt` })
       items = [...items, added]
@@ -472,8 +504,16 @@ test('uploading many files fetches the list once, and each file shows as soon as
   const picked = [1, 2, 3].map((n) => new File(['hello'], `notes ${n}.txt`))
   fireEvent.drop(window, { dataTransfer: { types: ['Files'], files: picked } })
 
-  expect(await screen.findByRole('button', { name: 'notes 1.txt' })).toBeInTheDocument()
-  expect(fetches.list).toBe(1) // from the upload's answer
+  await waitFor(() => expect(waiting).toHaveLength(3))
+  for (const n of [1, 2]) {
+    waiting.shift()!()
+    // From the upload's answer; its event, dealt with while the others are still on their way,
+    // fetches nothing.
+    expect(await screen.findByRole('button', { name: `notes ${n}.txt` })).toBeInTheDocument()
+    await act(() => new Promise((resolve) => setTimeout(resolve, COALESCE_MS * 2)))
+    expect(fetches.list).toBe(1)
+  }
+  waiting.shift()!()
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'notes 3.txt' })).toBeInTheDocument()
   // Once more when the batch is done, for what the answers did not have (the storage used).
