@@ -269,18 +269,18 @@ async def test_a_reminder_sent_while_planning_keeps_its_record(
     claimed: list[str] = []
 
     def send_first(conn: Any, cursor: Any, statement: str, *args: Any) -> None:
-        # The plan's first write: the send claims the reminder just before it.
-        words = statement.lstrip().split(None, 2)
-        if claimed or words[0].upper() not in ("UPDATE", "DELETE"):
+        # Right after the plan read the reminders, before its first write: the send claims
+        # the one the plan read as pending.
+        if claimed or not statement.lstrip().upper().startswith("SELECT"):
             return
-        if "notifications_reminders" not in statement:
+        if "FROM notifications_reminders" not in statement or ".status" not in statement:
             return
         claimed.append(statement)
         with app.state.session_factory() as db:
             db.execute(update(NotificationsReminder).values(status="sent"))
             db.commit()
 
-    event.listen(app.state.engine, "before_cursor_execute", send_first)
+    event.listen(app.state.engine, "after_cursor_execute", send_first)
     try:
         if change == "rename":
             r = await client.patch(f"/tasks/{task['id']}", json={"title": "Lab report 2"})
@@ -289,7 +289,7 @@ async def test_a_reminder_sent_while_planning_keeps_its_record(
         assert r.status_code in (200, 204), r.text
         await drain(app.state)
     finally:
-        event.remove(app.state.engine, "before_cursor_execute", send_first)
+        event.remove(app.state.engine, "after_cursor_execute", send_first)
 
     assert claimed
     with direct_session(app) as db:

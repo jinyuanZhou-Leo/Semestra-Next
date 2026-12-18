@@ -27,7 +27,7 @@ from starlette.datastructures import State
 
 from semestra.core.auth_schemes import AccessToken, PersonalAccessToken, SessionCookie
 from semestra.core.config import Settings
-from semestra.core.db import refuse_writes
+from semestra.core.db import WriteLockHeld, working_for
 from semestra.core.errors import AppError
 
 if TYPE_CHECKING:
@@ -264,8 +264,8 @@ class DbThreads:
 
     Most calls share `shared`: at most `DB_THREADS` at once. A session that has written holds
     SQLite's write lock until it commits or rolls back, across awaits, while other writers wait
-    for that lock inside threads of the shared lane (`busy_timeout`). Were its next call to queue
-    behind them, it could not release the lock until one of them timed out (`database is
+    for that lock inside threads of the shared lane (`core/db.WriteQueue`). Were its next call to
+    queue behind them, it could not release the lock until one of them gave up (`database is
     locked`). So a session in a write transaction (`in_write_transaction`) runs its calls in
     `writers`, which never waits, and so does other database work of the task that holds it
     (`own_session` reads such as a job's cancel check). SQLite admits one writer at a time, so
@@ -294,27 +294,19 @@ class DbThreads:
         else:
             self.writing.pop(db, None)
 
-    def held_elsewhere(self, db: Session | None = None) -> bool:
-        """The calling task holds the write lock through a session other than `db`: whatever
-        it writes now (through `db`, or a session of its own) would wait for its own lock."""
-        task = asyncio.current_task()
-        if task is None:
-            return False
-        return any(holder is task and held is not db for held, holder in self.writing.items())
 
-
-def _guarded[R](held: bool, fn: Callable[[], R]) -> Callable[[], R]:
-    """`fn`, refusing writes (`refuse_writes`) when `held`, in the database thread that
-    calls it."""
-    if not held:
-        return fn
+def _for_task[R](fn: Callable[[], R]) -> Callable[[], R]:
+    """`fn`, run in a database thread for the calling task (`working_for`): a write it makes
+    while that task holds the write lock through another connection is refused at once
+    (`WriteQueue`, `WriteLockHeld`) instead of waiting for the task's own lock."""
+    task = asyncio.current_task()
 
     def call() -> R:
-        refuse_writes(True)
+        working_for(task)
         try:
             return fn()
         finally:
-            refuse_writes(False)
+            working_for(None)
 
     return call
 
@@ -351,7 +343,7 @@ async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) ->
     ):
         raise TypeError("db_thread got a session: use session_thread (or Ctx.run) for it")
     threads: DbThreads = state.db_threads
-    call = _guarded(threads.held_elsewhere(), lambda: fn(*args))
+    call = _for_task(lambda: fn(*args))
     return await anyio.to_thread.run_sync(call, limiter=threads.limiter())
 
 
@@ -381,9 +373,8 @@ async def _in_session_thread[*A, R](
         finally:
             writing = in_write_transaction(db)
 
-    guarded = _guarded(threads.held_elsewhere(db), call)
     try:
-        return await anyio.to_thread.run_sync(guarded, limiter=threads.limiter(db))
+        return await anyio.to_thread.run_sync(_for_task(call), limiter=threads.limiter(db))
     finally:
         # Unchanged when the call was cancelled before its thread began.
         threads.note(db, writing)
@@ -413,11 +404,12 @@ async def where_locked[R](state: State, db: Session | None, fn: Callable[[Sessio
     turn but not the lock, and waiting for the turn would hold the bookkeeping (a job's lease)
     for the whole call; so the session of its own is chosen without it. `db` is noted as
     writing when the call that began to write ends (`DbThreads.note`), so such a call may take
-    the lock while the session of its own writes: that write then waits for the lock
-    (`busy_timeout`), and if `db` is writing by the time it gives up, `fn` is written in `db`'s
-    transaction instead. That is decided again in `db`'s turn, where `db` cannot begin or end
-    a write in between. Nothing waits in a circle: the session of its own holds no lock once
-    it gave up, and `db`'s calls after its first write run in the writers' lane."""
+    the lock while the session of its own writes: that write then waits for the lock (or is
+    refused at once when the same task asks, `WriteLockHeld`), and if `db` is writing by the
+    time it gives up, `fn` is written in `db`'s transaction instead. That is decided again in
+    `db`'s turn, where `db` cannot begin or end a write in between. Nothing waits in a circle:
+    the session of its own holds no lock once it gave up, and `db`'s calls after its first
+    write run in the writers' lane."""
 
     def own(session: Session) -> R:
         result = fn(session)
@@ -431,7 +423,7 @@ async def where_locked[R](state: State, db: Session | None, fn: Callable[[Sessio
         if db not in writing:
             try:
                 return await own_session(state, own)
-            except OperationalError:  # the lock, held by `db` or by someone else
+            except OperationalError, WriteLockHeld:  # the lock, held by `db` or someone else
                 if db not in writing:
                     raise
         async with session_turn(db):
