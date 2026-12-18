@@ -49,3 +49,14 @@ test('a new task restarts from its own value even when the old bar was only a li
   rerender({ p: 8 })
   expect(result.current).toBe(8)
 })
+
+test('a new task starting at the same real value as the last one does not keep the old bar ahead', () => {
+  const { result, rerender } = renderHook(({ p, running }) => useSmoothedProgress(p, running), {
+    initialProps: { p: 10, running: true },
+  })
+  act(() => vi.advanceTimersByTime(60_000))
+  expect(result.current).toBeGreaterThan(10)
+  rerender({ p: 10, running: false })
+  rerender({ p: 10, running: true })
+  expect(result.current).toBe(10)
+})

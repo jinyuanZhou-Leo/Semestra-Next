@@ -13,6 +13,14 @@ export function useSmoothedProgress(actualProgress: number, running: boolean): n
   const animate = running && !reduced
   const [displayProgress, setDisplayProgress] = useState(actual)
   const [lastActual, setLastActual] = useState(actual)
+  const [wasRunning, setWasRunning] = useState(running)
+
+  // A new run starting (not running → running) starts from the real value, even when it equals the
+  // last run's: the bar that crept ahead of the old task is not the new task's.
+  if (running !== wasRunning) {
+    setWasRunning(running)
+    if (running) setDisplayProgress(actual)
+  }
 
   // The real value going backwards means a new task (progress only ever grows within one), so the
   // bar restarts from it instead of creeping down. Compared with the last real value, not with
