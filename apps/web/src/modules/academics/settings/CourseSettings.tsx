@@ -223,7 +223,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         toastError(error)
         throw error
       }
-      await invalidateAcademics(queryClient)
+      invalidateAcademics(queryClient)
     },
   })
   const [color, setColor] = useState<ColorRef | null>(course.color)

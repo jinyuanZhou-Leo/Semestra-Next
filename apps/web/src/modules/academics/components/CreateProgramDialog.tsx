@@ -15,7 +15,7 @@ import {
 } from '@/ui/dialog'
 import { openNewTerm } from '../new-term'
 import { programPath } from '../paths'
-import { invalidateAcademics } from '../queries'
+import { addProgram, invalidateAcademics } from '../queries'
 import { ProgramForm } from './ProgramForm'
 
 /** "New Program" from the Program switcher or the account menu; opens its term wizard next. */
@@ -31,8 +31,9 @@ export function CreateProgramDialog({
   const create = useMutation({
     ...academicsProgramCreateMutation(),
     onError: toastError,
-    onSuccess: async (program) => {
-      await invalidateAcademics(queryClient)
+    onSuccess: (program) => {
+      addProgram(queryClient, program)
+      invalidateAcademics(queryClient)
       onOpenChange(false)
       router.history.push(programPath(program.id))
       openNewTerm(program.id)

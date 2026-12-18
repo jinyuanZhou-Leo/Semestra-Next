@@ -17,7 +17,8 @@ import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { ScrollArea } from '@/ui/scroll-area'
 import { markJustAdded } from '../../just-added'
-import { invalidateTasks } from '../../queries'
+import { invalidateTasks, taskQueryKeys } from '../../queries'
+import { refreshed } from '@/app/api'
 import { CourseMenuItems } from '../TaskChips'
 import { Block, type BlockProps, Heading, OPEN_CIRCLE } from './PastedBlocks'
 
@@ -43,7 +44,8 @@ export function Review({ session, anchor, compact, onClose, ...shared }: BlockPr
         const written = result.session.items.filter((i) => i.result && !i.result.error_code)
         if (written.length < result.session.items.filter((i) => i.result).length) return
         // All in: the to-dos come into the list before the block closes up in their favour.
-        await invalidateTasks(queryClient)
+        await refreshed(queryClient, { predicate: (q) => taskQueryKeys.isItemQuery(q.queryKey) })
+        invalidateTasks(queryClient)
         markJustAdded(written.map(taskOf).filter((id) => id !== null))
         onClose()
       },

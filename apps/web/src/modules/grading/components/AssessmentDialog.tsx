@@ -128,8 +128,8 @@ function AssessmentForm({
       />
     ) : null
 
-  const done = async () => {
-    await invalidateGrading(queryClient)
+  const done = () => {
+    invalidateGrading(queryClient)
     onDone()
   }
   const create = useMutation({

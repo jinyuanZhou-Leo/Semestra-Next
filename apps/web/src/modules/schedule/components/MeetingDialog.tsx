@@ -56,8 +56,8 @@ export function MeetingDialog({
   const [touched, setTouched] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  const done = async () => {
-    await invalidateSchedule(queryClient)
+  const done = () => {
+    invalidateSchedule(queryClient)
     onOpenChange(false)
   }
   const update = useMutation({

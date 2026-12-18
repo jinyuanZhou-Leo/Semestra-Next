@@ -116,7 +116,7 @@ export async function createCourses(
     filled,
     data.items.map((c) => c.id),
   )
-  await invalidateAcademics(queryClient)
+  invalidateAcademics(queryClient)
 }
 
 /** What the add-course menu offers for a term, and the two actions that need no dialog. */

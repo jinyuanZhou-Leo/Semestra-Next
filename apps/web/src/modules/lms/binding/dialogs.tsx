@@ -69,10 +69,10 @@ function AssignmentChoice({ assessment, close }: { assessment: Assessment; close
   const bind = useMutation({
     ...lmsAssignmentBindMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       close()
       // The assignment's "imported as" follows the change's event (`lms.course.imports_recorded`).
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   // Only one not imported yet can be bound (`import_action`, M09 §4).
@@ -186,9 +186,9 @@ export function UnbindDialog({
   const unbind = useMutation({
     ...lmsAssignmentUnbindMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       close()
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   return (

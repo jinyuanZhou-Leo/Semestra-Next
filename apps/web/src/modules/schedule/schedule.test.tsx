@@ -1,11 +1,11 @@
 import type { EventType, Meeting, OneOffEvent, Occurrence, Section } from '@semestra/api-client'
-import { QueryClientProvider } from '@tanstack/react-query'
+import { QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest'
 import type { ModuleManifest } from '@/app/extensions'
 import { COALESCE_MS } from '@/app/realtime'
 import { ModuleRegistry } from '@/app/registry'
@@ -22,6 +22,7 @@ import TodayCard from './cards/TodayCard'
 import { TodaySubtitle } from './components/TodaySubtitle'
 import { EventDialog } from './components/EventDialog'
 import schedule from './manifest'
+import { useEvents } from './queries'
 
 /** FullCalendar does not lay out in jsdom; a stand-in exposes its props to the tests. */
 type CalendarProps = {
@@ -1194,4 +1195,91 @@ test('on a phone the week strip opens another day, and "Today" comes back', asyn
   expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: /January 13/ }).closest('[inert]')).toBeNull()
   expect(slides()).toBeLessThanOrEqual(5)
+})
+
+describe('a new one-off event (M00 §4.7: refetches are started, not waited for)', () => {
+  const created: OneOffEvent = {
+    id: 'e9',
+    program_id: 'p1',
+    term_id: null,
+    course_id: 'c1',
+    type_code: null,
+    title: 'Midterm review',
+    start_at: '2026-01-14T15:00:00Z',
+    end_at: '2026-01-14T16:00:00Z',
+    all_day: false,
+    start_date: null,
+    end_date: null,
+    location: null,
+    note: null,
+    source_kind: null,
+    source_ref: null,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  }
+
+  /** The course's events, and the dialog adding one to them. */
+  function Harness({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+    const events = useEvents('p1', { course_id: 'c1' })
+    return (
+      <>
+        <ul aria-label="Events">
+          {(events.data?.items ?? []).map((e) => (
+            <li key={e.id}>{e.title}</li>
+          ))}
+        </ul>
+        <EventDialog
+          programId="p1"
+          timezone="America/Toronto"
+          courseId="c1"
+          slot={{ start: '2026-01-14T10:00', end: '2026-01-14T11:00', allDay: false }}
+          open
+          onOpenChange={onOpenChange}
+        />
+      </>
+    )
+  }
+
+  async function addEvent(onSaved?: () => void) {
+    const onOpenChange = vi.fn<(open: boolean) => void>()
+    let loaded = false
+    server.use(
+      // The list loads once; every refetch after the save never answers.
+      http.get(`${API}/programs/:id/events`, async () => {
+        if (loaded) await new Promise(() => {})
+        loaded = true
+        return HttpResponse.json({ items: [] })
+      }),
+      http.post(`${API}/programs/:id/events`, () => {
+        onSaved?.()
+        return HttpResponse.json(created)
+      }),
+    )
+    render(
+      <QueryClientProvider client={newQueryClient()}>
+        <Harness onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(loaded).toBe(true))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'Midterm review')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    return onOpenChange
+  }
+
+  test('closes with the answer and lists the event, while the refetch it starts is still out', async () => {
+    const onOpenChange = await addEvent()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(
+      within(screen.getByRole('list', { name: 'Events', hidden: true })).getByText(
+        'Midterm review',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  test('closes even when the connection drops right after the save (the refetch pauses)', async () => {
+    onTestFinished(() => onlineManager.setOnline(true))
+    const onOpenChange = await addEvent(() => onlineManager.setOnline(false))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
 })

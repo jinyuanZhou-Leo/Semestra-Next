@@ -8,7 +8,7 @@ import {
 import { agentSessionGetQueryKey } from '@semestra/api-client/react-query'
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
-import { invalidateOperations, toApiError } from '@/app/api'
+import { invalidateOperations, refreshed, toApiError } from '@/app/api'
 import { randomId } from '@/lib/random-id'
 import { preloadMarkdown } from './components/Markdown'
 import { MEMORY_QUERIES } from './memory'
@@ -187,12 +187,13 @@ function eventHandler(
   return { onEvent, flush: batch.flush, failure: () => failed }
 }
 
-/** After a turn: the server copy replaces the streamed one. */
-async function settle(queryClient: QueryClient, id: string) {
-  await Promise.all([
-    queryClient.invalidateQueries({ queryKey: keyOf(id) }),
-    invalidateOperations(queryClient, LIST_QUERIES),
-  ])
+/**
+ * After a turn: the server copy replaces the streamed one. Waited for (`refreshed`, bounded):
+ * what follows reads it (whether another turn began).
+ */
+function settle(queryClient: QueryClient, id: string) {
+  invalidateOperations(queryClient, LIST_QUERIES)
+  return refreshed(queryClient, { queryKey: keyOf(id) })
 }
 
 export function emptyDetail(session: AgentSessionDetail['session']): AgentSessionDetail {

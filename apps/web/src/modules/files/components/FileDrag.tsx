@@ -16,7 +16,6 @@ import {
 import { getEventCoordinates } from '@dnd-kit/utilities'
 import { FolderInput } from 'lucide-react'
 import { type ReactNode, createContext, use, useState } from 'react'
-import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { useMoveTargets } from '../actions'
 import { type Target, canMoveInto, folderTree, targetKey, targetName } from '../folders'
@@ -80,10 +79,9 @@ export function FileDragArea({
     setDragged([])
     setOver(null)
     if (!data || !allowed.has(data.folderId)) return
-    move.mutate(
-      { courseId, targets, folderId: data.folderId },
-      { onSuccess: onMoved, onError: toastError },
-    )
+    // Moved at once; back with a toast if the server refuses (`useMoveTargets`).
+    move.mutate({ courseId, targets, folderId: data.folderId })
+    onMoved()
   }
   const what =
     dragged.length === 1 && dragged[0]

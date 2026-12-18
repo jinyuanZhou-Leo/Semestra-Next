@@ -9,6 +9,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { invalidateAcademics } from '@/modules/academics/queries'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { optimistic } from '@/app/optimistic'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Plus, Trash2 } from 'lucide-react'
 import { createContext, use, useId, useState } from 'react'
@@ -40,7 +41,7 @@ import { Input } from '@/ui/input'
 import { Switch } from '@/ui/switch'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { categoryColorValue, categoryName } from '../display'
-import { invalidateGrading, useGradebook } from '../queries'
+import { gradebookChange, invalidateGrading, useGradebook } from '../queries'
 import { forecastOptions } from './forecast-options'
 
 /** Course "Grades" settings (M03 §5.1): how it is graded, the forecast model, categories. */
@@ -60,16 +61,31 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   const forecastId = useId()
   const gpaId = useId()
   const passFail = result.basis === 'pass_fail'
+  // Each switch and choice shows its new value as it is clicked, and goes back with a toast if
+  // the server refuses it (M00 §4.7).
   const updateCourse = useMutation({
-    ...academicsCourseUpdateMutation(),
-    onError: toastError,
-    onSuccess: () =>
-      Promise.all([invalidateAcademics(queryClient), invalidateGrading(queryClient)]),
+    ...optimistic(queryClient, academicsCourseUpdateMutation(), ({ path, body }) => [
+      gradebookChange(path.course_id, (book) => ({
+        ...book,
+        include_in_gpa: body.include_in_gpa ?? book.include_in_gpa,
+      })),
+    ]),
+    onSettled: () => {
+      invalidateAcademics(queryClient)
+      invalidateGrading(queryClient)
+    },
   })
   const update = useMutation({
-    ...gradingCourseResultUpdateMutation(),
-    onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+    ...optimistic(queryClient, gradingCourseResultUpdateMutation(), ({ path, body }) => [
+      gradebookChange(path.course_id, (book) => ({
+        ...book,
+        result: {
+          ...book.result,
+          ...Object.fromEntries(Object.entries(body).filter(([, value]) => value !== undefined)),
+        },
+      })),
+    ]),
+    onSettled: () => invalidateGrading(queryClient),
   })
   const patch = (body: Parameters<typeof update.mutate>[0]['body']) =>
     update.mutate({ path: { course_id: gradebook.course_id }, body })

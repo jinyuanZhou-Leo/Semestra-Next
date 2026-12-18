@@ -75,6 +75,7 @@ docs/                设计稿与模块规格
 - **桌面页面按内容区宽度排版，不按窗口宽度**：外壳的内容区是 `@container/main`（`academics/shell/AppShell.tsx`），侧边栏和 Sem 面板都会挤占它，所以页面的分栏、侧栏显隐用 `@page-lg/main:` 这类容器断点（`theme.css` 的 `--container-page-*`：视口断点减去侧边栏和滚动条），不用 `lg:`/`sm:`（1024 宽打开 Sem 面板时内容区只剩约 350px）。对话框和手机页面不在其内，照常用视口断点。
 - **输入框的长度上限从 API 的 schema 读**（`@semestra/api-client/schemas`，`@hey-api/schemas` 生成，例：`tasks/limits.ts`；接口里只以 `object` 出现的模型由后端用 `core/openapi_models.publish_schema` 发布，例：`imports/limits.ts`，M00 §4.2），不要在前端另写数字，否则和后端不一致时保存会 422。
 - **页面首屏会显示的文字不要靠第二个请求补上**：后到的文字会把标题撑宽、工具栏换行、内容下跳。属于对象本身的派生值跟着对象返回（如学期的 `this_week`），页面离不开的数据就等它到了再渲染（如日历等周次）。
+- **写操作刷新不等**（M00 §4.7）：mutation 回调里不 `await`、不 `return` 刷新（TanStack Query 会等这个 promise 才关对话框，断网时永远等）；`invalidateOperations`、`invalidateOperationPrefixes` 和各模块 `invalidateX` 只发起刷新、返回 `void`，直接调 `queryClient.invalidateQueries` 写 `void`；确实要等新数据再继续的只用 `app/api.ts` 的 `refreshed()`（最多等 1 秒）。oxlint 规则 `semestra/refresh-without-waiting`（`apps/web/scripts/oxlint-plugin.mjs`）拦下。返回对象的新建/修改把回答写进已缓存的列表（`addTask`、`putEvent`、`putFolder`、`putItem` 等），立即生效的开关、行内编辑、移动与删除用 `app/optimistic.ts` 的 `optimistic()`（取消查询 → 改缓存 → 快照 → 失败回滚 + toast），不另写一份。
 - Alembic 保持单一 head；合并前基于最新 head 重新生成迁移。
 - 耗时任务在 `@job_handler` 里声明 `stages`（阶段与权重），进度由后端换算；前端只用 `<AiAction>` / `<JobProgress>` 展示，不自己拼阶段权重（M00 3.7、4.7.1）。
 - 确认原则：表单提交就是确认；AI 的结果一律先给用户核对（多对象走 M08 审核界面，单个对象的字段用核对对话框逐项列出旧值 → 新值），核对界面的提交就是确认，不直接回填表单；只有不可撤销且没有其他确认步骤的操作才弹确认（M00 4.8）。AI 界面保持低调，规则见 M06 第 7 节。

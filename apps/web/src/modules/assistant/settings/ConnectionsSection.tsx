@@ -145,7 +145,9 @@ export function ConnectionsSection() {
   }
   const items = tokens.data?.items ?? []
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: accountTokenListQueryKey() })
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: accountTokenListQueryKey() })
+  }
   const revoke = useMutation({
     ...accountTokenRevokeMutation(),
     onSuccess: () => {

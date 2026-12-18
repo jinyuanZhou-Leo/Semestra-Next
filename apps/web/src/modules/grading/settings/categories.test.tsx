@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { expect, test } from 'vitest'
+import { toast } from 'sonner'
+import { expect, onTestFinished, test } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { Toaster } from '@/ui/sonner'
 import { category, gradebook } from '../test-data'
 import { CourseGradingSection } from './CourseGradingSection'
 
@@ -76,4 +78,37 @@ test('a failed reorder puts the rows back without an unhandled rejection', async
       .map((input) => (input as HTMLInputElement).value)
     expect(names).toEqual(['Quiz', 'Exam'])
   })
+})
+
+test('"In GPA" flips as it is clicked, and back with a toast when the server refuses', async () => {
+  onTestFinished(() => void toast.dismiss())
+  const noAnswer = () => {}
+  let answer: (response: Response) => void = noAnswer
+  server.use(
+    http.get(`${API}/courses/c1/gradebook`, () =>
+      HttpResponse.json({ ...book, include_in_gpa: true }),
+    ),
+    http.patch(`${API}/courses/c1`, () => new Promise<Response>((resolve) => (answer = resolve))),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(
+    <>
+      <CourseGradingSection scope={{ kind: 'course', programId: 'p1', courseId: 'c1' }} />
+      <Toaster />
+    </>,
+  )
+  const gpa = await screen.findByRole('switch', { name: 'In GPA' })
+  expect(gpa).toBeChecked()
+  await user.click(gpa)
+  // Before the server answers.
+  expect(gpa).not.toBeChecked()
+  await waitFor(() => expect(answer).not.toBe(noAnswer))
+  answer(
+    HttpResponse.json(
+      { error: { code: 'common.internal', params: {}, request_id: 'r1' } },
+      { status: 500 },
+    ),
+  )
+  await waitFor(() => expect(gpa).toBeChecked())
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
 })

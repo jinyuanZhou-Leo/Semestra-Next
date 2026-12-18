@@ -146,9 +146,9 @@ export function ScaleEditDialog({
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       onOpenChange(false)
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   const bands: ScaleBand[] = rows.map((r) => ({

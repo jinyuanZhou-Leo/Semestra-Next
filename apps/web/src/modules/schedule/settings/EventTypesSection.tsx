@@ -294,8 +294,8 @@ function AddEventTypeDialog({
   const create = useMutation({
     ...scheduleEventTypeCreateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateSchedule(queryClient)
+    onSuccess: () => {
+      invalidateSchedule(queryClient)
       onOpenChange(false)
     },
   })

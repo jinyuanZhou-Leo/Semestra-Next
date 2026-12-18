@@ -168,8 +168,8 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     update.mutate(
       { path: { id: provider.id }, body },
       {
-        onSuccess: async () => {
-          await invalidateAi(queryClient)
+        onSuccess: () => {
+          invalidateAi(queryClient)
           onDone()
         },
       },
@@ -455,9 +455,9 @@ export function ProvidersSection() {
   }, [handled])
   const remove = useMutation({
     ...aiProviderDeleteMutation(),
-    onSuccess: async () => {
+    onSuccess: () => {
       deleting.close()
-      await invalidateAi(queryClient)
+      invalidateAi(queryClient)
     },
     onError: (err) => {
       deleting.close()
@@ -466,8 +466,8 @@ export function ProvidersSection() {
   })
   const test = useMutation({
     ...aiProviderTestMutation(),
-    onSuccess: async (check) => {
-      await invalidateAi(queryClient)
+    onSuccess: (check) => {
+      invalidateAi(queryClient)
       if (check.ok) toast.success(m.ai_provider_test_ok())
       else toast.error(errorMessage({ error: { code: check.error_code, params: {} } }))
     },

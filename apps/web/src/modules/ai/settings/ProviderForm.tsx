@@ -277,7 +277,7 @@ function ProviderForm({
           .catch(() => undefined)
       }
     }
-    await invalidateAi(queryClient)
+    invalidateAi(queryClient)
     setApiKey('')
     onSaved(provider)
   }

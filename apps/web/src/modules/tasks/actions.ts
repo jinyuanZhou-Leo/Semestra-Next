@@ -19,37 +19,14 @@ import {
   tasksListReorderMutation,
   tasksListUpdateMutation,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { cacheChange, optimistic } from '@/app/optimistic'
 import { toast } from 'sonner'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { sendKeepalive } from '@/lib/keepalive'
 import { cancelCompletion, scheduleCompletion } from './completion'
-import { invalidateTasks, taskQueryKeys } from './queries'
-
-type Snapshot = [readonly unknown[], TaskPage | Task | undefined][]
-
-/** Changes the cached task pages in place; the returned snapshot puts them back on failure. */
-function patchPages(
-  queryClient: QueryClient,
-  patch: (page: TaskPage, params: TaskQueryParams) => Task[],
-): Snapshot {
-  const snapshot: Snapshot = []
-  for (const [key, page] of queryClient.getQueriesData<TaskPage>({
-    predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
-  })) {
-    if (!page) continue
-    snapshot.push([key, page])
-    const items = patch(page, taskQueryKeys.params(key))
-    // A task that leaves a page leaves its total too.
-    queryClient.setQueryData<TaskPage>(key, {
-      ...page,
-      items,
-      total: page.total - (page.items.length - items.length),
-    })
-  }
-  return snapshot
-}
+import { addTask, invalidateTasks, taskQueryKeys } from './queries'
 
 type TaskQueryParams = {
   view?: string
@@ -57,8 +34,15 @@ type TaskQueryParams = {
   sort?: string
 }
 
-function restore(queryClient: QueryClient, snapshot: Snapshot | undefined) {
-  for (const [key, page] of snapshot ?? []) queryClient.setQueryData(key, page)
+/** The cached task pages, each with `patch` applied (a task that leaves a page leaves its total). */
+function pagesChange(patch: (page: TaskPage, params: TaskQueryParams) => Task[]) {
+  return cacheChange<TaskPage>(
+    { predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey) },
+    (page, key) => {
+      const items = patch(page, taskQueryKeys.params(key))
+      return { ...page, items, total: page.total - (page.items.length - items.length) }
+    },
+  )
 }
 
 /**
@@ -94,76 +78,69 @@ export function useTaskActions(viewing?: ViewedTerm) {
   const queryClient = useQueryClient()
   // Sent with each create and edit, so the answer can say whether the task left the page.
   const onPage = viewing ? { term_id: viewing.termId, list_id: viewing.listId ?? null } : undefined
-  const shared = { onError: toastError, onSettled: () => invalidateTasks(queryClient) }
-  const create = useMutation({ ...tasksItemCreateMutation(), ...shared })
+  const refresh = () => invalidateTasks(queryClient)
+  const shared = { onError: toastError, onSettled: refresh }
+  // A new task shows in the list it was added to as soon as it is saved; the refetch then puts
+  // it where the server orders it, and in the counts and other views.
+  const create = useMutation({
+    ...tasksItemCreateMutation(),
+    ...shared,
+    onSuccess: (saved, { body }) => addTask(queryClient, saved, body.viewing),
+  })
   // Edits, checking a task off and dragging it are applied to the cached lists right away, so
   // a chip or a flag changes as it is clicked.
   const update = useMutation({
-    ...tasksItemUpdateMutation(),
-    ...shared,
-    onMutate: async ({ path, body: { viewing: _viewing, ...fields } }) => {
-      await queryClient.cancelQueries({
-        predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
-      })
-      const snapshot = patchPages(queryClient, (page) =>
-        page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
-      )
-      // The task read on its own (an announcement's to-do) changes with the lists.
-      const key = tasksItemGetQueryKey({ path })
-      await queryClient.cancelQueries({ queryKey: key })
-      const one = queryClient.getQueryData<Task>(key)
-      if (one) {
-        snapshot.push([key, one])
-        queryClient.setQueryData<Task>(key, { ...one, ...fields } as Task)
-      }
-      return snapshot
-    },
-    onError: (error, _vars, snapshot) => {
-      restore(queryClient, snapshot)
-      toastError(error)
-    },
+    ...optimistic(queryClient, tasksItemUpdateMutation(), ({ path, body }) => {
+      const { viewing: _viewing, ...fields } = body
+      return [
+        pagesChange((page) =>
+          page.items.map((t) => (t.id === path.task_id ? ({ ...t, ...fields } as Task) : t)),
+        ),
+        // The task read on its own (an announcement's to-do) changes with the lists.
+        cacheChange<Task>(
+          { queryKey: tasksItemGetQueryKey({ path }) },
+          (one) =>
+            ({
+              ...one,
+              ...fields,
+            }) as Task,
+        ),
+      ]
+    }),
+    onSettled: refresh,
   })
   const complete = useMutation({
-    ...tasksItemCompleteMutation(),
-    ...shared,
-    onMutate: async ({ path, body }) => {
-      await queryClient.cancelQueries({
-        predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
-      })
+    ...optimistic(queryClient, tasksItemCompleteMutation(), ({ path, body }) => [
       // The task leaves the lists it no longer belongs to; the finished list fills on refetch.
-      return patchPages(queryClient, (page, params) => {
+      pagesChange((page, params) => {
         const showsFinished = params.completed === 'only' || params.view === 'completed'
         return body.completed === showsFinished
           ? page.items
           : page.items.filter((t) => t.id !== path.task_id)
-      })
-    },
-    onError: (error, _vars, snapshot) => {
-      restore(queryClient, snapshot)
-      toastError(error)
-    },
+      }),
+    ]),
+    onSettled: refresh,
   })
   const move = useMutation({
-    ...tasksItemMoveMutation(),
-    ...shared,
-    onMutate: async ({ path, body }) => {
-      await queryClient.cancelQueries({
-        predicate: (query) => taskQueryKeys.isItemQuery(query.queryKey),
-      })
-      if (body.list_id !== undefined) return undefined // changing list: wait for the server
-      return patchPages(queryClient, (page, params) => {
-        const moving = page.items.find((t) => t.id === path.task_id)
-        if (!moving || params.sort !== 'manual' || params.completed === 'only') return page.items
-        const rest = page.items.filter((t) => t.id !== path.task_id)
-        const at = body.before_task_id ? rest.findIndex((t) => t.id === body.before_task_id) : -1
-        rest.splice(at < 0 ? rest.length : at, 0, moving)
-        return rest
-      })
-    },
-    onError: (error, _vars, snapshot) => {
-      restore(queryClient, snapshot)
-      toastError(error)
-    },
+    ...optimistic(queryClient, tasksItemMoveMutation(), ({ path, body }) =>
+      // Changing list waits for the server.
+      body.list_id !== undefined
+        ? []
+        : [
+            pagesChange((page, params) => {
+              const moving = page.items.find((t) => t.id === path.task_id)
+              if (!moving || params.sort !== 'manual' || params.completed === 'only')
+                return page.items
+              const rest = page.items.filter((t) => t.id !== path.task_id)
+              const at = body.before_task_id
+                ? rest.findIndex((t) => t.id === body.before_task_id)
+                : -1
+              rest.splice(at < 0 ? rest.length : at, 0, moving)
+              return rest
+            }),
+          ],
+    ),
+    onSettled: refresh,
   })
   const remove = useMutation({ ...tasksItemDeleteMutation(), ...shared })
   const clear = useMutation({ ...tasksItemClearCompletedMutation(), ...shared })

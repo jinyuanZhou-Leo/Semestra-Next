@@ -8,7 +8,9 @@ import {
   gradingSummaryTermOptions,
 } from '@semestra/api-client/react-query'
 import { type QueryClient, keepPreviousData, useQuery } from '@tanstack/react-query'
-import { invalidateOperationPrefixes } from '@/app/api'
+import type { Assessment, AssessmentUpdateInputBody, Gradebook } from '@semestra/api-client'
+import { invalidateOperationPrefixes, operationIdOf } from '@/app/api'
+import { cacheChange } from '@/app/optimistic'
 import { type ModuleManifest, type Scope, preloadExtensions } from '@/app/extensions'
 import { FIELD_ORIGINS } from '@/components/field-origins'
 import { courseListOptions } from '@/modules/academics/queries'
@@ -20,6 +22,55 @@ import {
 } from './types'
 
 type AssessmentQuery = NonNullable<AssessmentColumn['query']>
+
+/**
+ * A change shown at once in a course's gradebook (`optimistic`): the switches and choices of its
+ * settings, an assessment's own fields. What the server works out from it (the course's total,
+ * its letter) follows by refetch.
+ */
+export function gradebookChange(courseId: string, patch: (gradebook: Gradebook) => Gradebook) {
+  return cacheChange<Gradebook>(
+    { queryKey: gradingGradebookGetOptions({ path: { course_id: courseId } }).queryKey },
+    patch,
+  )
+}
+
+/** Every cached gradebook with `assessmentId` changed by `patch` (the rest left alone). */
+export function assessmentChange(
+  assessmentId: string,
+  patch: (assessment: Assessment) => Assessment,
+) {
+  return cacheChange<Gradebook>(
+    { predicate: (query) => operationIdOf(query.queryKey) === 'gradingGradebookGet' },
+    (book) =>
+      book.assessments.some((a) => a.id === assessmentId)
+        ? {
+            ...book,
+            assessments: book.assessments.map((a) => (a.id === assessmentId ? patch(a) : a)),
+          }
+        : undefined,
+  )
+}
+
+/**
+ * An assessment with an edit applied as the server would store it, for showing it at once: a
+ * score in points also gives its percentage, a percentage (or clearing) drops the points.
+ */
+export function editedAssessment(a: Assessment, body: AssessmentUpdateInputBody): Assessment {
+  const fields = Object.fromEntries(
+    Object.entries(body).filter(([, value]) => value !== undefined),
+  ) as Partial<Assessment>
+  const next = { ...a, ...fields }
+  if (body.points_earned != null && body.points_possible != null)
+    next.score_percentage =
+      body.points_possible > 0 ? (body.points_earned / body.points_possible) * 100 : null
+  else if ('score_percentage' in fields) {
+    next.points_earned = null
+    next.points_possible = null
+  }
+  next.status = next.score_percentage === null ? 'pending' : 'graded'
+  return next
+}
 
 export function useGradebook(courseId: string) {
   return useQuery({
@@ -148,7 +199,7 @@ export function useScalePresets() {
  * other's reads.
  */
 export function invalidateGrading(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['grading'], { cancelRefetch: false })
+  invalidateOperationPrefixes(queryClient, ['grading'], { cancelRefetch: false })
 }
 
 /** `prefetch` of the grading settings sections (M11 §5.2). */

@@ -270,7 +270,7 @@ function PurposeRow({
     ...aiAssignmentUpdateMutation(),
     onSuccess: () => {
       confirm.close()
-      return invalidateAi(queryClient)
+      invalidateAi(queryClient)
     },
     onError: toastError,
   })

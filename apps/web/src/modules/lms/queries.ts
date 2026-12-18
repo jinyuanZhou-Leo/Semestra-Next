@@ -154,7 +154,7 @@ export function courseReadTargets(courseId: string): QueryMatch[] {
 
 /** Refetches the queries `targets` names (the same matches an SSE event's targets give). */
 export function invalidateTargets(queryClient: QueryClient, targets: readonly QueryMatch[]) {
-  return queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
   })
 }
@@ -164,7 +164,7 @@ export function invalidateTargets(queryClient: QueryClient, targets: readonly Qu
  * linked through it reads with.
  */
 export function invalidateLms(queryClient: QueryClient) {
-  return invalidateOperations(queryClient, LMS_QUERIES)
+  invalidateOperations(queryClient, LMS_QUERIES)
 }
 
 const bindingOf = (scope: Scope | undefined, queryClient: QueryClient) =>

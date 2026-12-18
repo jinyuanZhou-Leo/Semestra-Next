@@ -57,11 +57,10 @@ export default function ProcessingPanel({ onClose }: { onClose: () => void }) {
     return () => cancelAnimationFrame(frame)
   }, [])
 
-  const refresh = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() }),
-      queryClient.invalidateQueries({ queryKey: filesProcessingSummaryQueryKey() }),
-    ])
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: filesProcessingListQueryKey() })
+    void queryClient.invalidateQueries({ queryKey: filesProcessingSummaryQueryKey() })
+  }
   const stopAll = useMutation({
     ...filesProcessingCancelAllMutation(),
     onSuccess: () => {

@@ -429,9 +429,9 @@ export function ClearMemoriesSection() {
   const clear = useMutation({
     ...agentMemoryClearMutation(),
     onError: toastError,
-    onSettled: async () => {
+    onSettled: () => {
       setOpen(false)
-      await invalidateOperations(queryClient, MEMORY_QUERIES)
+      invalidateOperations(queryClient, MEMORY_QUERIES)
     },
   })
   return (

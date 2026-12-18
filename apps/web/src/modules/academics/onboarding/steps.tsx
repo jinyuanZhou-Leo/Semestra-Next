@@ -17,7 +17,7 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Skeleton } from '@/ui/skeleton'
 import { ProgramForm, type ProgramFormValues } from '../components/ProgramForm'
-import { invalidateAcademics, useProgram, useTerms } from '../queries'
+import { addProgram, invalidateAcademics, useProgram, useTerms } from '../queries'
 import { PROGRAM_SETUP_FIELDS, type OnboardingNav, type ProgramSetupField } from '../types'
 import { TermWizard } from '../wizard/TermWizard'
 import type { Progress } from './progress'
@@ -102,14 +102,15 @@ export function ProgramStep({
     const values = setup ?? {}
     if (!programId) {
       const created = await create.mutateAsync({ body: { ...fields, setup: values } })
-      await invalidateAcademics(queryClient)
+      addProgram(queryClient, created)
+      invalidateAcademics(queryClient)
       onSaved(created.id, values)
       return
     }
     await update.mutateAsync({ path: { program_id: programId }, body: fields })
     const changed = setupFields.filter((f) => values[f.id] !== progress.setup?.[f.id])
     await Promise.all(changed.map((f) => f.apply(programId, values[f.id])))
-    await invalidateAcademics(queryClient)
+    invalidateAcademics(queryClient)
     onSaved(programId, values)
   }
 

@@ -52,7 +52,7 @@ function ProgramBasics({ program }: { program: Program }) {
         toastError(error)
         throw error
       }
-      await invalidateAcademics(queryClient)
+      invalidateAcademics(queryClient)
     },
   })
   const [timezone, setTimezone] = useState(program.timezone)

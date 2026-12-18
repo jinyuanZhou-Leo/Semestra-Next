@@ -66,7 +66,7 @@ export async function startPastedImport(
       throwOnError: true,
     })
     storeSession(queryClient, data)
-    await invalidateOperations(queryClient, ['importsSessionList'])
+    invalidateOperations(queryClient, ['importsSessionList'])
     return data
   } finally {
     starting = starting.filter((each) => each !== entry)

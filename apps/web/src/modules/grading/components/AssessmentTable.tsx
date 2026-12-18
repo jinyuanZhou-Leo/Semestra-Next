@@ -5,6 +5,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { type Cell, FlexRender, type SortingState } from '@tanstack/react-table'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { optimistic } from '@/app/optimistic'
 import { ChevronDown, ChevronRight, ClipboardList, SearchX } from 'lucide-react'
 import { Fragment, type ReactNode, memo } from 'react'
 import { useSortableTable } from '@/lib/sortable-table'
@@ -28,7 +29,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
 import { categoryName, percentText } from '../display'
 import { Concealed, PercentValue } from './GradeValue'
-import { invalidateGrading } from '../queries'
+import { assessmentChange, editedAssessment, invalidateGrading } from '../queries'
 import { parseDecimal, parseScore, scorePatch } from '../score'
 import {
   DEFAULT_SORT,
@@ -165,17 +166,20 @@ export function AssessmentTable({
 
   // `mutate` alone: it stays the same function, while the mutation object is new on every render
   // and would make every cell that reads the table's actions render again.
+  // An edit shows in its row as it is made, and goes back with a toast if the server refuses it;
+  // the course's total follows by refetch (M00 §4.7).
   const { mutate: update } = useMutation({
-    ...gradingAssessmentUpdateMutation(),
-    onError: toastError,
-    onSuccess: () => invalidateGrading(queryClient),
+    ...optimistic(queryClient, gradingAssessmentUpdateMutation(), ({ path, body }) => [
+      assessmentChange(path.assessment_id, (a) => editedAssessment(a, body)),
+    ]),
+    onSettled: () => invalidateGrading(queryClient),
   })
   const remove = useMutation({
     ...gradingAssessmentDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       deleting.close()
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
 

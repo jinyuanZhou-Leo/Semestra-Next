@@ -77,8 +77,8 @@ function OfficialGradeForm({ result, onDone }: { result: CourseResult; onDone: (
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateGrading(queryClient)
+    onSuccess: () => {
+      invalidateGrading(queryClient)
       onDone()
     },
   })
@@ -133,8 +133,8 @@ function OfficialResultForm({ result, onDone }: { result: CourseResult; onDone: 
   const update = useMutation({
     ...gradingCourseResultUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateGrading(queryClient)
+    onSuccess: () => {
+      invalidateGrading(queryClient)
       onDone()
     },
   })

@@ -473,7 +473,7 @@ export function CoursesTable({
     setBusy(true)
     await runInOrder(ids, action).catch(toastError)
     setBusy(false)
-    await invalidateAcademics(queryClient)
+    invalidateAcademics(queryClient)
   }
   const setGpa = (include: boolean) =>
     runBatch(selection.selected(), (id) =>

@@ -61,7 +61,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
         toastError(error)
         throw error
       }
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   const attributionId = useId()
@@ -263,9 +263,9 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
   const save = useMutation({
     ...gradingScaleUpdateMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       setConfirming(false)
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   const bands = scale.bands.toSorted((a, b) => a.min - b.min)

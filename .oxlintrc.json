@@ -1,6 +1,7 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "typescript", "import", "jsx-a11y", "vitest"],
+  "jsPlugins": ["./apps/web/scripts/oxlint-plugin.mjs"],
   "categories": {
     "correctness": "error",
     "suspicious": "warn"
@@ -22,6 +23,7 @@
     {
       "files": ["apps/web/src/**/*.{ts,tsx}"],
       "rules": {
+        "semestra/refresh-without-waiting": "error",
         "no-restricted-properties": [
           "error",
           {

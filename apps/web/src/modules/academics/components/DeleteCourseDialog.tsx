@@ -26,14 +26,14 @@ export function DeleteCourseDialog({
   const remove = useMutation({
     ...academicsCourseDeleteMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       onOpenChange(false)
       const here = router.state.location.pathname
       const href = coursePath(course.program_id, course.id)
       if (here === href || here.startsWith(`${href}/`)) {
         router.history.push(programPath(course.program_id))
       }
-      await invalidateAcademics(queryClient)
+      invalidateAcademics(queryClient)
     },
   })
   return (

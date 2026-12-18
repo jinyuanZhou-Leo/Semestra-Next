@@ -116,8 +116,8 @@ export function OccurrenceDetails({
   const popup = useRef<HTMLDivElement>(null)
   const source = useCalendarSources().find((s) => s.source === o.source)
   const openItem = useOpenOccurrence(programId)(o)
-  const done = async () => {
-    await invalidateSchedule(queryClient)
+  const done = () => {
+    invalidateSchedule(queryClient)
     onOpenChange(false)
   }
   const cancel = useMutation({

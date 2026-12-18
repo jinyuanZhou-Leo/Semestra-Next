@@ -120,7 +120,7 @@ export function useUploads(): Uploads {
           patch(row.key, { status: 'failed', loaded: row.size, error: errorMessage(error) }),
         )
     }
-    await invalidateFiles(queryClient, courseId)
+    invalidateFiles(queryClient, courseId)
     for (const file of files) sending.current.delete(file)
   }
 

@@ -305,8 +305,8 @@ export function ConnectionsSection() {
   const deleting = useDialogTarget<Connection>()
   const check = useMutation({
     ...lmsConnectionValidateMutation(),
-    onSuccess: async (result) => {
-      await invalidateLms(queryClient)
+    onSuccess: (result) => {
+      invalidateLms(queryClient)
       if (result.ok) toast.success(m.lms_connection_check_ok())
       else
         toast.error(
@@ -323,9 +323,9 @@ export function ConnectionsSection() {
   }
   const remove = useMutation({
     ...lmsConnectionDeleteMutation(),
-    onSuccess: async () => {
+    onSuccess: () => {
       deleting.close()
-      await invalidateLms(queryClient)
+      invalidateLms(queryClient)
     },
     onError: (err) => (deleting.close(), toastError(err)),
   })

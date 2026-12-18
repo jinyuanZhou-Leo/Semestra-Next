@@ -33,7 +33,7 @@ export function useImportSource(programId: string, courseId: string) {
         path: { course_id: courseId },
         body: { assessments: drafts },
       })
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
       toast.success(m.grading_import_done({ count: result.created.length }))
     } catch (error) {
       toastError(error)

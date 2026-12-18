@@ -80,7 +80,34 @@ export function useCourse(courseId: string, { enabled = true } = {}) {
 
 /** Refetch everything the academics module shows, after a change made from this tab. */
 export function invalidateAcademics(queryClient: QueryClient) {
-  return invalidateOperationPrefixes(queryClient, ['academics'])
+  invalidateOperationPrefixes(queryClient, ['academics'])
+}
+
+/**
+ * Puts a Program just created into the cached list of Programs (the last one: a new Program is
+ * ordered after the others), so the switcher has it as soon as it is saved.
+ */
+export function addProgram(queryClient: QueryClient, program: Program) {
+  queryClient.setQueryData(academicsProgramListOptions().queryKey, (list) =>
+    list && !list.items.some((p) => p.id === program.id)
+      ? { ...list, items: [...list.items, program] }
+      : undefined,
+  )
+}
+
+/**
+ * Puts a term just created into its Program's cached list of terms, in date order (as the server
+ * orders them), so its page can open at once; the refetch the creation starts then brings what
+ * changed with it (which term is current).
+ */
+export function addTerm(queryClient: QueryClient, term: Term) {
+  const key = academicsTermListOptions({ path: { program_id: term.program_id } }).queryKey
+  queryClient.setQueryData(key, (list) => {
+    if (!list || list.items.some((t) => t.id === term.id)) return undefined
+    const order = (t: Term) => `${t.start_date} ${t.end_date} ${t.id}`
+    const items = [...list.items, term].sort((a, b) => order(a).localeCompare(order(b)))
+    return { ...list, items }
+  })
 }
 
 /**
@@ -120,7 +147,7 @@ export function invalidateTermChange(
     program_id: term.program_id,
     fields,
   }).filter(({ _id }) => _id !== 'academicsTermGet')
-  return queryClient.invalidateQueries({
+  void queryClient.invalidateQueries({
     predicate: (query) => targets.some((target) => partialMatchKey(query.queryKey, [target])),
   })
 }

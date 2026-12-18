@@ -56,8 +56,8 @@ export function MoveDialog({
   const save = useMutation({
     ...scheduleExceptionUpsertMutation(),
     onError: toastError,
-    onSuccess: async () => {
-      await invalidateSchedule(queryClient)
+    onSuccess: () => {
+      invalidateSchedule(queryClient)
       onOpenChange(false)
     },
   })

@@ -1,5 +1,11 @@
 import { client } from '@semestra/api-client'
-import type { InvalidateOptions, QueryClient, QueryKey } from '@tanstack/react-query'
+import type {
+  InvalidateOptions,
+  InvalidateQueryFilters,
+  QueryClient,
+  QueryKey,
+} from '@tanstack/react-query'
+import { atMost } from '@/lib/short-wait'
 import { isReauthPending, isSignedIn, requestReauth } from './session-expiry'
 import { randomId } from '@/lib/random-id'
 import { requestAnswered, requestSent } from './own-requests'
@@ -155,9 +161,22 @@ export function operationIdOf(queryKey: QueryKey): string {
   return typeof id === 'string' ? id : ''
 }
 
+/*
+ * Refreshing after a write (M00 §4.7): a write is done once the server answered it, so what it
+ * changed is refetched without anyone waiting for it. These helpers start the refetch and return
+ * nothing; a mutation's `onSuccess`/`onSettled` must not return or await a refetch either
+ * (TanStack Query waits for that promise before `mutate`'s callbacks run and `isPending` turns
+ * false, so a dialog stayed open for a second round trip, and for good offline, where the refetch
+ * pauses). `semestra/refresh-without-waiting` (scripts/oxlint-plugin.mjs) checks it. The one way
+ * to wait for fresh data is `refreshed()`.
+ */
+
 /** Refetches every cached query of these generated operations (e.g. `['layoutsBoardGet']`). */
-export function invalidateOperations(queryClient: QueryClient, operationIds: readonly string[]) {
-  return queryClient.invalidateQueries({
+export function invalidateOperations(
+  queryClient: QueryClient,
+  operationIds: readonly string[],
+): void {
+  void queryClient.invalidateQueries({
     predicate: (query) => operationIds.includes(operationIdOf(query.queryKey)),
   })
 }
@@ -170,8 +189,8 @@ export function invalidateOperationPrefixes(
   queryClient: QueryClient,
   prefixes: readonly string[],
   options?: InvalidateOptions,
-) {
-  return queryClient.invalidateQueries(
+): void {
+  void queryClient.invalidateQueries(
     {
       predicate: (query) => {
         const id = operationIdOf(query.queryKey)
@@ -180,6 +199,20 @@ export function invalidateOperationPrefixes(
     },
     options,
   )
+}
+
+/**
+ * Refetches the queries `filters` match and waits for them, `SHORT_WAIT_MS` at most (offline the
+ * refetch pauses: the caller goes on without it). Only for a caller that cannot go on before the
+ * fresh data (a page about to open reads it and has nothing else to show); a write that can say
+ * what changed writes its answer into the cache instead.
+ */
+export function refreshed(
+  queryClient: QueryClient,
+  filters: InvalidateQueryFilters,
+): Promise<void> {
+  // oxlint-disable-next-line semestra/refresh-without-waiting -- the one bounded wait
+  return atMost(queryClient.invalidateQueries(filters))
 }
 
 type ProgressOptions = {

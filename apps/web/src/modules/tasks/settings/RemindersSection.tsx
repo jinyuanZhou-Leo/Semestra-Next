@@ -149,10 +149,11 @@ export default function RemindersSection({ scope }: SettingsSectionProps) {
   const setUp = useDialogTarget<NewDevice>()
   const resetting = useDialogTarget<Device>()
   const disconnecting = useDialogTarget<Device>()
-  const refresh = () =>
-    queryClient.invalidateQueries({
+  const refresh = () => {
+    void queryClient.invalidateQueries({
       queryKey: caldavConnectionListQueryKey({ path: { program_id: programId } }),
     })
+  }
   const showNew = (device: NewDevice) => {
     resetting.close()
     setUp.show(device)

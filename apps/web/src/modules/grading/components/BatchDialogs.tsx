@@ -63,10 +63,10 @@ function DeleteDialog({ courseId, assessments, close, onDeleted, ...props }: Dia
   const remove = useMutation({
     ...gradingAssessmentDeleteManyMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       close()
       onDeleted()
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   return (
@@ -99,9 +99,9 @@ function WeightDialog({ assessments, courseId, close, ...props }: DialogProps) {
   const update = useMutation({
     ...gradingAssessmentUpdateManyMutation(),
     onError: toastError,
-    onSuccess: async () => {
+    onSuccess: () => {
       close()
-      await invalidateGrading(queryClient)
+      invalidateGrading(queryClient)
     },
   })
   return (

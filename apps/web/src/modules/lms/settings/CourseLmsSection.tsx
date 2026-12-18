@@ -46,6 +46,7 @@ import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
+import { cacheChange, optimistic } from '@/app/optimistic'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
 import { MATERIALS } from '../queries'
@@ -210,10 +211,24 @@ function LinkedCourse({
     queryClient.setQueryData(queryKey, state)
     markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
   }
+  // The switch flips as it is clicked, and back with a toast if the server refuses (M00 §4.7).
   const update = useMutation({
-    ...withRequestId(lmsCourseLinkUpdateMutation()),
+    ...optimistic(queryClient, withRequestId(lmsCourseLinkUpdateMutation()), ({ path, body }) => [
+      cacheChange<CourseLinkState>(
+        { queryKey: lmsCourseLinkGetQueryKey({ path }), exact: true },
+        (state) =>
+          state.link
+            ? {
+                ...state,
+                link: {
+                  ...state.link,
+                  sync_enabled: body.sync_enabled ?? state.link.sync_enabled,
+                },
+              }
+            : undefined,
+      ),
+    ]),
     onSuccess: show,
-    onError: toastError,
   })
   // Runs in the background; the sync's status line and reminders tell how it went.
   const sync = useMutation({
@@ -317,7 +332,6 @@ function LinkedCourse({
           <Switch
             id={syncId}
             checked={link.sync_enabled}
-            disabled={update.isPending}
             onCheckedChange={(on) =>
               update.mutate({ path: { course_id: courseId }, body: { sync_enabled: on } })
             }

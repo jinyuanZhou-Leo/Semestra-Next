@@ -91,7 +91,7 @@ export function ConnectionForm({
     if (!result) return
     setCredentials({})
     setSignIn('')
-    await invalidateLms(queryClient)
+    invalidateLms(queryClient)
     onSaved(result)
   }
 
