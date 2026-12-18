@@ -13,7 +13,6 @@ from typing import (
     Any,
     Literal,
     Protocol,
-    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -324,21 +323,85 @@ class Registry:
         name: str,
         raw_args: dict[str, Any] | None = None,
         surface: Surface = "http",
+        *,
+        sign_in: Callable[[SyncCtx], None] | None = None,
     ) -> dict[str, Any] | BaseModel:
+        """Runs a capability for `ctx`'s user: admission (`_admit`), the token policy, the
+        plugin gate, the input (context arguments filled in off HTTP), `check`, then the
+        handler. `sign_in` (capability routes, `CapabilityRequest`) signs the request in before
+        any of it.
+
+        When every part that runs is synchronous, the whole sequence, sign-in included, is one
+        database call (`_invoke_here`): one thread round trip, not one per part. Otherwise, or
+        for a personal access token while a token policy is set (the policy waits), the same
+        steps run one by one from the event loop."""
         cap = self.get(name)
+        args = raw_args or {}
+        if self._synchronous(cap, surface):
+            ran = await ctx.run(self._invoke_here, cap, args, surface, sign_in)
+            # None: signed in, and the token policy goes on from the event loop.
+            inp, out = ran or await self._invoke_waiting(ctx, cap, args, surface)
+        else:
+            if sign_in is not None:
+                await ctx.run(sign_in)
+            inp, out = await self._invoke_waiting(ctx, cap, args, surface)
+        if surface == "http":
+            return out
+        return await agent_output.shape(ctx, cap, inp, out)
+
+    def _synchronous(self, cap: Capability, surface: Surface) -> bool:
+        parts: list[Callable[..., Any] | None] = [cap.handler, cap.check]
+        if surface != "http":
+            parts += [arg.fill for arg in self.context_args(cap).values()]
+        return not any(part is not None and is_async(part) for part in parts)
+
+    def _invoke_here(
+        self,
+        ctx: SyncCtx,
+        cap: Capability,
+        args: dict[str, Any],
+        surface: Surface,
+        sign_in: Callable[[SyncCtx], None] | None,
+    ) -> tuple[BaseModel, Any] | None:
+        """`invoke` in one database call, for synchronous parts only (`_synchronous`): the
+        input and the output. None when it stops after signing in because a token policy has
+        to run."""
+        if sign_in is not None:
+            sign_in(ctx)
+        if _token(ctx) is not None and self._token_policy is not None:
+            return None
+        self._admit(ctx, cap, surface)
+        self.require_plugin(ctx, cap.plugin_id)
+        if surface != "http":
+            args = dict(args)
+            for arg_name, arg in self.context_args(cap).items():
+                if args.get(arg_name) is None:
+                    value = _sync(arg.fill)(ctx)
+                    if value is not None:
+                        args[arg_name] = value
+        inp = _parse(cap, args)
+        if cap.check is not None:
+            _sync(cap.check)(ctx, inp)
+        outer, ctx.surface = ctx.surface, surface
+        try:
+            out = _sync(cap.handler)(ctx, inp)
+        finally:
+            ctx.surface = outer
+        return inp, out
+
+    async def _invoke_waiting(
+        self, ctx: Ctx, cap: Capability, args: dict[str, Any], surface: Surface
+    ) -> tuple[BaseModel, Any]:
+        """`invoke`'s steps one by one from the event loop, for a capability with a part that
+        waits, or a call under the token policy. The request is signed in already."""
         self._admit(ctx, cap, surface)
         policy = self._token_policy
         token = _token(ctx)
         if token is not None and policy is not None:
             await policy.check(ctx, cap)
-        gate = self._plugin_gate
-        if (
-            cap.plugin_id is not None
-            and gate is not None
-            and cap.plugin_id not in await ctx.run(gate)
-        ):
-            raise AppError("plugins.not_installed", 403, plugin_id=cap.plugin_id)
-        inp = await self.validate(ctx, cap, raw_args, surface)
+        if cap.plugin_id is not None:
+            await ctx.run(self.require_plugin, cap.plugin_id)
+        inp = await self.validate(ctx, cap, args, surface)
         outer, ctx.surface = ctx.surface, surface
         try:
             if token is not None and policy is not None and cap.effect != "read":
@@ -347,9 +410,7 @@ class Registry:
                 out = await ctx.call(cap.handler, inp)
         finally:
             ctx.surface = outer
-        if surface == "http":
-            return out
-        return await agent_output.shape(ctx, cap, inp, out)
+        return inp, out
 
     def _admit(self, ctx: Ctx | SyncCtx, cap: Capability, surface: Surface) -> None:
         """Who may call `cap` here at all, from what the request already knows."""
@@ -366,46 +427,16 @@ class Registry:
             if cap.effect != "read" and "write" not in token.scopes:
                 raise AppError("auth.token_scope", 403, required="write")
 
-    async def invoke_http(
-        self, req: CapabilityRequest, name: str, raw_args: dict[str, Any]
-    ) -> dict[str, Any] | BaseModel:
-        """`invoke` for a capability route, signing the request in first. A capability whose
-        parts are all synchronous runs in the same database call as the sign-in (one thread
-        round trip for the request, not two), with the same checks in the same order as
-        `invoke`. One whose parts wait on something else, or a call with a personal access
-        token while a token policy is set (it is asynchronous), signs in on its own first and
-        then goes through `invoke`."""
-        ctx = req.ctx
-        cap = self.get(name)
-        if is_async(cap.handler) or (cap.check is not None and is_async(cap.check)):
-            await ctx.run(req.sign_in)
-        else:
-            done, out = await ctx.run(self._sign_in_and_invoke, req.sign_in, cap, raw_args)
-            if done:
-                return out
-        return await self.invoke(ctx, name, raw_args, "http")
 
-    def _sign_in_and_invoke(
-        self,
-        ctx: SyncCtx,
-        sign_in: Callable[[SyncCtx], None],
-        cap: Capability,
-        raw_args: dict[str, Any],
-    ) -> tuple[bool, Any]:
-        sign_in(ctx)
-        if _token(ctx) is not None and self._token_policy is not None:
-            return False, None  # `invoke` runs the policy, which waits
-        self._admit(ctx, cap, "http")
-        self.require_plugin(ctx, cap.plugin_id)
-        inp = _parse(cap, raw_args)
-        # `invoke_http` sent only synchronous parts here.
-        if cap.check is not None:
-            check = cast(Callable[[SyncCtx, BaseModel], Any], cap.check)
-            refuse_awaitable(check, check(ctx, inp))
-        handler = cast(Callable[[SyncCtx, BaseModel], Any], cap.handler)
-        out = handler(ctx, inp)
-        refuse_awaitable(handler, out)
-        return True, out
+def _sync(fn: Callable[..., Any]) -> Callable[..., Any]:
+    """A synchronous capability part, called in a database thread; refuses an awaitable."""
+
+    def call(*args: Any) -> Any:
+        result = fn(*args)
+        refuse_awaitable(fn, result)
+        return result
+
+    return call
 
 
 def _token(ctx: Ctx | SyncCtx) -> AuthInfo | None:
@@ -579,7 +610,7 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             raw.update({k: getattr(body, k) for k in body.model_fields_set})
         ctx.origin_request = ctx.request_id
         ctx.reading = is_read
-        out = await reg.invoke_http(req, cap.name, raw)
+        out = await reg.invoke(ctx, cap.name, raw, "http", sign_in=req.sign_in)
         await ctx.commit()
         await run_after_commit(ctx)
         return out
