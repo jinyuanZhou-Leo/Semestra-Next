@@ -8,7 +8,16 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from typing import Annotated, Any, Literal, Protocol, get_args, get_origin, get_type_hints
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    Protocol,
+    cast,
+    get_args,
+    get_origin,
+    get_type_hints,
+)
 
 from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
 from fastapi.routing import iter_route_contexts
@@ -18,11 +27,14 @@ from starlette.types import Scope
 
 from semestra.core import agent_output
 from semestra.core.context import (
+    AuthInfo,
+    CapabilityRequest,
     Ctx,
     SyncCtx,
-    get_capability_ctx,
-    get_http_capability_ctx,
+    get_capability_request,
+    get_http_capability_request,
     is_async,
+    refuse_awaitable,
     run_after_commit,
 )
 from semestra.core.errors import AppError, validation_error
@@ -252,10 +264,7 @@ class Registry:
         args = raw_args or {}
         if surface != "http":
             args = await self.with_context_args(ctx, cap, args)
-        try:
-            inp = cap.input_model.model_validate(args)
-        except ValidationError as exc:
-            raise validation_error(exc) from exc
+        inp = _parse(cap, args)
         if cap.check is not None:
             await ctx.call(cap.check, inp)
         return inp
@@ -317,21 +326,11 @@ class Registry:
         surface: Surface = "http",
     ) -> dict[str, Any] | BaseModel:
         cap = self.get(name)
-        if surface not in cap.expose:
-            raise AppError("common.not_found", 404)
-        if ctx.user is None and not cap.public:
-            raise AppError("common.unauthenticated", 401)
+        self._admit(ctx, cap, surface)
         policy = self._token_policy
-        token = ctx.auth if ctx.auth is not None and ctx.auth.kind == "pat" else None
-        if token is not None:
-            # Personal access tokens are for MCP clients: only capabilities exposed to MCP,
-            # and the read scope can only call read capabilities.
-            if "mcp" not in cap.expose:
-                raise AppError("auth.token_scope", 403)
-            if cap.effect != "read" and "write" not in token.scopes:
-                raise AppError("auth.token_scope", 403, required="write")
-            if policy is not None:
-                await policy.check(ctx, cap)
+        token = _token(ctx)
+        if token is not None and policy is not None:
+            await policy.check(ctx, cap)
         gate = self._plugin_gate
         if (
             cap.plugin_id is not None
@@ -351,6 +350,74 @@ class Registry:
         if surface == "http":
             return out
         return await agent_output.shape(ctx, cap, inp, out)
+
+    def _admit(self, ctx: Ctx | SyncCtx, cap: Capability, surface: Surface) -> None:
+        """Who may call `cap` here at all, from what the request already knows."""
+        if surface not in cap.expose:
+            raise AppError("common.not_found", 404)
+        if ctx.user is None and not cap.public:
+            raise AppError("common.unauthenticated", 401)
+        token = _token(ctx)
+        if token is not None:
+            # Personal access tokens are for MCP clients: only capabilities exposed to MCP,
+            # and the read scope can only call read capabilities.
+            if "mcp" not in cap.expose:
+                raise AppError("auth.token_scope", 403)
+            if cap.effect != "read" and "write" not in token.scopes:
+                raise AppError("auth.token_scope", 403, required="write")
+
+    async def invoke_http(
+        self, req: CapabilityRequest, name: str, raw_args: dict[str, Any]
+    ) -> dict[str, Any] | BaseModel:
+        """`invoke` for a capability route, signing the request in first. A capability whose
+        parts are all synchronous runs in the same database call as the sign-in (one thread
+        round trip for the request, not two), with the same checks in the same order as
+        `invoke`. One whose parts wait on something else, or a call with a personal access
+        token while a token policy is set (it is asynchronous), signs in on its own first and
+        then goes through `invoke`."""
+        ctx = req.ctx
+        cap = self.get(name)
+        if is_async(cap.handler) or (cap.check is not None and is_async(cap.check)):
+            await ctx.run(req.sign_in)
+        else:
+            done, out = await ctx.run(self._sign_in_and_invoke, req.sign_in, cap, raw_args)
+            if done:
+                return out
+        return await self.invoke(ctx, name, raw_args, "http")
+
+    def _sign_in_and_invoke(
+        self,
+        ctx: SyncCtx,
+        sign_in: Callable[[SyncCtx], None],
+        cap: Capability,
+        raw_args: dict[str, Any],
+    ) -> tuple[bool, Any]:
+        sign_in(ctx)
+        if _token(ctx) is not None and self._token_policy is not None:
+            return False, None  # `invoke` runs the policy, which waits
+        self._admit(ctx, cap, "http")
+        self.require_plugin(ctx, cap.plugin_id)
+        inp = _parse(cap, raw_args)
+        # `invoke_http` sent only synchronous parts here.
+        if cap.check is not None:
+            check = cast(Callable[[SyncCtx, BaseModel], Any], cap.check)
+            refuse_awaitable(check, check(ctx, inp))
+        handler = cast(Callable[[SyncCtx, BaseModel], Any], cap.handler)
+        out = handler(ctx, inp)
+        refuse_awaitable(handler, out)
+        return True, out
+
+
+def _token(ctx: Ctx | SyncCtx) -> AuthInfo | None:
+    """The personal access token the request was made with, if it was."""
+    return ctx.auth if ctx.auth is not None and ctx.auth.kind == "pat" else None
+
+
+def _parse(cap: Capability, args: dict[str, Any]) -> BaseModel:
+    try:
+        return cap.input_model.model_validate(args)
+    except ValidationError as exc:
+        raise validation_error(exc) from exc
 
 
 registry = Registry()
@@ -457,8 +524,10 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             "ctx",
             inspect.Parameter.KEYWORD_ONLY,
             annotation=Annotated[
-                Ctx,
-                Depends(get_capability_ctx if "mcp" in cap.expose else get_http_capability_ctx),
+                CapabilityRequest,
+                Depends(
+                    get_capability_request if "mcp" in cap.expose else get_http_capability_request
+                ),
             ],
         )
     ]
@@ -501,7 +570,8 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
         )
 
     async def endpoint(**kwargs: Any) -> Any:
-        ctx: Ctx = kwargs.pop("ctx")
+        req: CapabilityRequest = kwargs.pop("ctx")
+        ctx = req.ctx
         body: BaseModel | None = kwargs.pop("body", None)
         raw: dict[str, Any] = dict(kwargs)
         if body is not None:
@@ -509,7 +579,7 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             raw.update({k: getattr(body, k) for k in body.model_fields_set})
         ctx.origin_request = ctx.request_id
         ctx.reading = is_read
-        out = await reg.invoke(ctx, cap.name, raw, "http")
+        out = await reg.invoke_http(req, cap.name, raw)
         await ctx.commit()
         await run_after_commit(ctx)
         return out
