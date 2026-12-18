@@ -649,6 +649,74 @@ test('a question streams in as Markdown', async () => {
   expect(input.textContent).toBe('')
 })
 
+/** The user's sent messages in the transcript (not the text in the input). */
+const sentBubbles = (text: string) =>
+  screen.queryAllByText(text).filter((el) => !el.closest('[role="textbox"]'))
+
+test("a new conversation's first message and Thinking show before the conversation exists", async () => {
+  let create: () => void = () => {}
+  server.use(
+    http.post(
+      `${API}/agent/sessions`,
+      () =>
+        new Promise<Response>((resolve) => {
+          create = () => resolve(HttpResponse.json(srv.detail.session))
+        }),
+    ),
+  )
+  srv.reply = () => {
+    srv.detail.messages = [
+      msg('u1', 'user', [{ type: 'text', text: 'Hello' }]),
+      msg('a1', 'assistant', [{ type: 'text', text: 'Hi there' }]),
+    ]
+    return sse([
+      ['start', { after: 'u1' }],
+      ['message_start', { message_id: 'a1' }],
+      ['text_delta', { message_id: 'a1', text: 'Hi there' }],
+      ['message_end', { message_id: 'a1', stopped: false, input_tokens: 1, output_tokens: 1 }],
+    ])
+  }
+  const view = renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  // The conversation is still being created.
+  const [bubble] = sentBubbles('Hello')
+  expect(bubble).toBeDefined()
+  expect(screen.getByText('Thinking…')).toBeInTheDocument()
+  expect(input.textContent).toBe('')
+  expect(view.created()).toBeNull()
+
+  create()
+  expect(await screen.findByText('Hi there')).toBeInTheDocument()
+  expect(view.created()).toBe('s1')
+  expect(srv.sent[0]).toMatchObject({ path: '/agent/sessions/s1/messages' })
+  // The server copy (message `u1`) took the sent message's place: the same bubble, not a new one.
+  await waitFor(() => expect(screen.queryByText('Thinking…')).not.toBeInTheDocument())
+  const after = sentBubbles('Hello')
+  expect(after).toHaveLength(1)
+  expect(after[0]).toBe(bubble)
+})
+
+test('when the new conversation cannot be created, the message goes back into the input', async () => {
+  server.use(
+    http.post(`${API}/agent/sessions`, () =>
+      HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      ),
+    ),
+  )
+  const view = renderConversation()
+  const input = await messageInput()
+  await userEvent.type(input, 'Hello{Enter}')
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  expect(sentBubbles('Hello')).toEqual([])
+  expect(screen.queryByText('Thinking…')).not.toBeInTheDocument()
+  await waitFor(() => expect(input.textContent).toBe('Hello'))
+  expect(view.created()).toBeNull()
+  expect(srv.sent).toEqual([])
+})
+
 test('the temporary chat button turns the empty state into its explanation', async () => {
   renderConversation()
   await messageInput()

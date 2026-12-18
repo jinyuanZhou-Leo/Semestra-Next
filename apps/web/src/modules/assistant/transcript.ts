@@ -408,6 +408,40 @@ export function withUserMessage(
   return { ...detail, messages: [...detail.messages, newMessage(id, 'user', blocks)] }
 }
 
+/**
+ * The id each sent message was shown with before the server named it, by the server's id: the
+ * message keeps its place in the transcript (its React key) when its id changes, so the bubble
+ * is not mounted again. Only this page's sends, a few per visit.
+ */
+const shownAs = new Map<string, string>()
+
+/** The key a message's item renders with: the id it was first shown with. */
+export function itemKey(id: string): string {
+  return shownAs.get(id) ?? id
+}
+
+/**
+ * The message sent as `pending` was stored as `stored` (the turn's `start` names it): it takes
+ * that id, so it can be edited, and keeps its key. Unchanged when it is not here.
+ */
+export function withStoredId(
+  detail: AgentSessionDetail,
+  pending: string,
+  stored: string,
+): AgentSessionDetail {
+  if (!detail.messages.some((m) => m.id === pending)) return detail
+  shownAs.set(stored, itemKey(pending))
+  return {
+    ...detail,
+    messages: detail.messages.map((m) => (m.id === pending ? { ...m, id: stored } : m)),
+  }
+}
+
+/** A sent message the server did not take: it leaves the transcript. */
+export function withoutMessage(detail: AgentSessionDetail, id: string): AgentSessionDetail {
+  return { ...detail, messages: detail.messages.filter((m) => m.id !== id) }
+}
+
 /** What the server stores for what was written: skills first, then the text and references. */
 export function chipBlocks(text: string, references: readonly MessageReference[]): Block[] {
   return [

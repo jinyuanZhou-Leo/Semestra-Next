@@ -105,6 +105,7 @@ import {
   buildItems,
   citationsOf,
   compactingItems,
+  itemKey,
   pausedReason,
   type ViewItem,
 } from '../transcript'
@@ -1079,7 +1080,8 @@ export function Conversation({
                   <ChipCourses value={courses}>
                     {items.slice(hidden).flatMap((item) => [
                       <MessageScrollerItem
-                        key={item.id}
+                        // A sent message keeps its key when the server names it.
+                        key={itemKey(item.id)}
                         messageId={item.id}
                         className={cn(
                           'transition-opacity duration-300',

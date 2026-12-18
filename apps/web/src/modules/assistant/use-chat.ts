@@ -21,6 +21,8 @@ import {
   restartFrom,
   chipBlocks,
   withEditedMessage,
+  withoutMessage,
+  withStoredId,
   withUserMessage,
 } from './transcript'
 
@@ -153,19 +155,18 @@ function eventHandler(
   id: string,
   restart: boolean,
   onCompaction: (status: CompactionStatus, until: string | null) => void,
+  sent: string | null = null,
 ) {
   let failed: ChatError | null = null
+  const apply = (d: AgentSessionDetail, event: AgentEvent) => {
+    if (event.event !== 'start') return applyEvent(d, event)
+    if (restart) return restartFrom(d, event.data.after)
+    // The message this turn sends was stored just before the turn: it is the row `start` names.
+    return sent && event.data.after ? withStoredId(d, sent, event.data.after) : d
+  }
   const batch = batcher((events) =>
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
-      current
-        ? events.reduce(
-            (d, event) =>
-              event.event === 'start' && restart
-                ? restartFrom(d, event.data.after)
-                : applyEvent(d, event),
-            current,
-          )
-        : current,
+      current ? events.reduce(apply, current) : current,
     ),
   )
   const onEvent = (event: AgentEvent) => {
@@ -199,9 +200,31 @@ export function emptyDetail(session: AgentSessionDetail['session']): AgentSessio
   return { session, messages: [], calls: [], attachments: [], generating: false }
 }
 
+/** What a new conversation shows before the server has created it. */
+function draftSession(input: SendInput): AgentSessionDetail['session'] {
+  const at = new Date().toISOString()
+  return {
+    id: '',
+    title: null,
+    program_id: input.scope?.program_id ?? null,
+    scope: input.scope ?? null,
+    model: input.model ?? null,
+    pinned: false,
+    temporary: input.temporary ?? false,
+    created_at: at,
+    updated_at: at,
+    archived_at: null,
+  }
+}
+
+/** The first message of a new conversation, until the conversation exists. */
+type FirstSend = { id: string; detail: AgentSessionDetail }
+
 /**
  * One conversation: its transcript (the server copy, with streamed events applied as they
- * arrive) and the actions that start a turn. A new conversation is created on the first send.
+ * arrive) and the actions that start a turn. A new conversation is created on the first send:
+ * its first message and "Thinking" show at once, from a draft of the conversation, and the
+ * conversation's cache entry (holding that message) takes over once it is created.
  */
 export function useChat(sessionId: string | null, onCreated: (id: string) => void) {
   const queryClient = useQueryClient()
@@ -216,8 +239,15 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   const creating = useRef<Promise<string> | null>(null)
   const [clientKey] = useState(randomId)
   const sending = useRef(false)
+  // The conversation created here, shown before `sessionId` names it (the page's URL follows).
+  const [created, setCreated] = useState<string | null>(null)
+  const [firstSend, setFirstSend] = useState<FirstSend | null>(null)
+  // The same, for the creation to put into the conversation when it is done.
+  const firstSent = useRef<FirstSend | null>(null)
+  const shownId = sessionId ?? created
 
-  const detail = useQuery(sessionQueryOptions(sessionId))
+  const detail = useQuery(sessionQueryOptions(shownId))
+  const data = detail.data ?? (shownId === null ? firstSend?.detail : undefined)
 
   /**
    * Runs one streaming request; false when it failed before the turn started. `onCompaction`
@@ -228,15 +258,22 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     path: string,
     body: unknown,
     onCompaction?: (status: CompactionStatus) => void,
+    sent: string | null = null,
   ): Promise<boolean> {
     setBusy(true)
     setError(null)
     const abort = new AbortController()
     controller.current = abort
-    const { onEvent, flush, failure } = eventHandler(queryClient, id, false, (status, until) => {
-      setCompaction(compactionOf(status, until))
-      onCompaction?.(status)
-    })
+    const { onEvent, flush, failure } = eventHandler(
+      queryClient,
+      id,
+      false,
+      (status, until) => {
+        setCompaction(compactionOf(status, until))
+        onCompaction?.(status)
+      },
+      sent,
+    )
     streaming.add(id)
     const result = await streamTurn(
       (handle, onId) => streamAgent(path, body, handle, onId, abort.signal),
@@ -249,10 +286,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     const failed = result.error ?? failure()
     if (failed) setError(failed)
     controller.current = null
-    // Not "someone else's turn" for the moment until the server copy is re-read.
-    queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
-      current ? { ...current, generating: false } : current,
-    )
+    // Not "someone else's turn" for the moment until the server copy is re-read; a message the
+    // server refused leaves at once (it goes back into the input).
+    queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) => {
+      if (!current) return current
+      const kept = sent && !result.started ? withoutMessage(current, sent) : current
+      return { ...kept, generating: false }
+    })
     setBusy(false)
     setCompaction(null)
     await settle(queryClient, id)
@@ -325,7 +365,16 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
       },
       throwOnError: true,
     })
-    queryClient.setQueryData(keyOf(data.id), emptyDetail(data))
+    // With the first message already in it (also when an upload started the creation), so the
+    // conversation takes the draft's place as is.
+    const first = firstSent.current
+    firstSent.current = null
+    queryClient.setQueryData(
+      keyOf(data.id),
+      first ? { ...first.detail, session: data } : emptyDetail(data),
+    )
+    setCreated(data.id)
+    setFirstSend(null)
     onCreated(data.id)
     return data.id
   }
@@ -335,7 +384,7 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     temporary = false,
     model: AgentModelChoice | null = null,
   ): Promise<string> {
-    if (sessionId) return Promise.resolve(sessionId)
+    if (shownId) return Promise.resolve(shownId)
     if (!creating.current) {
       creating.current = createSession(scope, temporary, model).catch((err: unknown) => {
         creating.current = null
@@ -359,6 +408,18 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
 
   async function sendOnce(input: SendInput): Promise<boolean> {
     setBusy(true)
+    setError(null)
+    const pending = `pending-${Date.now()}`
+    const typed = chipBlocks(input.text.trim(), input.references ?? [])
+    // A new conversation shows the message (and "Thinking") while it is created, not after.
+    if (shownId === null) {
+      const first = {
+        id: pending,
+        detail: withUserMessage(emptyDetail(draftSession(input)), pending, typed),
+      }
+      firstSent.current = first
+      setFirstSend(first)
+    }
     const id = await ensureSession(input.scope, input.temporary, input.model).catch(
       (err: unknown) => {
         const apiError = toApiError(err)
@@ -367,10 +428,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
       },
     )
     if (id === null) {
+      // Not created (offline, the server failing): the message goes back into the input.
+      firstSent.current = null
+      setFirstSend(null)
       setBusy(false)
       return false
     }
-    const blocks: Record<string, unknown>[] = chipBlocks(input.text.trim(), input.references ?? [])
+    const blocks: Record<string, unknown>[] = [...typed]
     const attachments = queryClient.getQueryData<AgentSessionDetail>(keyOf(id))?.attachments ?? []
     for (const attId of input.attachmentIds ?? []) {
       const att = attachments.find((a) => a.id === attId)
@@ -380,18 +444,27 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
         name: att?.name ?? '',
       })
     }
+    // Already there when this send created the conversation.
     queryClient.setQueryData<AgentSessionDetail>(keyOf(id), (current) =>
-      current ? withUserMessage(current, `pending-${Date.now()}`, blocks) : current,
+      current && !current.messages.some((message) => message.id === pending)
+        ? withUserMessage(current, pending, blocks)
+        : undefined,
     )
-    return run(id, `/agent/sessions/${id}/messages`, {
-      text: input.text,
-      attachment_ids: input.attachmentIds ?? [],
-      references: input.references ?? [],
-    })
+    return run(
+      id,
+      `/agent/sessions/${id}/messages`,
+      {
+        text: input.text,
+        attachment_ids: input.attachmentIds ?? [],
+        references: input.references ?? [],
+      },
+      undefined,
+      pending,
+    )
   }
 
   function decide(decisions: Decision[]) {
-    if (!sessionId || decisions.length === 0) return Promise.resolve(false)
+    if (!shownId || decisions.length === 0) return Promise.resolve(false)
     const body = (d: Decision) => ({
       decision: d.decision,
       args: d.args ?? null,
@@ -403,19 +476,19 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
     const [first] = decisions
     if (decisions.length === 1 && first) {
       return run(
-        sessionId,
-        `/agent/sessions/${sessionId}/proposals/${first.proposalId}:decide`,
+        shownId,
+        `/agent/sessions/${shownId}/proposals/${first.proposalId}:decide`,
         body(first),
       )
     }
-    return run(sessionId, `/agent/sessions/${sessionId}/proposals:decide`, {
+    return run(shownId, `/agent/sessions/${shownId}/proposals:decide`, {
       decisions: decisions.map((d) => ({ proposal_id: d.proposalId, ...body(d) })),
     })
   }
 
   function regenerate(messageId: string) {
-    if (!sessionId) return Promise.resolve(false)
-    queryClient.setQueryData<AgentSessionDetail>(keyOf(sessionId), (current) => {
+    if (!shownId) return Promise.resolve(false)
+    queryClient.setQueryData<AgentSessionDetail>(keyOf(shownId), (current) => {
       if (!current) return current
       const lastUser = lastTypedUser(current.messages)
       return {
@@ -424,13 +497,13 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
         regenerable: null,
       }
     })
-    return run(sessionId, `/agent/sessions/${sessionId}/messages/${messageId}:regenerate`, {})
+    return run(shownId, `/agent/sessions/${shownId}/messages/${messageId}:regenerate`, {})
   }
 
   /** Picks a paused turn up again, with a fresh tool-call budget. */
   function resume() {
-    if (!sessionId) return Promise.resolve(false)
-    return run(sessionId, `/agent/sessions/${sessionId}:continue`, {})
+    if (!shownId) return Promise.resolve(false)
+    return run(shownId, `/agent/sessions/${shownId}:continue`, {})
   }
 
   /**
@@ -443,11 +516,11 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
 
   /** Replaces the text of a sent message; everything after it is dropped and answered again. */
   function edit(messageId: string, text: string, references: MessageReference[]) {
-    if (!sessionId) return Promise.resolve(false)
-    queryClient.setQueryData<AgentSessionDetail>(keyOf(sessionId), (current) =>
+    if (!shownId) return Promise.resolve(false)
+    queryClient.setQueryData<AgentSessionDetail>(keyOf(shownId), (current) =>
       current ? withEditedMessage(current, messageId, text.trim(), references) : current,
     )
-    return run(sessionId, `/agent/sessions/${sessionId}/messages/${messageId}:edit`, {
+    return run(shownId, `/agent/sessions/${shownId}/messages/${messageId}:edit`, {
       text,
       references,
     })
@@ -458,11 +531,11 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
    * there was nothing to compact yet.
    */
   async function compact(focus: string): Promise<'done' | 'skipped' | 'stopped' | 'failed'> {
-    if (!sessionId) return 'failed'
+    if (!shownId) return 'failed'
     stopped.current = false
     let skipped = false
     setCompaction({ until: null })
-    const started = await run(sessionId, `/agent/sessions/${sessionId}:compact`, { focus }, (s) => {
+    const started = await run(shownId, `/agent/sessions/${shownId}:compact`, { focus }, (s) => {
       if (s === 'skipped') skipped = true
     })
     if (!started) return 'failed'
@@ -471,20 +544,20 @@ export function useChat(sessionId: string | null, onCreated: (id: string) => voi
   }
 
   async function stop() {
-    if (!sessionId) return
+    if (!shownId) return
     stopped.current = true
     try {
-      await agentSessionStop({ path: { id: sessionId }, throwOnError: true })
+      await agentSessionStop({ path: { id: shownId }, throwOnError: true })
     } catch {
       // The server is not answering here (e.g. it already finished): drop the stream.
       controller.current?.abort()
     }
   }
 
-  const generating = busy || Boolean(detail.data?.generating)
+  const generating = busy || Boolean(data?.generating)
   return {
-    detail: detail.data,
-    loading: sessionId !== null && detail.isPending,
+    detail: data,
+    loading: shownId !== null && detail.isPending,
     loadError: detail.error,
     busy,
     generating,
