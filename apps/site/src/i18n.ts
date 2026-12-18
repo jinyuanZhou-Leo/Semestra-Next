@@ -92,7 +92,7 @@ export const copy = {
       eyebrow: 'LMS 深度集成',
       h2: '作业成绩，打包搞定。',
       sub: '课程绑定 LMS，作业、测验、公告与成绩自动同步。现已支持 Canvas。',
-      notes: ['老师一出分，这里就跟上。', '新作业，连同权重一键导入。'],
+      notes: ['Canvas 上一出分，成绩册随即更新。', '新作业发布，一键导入成绩册。'],
       cards: [
         ['Sem 也读得懂', '关于课程的问题，Sem 会去 LMS 里找答案。'],
         ['课件，自动归档', '课程资料按原来的文件夹同步到文件，搜得到，Sem 也读得到。'],
@@ -264,7 +264,7 @@ export const copy = {
       eyebrow: 'Deep LMS integration',
       h2: 'Your LMS. Built right in.',
       sub: 'Link your courses once. Assignments, quizzes, announcements and grades stay in sync. Canvas is supported today.',
-      notes: ['A grade lands. It is already here.', 'New work comes in, weights and all.'],
+      notes: ['Graded on Canvas. Updated here.', 'New assignments, one click into your gradebook.'],
       cards: [
         ['Sem reads it too', 'Ask about a course and Sem looks it up on your LMS.'],
         [
