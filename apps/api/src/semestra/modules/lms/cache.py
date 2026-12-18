@@ -5,7 +5,9 @@ by the sync; this only spares the platform repeated live reads (pages, modules, 
 Keys are `(user, connection, method, params)`. Changing a connection's credentials or config
 drops all of its entries; an entry may also carry a `scope` (`course:<external id>`), so one
 course's reads can be dropped together ("Refresh" in the Canvas tab). Payloads are JSON (the
-DTOs dumped).
+DTOs dumped), kept as their encoded bytes: what is counted against `LRU_BYTES` is what is held
+(the same data as Python objects takes 1.6 to 3 times as much, and the bound would not hold),
+and every hit is a copy of its own that the reader may change.
 """
 
 import asyncio
@@ -38,12 +40,11 @@ class Entry:
     connection_id: str
     scope: str | None
     expires: datetime
-    payload: Any
-    size: int
+    payload: bytes
 
 
 def _size(entry: Entry) -> int:
-    return entry.size
+    return len(entry.payload)
 
 
 class LmsRuntime:
@@ -83,17 +84,18 @@ class LmsRuntime:
             if hit.expires <= now:
                 del self.lru[key]
                 return None
-            return hit.payload
+            payload = hit.payload
+        return json.loads(payload)
 
     def put(
         self, key: str, connection_id: str, scope: str | None, expires: datetime, payload: Any
     ) -> None:
-        size = len(json.dumps(payload, default=str))
+        encoded = json.dumps(payload, separators=(",", ":")).encode()
         with self._lru_lock:
-            if size > LRU_BYTES:
+            if len(encoded) > LRU_BYTES:
                 self.lru.pop(key, None)  # too big to keep: read again next time
                 return
-            self.lru[key] = Entry(connection_id, scope, expires, payload, size)
+            self.lru[key] = Entry(connection_id, scope, expires, encoded)
 
     def forget(self, key: str) -> None:
         with self._lru_lock:

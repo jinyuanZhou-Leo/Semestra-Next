@@ -99,6 +99,27 @@ def of_session(ctx: SyncCtx, session_id: str) -> list[AgentCall]:
     )
 
 
+def full_result(ctx: SyncCtx, session_id: str, call_id: str) -> tuple[str, str] | None:
+    """The capability and uncut result of the conversation's latest call with this id that
+    has one (ids can repeat across answers)."""
+    row = ctx.db.execute(
+        select(AgentCall.capability, AgentCall.full)
+        .where(
+            AgentCall.session_id == session_id,
+            AgentCall.user_id == ctx.user_id,
+            AgentCall.call_id == call_id,
+            AgentCall.full.is_not(None),
+        )
+        .order_by(
+            AgentCall.created_at.desc(), AgentCall.message_id.desc(), AgentCall.position.desc()
+        )
+        .limit(1)
+    ).first()
+    if row is None or row.full is None:
+        return None
+    return row.capability, row.full
+
+
 def of_message(calls: Iterable[AgentCall], message_id: str | None) -> dict[str, AgentCall]:
     """The calls one response made, by call id (ids repeat across responses, never in one)."""
     return {c.call_id: c for c in calls if c.message_id == message_id}
@@ -327,9 +348,11 @@ def finish(ctx: SyncCtx, row: AgentCall, part: ToolReturnPart) -> bool:
     fields = result_fields(part)
     failed = fields.pop("failed")
     if row.status != "called":
-        if fields["full"] is not None and row.full is None:
+        if fields["full"] is not None:
             ctx.db.execute(
-                update(AgentCall).where(AgentCall.id == row.id).values(full=fields["full"])
+                update(AgentCall)
+                .where(AgentCall.id == row.id, AgentCall.full.is_(None))
+                .values(full=fields["full"])
             )
         return False
     to: CallStatus = "failed" if failed else "executed"

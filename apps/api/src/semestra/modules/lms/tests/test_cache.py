@@ -87,6 +87,35 @@ def test_memory_level_is_bounded_by_size():
     assert rt.get("b", datetime.now(UTC)) == "b"
 
 
+def test_memory_level_counts_what_it_holds():
+    """The bound is on the memory the entries take: counted as JSON while holding the Python
+    objects, a list of numbers took three times the bound (perf review 2026-12-15, 5a)."""
+    import sys
+    from datetime import UTC, datetime, timedelta
+
+    rt = LmsRuntime()
+    later = datetime.now(UTC) + timedelta(minutes=5)
+    payload = {"data": [{"id": n, "points": n / 2} for n in range(2000)], "truncated": False}
+    rt.put("k", "c", None, later, payload)
+    [entry] = rt.lru.values()
+
+    def held(value: object) -> int:
+        inner: list[object] = []
+        if isinstance(value, dict):
+            inner = [*value.keys(), *value.values()]  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+        elif isinstance(value, list):
+            inner = list(value)  # pyright: ignore[reportUnknownArgumentType]
+        return sys.getsizeof(value) + sum(held(v) for v in inner)
+
+    assert held(entry.payload) <= rt.lru.currsize + 64
+    # Each hit is a copy of its own: a reader changing it changes nothing for the next.
+    hit = rt.get("k", datetime.now(UTC))
+    assert hit is not None
+    assert hit == payload
+    hit["data"].clear()
+    assert rt.get("k", datetime.now(UTC)) == payload
+
+
 async def test_module_items_come_from_the_cached_modules(api: Api, fake: FakeProvider):
     program_id, term_id, _ = await setup_program(api)
     course = await api.course(program_id, term_id)
