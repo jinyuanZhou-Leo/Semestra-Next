@@ -1,20 +1,54 @@
-/** Optional error tracking. Without `VITE_SENTRY_DSN` the SDK is never even downloaded. */
-export async function initSentry(): Promise<void> {
-  const dsn = import.meta.env.VITE_SENTRY_DSN
-  if (!dsn) return
-  const Sentry = await import('@sentry/react')
-  Sentry.init({
-    dsn,
-    environment: import.meta.env.MODE,
-    tracesSampleRate: 0,
-    // Only the error and its stack leave the browser: no URLs with ids in query strings,
-    // request bodies, headers, cookies, or user identity.
-    beforeSend(event) {
-      delete event.user
-      if (event.request) {
-        event.request = { url: event.request.url?.split('?')[0] }
-      }
-      return event
-    },
-  })
+import type { AnyRouter } from '@tanstack/react-router'
+import type { Report } from './sentry-client'
+
+const DSN = import.meta.env.VITE_SENTRY_DSN
+const EARLY_LIMIT = 20
+
+type Early = Parameters<Report>
+let report: Report | undefined
+const early: Early[] = []
+
+function hold(...args: Early) {
+  if (report) report(...args)
+  else if (early.length < EARLY_LIMIT) early.push(args)
 }
+
+const onError = (event: ErrorEvent) => hold(event.error ?? event.message, { mechanism: 'onerror' })
+const onRejection = (event: PromiseRejectionEvent) =>
+  hold(event.reason, { mechanism: 'onunhandledrejection' })
+
+/**
+ * Optional error and performance tracking. Without `VITE_SENTRY_DSN` the SDK is never even
+ * downloaded and none of this is in the build. Errors raised while the SDK downloads wait here
+ * (a few of them) and are reported once it has started.
+ */
+export function initSentry(router: AnyRouter): void {
+  if (!DSN) return
+  addEventListener('error', onError)
+  addEventListener('unhandledrejection', onRejection)
+  import('./sentry-client').then(
+    ({ startSentry }) => {
+      const start = startSentry(DSN, router)
+      // From here the SDK's own handlers catch these, so ours go (in the same step: nothing is
+      // caught twice or missed).
+      removeEventListener('error', onError)
+      removeEventListener('unhandledrejection', onRejection)
+      report = start
+      for (const args of early.splice(0)) start(...args)
+    },
+    // Blocked or offline: the app works the same without it.
+    () => {
+      removeEventListener('error', onError)
+      removeEventListener('unhandledrejection', onRejection)
+      early.length = 0
+    },
+  )
+}
+
+/** React's `onCaughtError` (error boundaries, the router's included): the default console output, and a report. */
+export const onCaughtError = DSN
+  ? (error: unknown, { componentStack }: { componentStack?: string }) => {
+      console.error(error, componentStack)
+      hold(error, { componentStack: componentStack ?? '' })
+    }
+  : undefined

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { paraglideVitePlugin } from '@inlang/paraglide-js'
 import tailwindcss from '@tailwindcss/vite'
 import { tanstackRouter } from '@tanstack/router-plugin/vite'
+import { sentryVitePlugin } from '@sentry/bundler-plugins/vite'
 import react from '@vitejs/plugin-react'
 import { type Plugin, type Rolldown, defineConfig, normalizePath } from 'vite'
 import { viteStaticCopy } from 'vite-plugin-static-copy'
@@ -222,6 +223,13 @@ function importChain(id: string, info: (id: string) => Rolldown.ModuleInfo | nul
   return id
 }
 
+// The Sentry source-map plugin (below) injects a debug-id snippet into every chunk: a UUID that
+// does not compress, about 160 B gzip each and 8 kB over the sign-in page's 50 chunks. That is
+// source-map plumbing, not app code, and the budget guards the code, so it is measured without
+// (the real cost is in the build log of a build with the plugin: it is the plugin's own price).
+const DEBUG_ID_SNIPPET =
+  /\(function\(\)\{try\{var e=typeof globalThis[^\n]*?sentry-dbid-[0-9a-f-]{36}`\)\}catch\{\}\}\)\(\);|\n?\/\/# debugId=[0-9a-f-]{36}/g
+
 function loginBudget(): Plugin {
   return {
     name: 'semestra:login-budget',
@@ -255,7 +263,14 @@ function loginBudget(): Plugin {
         }
       }
       let bytes = 0
-      for (const name of seen) bytes += gzipSync(byName.get(name)!.code, { level: 9 }).length
+      for (const name of seen) {
+        const code = byName.get(name)!.code
+        const bare = code.replace(DEBUG_ID_SNIPPET, '')
+        if (bare.includes('_sentryDebugIds')) {
+          this.warn(`${name}: the Sentry debug-id snippet has another shape; measured with it`)
+        }
+        bytes += gzipSync(bare, { level: 9 }).length
+      }
       const kb = bytes / 1024
       this.info(
         `sign-in page JS: ${seen.size} files, ${kb.toFixed(1)} kB gzip (budget ${LOGIN_BUDGET_KB} kB)`,
@@ -267,6 +282,27 @@ function loginBudget(): Plugin {
       }
     },
   }
+}
+
+// Source maps for Sentry, only when a build has everything to upload them (a build environment
+// variable, not Vite's .env files). The plugin turns on hidden maps, uploads them by debug id and
+// keeps them out of dist (`delete`). Same release name as the SDK's (`app/sentry-client.ts`), so the
+// release is not injected into the chunks (that renames the entry on every release). A Sentry that
+// cannot be reached warns instead of failing the build.
+const { SENTRY_AUTH_TOKEN, SENTRY_ORG, SENTRY_PROJECT, SENTRY_URL } = process.env
+function sentrySourceMaps(): Plugin[] {
+  if (!SENTRY_AUTH_TOKEN || !SENTRY_ORG || !SENTRY_PROJECT) return []
+  return sentryVitePlugin({
+    authToken: SENTRY_AUTH_TOKEN,
+    org: SENTRY_ORG,
+    project: SENTRY_PROJECT,
+    ...(SENTRY_URL && { url: SENTRY_URL }),
+    telemetry: false,
+    release: { name: `semestra@${version}`, inject: false, setCommits: false, deploy: false },
+    sourcemaps: { delete: true },
+    errorHandler: (error) =>
+      console.warn(`Source maps were not uploaded to Sentry: ${error.message}`),
+  }) as Plugin[]
 }
 
 export default defineConfig({
@@ -303,6 +339,8 @@ export default defineConfig({
         rename: { stripBase: true },
       })),
     }),
+    // Last: it must see the final chunks.
+    ...sentrySourceMaps(),
   ],
   build: {
     rolldownOptions: { output: { codeSplitting: { groups: vendorGroups } } },

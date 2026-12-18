@@ -122,7 +122,8 @@ Only in the default image; see [Images](./images.mdx#local-embedding).
 | `SEMESTRA_SECRET_KEY`      | generated                | Signs sessions and tokens                                               |
 | `SEMESTRA_ENCRYPTION_KEY`  | generated                | Fernet key that encrypts saved provider API keys and LMS access tokens          |
 | `SEMESTRA_LOG_LEVEL`       | `INFO`                   | Log level                                                               |
-| `SEMESTRA_SENTRY_DSN`      | (empty)                  | Error reporting to Sentry; empty turns it off                           |
+| `SEMESTRA_SENTRY_DSN`      | (empty)                  | Reports errors and timings to your Sentry project; empty turns it off. Request bodies, cookies, addresses with ids and who was signed in are never sent |
+| `SEMESTRA_SENTRY_TRACES_SAMPLE_RATE` | `0.1` | Share of requests and background jobs whose timings are sent, `0` to `1`; `0` sends errors only. No effect without a DSN |
 
 The container only generates keys while `SEMESTRA_AUTO_SECRETS=true`, which the compose file
 sets. The key that signs [notifications](/docs/notifications) is derived from `SEMESTRA_SECRET_KEY`;
