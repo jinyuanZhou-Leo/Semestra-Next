@@ -1,5 +1,56 @@
 # @semestra/web
 
+## 2.19.1
+
+### Patch Changes
+
+- 7ffc71d: <!-- area: general -->
+  <!-- en -->
+  The command palette keeps the previous search results on screen while the new ones load.
+  <!-- zh -->
+  优化命令面板搜索：换搜索词时保留上一次的结果
+- fac4fc4: <!-- area: self-hosting -->
+  <!-- en -->
+  Improved error reporting: with a Sentry project configured, failed background jobs and page errors are reported without personal data. Request timings are only sent when you set a sample rate.
+  <!-- zh -->
+  优化错误上报：配置了 Sentry 项目后，后台任务失败和页面错误会上报，且不含个人数据；只有设置了采样率才会上报请求耗时。
+- e2713d9: <!-- area: general -->
+  <!-- en -->
+  Speed up opening the app from the home screen.
+  <!-- zh -->
+  优化从主屏幕打开应用的速度
+- 5fc635d: <!-- area: general -->
+  <!-- en -->
+  Progress bars keep moving during long AI steps instead of looking stuck.
+  <!-- zh -->
+  优化长任务的进度条：停顿时继续缓慢前进
+- b4ef228: <!-- area: general -->
+  <!-- en -->
+  Faster saves: new items show and dialogs close as soon as they are saved, switches flip at once, and a dialog no longer keeps spinning when the connection drops right after saving.
+  <!-- zh -->
+  优化保存后的响应速度：新建的内容保存后立刻出现、对话框随即关闭，开关点了马上生效；保存后断网也不会让对话框一直转圈。
+- 0930249: <!-- area: general -->
+  <!-- en -->
+  Going back to a page now returns you to where you were scrolled, and new pages open at the top.
+  <!-- zh -->
+  修复切换页面后的滚动位置：新页面从顶部开始，后退回到原处
+- 181e903: <!-- area: sem -->
+  <!-- en -->
+  Faster first message in a new Sem conversation: it shows the moment you press Enter.
+  <!-- zh -->
+  优化 Sem 新对话：发送后立刻显示
+- 8a9f1ac: <!-- area: courses -->
+  <!-- en -->
+  A course page opened for the first time now shows its header straight away instead of a spinner.
+  <!-- zh -->
+  优化课程页首次打开：页头立刻显示
+- 350fe44: <!-- area: files -->
+  <!-- en -->
+  Faster file uploads: files show in the upload panel at once, upload three at a time, and a failed one can be retried.
+  <!-- zh -->
+  优化上传：立刻显示、同时上传多个文件，失败可重试
+- @semestra/api-client@2.19.1
+
 ## 2.19.0
 
 ### Minor Changes

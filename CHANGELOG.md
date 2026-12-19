@@ -3,6 +3,25 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.19.1 (2026-12-18)
+
+### Fixed
+
+- **General:** The command palette keeps the previous search results on screen while the new ones load.
+- **General:** Speed up opening the app from the home screen.
+- **General:** Reduced server memory use.
+- **General:** Improved server response speed.
+- **General:** Progress bars keep moving during long AI steps instead of looking stuck.
+- **General:** Fixed changes occasionally failing to save when the server is busy.
+- **General:** Faster saves: new items show and dialogs close as soon as they are saved, switches flip at once, and a dialog no longer keeps spinning when the connection drops right after saving.
+- **General:** Going back to a page now returns you to where you were scrolled, and new pages open at the top.
+- **Sem:** Faster first message in a new Sem conversation: it shows the moment you press Enter.
+- **Terms & courses:** A course page opened for the first time now shows its header straight away instead of a spinner.
+- **Files:** Faster file uploads: files show in the upload panel at once, upload three at a time, and a failed one can be retried.
+- **Canvas:** Faster Canvas syncs.
+- **Self-hosting:** Improved error reporting: with a Sentry project configured, failed background jobs and page errors are reported without personal data. Request timings are only sent when you set a sample rate.
+- **Self-hosting:** Lower server memory use over long uptimes.
+
 ## 2.19.0 (2026-12-17)
 
 ### Improved
