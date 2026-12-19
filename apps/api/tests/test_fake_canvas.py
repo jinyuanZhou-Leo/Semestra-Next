@@ -91,6 +91,16 @@ async def test_faults(private: Settings, fault: dict[str, object], code: str):
         assert exc.value.code == code
 
 
+def test_the_bucket_refuses_a_request_that_would_fill_it_and_gives_its_part_back():
+    # As request_throttle.rb: reserve `up_front` first, then refuse if the bucket is full.
+    bucket = Bucket(hwm=100, up_front=50, outflow=0)
+    assert bucket.enter(TOKEN)
+    assert not bucket.enter(TOKEN)  # 50 + 50 fills it
+    assert bucket.used[TOKEN] == 50
+    assert bucket.refused == 1
+    assert bucket.in_flight == 1
+
+
 @pytest.mark.parametrize(("hwm", "most"), [(700, 8), (600, 6)])
 async def test_reads_side_by_side_never_empty_the_bucket(private: Settings, hwm: int, most: int):
     """Canvas's rate limit (`Bucket`, as request_throttle.rb) with a hosted (700) and a
