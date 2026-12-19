@@ -5,12 +5,13 @@ import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable
 
+import pytest
 import respx
 from fastapi import FastAPI
 from httpx import Request, Response
 from sqlalchemy import select
 
-from semestra.modules.lms.gate import Gate
+from semestra.modules.lms.gate import START, Gate, allowed
 from semestra.modules.lms.models import LmsMaterial
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN, Api, canvas_api
 from semestra.testing import direct_session
@@ -108,8 +109,85 @@ async def test_requests_go_one_at_a_time_while_little_of_the_limit_is_left(
     assert most == 1
 
 
+def test_as_many_in_flight_as_keep_part_of_the_bucket_left():
+    # Canvas's buckets (request_throttle.rb): 700 on hosted Canvas, 600 by default.
+    assert allowed(700) == 8
+    assert allowed(600) == 6
+    # Used by other clients of the token: fewer, down to one.
+    assert allowed(500) == 4
+    assert allowed(370) == 1
+    assert allowed(0) == 1
+    # A bigger bucket still lets no more than MOST through.
+    assert allowed(3000) == 10
+
+
+async def answer(gate: Gate, remaining: float | None) -> None:
+    """A request through `gate` whose answer says `remaining` is left."""
+    async with gate.slot() as place:
+        await place.left(remaining)
+
+
+async def test_the_bucket_is_judged_from_what_the_platform_said_never_above_it():
+    gate = Gate(start=2)
+    await answer(gate, 600)
+    assert (gate.bucket, gate.limit) == (600, 6)
+    # With others in flight the platform may have held them, or not: an answer that has
+    # left it, or one just let in, still counts here. So a lower answer is no news, while
+    # it could still be the whole bucket.
+    slots = [gate.slot() for _ in range(6)]
+    places = [await s.__aenter__() for s in slots]
+    await places[0].left(450)
+    assert (gate.bucket, gate.limit) == (600, 6)
+    # A higher one is: the bucket is at least that.
+    await places[0].left(700)
+    assert (gate.bucket, gate.limit) == (700, 8)
+    # One lower than the others can explain: someone else is using the token.
+    await places[0].left(300)
+    assert (gate.bucket, gate.limit) == (300 + 5 * 50, 5)
+    for s in slots:
+        await s.__aexit__(None, None, None)
+    await answer(gate, 650)
+    assert (gate.bucket, gate.limit) == (650, 7)
+
+
+@pytest.mark.parametrize("hwm", [700, 600])
+async def test_the_first_answers_with_start_in_flight_keep_start(hwm: int):
+    # A sync begins with `START` reads at once: the first answer leaves out the others the
+    # platform holds, so it says nothing about how wide the gate may be beyond what `START`
+    # already assumed.
+    gate = Gate()
+    slots = [gate.slot() for _ in range(START)]
+    places = [await s.__aenter__() for s in slots]
+    await places[0].left(hwm - (START - 1) * 50)
+    assert gate.limit == START
+    for s in slots:
+        await s.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("said", [float("nan"), float("inf"), float("-inf"), None])
+async def test_an_answer_that_says_no_number_changes_nothing(said: float | None):
+    gate = Gate()
+    await answer(gate, 650)
+    await answer(gate, said)
+    assert (gate.bucket, gate.limit) == (650, 7)
+    # Nor does it stop the next one from telling.
+    await answer(gate, 600)
+    assert (gate.bucket, gate.limit) == (600, 6)
+
+
+async def test_only_a_request_the_platform_holds_tells_what_is_left_and_only_in_its_place():
+    gate = Gate()
+    async with gate.slot(held=False) as download:  # a file from another host
+        await download.left(0)
+    assert gate.limit == START
+    async with gate.slot() as place:
+        pass
+    with pytest.raises(RuntimeError):
+        await place.left(650)
+
+
 async def test_the_gate_lets_wide_through_and_narrows_on_a_low_limit():
-    gate = Gate(wide=3, low=300)
+    gate = Gate(start=3, most=3)
     running = most = 0
 
     async def one() -> None:
@@ -122,36 +200,37 @@ async def test_the_gate_lets_wide_through_and_narrows_on_a_low_limit():
 
     await asyncio.gather(*(one() for _ in range(8)))
     assert most == 3
-    await gate.left(100)
+    await answer(gate, 100)
     most = 0
     await asyncio.gather(*(one() for _ in range(4)))
     assert most == 1
-    await gate.left(650)
+    await answer(gate, 650)
     most = 0
     await asyncio.gather(*(one() for _ in range(8)))
     assert most == 3
 
 
 async def test_reads_someone_waits_for_go_before_background_ones():
-    gate = Gate(wide=3, low=300)
+    gate = Gate(start=3, most=3)
     order: list[str] = []
     release = asyncio.Event()
 
-    async def one(name: str, background: bool) -> None:
-        async with gate.slot(background=background):
+    async def one(name: str, background: bool, left: float | None = None) -> None:
+        async with gate.slot(background=background) as place:
             order.append(name)
+            await place.left(left)
             await release.wait()
 
     # While wide, background reads leave one place free.
     background = [asyncio.create_task(one(f"b{i}", True)) for i in range(4)]
     await asyncio.sleep(0)
     assert order == ["b0", "b1"]
-    user = asyncio.create_task(one("user", False))
+    # Its answer says little is left: one at a time from now on.
+    user = asyncio.create_task(one("user", False, left=100))
     await asyncio.sleep(0)
     assert order == ["b0", "b1", "user"]
 
-    # One at a time: a waiting user read goes next, ahead of background ones queued before it.
-    await gate.left(100)
+    # A waiting user read goes next, ahead of background ones queued before it.
     second = asyncio.create_task(one("user2", False))
     release.set()
     await asyncio.gather(*background, user, second)

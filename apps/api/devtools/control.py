@@ -6,6 +6,10 @@
     DELETE /_fake/faults
     GET    /_fake/requests  counts per route ("GET /api/v1/courses/{id}/files")
     DELETE /_fake/requests
+    GET    /_fake/bucket    the fake Canvas's rate limit: settings, what is used, the lowest
+                            `X-Rate-Limit-Remaining` sent, the most in flight, requests refused
+    POST   /_fake/bucket    {"hwm": 600}: change settings (any of hwm, outflow, up_front, cost)
+                            and start empty
 
 A fault applies to requests whose path matches `path` (a regular expression searched in the path,
 default every request), on every `every`-th matching request, `times` times (default: until
@@ -23,6 +27,7 @@ cleared). Kinds:
 import asyncio
 import json
 import re
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -59,10 +64,80 @@ class Fault:
 
 
 @dataclass
+class Bucket:
+    """Canvas's rate limit (canvas-lms `request_throttle.rb`): a leaky bucket per access token.
+    A request adds `up_front` as it comes and is refused (403 "Rate Limit Exceeded", giving it
+    back) if that fills the bucket to `hwm`; one let in holds it until it ends, then leaves its
+    own `cost`; the bucket drains `outflow` a second.
+    Every answer says what is left (`X-Rate-Limit-Remaining`: `hwm` less what is in the bucket).
+    Instructure's hosted Canvas fills to 700, a self-hosted one to 600 by default."""
+
+    hwm: float = 700.0
+    outflow: float = 10.0
+    up_front: float = 50.0
+    cost: float = 0.5
+    used: dict[str, float] = field(default_factory=dict, repr=False)
+    at: dict[str, float] = field(default_factory=dict, repr=False)
+    in_flight: int = 0
+    most_in_flight: int = 0
+    lowest: float | None = None
+    refused: int = 0
+
+    def _drain(self, token: str) -> float:
+        now = time.monotonic()
+        used = max(0.0, self.used.get(token, 0.0) - self.outflow * (now - self.at.get(token, now)))
+        self.at[token] = now
+        self.used[token] = used
+        return used
+
+    def enter(self, token: str) -> bool:
+        """Lets a request in (holding `up_front`), or False when the bucket is full."""
+        self.used[token] = self._drain(token) + self.up_front
+        if self.used[token] >= self.hwm:
+            self.used[token] -= self.up_front
+            self.refused += 1
+            return False
+        self.in_flight += 1
+        self.most_in_flight = max(self.most_in_flight, self.in_flight)
+        return True
+
+    def leave(self, token: str) -> float:
+        """A request ends: its `up_front` goes back, its `cost` stays. Returns what is left."""
+        used = self._drain(token) + self.cost - self.up_front
+        self.used[token] = used
+        self.in_flight -= 1
+        left = max(0.0, self.hwm - used)
+        self.lowest = left if self.lowest is None else min(self.lowest, left)
+        return left
+
+    def configure(self, raw: dict[str, Any]) -> None:
+        for name in ("hwm", "outflow", "up_front", "cost"):
+            if name in raw:
+                setattr(self, name, float(raw[name]))
+        self.used.clear()
+        self.at.clear()
+        self.most_in_flight = self.in_flight
+        self.lowest = None
+        self.refused = 0
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "hwm": self.hwm,
+            "outflow": self.outflow,
+            "up_front": self.up_front,
+            "cost": self.cost,
+            "most_in_flight": self.most_in_flight,
+            "lowest_remaining": self.lowest,
+            "refused": self.refused,
+        }
+
+
+@dataclass
 class Control:
     faults: list[Fault] = field(default_factory=list)
     requests: Counter[str] = field(default_factory=Counter)
     statuses: Counter[int] = field(default_factory=Counter)
+    bucket: Bucket = field(default_factory=Bucket)
 
     def add(self, raw: dict[str, Any]) -> Fault:
         if raw.get("kind") not in KINDS:
@@ -119,6 +194,33 @@ class ControlMiddleware:
                 await self.app(scope, receive, send)
             return
         self.control.requests[route_of(method, path)] += 1
+        # Canvas throttles its own requests; the file store a download is sent on to does not.
+        token = (
+            _header(scope, b"authorization") if self.canvas and not path.endswith("/blob") else None
+        )
+        if token is None:
+            await self._answer(path, scope, receive, send)
+            return
+        bucket = self.control.bucket
+        if not bucket.enter(token):
+            await self._fail(Fault("rate_limit", style="403"), scope, receive, send)
+            return
+        left: list[float] = []
+
+        async def remaining(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                left.append(bucket.leave(token))
+                header = (b"x-rate-limit-remaining", f"{left[0]:.1f}".encode())
+                message = {**message, "headers": [*message.get("headers", []), header]}
+            await send(message)
+
+        try:
+            await self._answer(path, scope, receive, remaining)
+        finally:
+            if not left:  # no answer started (a dropped connection)
+                bucket.leave(token)
+
+    async def _answer(self, path: str, scope: Scope, receive: Receive, send: Send) -> None:
         fault = self.control.pick(path)
         if fault is None:
             await self.app(scope, receive, self._counting(send))
@@ -208,6 +310,15 @@ class ControlMiddleware:
                         "routes": dict(control.requests.most_common()),
                     },
                 )
+            case "/_fake/bucket", "GET":
+                await _json(send, 200, control.bucket.state())
+            case "/_fake/bucket", "POST":
+                try:
+                    control.bucket.configure(json.loads(await _body(receive) or b"{}"))
+                except (ValueError, TypeError) as exc:
+                    await _json(send, 400, {"error": str(exc)})
+                    return True
+                await _json(send, 200, control.bucket.state())
             case "/_fake/requests", "DELETE":
                 control.requests.clear()
                 control.statuses.clear()
@@ -215,3 +326,7 @@ class ControlMiddleware:
             case _:
                 return False
         return True
+
+
+def _header(scope: Scope, name: bytes) -> str | None:
+    return next((v.decode() for k, v in scope["headers"] if k.lower() == name), None)

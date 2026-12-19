@@ -54,7 +54,8 @@ class Io:
     truncated: bool = False
     notes: dict[str, Any] = field(default_factory=dict)
     # The connection's limit on requests in flight (`gate.py`): a provider sends each request
-    # through `gate.slot()` and tells it what the platform says is left of its rate limit.
+    # through `gate.slot(held=…)` (held: the platform counts it against the rate limit) and,
+    # still inside, tells the place what the answer says is left of it (`place.left(...)`).
     gate: Gate | None = None
     # Answers the calls of one sync round share (`service.shared_reads`), so an object several
     # stages read (the course) is asked for once; None outside a round.

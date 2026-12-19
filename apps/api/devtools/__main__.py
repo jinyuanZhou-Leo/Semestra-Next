@@ -2,7 +2,7 @@
 
     uv run python -m devtools fake-canvas [--port 8090] [--scenario default|large]
     uv run python -m devtools fake-ai [--port 8091]
-    uv run python -m devtools fake faults|requests|changes|state ...   drive a running fake
+    uv run python -m devtools fake faults|requests|changes|state|bucket ...   drive a running fake
     uv run python -m devtools seed --origin URL --outbox FILE [--canvas URL] [--ai URL]
     uv run python -m devtools demo [--scenario large] [--no-canvas] [--no-ai] [--no-web]
     CANVAS_TOKEN=... uv run python -m devtools record-canvas --base-url URL --course ID [--item ...]
@@ -35,6 +35,10 @@ def _drive(args: argparse.Namespace) -> None:
             response = httpx.get(f"{base}/_fake/{args.what}")
         case "changes", _:
             response = httpx.post(f"{base}/_fake/changes", json=body)
+        case "bucket", _ if body is not None:
+            response = httpx.post(f"{base}/_fake/bucket", json=body)
+        case "bucket", _:
+            response = httpx.get(f"{base}/_fake/bucket")
         case "clock", _ if body is not None:
             response = httpx.post(f"{base}/_fake/clock", json=body)
         case "clock", _:
@@ -68,11 +72,15 @@ def main() -> None:
   python -m devtools fake faults clear
   python -m devtools fake requests            (requests per route since the last clear)
   python -m devtools fake changes '{"op": "grade", "assignment": 1234, "score": 9}'
+  python -m devtools fake bucket              (the rate limit: lowest remaining, most in flight)
+  python -m devtools fake bucket '{"hwm": 600}'   (a self-hosted Canvas's bucket)
   python -m devtools fake --server ai faults add '{"kind": "payment"}'
   python -m devtools fake --server ai clock '{"advance": 600}'   (age the model's prompt cache)""",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    drive.add_argument("what", choices=("faults", "requests", "changes", "state", "reset", "clock"))
+    drive.add_argument(
+        "what", choices=("faults", "requests", "changes", "state", "reset", "clock", "bucket")
+    )
     drive.add_argument(
         "action", nargs="?", default="list", help="faults/requests: add, clear, list"
     )
@@ -157,7 +165,7 @@ def main() -> None:
         case "fake":
             if args.what == "faults" and args.action not in ("add", "clear", "list"):
                 args.json, args.action = args.action, "add"
-            if args.what in ("changes", "clock") and args.action != "list":
+            if args.what in ("changes", "clock", "bucket") and args.action != "list":
                 args.json = args.json or args.action
             _drive(args)
         case "seed":

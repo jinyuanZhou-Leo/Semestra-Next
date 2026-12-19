@@ -24,11 +24,12 @@ uv run python -m devtools fake faults '{"kind": "rate_limit", "path": "/files", 
 uv run python -m devtools fake faults clear
 uv run python -m devtools fake changes '{"op": "change_due", "assignment": 1048, "due_in_days": 3}'
 uv run python -m devtools fake requests        # 按接口统计请求次数，找重复读取
+uv run python -m devtools fake bucket          # 限流桶：最低剩余、最多同时在途、被拒次数
 uv run python -m devtools fake --server ai faults '{"kind": "payment"}'
 uv run python -m devtools fake --server ai clock '{"advance": 600}'   # 让假模型的提示缓存“过去”一段时间
 ```
 
-故障有 `rate_limit`（429；加 `"style": "403"` 则是 Canvas 自己的 403 限流）、`unauthorized`、`payment`、`server_error`、`slow` 和 `drop`（回答中途断开）。改动模拟老师的操作：`add_assignment`、`change_due`、`delete_assignment`、`grade`、`announce`、`add_file`、`replace_file`、`delete_file`；`fake state` 列出课程 id。假模型还模拟了服务商的前缀缓存（和 OpenAI 的自动缓存一样）：`usage.prompt_tokens_details.cached_tokens` 是请求与同一 `prompt_cache_key` 下更早请求的最长公共前缀（先工具、再消息），按 128 token 一块、至少 1024 token 才算（每 4 个字符一个 token）；条目在最后一次使用 5 分钟后失效（`prompt_cache_retention: "24h"` 则为 24 小时；`reset` 可带 `{"keep_seconds": 秒数}` 改掉这 5 分钟）。`fake --server ai clock '{"advance": 秒数}'` 把它的时钟拨快，用来模拟两轮对话之间的间隔；`fake --server ai reset` 清空缓存。`uv run python -m devtools --help` 列出全部命令，其中 `seed` 可以单独给任何正在运行的实例建演示账户。Bombadil 也用同一份 seed。
+故障有 `rate_limit`（429；加 `"style": "403"` 则是 Canvas 自己的 403 限流）、`unauthorized`、`payment`、`server_error`、`slow` 和 `drop`（回答中途断开）。改动模拟老师的操作：`add_assignment`、`change_due`、`delete_assignment`、`grade`、`announce`、`add_file`、`replace_file`、`delete_file`；`fake state` 列出课程 id。假 Canvas 和真实 Canvas 一样按访问令牌限流（漏桶：每个请求在途时占 50，结束时退回、只留下很小的实际开销，每秒回填 10，用到 700 就拒绝），每个回应都带 `X-Rate-Limit-Remaining`；`fake bucket '{"hwm": 600}'` 换成自部署 Canvas 默认的 600。假模型还模拟了服务商的前缀缓存（和 OpenAI 的自动缓存一样）：`usage.prompt_tokens_details.cached_tokens` 是请求与同一 `prompt_cache_key` 下更早请求的最长公共前缀（先工具、再消息），按 128 token 一块、至少 1024 token 才算（每 4 个字符一个 token）；条目在最后一次使用 5 分钟后失效（`prompt_cache_retention: "24h"` 则为 24 小时；`reset` 可带 `{"keep_seconds": 秒数}` 改掉这 5 分钟）。`fake --server ai clock '{"advance": 秒数}'` 把它的时钟拨快，用来模拟两轮对话之间的间隔；`fake --server ai reset` 清空缓存。`uv run python -m devtools --help` 列出全部命令，其中 `seed` 可以单独给任何正在运行的实例建演示账户。Bombadil 也用同一份 seed。
 
 这些工具在 `apps/api/devtools/`，不在应用的包里，所以不会进 Docker 镜像。`tests/test_fake_canvas.py` 用 Canvas provider 的契约测试检查假 Canvas，避免它和 provider 读取的内容脱节；`tests/test_fake_ai.py` 经 M06 和 Sem 调用假模型，让它跟上二者的提示与 schema。假 Canvas 的文件下载跳转回同一个服务器，而真实 Canvas 会跳转到另一个域名上的文件存储，这一跳没有覆盖，文件下载要用真实 Canvas 验证。
 
