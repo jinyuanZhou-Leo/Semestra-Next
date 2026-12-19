@@ -66,8 +66,9 @@ class Fault:
 @dataclass
 class Bucket:
     """Canvas's rate limit (canvas-lms `request_throttle.rb`): a leaky bucket per access token.
-    A request is refused (403 "Rate Limit Exceeded") while the bucket is filled to `hwm`; one let
-    in adds `up_front` until it ends, then its own `cost`; the bucket drains `outflow` a second.
+    A request adds `up_front` as it comes and is refused (403 "Rate Limit Exceeded", giving it
+    back) if that fills the bucket to `hwm`; one let in holds it until it ends, then leaves its
+    own `cost`; the bucket drains `outflow` a second.
     Every answer says what is left (`X-Rate-Limit-Remaining`: `hwm` less what is in the bucket).
     Instructure's hosted Canvas fills to 700, a self-hosted one to 600 by default."""
 
@@ -91,10 +92,11 @@ class Bucket:
 
     def enter(self, token: str) -> bool:
         """Lets a request in (holding `up_front`), or False when the bucket is full."""
-        if self._drain(token) >= self.hwm:
+        self.used[token] = self._drain(token) + self.up_front
+        if self.used[token] >= self.hwm:
+            self.used[token] -= self.up_front
             self.refused += 1
             return False
-        self.used[token] += self.up_front
         self.in_flight += 1
         self.most_in_flight = max(self.most_in_flight, self.in_flight)
         return True

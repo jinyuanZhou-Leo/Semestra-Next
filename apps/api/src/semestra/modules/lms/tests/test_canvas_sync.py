@@ -5,12 +5,13 @@ import asyncio
 from collections import Counter
 from collections.abc import Awaitable, Callable
 
+import pytest
 import respx
 from fastapi import FastAPI
 from httpx import Request, Response
 from sqlalchemy import select
 
-from semestra.modules.lms.gate import Gate, allowed
+from semestra.modules.lms.gate import START, Gate, allowed
 from semestra.modules.lms.models import LmsMaterial
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN, Api, canvas_api
 from semestra.testing import direct_session
@@ -120,10 +121,10 @@ def test_as_many_in_flight_as_keep_part_of_the_bucket_left():
     assert allowed(3000) == 10
 
 
-async def answer(gate: Gate, remaining: float) -> None:
+async def answer(gate: Gate, remaining: float | None) -> None:
     """A request through `gate` whose answer says `remaining` is left."""
-    async with gate.slot():
-        await gate.left(remaining)
+    async with gate.slot() as place:
+        await place.left(remaining)
 
 
 async def test_the_bucket_is_judged_from_what_the_platform_said_never_above_it():
@@ -133,21 +134,56 @@ async def test_the_bucket_is_judged_from_what_the_platform_said_never_above_it()
     # With others in flight the platform may have held them, or not: an answer that has
     # left it, or one just let in, still counts here. So a lower answer is no news, while
     # it could still be the whole bucket.
-    slots = [gate.slot() for _ in range(5)]
-    for s in slots:
-        await s.__aenter__()
-    await gate.left(450)
+    slots = [gate.slot() for _ in range(6)]
+    places = [await s.__aenter__() for s in slots]
+    await places[0].left(450)
     assert (gate.bucket, gate.limit) == (600, 6)
     # A higher one is: the bucket is at least that.
-    await gate.left(700)
+    await places[0].left(700)
     assert (gate.bucket, gate.limit) == (700, 8)
     # One lower than the others can explain: someone else is using the token.
-    await gate.left(300)
-    assert (gate.bucket, gate.limit) == (300 + 4 * 50, 4)
+    await places[0].left(300)
+    assert (gate.bucket, gate.limit) == (300 + 5 * 50, 5)
     for s in slots:
         await s.__aexit__(None, None, None)
     await answer(gate, 650)
     assert (gate.bucket, gate.limit) == (650, 7)
+
+
+@pytest.mark.parametrize("hwm", [700, 600])
+async def test_the_first_answers_with_start_in_flight_keep_start(hwm: int):
+    # A sync begins with `START` reads at once: the first answer leaves out the others the
+    # platform holds, so it says nothing about how wide the gate may be beyond what `START`
+    # already assumed.
+    gate = Gate()
+    slots = [gate.slot() for _ in range(START)]
+    places = [await s.__aenter__() for s in slots]
+    await places[0].left(hwm - (START - 1) * 50)
+    assert gate.limit == START
+    for s in slots:
+        await s.__aexit__(None, None, None)
+
+
+@pytest.mark.parametrize("said", [float("nan"), float("inf"), float("-inf"), None])
+async def test_an_answer_that_says_no_number_changes_nothing(said: float | None):
+    gate = Gate()
+    await answer(gate, 650)
+    await answer(gate, said)
+    assert (gate.bucket, gate.limit) == (650, 7)
+    # Nor does it stop the next one from telling.
+    await answer(gate, 600)
+    assert (gate.bucket, gate.limit) == (600, 6)
+
+
+async def test_only_a_request_the_platform_holds_tells_what_is_left_and_only_in_its_place():
+    gate = Gate()
+    async with gate.slot(held=False) as download:  # a file from another host
+        await download.left(0)
+    assert gate.limit == START
+    async with gate.slot() as place:
+        pass
+    with pytest.raises(RuntimeError):
+        await place.left(650)
 
 
 async def test_the_gate_lets_wide_through_and_narrows_on_a_low_limit():
@@ -180,9 +216,9 @@ async def test_reads_someone_waits_for_go_before_background_ones():
     release = asyncio.Event()
 
     async def one(name: str, background: bool, left: float | None = None) -> None:
-        async with gate.slot(background=background):
+        async with gate.slot(background=background) as place:
             order.append(name)
-            await gate.left(left)
+            await place.left(left)
             await release.wait()
 
     # While wide, background reads leave one place free.

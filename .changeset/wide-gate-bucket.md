@@ -4,6 +4,6 @@
 
 <!-- area: canvas -->
 <!-- en -->
-Faster LMS syncs when Canvas allows more requests at once.
+Faster Canvas syncs.
 <!-- zh -->
-优化了 LMS 同步速度：Canvas 额度充足时同时发出更多请求。
+优化 Canvas 同步速度。

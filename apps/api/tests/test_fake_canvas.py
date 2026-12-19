@@ -5,8 +5,9 @@ provider, so local debugging would no longer match production."""
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Coroutine, Sequence
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -15,7 +16,7 @@ from devtools.control import Bucket, Control, ControlMiddleware
 from devtools.fake_canvas.app import FakeCanvas, error_body
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
-from semestra.modules.lms.gate import LOW, Gate
+from semestra.modules.lms.gate import LOW, START, Gate
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
 from semestra.modules.lms.tests.provider_contract import check_provider
@@ -93,8 +94,9 @@ async def test_faults(private: Settings, fault: dict[str, object], code: str):
 @pytest.mark.parametrize(("hwm", "most"), [(700, 8), (600, 6)])
 async def test_reads_side_by_side_never_empty_the_bucket(private: Settings, hwm: int, most: int):
     """Canvas's rate limit (`Bucket`, as request_throttle.rb) with a hosted (700) and a
-    self-hosted (600) bucket, draining nothing meanwhile: many reads at once through one gate get
-    as many in flight as the bucket allows while keeping `LOW` left, and none is refused."""
+    self-hosted (600) bucket, draining nothing and costing nothing beyond what requests hold while
+    in flight: many reads at once through one gate get as many in flight as the bucket allows
+    while keeping `LOW` left, and none is refused."""
     held: asyncio.Queue[asyncio.Event] = asyncio.Queue()
 
     async def canvas(scope, receive, send) -> None:  # every read answers once it is let go
@@ -104,7 +106,7 @@ async def test_reads_side_by_side_never_empty_the_bucket(private: Settings, hwm:
         await send({"type": "http.response.start", "status": 200, "headers": []})
         await send({"type": "http.response.body", "body": b"[]"})
 
-    bucket = Bucket(hwm=hwm, outflow=0)
+    bucket = Bucket(hwm=hwm, outflow=0, cost=0)
     app = ControlMiddleware(canvas, Control(bucket=bucket), error_body, canvas=True)
     p = CanvasProvider()
     cfg = p.normalize_config({"base_url": BASE}, private)
@@ -112,18 +114,21 @@ async def test_reads_side_by_side_never_empty_the_bucket(private: Settings, hwm:
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
         io = Io(client=client, settings=private, gate=Gate())
 
-        async def let_go(reads: Sequence[asyncio.Task[object]]) -> None:
-            while not all(r.done() for r in reads):
+        async def let_go(reads: Sequence[Coroutine[Any, Any, object]]) -> None:
+            tasks = [asyncio.create_task(r) for r in reads]
+            while not all(t.done() for t in tasks):
                 for _ in range(100):  # every read that may start has started
                     await asyncio.sleep(0)
                 for _ in range(2):  # two answers on their way at once
                     if not held.empty():
                         held.get_nowait().set()
 
-        # As a sync starts: one read on its own tells the gate how big the bucket is.
-        await let_go([asyncio.create_task(p.course_files(io, cfg, creds, "first"))])
-        reads = [asyncio.create_task(p.course_files(io, cfg, creds, str(c))) for c in range(40)]
-        await let_go(reads)
+        # As a sync starts: many reads at once, so every answer leaves out others the platform
+        # holds. The gate keeps the width it started with.
+        await let_go([p.course_files(io, cfg, creds, str(c)) for c in range(40)])
+        assert bucket.most_in_flight == START
+        # The last answers, with few others left, told how big the bucket is.
+        await let_go([p.course_files(io, cfg, creds, str(c)) for c in range(40)])
 
     assert bucket.refused == 0
     assert bucket.most_in_flight == most

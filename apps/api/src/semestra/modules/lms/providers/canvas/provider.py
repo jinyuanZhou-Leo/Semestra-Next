@@ -510,10 +510,10 @@ class CanvasProvider:
             request = io.client.build_request(method, url, params=params, headers=headers)
             if io.gate is None:
                 return await io.client.send(request, stream=stream)
-            async with io.gate.slot(held=token is not None):
+            async with io.gate.slot(held=token is not None) as place:
                 response = await io.client.send(request, stream=stream)
                 # Sent with every API answer: what is left of the token's bucket (`gate.py`).
-                await io.gate.left(_num(response.headers.get("x-rate-limit-remaining")))
+                await place.left(_num(response.headers.get("x-rate-limit-remaining")))
             return response
         except AppError as exc:
             if exc.code == "common.egress_blocked":
