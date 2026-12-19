@@ -1,5 +1,35 @@
 # @semestra/api
 
+## 2.19.1
+
+### Patch Changes
+
+- c4e181d: <!-- area: general -->
+  <!-- en -->
+  Reduced server memory use.
+  <!-- zh -->
+  优化了服务端内存占用。
+- 92b96be: <!-- area: general -->
+  <!-- en -->
+  Improved server response speed.
+  <!-- zh -->
+  优化了服务端响应速度。
+- fe64409: <!-- area: general -->
+  <!-- en -->
+  Fixed changes occasionally failing to save when the server is busy.
+  <!-- zh -->
+  修复服务器繁忙时偶尔保存失败。
+- fe8cf2a: <!-- area: self-hosting -->
+  <!-- en -->
+  Lower server memory use over long uptimes.
+  <!-- zh -->
+  优化服务器长时间运行的内存占用。
+- 5a92ec5: <!-- area: canvas -->
+  <!-- en -->
+  Faster Canvas syncs.
+  <!-- zh -->
+  优化 Canvas 同步速度。
+
 ## 2.19.0
 
 ### Patch Changes
