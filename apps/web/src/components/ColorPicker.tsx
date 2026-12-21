@@ -1,5 +1,5 @@
 import { ChevronDown, Link2, Pipette } from 'lucide-react'
-import { type ReactElement, useState } from 'react'
+import { type CSSProperties, type ReactElement, useState } from 'react'
 import { HexColorInput, HexColorPicker } from 'react-colorful'
 import { ColorSwatch } from '@/components/ColorSwatch'
 import { PALETTE, paletteName, subjectColor } from '@/lib/subject-color'
@@ -15,7 +15,6 @@ const HEX = /^#[0-9a-f]{6}$/i
 const INHERIT = 'inherit'
 const CUSTOM = 'custom'
 const SWATCH = 'size-7 border-foreground/10'
-const PALETTE_WHEEL = `conic-gradient(${PALETTE.map((slot) => `var(--${slot})`).join(', ')}, var(--subject-1))`
 /** Black or white, whichever reads on `color` (light swatches get a black check). */
 function checkOn(color: string): string {
   return `oklch(from ${color} round(1.18 - l) 0 0)`
@@ -32,7 +31,7 @@ type Props = {
   onChange: (value: ColorValue | null) => void
   /**
    * The choice of no own color: its name and the CSS color it follows (left out when that differs
-   * per item, e.g. each course its own: the swatch is then a wheel of the palette).
+   * per item, e.g. each course its own: the swatch is then a neutral one with the link mark).
    */
   inherit?: { label: string; color?: string }
 }
@@ -75,11 +74,21 @@ export function ColorPicker({ label, value, onChange, inherit }: Props) {
               // alone shows the choice.
               className={cn(SWATCH, '*:data-[slot=radio-group-indicator]:hidden')}
               color={inherit.color}
-              style={inherit.color ? undefined : { backgroundImage: PALETTE_WHEEL }}
+              style={
+                inherit.color
+                  ? undefined
+                  : ({
+                      backgroundColor: 'var(--muted)',
+                      '--swatch-color': 'var(--muted-foreground)',
+                    } as CSSProperties)
+              }
             />
             <Link2
               aria-hidden
-              className="pointer-events-none absolute inset-0 m-auto size-3.5 text-background drop-shadow-sm"
+              className={cn(
+                'pointer-events-none absolute inset-0 m-auto size-3.5',
+                inherit.color ? 'text-background drop-shadow-sm' : 'text-muted-foreground',
+              )}
             />
           </span>
         </Named>
@@ -197,10 +206,13 @@ export function ColorPickerButton(props: Props) {
           <span
             aria-hidden
             className="relative flex size-4 items-center justify-center rounded-full ring-1 ring-foreground/10"
-            style={shown ? { backgroundColor: shown } : { backgroundImage: PALETTE_WHEEL }}
+            style={{ backgroundColor: shown ?? 'var(--muted)' }}
           >
             {value == null && inherit ? (
-              <Link2 className="size-2.5 text-background" strokeWidth={3} />
+              <Link2
+                className={cn('size-2.5', shown ? 'text-background' : 'text-muted-foreground')}
+                strokeWidth={3}
+              />
             ) : null}
           </span>
           <ChevronDown aria-hidden className="size-4 text-muted-foreground" />

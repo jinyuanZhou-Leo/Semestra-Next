@@ -127,7 +127,7 @@ export function SessionColumn({
         </SidebarContent>
       </nav>
       {archived ? null : (
-        <SidebarFooter className="px-0 pb-0">
+        <SidebarFooter className="px-0 pb-2">
           <SidebarMenu>
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => showArchived(true)}>

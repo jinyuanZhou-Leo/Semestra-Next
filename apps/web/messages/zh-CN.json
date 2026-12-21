@@ -1098,7 +1098,7 @@
   "ai_models_search_or_type": "搜索或输入模型名",
   "ai_models_use_typed": "使用“{model}”",
   "ai_models_empty": "没有匹配的模型",
-  "ai_models_provider_problem": "{name} {problem}，修好之前无法使用。",
+  "ai_models_provider_problem": "{name} 暂时无法使用。{problem}",
   "ai_models_unavailable": "不可用：请连接支持此能力的服务商。",
   "ai_models_using_instance": "正在使用本服务器提供的 {model}",
   "ai_models_local_group": "传统 OCR · 本服务器",

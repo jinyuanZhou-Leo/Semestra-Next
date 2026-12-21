@@ -1098,7 +1098,7 @@
   "ai_models_search_or_type": "Search or type a model name",
   "ai_models_use_typed": "Use “{model}”",
   "ai_models_empty": "No matching models",
-  "ai_models_provider_problem": "{name}: {problem}. This won't work until it's fixed.",
+  "ai_models_provider_problem": "{name} is unavailable. {problem}",
   "ai_models_unavailable": "Not available: connect a provider that supports this.",
   "ai_models_using_instance": "Using {model}, provided by this server",
   "ai_models_local_group": "Classic OCR · This server",

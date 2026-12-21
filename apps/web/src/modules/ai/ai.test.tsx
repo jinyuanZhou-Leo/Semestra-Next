@@ -588,7 +588,9 @@ test('a task whose provider is failing says so under it', async () => {
   world.providers.push(provider({ last_error_code: 'ai.out_of_credit' }))
   renderWithQuery(<ModelsSection />)
   expect(
-    await screen.findAllByText("Anthropic: Out of credit. This won't work until it's fixed."),
+    await screen.findAllByText(
+      'Anthropic is unavailable. Your AI provider account is out of credit. Top it up with the provider and try again.',
+    ),
   ).toHaveLength(5)
 })
 

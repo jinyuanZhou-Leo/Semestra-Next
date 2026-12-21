@@ -53,6 +53,7 @@ import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
+import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
@@ -440,14 +441,19 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
       ) : (
         <>
           <div className="flex items-end justify-between gap-4">
-            <p className="text-sm text-muted-foreground">
-              {m.routines_description()}{' '}
-              <span className="whitespace-nowrap">{enabledCountText(list.data)}</span>
-            </p>
-            <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
-              <Plus aria-hidden />
-              {m.routines_new()}
-            </Button>
+            <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
+            <div className="flex shrink-0 items-center gap-2">
+              <Badge
+                variant={actions.atLimit ? 'destructive' : 'secondary'}
+                className="tabular-nums"
+              >
+                {enabledCountText(list.data)}
+              </Badge>
+              <Button size="sm" onClick={() => actions.create()}>
+                <Plus aria-hidden />
+                {m.routines_new()}
+              </Button>
+            </div>
           </div>
           <ItemGroup className={LIST_FRAME}>
             {items.map((routine, i) => (

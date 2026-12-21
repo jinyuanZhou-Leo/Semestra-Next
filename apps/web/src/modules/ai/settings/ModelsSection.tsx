@@ -28,7 +28,7 @@ import type { AiPurpose } from '@/hooks/use-ai-status'
 import { useJob } from '@/hooks/use-job'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { formatBytes } from '@/lib/format'
-import { errorMessage, toastError } from '@/lib/errors'
+import { errorMessage, errorText, toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -54,7 +54,6 @@ import { Spinner } from '@/ui/spinner'
 import {
   LOCAL_MODELS,
   type LocalLevel,
-  PROVIDER_ERROR_LABEL,
   PURPOSE_HINTS,
   PURPOSE_TITLES,
   canServe,
@@ -240,7 +239,7 @@ function ProviderProblem({ provider }: { provider: Provider | undefined }) {
       <CircleAlert aria-hidden className="size-3.5 shrink-0" />
       {m.ai_models_provider_problem({
         name: provider.display_name,
-        problem: PROVIDER_ERROR_LABEL[code]?.() ?? m.ai_provider_status_error(),
+        problem: errorText(code),
       })}
     </ItemDescription>
   )

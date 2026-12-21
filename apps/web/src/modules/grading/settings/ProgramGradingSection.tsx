@@ -318,7 +318,6 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
             selectClassName="w-44"
           />
           <Button
-            size="sm"
             variant="outline"
             onPointerEnter={() => void preload(ScaleEditDialog)}
             onFocus={() => void preload(ScaleEditDialog)}

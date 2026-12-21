@@ -357,11 +357,12 @@ export function CourseFiles({
                 {m.files_search_results_for({ query: needle })}
               </p>
             ) : (
-              <Breadcrumb>
-                <BreadcrumbList>
+              <Breadcrumb className="min-w-0">
+                {/* One line: long folder names are cut short instead of wrapping under the buttons. */}
+                <BreadcrumbList className="flex-nowrap">
                   {up ? (
                     <>
-                      <BreadcrumbItem>
+                      <BreadcrumbItem className="min-w-0">
                         <BreadcrumbLink
                           render={(props) => (
                             <button type="button" {...props} onClick={up.onClick} />
@@ -370,12 +371,14 @@ export function CourseFiles({
                           {up.label}
                         </BreadcrumbLink>
                       </BreadcrumbItem>
-                      <BreadcrumbSeparator />
+                      <BreadcrumbSeparator className="shrink-0" />
                     </>
                   ) : null}
-                  <BreadcrumbItem>
+                  <BreadcrumbItem className="min-w-0">
                     {trail.length === 0 ? (
-                      <BreadcrumbPage>{name ?? m.files_all_files()}</BreadcrumbPage>
+                      <BreadcrumbPage className="truncate" title={name ?? m.files_all_files()}>
+                        {name ?? m.files_all_files()}
+                      </BreadcrumbPage>
                     ) : (
                       <DropCrumb
                         folderId={null}
@@ -386,10 +389,12 @@ export function CourseFiles({
                   </BreadcrumbItem>
                   {trail.map((crumb, index) => (
                     <Fragment key={crumb.id}>
-                      <BreadcrumbSeparator />
-                      <BreadcrumbItem>
+                      <BreadcrumbSeparator className="shrink-0" />
+                      <BreadcrumbItem className="min-w-0">
                         {index === trail.length - 1 ? (
-                          <BreadcrumbPage>{crumb.name}</BreadcrumbPage>
+                          <BreadcrumbPage className="truncate" title={crumb.name}>
+                            {crumb.name}
+                          </BreadcrumbPage>
                         ) : (
                           <DropCrumb
                             folderId={crumb.id}
@@ -589,7 +594,7 @@ function DropCrumb({
           onClick={onClick}
         />
       )}
-      className="rounded-md transition-[background-color,box-shadow,color] data-drop-target:bg-primary/10 data-drop-target:text-primary data-drop-target:ring-4 data-drop-target:ring-primary/10"
+      className="truncate rounded-md transition-[background-color,box-shadow,color] data-drop-target:bg-primary/10 data-drop-target:text-primary data-drop-target:ring-4 data-drop-target:ring-primary/10"
     >
       {name}
     </BreadcrumbLink>
