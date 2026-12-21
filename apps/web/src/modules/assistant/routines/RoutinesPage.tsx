@@ -54,7 +54,7 @@ import { courseLabel } from '@/modules/academics/color'
 import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Progress } from '@/ui/progress'
+import { Progress, ProgressLabel } from '@/ui/progress'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
   Empty,
@@ -304,27 +304,20 @@ function OpenWhenStarted({
 function EnabledCount({ listed }: { listed: Listed | undefined }) {
   const count = listed?.enabled_count ?? 0
   const limit = listed?.enabled_limit ?? 0
-  const full = limit > 0 && count >= limit
   return (
     <Progress
-      value={limit > 0 ? Math.min(100, (count / limit) * 100) : 0}
-      className={cn(
-        'w-36 shrink-0 flex-col gap-1.5 [&_[data-slot=progress-track]]:h-1.5',
-        full && '[&_[data-slot=progress-indicator]]:bg-destructive',
-      )}
+      value={count}
+      max={Math.max(limit, 1)}
+      getAriaValueText={() => `${count}/${limit}`}
+      className="w-36 shrink-0 flex-col gap-1.5 [&_[data-slot=progress-track]]:h-1.5"
     >
-      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
-        <span className="truncate">
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <ProgressLabel className="truncate text-xs font-normal text-muted-foreground">
           {listed && listed.enabled_elsewhere > 0
             ? m.routines_enabled_label_all()
             : m.routines_enabled_label()}
-        </span>
-        <span
-          className={cn(
-            'text-sm font-medium text-foreground tabular-nums',
-            full && 'text-destructive',
-          )}
-        >
+        </ProgressLabel>
+        <span className="text-sm font-medium tabular-nums">
           {count}
           <span className="font-normal text-muted-foreground">/{limit}</span>
         </span>

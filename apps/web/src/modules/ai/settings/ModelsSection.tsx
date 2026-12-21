@@ -54,7 +54,7 @@ import { Spinner } from '@/ui/spinner'
 import {
   LOCAL_MODELS,
   type LocalLevel,
-  PROVIDER_PROBLEM,
+  PROVIDER_ERROR,
   PURPOSE_HINTS,
   PURPOSE_TITLES,
   canServe,
@@ -238,10 +238,10 @@ function ProviderProblem({ provider }: { provider: Provider | undefined }) {
   return (
     <ItemDescription className="flex items-center gap-1.5 text-destructive">
       <CircleAlert aria-hidden className="size-3.5 shrink-0" />
-      {PROVIDER_PROBLEM[code]
+      {PROVIDER_ERROR[code]
         ? m.ai_models_provider_problem({
             name: provider.display_name,
-            problem: PROVIDER_PROBLEM[code](),
+            problem: PROVIDER_ERROR[code].problem(),
           })
         : m.ai_models_provider_unavailable({ name: provider.display_name })}
     </ItemDescription>

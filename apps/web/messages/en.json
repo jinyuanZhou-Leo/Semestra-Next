@@ -2317,6 +2317,7 @@
   "files_delete_link_description": "The link is deleted. This can't be undone.",
   "files_nav_back": "Back",
   "files_nav_forward": "Forward",
+  "files_breadcrumb_folded": "Parent folders",
   "files_nav_up": "Up one folder",
   "files_all_courses": "All courses",
   "files_files": "Files",

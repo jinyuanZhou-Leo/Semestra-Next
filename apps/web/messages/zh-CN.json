@@ -2317,6 +2317,7 @@
   "files_delete_link_description": "链接将被删除，无法撤销。",
   "files_nav_back": "后退",
   "files_nav_forward": "前进",
+  "files_breadcrumb_folded": "上级文件夹",
   "files_nav_up": "上一级",
   "files_all_courses": "全部课程",
   "files_files": "文件",

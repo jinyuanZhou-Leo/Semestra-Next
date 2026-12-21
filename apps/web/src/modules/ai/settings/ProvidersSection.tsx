@@ -70,7 +70,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/u
 import { Input } from '@/ui/input'
 import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { KIND_INFO, PROVIDER_ERROR_LABEL, type Capability } from '../labels'
+import { KIND_INFO, PROVIDER_ERROR, type Capability } from '../labels'
 import { hostOf, providerLogo } from '../presets'
 import { invalidateAi } from '../queries'
 import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
@@ -84,7 +84,7 @@ function StatusBadge({ provider }: { provider: Provider }) {
     return (
       <Tooltip>
         <TooltipTrigger render={<Badge variant="destructive" tabIndex={0} />}>
-          {PROVIDER_ERROR_LABEL[code]?.() ?? m.ai_provider_status_error()}
+          {PROVIDER_ERROR[code]?.label() ?? m.ai_provider_status_error()}
         </TooltipTrigger>
         <TooltipContent className="max-w-64">
           {errorMessage({ error: { code, params: {} } })}
