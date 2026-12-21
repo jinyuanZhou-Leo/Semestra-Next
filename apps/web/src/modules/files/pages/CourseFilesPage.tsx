@@ -362,7 +362,7 @@ export function CourseFiles({
                 <BreadcrumbList className="flex-nowrap">
                   {up ? (
                     <>
-                      <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbItem className="max-w-48 shrink-0">
                         <BreadcrumbLink
                           render={(props) => (
                             <button type="button" {...props} onClick={up.onClick} />
@@ -374,7 +374,7 @@ export function CourseFiles({
                       <BreadcrumbSeparator className="shrink-0" />
                     </>
                   ) : null}
-                  <BreadcrumbItem className="min-w-0">
+                  <BreadcrumbItem className={trail.length === 0 ? 'min-w-0' : 'max-w-48 shrink-0'}>
                     {trail.length === 0 ? (
                       <BreadcrumbPage className="truncate" title={name ?? m.files_all_files()}>
                         {name ?? m.files_all_files()}
@@ -390,7 +390,9 @@ export function CourseFiles({
                   {trail.map((crumb, index) => (
                     <Fragment key={crumb.id}>
                       <BreadcrumbSeparator className="shrink-0" />
-                      <BreadcrumbItem className="min-w-0">
+                      <BreadcrumbItem
+                        className={index === trail.length - 1 ? 'min-w-0' : 'max-w-48 shrink-0'}
+                      >
                         {index === trail.length - 1 ? (
                           <BreadcrumbPage className="truncate" title={crumb.name}>
                             {crumb.name}
