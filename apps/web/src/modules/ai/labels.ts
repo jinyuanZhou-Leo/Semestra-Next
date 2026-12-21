@@ -102,6 +102,14 @@ export const PROVIDER_ERROR_LABEL: Partial<Record<string, Message>> = {
   'ai.provider_error': m.ai_provider_status_provider_error,
 } satisfies Record<ProviderError, Message>
 
+/** What is wrong with a provider, as a sentence (M06 §8): said under the task that uses it. */
+export const PROVIDER_PROBLEM: Partial<Record<string, Message>> = {
+  'ai.invalid_key': m.ai_models_problem_invalid_key,
+  'ai.out_of_credit': m.ai_models_problem_out_of_credit,
+  'ai.provider_unreachable': m.ai_models_problem_unreachable,
+  'ai.provider_error': m.ai_models_problem_provider_error,
+} satisfies Record<ProviderError, Message>
+
 export const PURPOSE_TITLES: Record<AiPurpose, Message> = {
   chat: m.ai_purpose_chat,
   extraction: m.ai_purpose_extraction,

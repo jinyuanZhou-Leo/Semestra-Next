@@ -53,8 +53,8 @@ import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
+import { Progress } from '@/ui/progress'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
   Empty,
@@ -297,13 +297,40 @@ function OpenWhenStarted({
   return null
 }
 
-/** How many routines are on of the most: the account's, so said as all Programs' when some of
- * them are in other Programs (the page lists this one's). */
-function enabledCountText(listed: Listed | undefined) {
-  const counts = { count: listed?.enabled_count ?? 0, limit: listed?.enabled_limit ?? 0 }
-  return listed && listed.enabled_elsewhere > 0
-    ? m.routines_enabled_count_all(counts)
-    : m.routines_enabled_count(counts)
+/**
+ * How many routines are on of the most: the account's, so said as all Programs' when some of them
+ * are in other Programs (the page lists this one's). A bar shows how near the limit is.
+ */
+function EnabledCount({ listed }: { listed: Listed | undefined }) {
+  const count = listed?.enabled_count ?? 0
+  const limit = listed?.enabled_limit ?? 0
+  const full = limit > 0 && count >= limit
+  return (
+    <Progress
+      value={limit > 0 ? Math.min(100, (count / limit) * 100) : 0}
+      className={cn(
+        'w-36 shrink-0 flex-col gap-1.5 [&_[data-slot=progress-track]]:h-1.5',
+        full && '[&_[data-slot=progress-indicator]]:bg-destructive',
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-2 text-xs text-muted-foreground">
+        <span className="truncate">
+          {listed && listed.enabled_elsewhere > 0
+            ? m.routines_enabled_label_all()
+            : m.routines_enabled_label()}
+        </span>
+        <span
+          className={cn(
+            'text-sm font-medium text-foreground tabular-nums',
+            full && 'text-destructive',
+          )}
+        >
+          {count}
+          <span className="font-normal text-muted-foreground">/{limit}</span>
+        </span>
+      </div>
+    </Progress>
+  )
 }
 
 /** Turns it on or off; at the account's limit one that is off says why it cannot be turned on. */
@@ -442,13 +469,8 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
         <>
           <div className="flex items-end justify-between gap-4">
             <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
-            <div className="flex shrink-0 items-center gap-2">
-              <Badge
-                variant={actions.atLimit ? 'destructive' : 'secondary'}
-                className="tabular-nums"
-              >
-                {enabledCountText(list.data)}
-              </Badge>
+            <div className="flex shrink-0 items-center gap-4">
+              <EnabledCount listed={list.data} />
               <Button size="sm" onClick={() => actions.create()}>
                 <Plus aria-hidden />
                 {m.routines_new()}

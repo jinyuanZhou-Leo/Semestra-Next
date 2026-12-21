@@ -210,13 +210,15 @@ test('the list shows when each routine runs and turns one off', async () => {
 test("the list says how many are on, as all Programs' when some are in other ones", async () => {
   serve([routine()], [], 6)
   show()
-  expect(await screen.findByText('7/10 on across all Programs')).toBeInTheDocument()
+  const all = await screen.findByText('Enabled in all Programs')
+  expect(all.nextElementSibling).toHaveTextContent('7/10')
 })
 
 test('the list says how many are on in short when all of them are in this Program', async () => {
   serve([routine(), routine({ id: 'r2', title: 'Other' })])
   show()
-  expect(await screen.findByText('2/10 on')).toBeInTheDocument()
+  const label = await screen.findByText('Enabled')
+  expect(label.nextElementSibling).toHaveTextContent('2/10')
 })
 
 test('at the limit a new routine is made turned off, and one that is off cannot be turned on', async () => {
