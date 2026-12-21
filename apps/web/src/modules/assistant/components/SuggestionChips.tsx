@@ -125,7 +125,7 @@ export function PromptStarters({
   onPick: (prompt: { text: string; references: MessageReference[] }) => void
 }) {
   return (
-    <ul className="flex flex-col divide-y divide-border/60 px-1 pt-2">
+    <ul className="flex flex-col divide-y divide-border/60 px-1 pt-3">
       {starters.map((s) => (
         <li key={s.key}>
           <Button
