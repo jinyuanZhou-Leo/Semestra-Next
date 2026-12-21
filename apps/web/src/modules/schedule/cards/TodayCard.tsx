@@ -1,6 +1,8 @@
 import { CalendarCheck } from 'lucide-react'
+import { CARD_LIST } from '@/app/board/card-ui'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import type { CardProps } from '@/app/extensions'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { OccurrenceRow } from '../components/OccurrenceRow'
@@ -48,7 +50,7 @@ export default function TodayCard({ scope, size }: CardProps) {
           <span className="shrink-0 text-muted-foreground">{countdown(next.start_at, now)}</span>
         </p>
       ) : null}
-      <ol className="-mx-2 min-h-0 flex-1 scroll-fade overflow-y-auto py-2">
+      <ol className={cn(CARD_LIST, 'py-2')}>
         {items.map((o, i) => (
           <li key={o.id} className="relative">
             <OccurrenceRow
