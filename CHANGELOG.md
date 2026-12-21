@@ -3,6 +3,12 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.19.2 (2026-12-20)
+
+### Fixed
+
+- **General:** Polished several interface details: the color picker's follow option, long file paths, long assessment notes, the routine count, the Sem start screen and AI provider errors.
+
 ## 2.19.1 (2026-12-18)
 
 ### Fixed
