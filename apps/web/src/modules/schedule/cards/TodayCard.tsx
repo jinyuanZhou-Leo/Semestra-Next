@@ -1,8 +1,9 @@
 import { CalendarCheck } from 'lucide-react'
+import { CARD_LIST } from '@/app/board/card-ui'
 import { CardSkeleton } from '@/app/board/CardSkeleton'
 import type { CardProps } from '@/app/extensions'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { ScrollArea } from '@/ui/scroll-area'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { OccurrenceRow } from '../components/OccurrenceRow'
 import { countdown } from '../countdown'
@@ -49,24 +50,22 @@ export default function TodayCard({ scope, size }: CardProps) {
           <span className="shrink-0 text-muted-foreground">{countdown(next.start_at, now)}</span>
         </p>
       ) : null}
-      <ScrollArea className="scroll-area-fade -mx-2 min-h-0 flex-1">
-        <ol className="py-2">
-          {items.map((o, i) => (
-            <li key={o.id} className="relative">
-              <OccurrenceRow
-                occurrence={o}
-                timezone={today.timezone}
-                compact={compact}
-                past={!o.all_day && endOf(o) <= now}
-                onClick={openOccurrence(o)}
-              />
-              {lines.map((line) =>
-                line.index === i ? <NowLine key={line.at} at={line.at} /> : null,
-              )}
-            </li>
-          ))}
-        </ol>
-      </ScrollArea>
+      <ol className={cn(CARD_LIST, 'py-2')}>
+        {items.map((o, i) => (
+          <li key={o.id} className="relative">
+            <OccurrenceRow
+              occurrence={o}
+              timezone={today.timezone}
+              compact={compact}
+              past={!o.all_day && endOf(o) <= now}
+              onClick={openOccurrence(o)}
+            />
+            {lines.map((line) =>
+              line.index === i ? <NowLine key={line.at} at={line.at} /> : null,
+            )}
+          </li>
+        ))}
+      </ol>
     </div>
   )
 }

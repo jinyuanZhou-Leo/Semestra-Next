@@ -7,7 +7,6 @@ import type { CardProps } from '@/app/extensions'
 import { useExtensions } from '@/app/registry'
 import { formatCredits } from '@/lib/format'
 import { m } from '@/paraglide/messages'
-import { ScrollArea } from '@/ui/scroll-area'
 import { courseInfoRowsReadyOptions, useCourse, useTerms } from '../queries'
 import { COURSE_INFO_ROWS, type CourseInfoRow } from '../types'
 
@@ -82,7 +81,7 @@ export default function CourseInfoCard({ scope, size }: CardProps) {
   if (size === 'm') {
     const [first, ...others] = course.instructors
     return (
-      <ScrollArea className="scroll-area-fade @container h-full text-sm">
+      <div className="@container h-full scroll-fade overflow-y-auto text-sm">
         <dl className="grid grid-cols-2 gap-x-4 gap-y-2 @md:grid-cols-3">
           {first ? (
             <CompactRow label={m.academics_course_instructors()}>
@@ -99,12 +98,12 @@ export default function CourseInfoCard({ scope, size }: CardProps) {
           {website ? <CompactRow label={m.academics_course_website()}>{website}</CompactRow> : null}
           {extras(CompactRow)}
         </dl>
-      </ScrollArea>
+      </div>
     )
   }
 
   return (
-    <ScrollArea className="scroll-area-fade h-full text-sm">
+    <div className="h-full scroll-fade overflow-y-auto text-sm">
       <dl>
         {course.code ? <Row label={m.academics_course_code()}>{course.code}</Row> : null}
         <Row label={m.academics_course_title()}>{course.title}</Row>
@@ -138,6 +137,6 @@ export default function CourseInfoCard({ scope, size }: CardProps) {
           {course.description}
         </p>
       ) : null}
-    </ScrollArea>
+    </div>
   )
 }
