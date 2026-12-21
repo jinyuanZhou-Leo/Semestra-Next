@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
-import { Flag, GripVertical, MapPin, MoreHorizontal, PanelRight, Trash2 } from 'lucide-react'
+import { Flag, GripVertical, MapPin, MoreHorizontal, SquarePen, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
@@ -469,7 +469,7 @@ function RowMenu({
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={onEdit}>
-            <PanelRight aria-hidden />
+            <SquarePen aria-hidden />
             {m.tasks_edit_details()}
           </DropdownMenuItem>
           <DropdownMenuItem

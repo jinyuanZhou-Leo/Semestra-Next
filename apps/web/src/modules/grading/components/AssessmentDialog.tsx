@@ -34,6 +34,7 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { Switch } from '@/ui/switch'
+import { ScrollArea } from '@/ui/scroll-area'
 import { Textarea } from '@/ui/textarea'
 import { categoryName } from '../display'
 import { invalidateGrading, putInGradebook } from '../queries'
@@ -193,149 +194,151 @@ function AssessmentForm({
   }
 
   return (
-    <form noValidate onSubmit={submit} className="flex flex-col gap-6">
-      <div className="flex flex-col gap-4">
-        <SettingsGroup>
-          <SettingRow
-            label={m.grading_assessment_title()}
-            htmlFor={`${id}-title`}
-            note={
-              touched && titleMissing ? (
-                <FieldError id={`${id}-title-error`}>{m.grading_required()}</FieldError>
-              ) : null
-            }
-          >
-            <div className="flex items-center gap-2">
-              {origin('title')}
-              <Input
-                id={`${id}-title`}
-                className="w-72"
-                aria-invalid={touched && titleMissing ? true : undefined}
-                aria-describedby={touched && titleMissing ? `${id}-title-error` : undefined}
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </div>
-          </SettingRow>
-          <SettingRow label={m.grading_assessment_category()} htmlFor={`${id}-category`}>
-            <Select
-              value={categoryId}
-              items={items}
-              onValueChange={(next) => setCategoryId(String(next ?? NO_CATEGORY))}
+    <form noValidate onSubmit={submit} className="contents">
+      <ScrollArea>
+        <div className="flex flex-col gap-4">
+          <SettingsGroup>
+            <SettingRow
+              label={m.grading_assessment_title()}
+              htmlFor={`${id}-title`}
+              note={
+                touched && titleMissing ? (
+                  <FieldError id={`${id}-title-error`}>{m.grading_required()}</FieldError>
+                ) : null
+              }
             >
-              <SelectTrigger id={`${id}-category`} className="w-72">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  {items.map((item) => (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </SettingRow>
-          <SettingRow label={m.grading_assessment_due()} htmlFor={`${id}-due`}>
-            <div className="flex items-center gap-2">
-              {origin('due_at')}
-              <DateField
-                id={`${id}-due`}
-                className="w-40"
-                value={dueDate}
-                onChange={setDueDate}
-                placeholder={m.grading_assessment_due_date_placeholder()}
-              />
-              <InputGroup className="w-28" data-disabled={dueDate === '' || undefined}>
-                <InputGroupInput
-                  type="time"
-                  aria-label={m.grading_assessment_due_time()}
-                  className={TIME_INPUT}
-                  value={dueTime}
-                  disabled={dueDate === ''}
-                  onChange={(event) => setDueTime(event.target.value)}
+              <div className="flex items-center gap-2">
+                {origin('title')}
+                <Input
+                  id={`${id}-title`}
+                  className="w-72"
+                  aria-invalid={touched && titleMissing ? true : undefined}
+                  aria-describedby={touched && titleMissing ? `${id}-title-error` : undefined}
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
                 />
-                <InputGroupAddon>
-                  <Clock2 aria-hidden />
-                </InputGroupAddon>
-              </InputGroup>
-            </div>
-          </SettingRow>
-        </SettingsGroup>
-        <SettingsGroup>
-          <SettingRow
-            label={m.grading_assessment_weight()}
-            htmlFor={`${id}-weight`}
-            note={
-              touched && weightInvalid ? (
-                <FieldError id={`${id}-weight-error`}>{m.grading_weight_invalid()}</FieldError>
-              ) : null
-            }
-          >
-            <div className="flex items-center gap-2">
-              {origin('weight')}
-              <Input
-                id={`${id}-weight`}
-                className="w-28"
-                type="number"
-                inputMode="decimal"
-                step="any"
-                min={0}
-                max={100}
-                placeholder="0"
-                value={weight}
-                aria-invalid={touched && weightInvalid ? true : undefined}
-                aria-describedby={touched && weightInvalid ? `${id}-weight-error` : undefined}
-                onChange={(event) => setWeight(event.target.value)}
+              </div>
+            </SettingRow>
+            <SettingRow label={m.grading_assessment_category()} htmlFor={`${id}-category`}>
+              <Select
+                value={categoryId}
+                items={items}
+                onValueChange={(next) => setCategoryId(String(next ?? NO_CATEGORY))}
+              >
+                <SelectTrigger id={`${id}-category`} className="w-72">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectGroup>
+                    {items.map((item) => (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </SettingRow>
+            <SettingRow label={m.grading_assessment_due()} htmlFor={`${id}-due`}>
+              <div className="flex items-center gap-2">
+                {origin('due_at')}
+                <DateField
+                  id={`${id}-due`}
+                  className="w-40"
+                  value={dueDate}
+                  onChange={setDueDate}
+                  placeholder={m.grading_assessment_due_date_placeholder()}
+                />
+                <InputGroup className="w-28" data-disabled={dueDate === '' || undefined}>
+                  <InputGroupInput
+                    type="time"
+                    aria-label={m.grading_assessment_due_time()}
+                    className={TIME_INPUT}
+                    value={dueTime}
+                    disabled={dueDate === ''}
+                    onChange={(event) => setDueTime(event.target.value)}
+                  />
+                  <InputGroupAddon>
+                    <Clock2 aria-hidden />
+                  </InputGroupAddon>
+                </InputGroup>
+              </div>
+            </SettingRow>
+          </SettingsGroup>
+          <SettingsGroup>
+            <SettingRow
+              label={m.grading_assessment_weight()}
+              htmlFor={`${id}-weight`}
+              note={
+                touched && weightInvalid ? (
+                  <FieldError id={`${id}-weight-error`}>{m.grading_weight_invalid()}</FieldError>
+                ) : null
+              }
+            >
+              <div className="flex items-center gap-2">
+                {origin('weight')}
+                <Input
+                  id={`${id}-weight`}
+                  className="w-28"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  min={0}
+                  max={100}
+                  placeholder="0"
+                  value={weight}
+                  aria-invalid={touched && weightInvalid ? true : undefined}
+                  aria-describedby={touched && weightInvalid ? `${id}-weight-error` : undefined}
+                  onChange={(event) => setWeight(event.target.value)}
+                />
+              </div>
+            </SettingRow>
+            <SettingRow
+              label={m.grading_assessment_score()}
+              htmlFor={`${id}-score`}
+              description={<span id={`${id}-score-hint`}>{m.grading_score_hint()}</span>}
+              note={
+                touched && scoreInvalid ? (
+                  <FieldError id={`${id}-score-error`}>{m.grading_score_invalid()}</FieldError>
+                ) : null
+              }
+            >
+              <div className="flex items-center gap-2">
+                {origin('score')}
+                <Input
+                  id={`${id}-score`}
+                  className="w-28"
+                  placeholder="82"
+                  value={score}
+                  aria-invalid={touched && scoreInvalid ? true : undefined}
+                  aria-describedby={
+                    touched && scoreInvalid ? `${id}-score-error` : `${id}-score-hint`
+                  }
+                  onChange={(event) => setScore(event.target.value)}
+                />
+              </div>
+            </SettingRow>
+            <SettingRow
+              label={m.grading_assessment_dropped()}
+              description={m.grading_assessment_dropped_description()}
+              htmlFor={`${id}-dropped`}
+            >
+              <Switch
+                id={`${id}-dropped`}
+                checked={dropped}
+                onCheckedChange={(checked) => setDropped(checked)}
               />
-            </div>
-          </SettingRow>
-          <SettingRow
-            label={m.grading_assessment_score()}
-            htmlFor={`${id}-score`}
-            description={<span id={`${id}-score-hint`}>{m.grading_score_hint()}</span>}
-            note={
-              touched && scoreInvalid ? (
-                <FieldError id={`${id}-score-error`}>{m.grading_score_invalid()}</FieldError>
-              ) : null
-            }
-          >
-            <div className="flex items-center gap-2">
-              {origin('score')}
-              <Input
-                id={`${id}-score`}
-                className="w-28"
-                placeholder="82"
-                value={score}
-                aria-invalid={touched && scoreInvalid ? true : undefined}
-                aria-describedby={
-                  touched && scoreInvalid ? `${id}-score-error` : `${id}-score-hint`
-                }
-                onChange={(event) => setScore(event.target.value)}
-              />
-            </div>
-          </SettingRow>
-          <SettingRow
-            label={m.grading_assessment_dropped()}
-            description={m.grading_assessment_dropped_description()}
-            htmlFor={`${id}-dropped`}
-          >
-            <Switch
-              id={`${id}-dropped`}
-              checked={dropped}
-              onCheckedChange={(checked) => setDropped(checked)}
-            />
-          </SettingRow>
-        </SettingsGroup>
-        <Textarea
-          aria-label={m.grading_assessment_note()}
-          placeholder={m.grading_assessment_note()}
-          rows={2}
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-        />
-      </div>
+            </SettingRow>
+          </SettingsGroup>
+          <Textarea
+            aria-label={m.grading_assessment_note()}
+            placeholder={m.grading_assessment_note()}
+            rows={2}
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </div>
+      </ScrollArea>
       <DialogFooter>
         <DialogClose render={<Button type="button" variant="outline" disabled={pending} />}>
           {m.common_cancel()}

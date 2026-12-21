@@ -1,5 +1,5 @@
 import { ChevronDown, Link2, Pipette } from 'lucide-react'
-import { type ReactElement, useState } from 'react'
+import { type CSSProperties, type ReactElement, useState } from 'react'
 import { HexColorInput, HexColorPicker } from 'react-colorful'
 import { ColorSwatch } from '@/components/ColorSwatch'
 import { PALETTE, paletteName, subjectColor } from '@/lib/subject-color'
@@ -15,7 +15,17 @@ const HEX = /^#[0-9a-f]{6}$/i
 const INHERIT = 'inherit'
 const CUSTOM = 'custom'
 const SWATCH = 'size-7 border-foreground/10'
-const PALETTE_WHEEL = `conic-gradient(${PALETTE.map((slot) => `var(--${slot})`).join(', ')}, var(--subject-1))`
+/**
+ * A plain hue wheel for "follows something else": the one place a color is not a token, since it
+ * stands for no color of its own. It spans the border box and does not repeat, so a picked swatch
+ * (padded, clipped to its content) is filled to the edge.
+ */
+const RAINBOW = {
+  backgroundImage:
+    'conic-gradient(from 90deg, oklch(0.78 0.15 25), oklch(0.84 0.15 90), oklch(0.8 0.17 145), oklch(0.8 0.12 200), oklch(0.72 0.16 265), oklch(0.74 0.18 330), oklch(0.78 0.15 25))',
+  backgroundOrigin: 'border-box',
+  backgroundRepeat: 'no-repeat',
+} satisfies CSSProperties
 /** Black or white, whichever reads on `color` (light swatches get a black check). */
 function checkOn(color: string): string {
   return `oklch(from ${color} round(1.18 - l) 0 0)`
@@ -32,7 +42,7 @@ type Props = {
   onChange: (value: ColorValue | null) => void
   /**
    * The choice of no own color: its name and the CSS color it follows (left out when that differs
-   * per item, e.g. each course its own: the swatch is then a wheel of the palette).
+   * per item, e.g. each course its own: the swatch is then a rainbow one with the link mark).
    */
   inherit?: { label: string; color?: string }
 }
@@ -75,7 +85,7 @@ export function ColorPicker({ label, value, onChange, inherit }: Props) {
               // alone shows the choice.
               className={cn(SWATCH, '*:data-[slot=radio-group-indicator]:hidden')}
               color={inherit.color}
-              style={inherit.color ? undefined : { backgroundImage: PALETTE_WHEEL }}
+              style={inherit.color ? undefined : RAINBOW}
             />
             <Link2
               aria-hidden
@@ -197,10 +207,10 @@ export function ColorPickerButton(props: Props) {
           <span
             aria-hidden
             className="relative flex size-4 items-center justify-center rounded-full ring-1 ring-foreground/10"
-            style={shown ? { backgroundColor: shown } : { backgroundImage: PALETTE_WHEEL }}
+            style={shown ? { backgroundColor: shown } : RAINBOW}
           >
             {value == null && inherit ? (
-              <Link2 className="size-2.5 text-background" strokeWidth={3} />
+              <Link2 className="size-2.5 text-background drop-shadow-sm" strokeWidth={3} />
             ) : null}
           </span>
           <ChevronDown aria-hidden className="size-4 text-muted-foreground" />

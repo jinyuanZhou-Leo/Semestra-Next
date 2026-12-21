@@ -91,16 +91,29 @@ export const KIND_INFO: Record<ProviderKind, KindInfo> = {
 type ProviderError = NonNullable<PurposeStatus['provider_error']>
 
 /**
- * Short badge words for the errors that say something about the provider itself (M06 §8): one
- * for each the server records on a provider (its `ProviderError`, so a new one fails to compile
- * until it has a word here). Looked up by any stored error code.
+ * What the errors that say something about the provider itself (M06 §8) are called: one for each
+ * the server records on a provider (its `ProviderError`, so a new one fails to compile until it
+ * has both). `label` is the short badge word, `problem` the sentence under a task that uses the
+ * provider. Looked up by any stored error code.
  */
-export const PROVIDER_ERROR_LABEL: Partial<Record<string, Message>> = {
-  'ai.invalid_key': m.ai_provider_status_invalid_key,
-  'ai.out_of_credit': m.ai_provider_status_out_of_credit,
-  'ai.provider_unreachable': m.ai_provider_status_unreachable,
-  'ai.provider_error': m.ai_provider_status_provider_error,
-} satisfies Record<ProviderError, Message>
+export const PROVIDER_ERROR: Partial<Record<string, { label: Message; problem: Message }>> = {
+  'ai.invalid_key': {
+    label: m.ai_provider_status_invalid_key,
+    problem: m.ai_models_problem_invalid_key,
+  },
+  'ai.out_of_credit': {
+    label: m.ai_provider_status_out_of_credit,
+    problem: m.ai_models_problem_out_of_credit,
+  },
+  'ai.provider_unreachable': {
+    label: m.ai_provider_status_unreachable,
+    problem: m.ai_models_problem_unreachable,
+  },
+  'ai.provider_error': {
+    label: m.ai_provider_status_provider_error,
+    problem: m.ai_models_problem_provider_error,
+  },
+} satisfies Record<ProviderError, { label: Message; problem: Message }>
 
 export const PURPOSE_TITLES: Record<AiPurpose, Message> = {
   chat: m.ai_purpose_chat,

@@ -842,6 +842,40 @@ test('a search finds folders by name and opens one', async () => {
   expect(screen.getByRole('searchbox')).toHaveValue('')
 })
 
+test('a path three folders deep folds its first folder into a menu', async () => {
+  const folder = (id: string, parent: string | null, name: string) => ({
+    id,
+    course_id: 'c1',
+    parent_id: parent,
+    name,
+    item_count: 0,
+    created_at: '2026-01-10T12:00:00Z',
+    updated_at: '2026-01-10T12:00:00Z',
+  })
+  server.use(
+    http.get(`${API}/courses/c1/files`, () =>
+      HttpResponse.json({
+        folders: [
+          folder('f1', null, 'Lectures'),
+          folder('f2', 'f1', 'Week 9'),
+          folder('f3', 'f2', 'Notes'),
+        ],
+        items: [],
+        next_cursor: null,
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  const { router } = renderWithRouter(<CourseFilesPage scope={scope} />, undefined, {
+    path: '/',
+    at: '/?folder=f3',
+  })
+  await user.click(await screen.findByRole('button', { name: 'Parent folders' }))
+  expect(screen.getByRole('button', { name: 'Week 9' })).toBeInTheDocument()
+  await user.click(await screen.findByRole('menuitem', { name: 'Lectures' }))
+  expect(router.state.location.search).toEqual({ folder: 'f1' })
+})
+
 test('the search box has one clear button, and Esc clears it too', async () => {
   const user = userEvent.setup()
   mount()

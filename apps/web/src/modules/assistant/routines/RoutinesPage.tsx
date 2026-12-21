@@ -54,6 +54,7 @@ import { courseLabel } from '@/modules/academics/color'
 import { useCourses, useProgramTimezone } from '@/modules/academics/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { Progress, ProgressLabel } from '@/ui/progress'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
   Empty,
@@ -296,13 +297,33 @@ function OpenWhenStarted({
   return null
 }
 
-/** How many routines are on of the most: the account's, so said as all Programs' when some of
- * them are in other Programs (the page lists this one's). */
-function enabledCountText(listed: Listed | undefined) {
-  const counts = { count: listed?.enabled_count ?? 0, limit: listed?.enabled_limit ?? 0 }
-  return listed && listed.enabled_elsewhere > 0
-    ? m.routines_enabled_count_all(counts)
-    : m.routines_enabled_count(counts)
+/**
+ * How many routines are on of the most: the account's, so said as all Programs' when some of them
+ * are in other Programs (the page lists this one's). A bar shows how near the limit is.
+ */
+function EnabledCount({ listed }: { listed: Listed | undefined }) {
+  const count = listed?.enabled_count ?? 0
+  const limit = listed?.enabled_limit ?? 0
+  return (
+    <Progress
+      value={count}
+      max={Math.max(limit, 1)}
+      getAriaValueText={() => `${count}/${limit}`}
+      className="w-36 shrink-0 flex-col gap-1.5 [&_[data-slot=progress-track]]:h-1.5"
+    >
+      <div className="flex items-baseline justify-between gap-2 text-xs">
+        <ProgressLabel className="truncate text-xs font-normal text-muted-foreground">
+          {listed && listed.enabled_elsewhere > 0
+            ? m.routines_enabled_label_all()
+            : m.routines_enabled_label()}
+        </ProgressLabel>
+        <span className="text-sm font-medium tabular-nums">
+          {count}
+          <span className="font-normal text-muted-foreground">/{limit}</span>
+        </span>
+      </div>
+    </Progress>
+  )
 }
 
 /** Turns it on or off; at the account's limit one that is off says why it cannot be turned on. */
@@ -440,14 +461,14 @@ function RoutineList({ programId, navigate }: { programId: string; navigate: Nav
       ) : (
         <>
           <div className="flex items-end justify-between gap-4">
-            <p className="text-sm text-muted-foreground">
-              {m.routines_description()}{' '}
-              <span className="whitespace-nowrap">{enabledCountText(list.data)}</span>
-            </p>
-            <Button size="sm" className="shrink-0" onClick={() => actions.create()}>
-              <Plus aria-hidden />
-              {m.routines_new()}
-            </Button>
+            <p className="text-sm text-muted-foreground">{m.routines_description()}</p>
+            <div className="flex shrink-0 items-center gap-4">
+              <EnabledCount listed={list.data} />
+              <Button size="sm" onClick={() => actions.create()}>
+                <Plus aria-hidden />
+                {m.routines_new()}
+              </Button>
+            </div>
           </div>
           <ItemGroup className={LIST_FRAME}>
             {items.map((routine, i) => (

@@ -5,7 +5,7 @@ import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { type AiBlock, type AiPurpose, aiStatusOptions, useAiStatus } from '@/hooks/use-ai-status'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import { PROVIDER_ERROR_LABEL } from '@/modules/ai/labels'
+import { PROVIDER_ERROR } from '@/modules/ai/labels'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
@@ -95,7 +95,7 @@ export function useAiGate(purpose: AiPurpose): AiGateState | null {
 
 /** "DeepSeek: key rejected" with its way out, also for a task that failed for that reason. */
 function providerProblem(provider: string, code: string) {
-  const problem = (PROVIDER_ERROR_LABEL[code] ?? m.ai_provider_status_error)()
+  const problem = (PROVIDER_ERROR[code]?.label ?? m.ai_provider_status_error)()
   const title = provider ? m.ai_gate_provider_error({ provider, problem }) : problem
   return {
     title,
@@ -145,7 +145,7 @@ export function useAiProblem(
       fix: () => settings.open({ level: 'account', group: 'ai-usage', section: 'ai-budget' }),
     }
   }
-  if (!code || !(code in PROVIDER_ERROR_LABEL)) return null
+  if (!code || !(code in PROVIDER_ERROR)) return null
   const { title, action } = providerProblem(status?.provider_name ?? '', code)
   return {
     limit: false,

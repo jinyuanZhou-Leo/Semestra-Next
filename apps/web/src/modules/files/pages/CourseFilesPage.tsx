@@ -1,7 +1,16 @@
 import { useMutation } from '@tanstack/react-query'
 import { PAGE_SEARCH, PAGE_TOOLBAR } from '@/lib/page'
 import type { FilesItemList, ItemOut } from '@semestra/api-client'
-import { Download, FolderInput, FolderOpen, FolderPlus, Link2, Plus, Upload } from 'lucide-react'
+import {
+  Download,
+  Folder,
+  FolderInput,
+  FolderOpen,
+  FolderPlus,
+  Link2,
+  Plus,
+  Upload,
+} from 'lucide-react'
 import { Fragment, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
@@ -15,6 +24,7 @@ import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
 import {
   Breadcrumb,
+  BreadcrumbEllipsis,
   BreadcrumbItem,
   BreadcrumbLink,
   BreadcrumbList,
@@ -149,6 +159,10 @@ export function CourseFiles({
     step = byId.get(step.parent_id ?? '') ?? null
   }
   const trailIds = trail.map((crumb) => crumb.id)
+  // A deep path (folders go three levels down) keeps its last two folders and folds the one
+  // before into a menu, so the names never run out of the toolbar's row.
+  const folded = trail.length > 2 ? trail.slice(0, -2) : []
+  const visibleTrail = trail.slice(folded.length)
   if (trailIds.join('/') !== path.join('/')) setPath(trailIds)
   // Name matches and the results view follow the text a moment behind the box (React's deferred
   // render): typing stays responsive however many files match, with no wait added once it stops.
@@ -357,25 +371,33 @@ export function CourseFiles({
                 {m.files_search_results_for({ query: needle })}
               </p>
             ) : (
-              <Breadcrumb>
-                <BreadcrumbList>
+              <Breadcrumb className="min-w-0">
+                {/* One line: long folder names are cut short instead of wrapping under the buttons. */}
+                <BreadcrumbList className="flex-nowrap">
                   {up ? (
                     <>
-                      <BreadcrumbItem>
+                      <BreadcrumbItem className="max-w-48 shrink-0">
                         <BreadcrumbLink
                           render={(props) => (
-                            <button type="button" {...props} onClick={up.onClick} />
+                            <button
+                              type="button"
+                              {...props}
+                              title={up.label}
+                              onClick={up.onClick}
+                            />
                           )}
                         >
                           {up.label}
                         </BreadcrumbLink>
                       </BreadcrumbItem>
-                      <BreadcrumbSeparator />
+                      <BreadcrumbSeparator className="shrink-0" />
                     </>
                   ) : null}
-                  <BreadcrumbItem>
+                  <BreadcrumbItem className={trail.length === 0 ? 'min-w-0' : 'max-w-48 shrink-0'}>
                     {trail.length === 0 ? (
-                      <BreadcrumbPage>{name ?? m.files_all_files()}</BreadcrumbPage>
+                      <BreadcrumbPage className="truncate" title={name ?? m.files_all_files()}>
+                        {name ?? m.files_all_files()}
+                      </BreadcrumbPage>
                     ) : (
                       <DropCrumb
                         folderId={null}
@@ -384,12 +406,49 @@ export function CourseFiles({
                       />
                     )}
                   </BreadcrumbItem>
-                  {trail.map((crumb, index) => (
+                  {folded.length > 0 ? (
+                    <>
+                      <BreadcrumbSeparator className="shrink-0" />
+                      <BreadcrumbItem className="shrink-0">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <button
+                                type="button"
+                                aria-label={m.files_breadcrumb_folded()}
+                                className="flex items-center rounded-md hover:text-foreground"
+                              />
+                            }
+                          >
+                            <BreadcrumbEllipsis className="size-6" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="start">
+                            {folded.map((crumb) => (
+                              <DropdownMenuItem
+                                key={crumb.id}
+                                onClick={() => setFolderId(crumb.id)}
+                              >
+                                <Folder aria-hidden />
+                                {crumb.name}
+                              </DropdownMenuItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </BreadcrumbItem>
+                    </>
+                  ) : null}
+                  {visibleTrail.map((crumb, index) => (
                     <Fragment key={crumb.id}>
-                      <BreadcrumbSeparator />
-                      <BreadcrumbItem>
-                        {index === trail.length - 1 ? (
-                          <BreadcrumbPage>{crumb.name}</BreadcrumbPage>
+                      <BreadcrumbSeparator className="shrink-0" />
+                      <BreadcrumbItem
+                        className={
+                          index === visibleTrail.length - 1 ? 'min-w-0' : 'max-w-48 shrink-0'
+                        }
+                      >
+                        {index === visibleTrail.length - 1 ? (
+                          <BreadcrumbPage className="truncate" title={crumb.name}>
+                            {crumb.name}
+                          </BreadcrumbPage>
                         ) : (
                           <DropCrumb
                             folderId={crumb.id}
@@ -584,12 +643,13 @@ function DropCrumb({
         <button
           type="button"
           {...props}
+          title={name}
           ref={drop.attach}
           data-drop-target={drop.over ? '' : undefined}
           onClick={onClick}
         />
       )}
-      className="rounded-md transition-[background-color,box-shadow,color] data-drop-target:bg-primary/10 data-drop-target:text-primary data-drop-target:ring-4 data-drop-target:ring-primary/10"
+      className="truncate rounded-md transition-[background-color,box-shadow,color] data-drop-target:bg-primary/10 data-drop-target:text-primary data-drop-target:ring-4 data-drop-target:ring-primary/10"
     >
       {name}
     </BreadcrumbLink>
