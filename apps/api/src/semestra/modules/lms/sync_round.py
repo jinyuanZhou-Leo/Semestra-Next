@@ -59,13 +59,15 @@ class _Read:
 @dataclass(frozen=True)
 class Asked:
     """An item `judge` is asked about: whether it was in one of this round's area lists, whether
-    it can be read on its own, and whether it is older than the window its list reads."""
+    it can be read on its own, whether it is older than the window its list reads, and whether
+    everything else that may bring it in (a text linking it) was read and kept in full."""
 
     kind: str
     external_id: str
     listed: bool = False
     readable: bool = True
     before_lookback: bool = False
+    saw_everything: bool = True
 
 
 @dataclass
@@ -112,6 +114,8 @@ class SyncRound:
     _nav: Any = _UNREAD
     _checks: dict[Key, Check] | None = None
     _new: dict[Key, _Read] = field(default_factory=lambda: {})
+    # Parts whose stage could not write all it read (`unkept`).
+    _unkept: set[str] = field(default_factory=lambda: set[str]())
     # Why a part was unavailable this round (an error code, with its params).
     _reasons: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=lambda: {})
     # Parts whose record is forgotten (`drop`).
@@ -211,9 +215,20 @@ class SyncRound:
         if (reason := self._reasons.get(area)) is not None:
             self._reasons[name] = reason
 
-    def results(self, areas: Iterable[str]) -> list[AreaResult]:
-        """This round's results of these areas (one not read this round is not known)."""
-        return [self.areas.get(a, "unavailable") for a in areas]
+    def results(self, areas: Iterable[str], *, kept: bool = True) -> list[AreaResult]:
+        """This round's results of these areas, to judge by: one not read this round is not
+        known, and neither is one its stage did not write in full (`unkept`), as the stages after
+        it read what it holds from the mirror. Not `kept`: what the platform answered only."""
+        return [
+            "unavailable" if kept and a in self._unkept else self.areas.get(a, "unavailable")
+            for a in areas
+        ]
+
+    def unkept(self, parts: Iterable[str]) -> None:
+        """The stage of these parts skipped an item or raised: the mirror may lack something the
+        platform has, so the stages after it judge nothing gone by it (M09 table 3c). What the
+        platform answered stays as recorded (`areas`)."""
+        self._unkept.update(parts)
 
     # --- single reads ---------------------------------------------------------------------
 
@@ -339,6 +354,7 @@ class SyncRound:
                 read=self.read_this_round(*key),
                 last=self.last(ctx, link, *key),
                 before_lookback=item.before_lookback,
+                saw_everything=item.saw_everything,
             )
             if verdict == "check":
                 if item.readable:

@@ -293,6 +293,11 @@ def test_t3c_row1_course_unread_judges_nothing():
         ),
         pytest.param({"listed": False, "areas": ["whole", "hidden"]}, "check", id="row10"),
         pytest.param(
+            {"listed": False, "areas": ["whole"], "saw_everything": False},
+            "check",
+            id="row10-a-way-in-unread",
+        ),
+        pytest.param(
             {"listed": False, "areas": ["whole", "partial"]}, "unknown", id="row11-partial"
         ),
         pytest.param(

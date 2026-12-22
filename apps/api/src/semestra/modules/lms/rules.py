@@ -359,12 +359,15 @@ def presence(
     read: ItemAnswer | None = None,
     last: Check | None = None,
     before_lookback: bool = False,
+    saw_everything: bool = True,
 ) -> Presence:
     """The one rule for whether an item (a material, an assignment, an announcement) is still on
     the platform, M09 table 3c, first row that holds. `listed`: in one of this round's area lists
     (locked ones too); `areas`: this round's result of each area it may be listed in (only the
     areas the provider offers); `read`: its single read this round, if any; `last`: its last
-    single read before; `before_lookback`: an announcement posted before the window read.
+    single read before; `before_lookback`: an announcement posted before the window read;
+    `saw_everything`: False when something else that may still bring the item in (a text linking
+    it) was not read, or not kept, in full.
     A round whose course could not be read judges nothing (row 1): it never gets here."""
     if before_lookback:
         return "unknown"  # 2: the platform was not asked
@@ -381,7 +384,7 @@ def presence(
             return "unknown"  # 8: its area is closed; reading again tells nothing new
     results = [r for r in areas if r != "unsupported"]
     if results and all(r == "whole" for r in results):
-        return "gone"  # 9
+        return "gone" if saw_everything else "check"  # 9, 10
     if "hidden" in results and all(r in ("whole", "hidden") for r in results):
         return "check"  # 10
     return "unknown"  # 11
