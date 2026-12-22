@@ -37,9 +37,12 @@ from semestra.modules.grading import service as grading
 from semestra.modules.grading.models import GradingAssessment
 from semestra.modules.imports import deps
 from semestra.modules.lms import assignment_facts as facts
-from semestra.modules.lms import assignment_refs, service, submissions
+from semestra.modules.lms import assignment_refs, submissions
 from semestra.modules.lms import settings as lms_settings
+from semestra.modules.lms.answers import SIDE_PARTS
 from semestra.modules.lms.assignment_facts import Facts, Side, Source, facts_of
+from semestra.modules.lms.connection import calls
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, OUT_OF_RANGE, set_out
 from semestra.modules.lms.imports import ZONE, advance, snapshot, taken_in, weights_of
@@ -61,7 +64,6 @@ from semestra.modules.lms.rules import (
     same,
 )
 from semestra.modules.lms.schemas.sync import SyncField
-from semestra.modules.lms.service import Bound
 from semestra.modules.lms.settings import completes_submitted
 from semestra.modules.lms.sync import (
     ASSIGNMENTS_UPDATED,
@@ -429,7 +431,7 @@ async def run(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) ->
             sync_round.part(part, result, error)
     else:
         # Not read when the list gave nothing: they are read with it (M09 表 5c).
-        for part in facts.SIDE_PARTS:
+        for part in SIDE_PARTS:
             sync_round.like(part, AREA)
     # Only what has a state to change is read on its own (table 3c, row 10): an imported or
     # ignored assignment. The others stay in the mirror until a list read whole leaves them out.
@@ -673,7 +675,7 @@ async def _presences(
 
     async def one(kind: str, aid: str) -> object:
         del kind
-        got, _ = await service.call(
+        got, _ = await calls.call(
             ctx, b, lambda i: b.provider.assignment(i, b.cfg, b.creds, ext, aid)
         )
         return got
@@ -713,7 +715,7 @@ register_sync_stage(
     run,
     order=20,
     enabled=_enabled,
-    parts=(AREA, *facts.SIDE_PARTS),
+    parts=(AREA, *SIDE_PARTS),
     reads=_reads,
 )
 

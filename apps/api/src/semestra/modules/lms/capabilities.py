@@ -7,15 +7,17 @@ from semestra.modules.lms import (
     announcement_changes,
     announcements,
     assignment,
+    course_links,
+    files,
     imports,
     material_items,
     previews,
     reads,
-    service,
     sync,
     sync_assignments,
     sync_status,
 )
+from semestra.modules.lms.connection import connections, link_rows
 from semestra.modules.lms.schemas.agent import LmsFlaggedInput, LmsFlaggedList
 from semestra.modules.lms.schemas.dto import (
     FileMeta,
@@ -132,7 +134,7 @@ _LINK_FIELDS = ("course_id", "program_connection_id", *(f"link.{f}" for f in _LI
     tags=TAGS,
 )
 def providers_list(ctx: SyncCtx, inp: NoInput) -> ProviderList:
-    return ProviderList(items=service.providers(ctx.settings))
+    return ProviderList(items=connections.providers(ctx.settings))
 
 
 @capability(
@@ -147,7 +149,7 @@ on goes to lms.connection.create (or update) as `sign_in`. Only where the server
     tags=TAGS,
 )
 async def connection_sign_in_start(ctx: Ctx, inp: SignInStartInput) -> SignInStart:
-    return await service.start_sign_in(ctx, inp)
+    return await connections.start_sign_in(ctx, inp)
 
 
 @capability(
@@ -160,7 +162,7 @@ async def connection_sign_in_start(ctx: Ctx, inp: SignInStartInput) -> SignInSta
     tags=TAGS,
 )
 def connection_list(ctx: SyncCtx, inp: NoInput) -> ConnectionList:
-    return ConnectionList(items=service.list_connections(ctx))
+    return ConnectionList(items=connections.list_connections(ctx))
 
 
 @capability(
@@ -173,7 +175,7 @@ def connection_list(ctx: SyncCtx, inp: NoInput) -> ConnectionList:
     tags=TAGS,
 )
 async def connection_create(ctx: Ctx, inp: ConnectionCreateInput) -> Connection:
-    return await service.create_connection(ctx, inp)
+    return await connections.create_connection(ctx, inp)
 
 
 @capability(
@@ -186,7 +188,7 @@ async def connection_create(ctx: Ctx, inp: ConnectionCreateInput) -> Connection:
     tags=TAGS,
 )
 async def connection_update(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
-    return await service.update_connection(ctx, inp)
+    return await connections.update_connection(ctx, inp)
 
 
 @capability(
@@ -201,7 +203,7 @@ and files stay. Not for agents.""",
     tags=TAGS,
 )
 def connection_delete(ctx: SyncCtx, inp: ConnectionDeleteInput) -> ConnectionDeleted:
-    return service.delete_connection(ctx, inp.id, inp.detach_all)
+    return connections.delete_connection(ctx, inp.id, inp.detach_all)
 
 
 @capability(
@@ -214,7 +216,7 @@ def connection_delete(ctx: SyncCtx, inp: ConnectionDeleteInput) -> ConnectionDel
     tags=TAGS,
 )
 async def connection_validate(ctx: Ctx, inp: ConnectionValidateInput) -> ConnectionCheck:
-    return await service.validate(ctx, inp)
+    return await connections.validate(ctx, inp)
 
 
 # --- Program binding ------------------------------------------------------------------------
@@ -231,7 +233,7 @@ manages connections in settings.""",
     tags=TAGS,
 )
 def binding_get(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
-    return service.get_binding(ctx, inp.program_id)
+    return course_links.get_binding(ctx, inp.program_id)
 
 
 @capability(
@@ -245,7 +247,7 @@ Afterwards link courses with lms.course.link.set.""",
     tags=TAGS,
 )
 def binding_set(ctx: SyncCtx, inp: BindingSetInput) -> ProgramBinding:
-    return service.set_binding(ctx, inp)
+    return course_links.set_binding(ctx, inp)
 
 
 @capability(
@@ -259,7 +261,7 @@ them with lms.course.link.delete first. The connection itself stays.""",
     tags=TAGS,
 )
 def binding_clear(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
-    return service.clear_binding(ctx, inp.program_id)
+    return course_links.clear_binding(ctx, inp.program_id)
 
 
 # --- external courses and links -------------------------------------------------------------
@@ -297,7 +299,7 @@ matches this one); to create courses from them: lms.course.import.""",
     untrusted=True,
 )
 async def courses_list(ctx: Ctx, inp: ExternalCourseListInput) -> ExternalCourseList:
-    return await service.external_courses(
+    return await link_rows.external_courses(
         ctx, inp.program_id, include_past=inp.include_past, refresh=inp.refresh
     )
 
@@ -314,7 +316,7 @@ lms.course.link.set.""",
     tags=TAGS,
 )
 def link_get(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
-    return service.link_state(ctx, inp.course_id)
+    return course_links.link_state(ctx, inp.course_id)
 
 
 @capability(
@@ -329,7 +331,7 @@ says which connection the Program uses.""",
     tags=TAGS,
 )
 def link_list(ctx: SyncCtx, inp: LinkListInput) -> CourseLinkList:
-    return service.link_list(ctx, inp.program_id, inp.term_id)
+    return course_links.link_list(ctx, inp.program_id, inp.term_id)
 
 
 @capability(
@@ -346,11 +348,11 @@ what was imported through the old link.""",
     preview=previews.preview_link_set,
     tags=TAGS,
     agent_output_fields=_LINK_FIELDS,
-    check=service.check_link,
+    check=course_links.check_link,
     untrusted=True,
 )
 async def link_set(ctx: Ctx, inp: LinkSetInput) -> CourseLinkState:
-    return await service.set_link(ctx, inp)
+    return await course_links.set_link(ctx, inp)
 
 
 @capability(
@@ -365,7 +367,7 @@ To remove the link altogether use lms.course.link.delete.""",
     tags=TAGS,
 )
 def link_update(ctx: SyncCtx, inp: LinkUpdateInput) -> CourseLinkState:
-    return service.update_link(ctx, inp.course_id, inp.sync_enabled)
+    return course_links.update_link(ctx, inp.course_id, inp.sync_enabled)
 
 
 @capability(
@@ -380,7 +382,7 @@ keep reading, use lms.course.link.update instead.""",
     tags=TAGS,
 )
 def link_delete(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
-    return service.delete_link(ctx, inp.course_id)
+    return course_links.delete_link(ctx, inp.course_id)
 
 
 # --- reads ----------------------------------------------------------------------------------
@@ -396,7 +398,7 @@ def link_delete(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
     tags=TAGS,
 )
 async def course_overview(ctx: Ctx, inp: CourseReadInput) -> CourseOverview:
-    return await reads.overview(ctx, inp.course_id, inp.refresh)
+    return await course_links.overview(ctx, inp.course_id, inp.refresh)
 
 
 @capability(
@@ -412,7 +414,7 @@ one read. Not for agents.""",
 )
 def course_refresh(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
     reads.refresh_course(ctx, inp.course_id)
-    state = service.link_state(ctx, inp.course_id)
+    state = course_links.link_state(ctx, inp.course_id)
     if state.link is not None:
         sync.request_sync(ctx, state.link.program_id, inp.course_id, force=True)
     return state
@@ -750,8 +752,6 @@ async def file_search(ctx: Ctx, inp: FileSearchInput) -> FileList:
     tags=TAGS,
 )
 async def file_preview(ctx: Ctx, inp: FileInput) -> FilePreview:
-    from semestra.modules.lms import files
-
     return await files.preview(ctx, inp.course_id, inp.file_id, inp.refresh)
 
 
@@ -769,8 +769,6 @@ course files have keeps its copy in place; one they don't have is added with a c
     untrusted=True,
 )
 async def file_save(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
-    from semestra.modules.lms import files
-
     return await files.save_to_course(ctx, inp)
 
 

@@ -16,9 +16,9 @@ from devtools.control import Bucket, Control, ControlMiddleware
 from devtools.fake_canvas.app import FakeCanvas, error_body
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
-from semestra.modules.lms.gate import LOW, START, Gate
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
+from semestra.modules.lms.providers.gate import LOW, START, Gate
 from semestra.modules.lms.tests.provider_contract import check_provider
 
 BASE = "http://127.0.0.1:8090"

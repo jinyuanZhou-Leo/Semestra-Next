@@ -50,6 +50,7 @@ from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import Segment
 from semestra.modules.lms import announcements, reads
 from semestra.modules.lms.answers import AREA_HIDDEN, Gone, ItemAnswer, Present
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.materials import (
     SYLLABUS_ID,
     MaterialKind,
@@ -72,7 +73,6 @@ from semestra.modules.lms.schemas.dto import (
     PageDetail,
     RichText,
 )
-from semestra.modules.lms.service import Bound
 from semestra.modules.lms.settings import MaterialSettings
 from semestra.modules.lms.sync_round import Asked, SyncRound
 

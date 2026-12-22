@@ -19,7 +19,8 @@ from pydantic import BaseModel
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
 from semestra.modules.lms.answers import AreaResult, Gone, Unavailable
-from semestra.modules.lms.gate import Gate
+from semestra.modules.lms.errors import lms_error
+from semestra.modules.lms.providers.gate import Gate
 from semestra.modules.lms.schemas.dto import (
     Announcement,
     Assignment,
@@ -57,7 +58,7 @@ class Io:
     # through `gate.slot(held=…)` (held: the platform counts it against the rate limit) and,
     # still inside, tells the place what the answer says is left of it (`place.left(...)`).
     gate: Gate | None = None
-    # Answers the calls of one sync round share (`service.shared_reads`), so an object several
+    # Answers the calls of one sync round share (`calls.shared_reads`), so an object several
     # stages read (the course) is asked for once; None outside a round.
     shared: dict[Any, Any] | None = None
 
@@ -305,7 +306,7 @@ class LmsProvider(Protocol):
 @runtime_checkable
 class SignInProvider(Protocol):
     """Optional: connecting by signing in on the platform's own page instead of pasting a token,
-    with credentials that the module renews (`service.fresh`) and stores again."""
+    with credentials that the module renews (`calls.fresh`) and stores again."""
 
     def sign_in_enabled(self, settings: Settings) -> bool: ...
     async def start_sign_in(self, io: Io, cfg: BaseModel) -> str:
@@ -352,8 +353,6 @@ def unregister_lms_provider(kind: str) -> None:
 
 
 def get_provider(kind: str) -> LmsProvider:
-    from semestra.modules.lms.errors import lms_error
-
     try:
         return _providers[kind]
     except KeyError:

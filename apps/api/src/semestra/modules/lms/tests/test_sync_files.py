@@ -184,17 +184,17 @@ async def test_an_archive_of_platform_files_reads_each_once_and_lets_go(
     for an archive that is never fetched is let go, its connection closed, when it expires."""
     import asyncio
 
-    from semestra.core import http
     from semestra.modules.files import downloads
+    from semestra.modules.lms import reads
 
     clients: list[Any] = []
-    make_client = http.safe_client
+    make_client = reads.safe_client
 
     def safe_client(*args: Any, **kwargs: Any) -> Any:
         clients.append(make_client(*args, **kwargs))
         return clients[-1]
 
-    monkeypatch.setattr(http, "safe_client", safe_client)
+    monkeypatch.setattr(reads, "safe_client", safe_client)
 
     _materials(fake)
     program_id, course = await _course(api)

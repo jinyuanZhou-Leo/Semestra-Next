@@ -23,12 +23,13 @@ from sqlalchemy import select
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
-from semestra.modules.lms import reads, service
-from semestra.modules.lms.answers import AREA_HIDDEN, STOPPING, AreaResult
+from semestra.modules.lms import reads
+from semestra.modules.lms.answers import AREA_HIDDEN, SIDE_PARTS, STOPPING, AreaResult
+from semestra.modules.lms.connection import calls, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink
 from semestra.modules.lms.schemas.dto import SubmissionDetail
-from semestra.modules.lms.service import Bound
 
 AREA = "assignments"
 
@@ -62,10 +63,6 @@ class Facts:
     @property
     def external_id(self) -> str:
         return str(self.assignment["external_id"])
-
-
-# The reads that add to the assignments list, as parts of the course (M09 表 5c).
-SIDE_PARTS = ("submissions", "quizzes", "total")
 
 
 @dataclass
@@ -127,7 +124,7 @@ async def read_side(
     if "submissions" in features:
 
         async def subs() -> tuple[list[SubmissionDetail], bool]:
-            return await service.call(
+            return await calls.call(
                 ctx, b, lambda i: b.provider.submissions(i, b.cfg, b.creds, ext)
             )
 
@@ -156,7 +153,7 @@ async def read_side(
     if "grades" in features:
 
         async def total() -> Any:
-            got, _ = await service.call(
+            got, _ = await calls.call(
                 ctx, b, lambda i: b.provider.course_total(i, b.cfg, b.creds, ext)
             )
             return got
@@ -256,8 +253,8 @@ async def course(
     linked: tuple[LmsCourseLink, Bound] | None = None,
 ) -> CourseFacts:
     """The course's assignments: the mirror where it stands in, else the platform now."""
-    link, b = linked or await ctx.run(service.require_link, course_id)
-    service.require_feature(b, "assignments")
+    link, b = linked or await ctx.run(link_rows.require_link, course_id)
+    calls.require_feature(b, "assignments")
     if mirrored(link, refresh):
         result = (link.area_reads.get(AREA) or {}).get("result")
         total = (
@@ -308,7 +305,7 @@ async def one(ctx: Ctx, course_id: str, external_id: str, *, refresh: bool) -> F
     """One assignment: its mirror row where the mirror stands in, else what is held for an
     object of this course, else the platform now (an assignment published since the last sync;
     `lms.not_found` only when the platform says it has none)."""
-    link = await ctx.run(service.link_row, course_id)
+    link = await ctx.run(link_rows.link_row, course_id)
     if link is not None and mirrored(link, refresh):
         row = await ctx.run(_mirrored, link.id, external_id)
         if row is not None:
@@ -319,15 +316,15 @@ async def one(ctx: Ctx, course_id: str, external_id: str, *, refresh: bool) -> F
             return from_row(held, link)
     if link is None:
         raise lms_error("lms.course_not_linked")
-    return await read_one(ctx, *await ctx.run(service.require_link, course_id), external_id)
+    return await read_one(ctx, *await ctx.run(link_rows.require_link, course_id), external_id)
 
 
 async def read_one(ctx: Ctx, link: LmsCourseLink, b: Bound, external_id: str) -> Facts:
     """One assignment read from the platform now, with the user's submission and, for a quiz,
     its facts (not stored)."""
-    service.require_feature(b, "assignments")
+    calls.require_feature(b, "assignments")
     ext = link.external_course_id
-    found, _ = await service.call(
+    found, _ = await calls.call(
         ctx, b, lambda i: b.provider.assignment(i, b.cfg, b.creds, ext, external_id)
     )
     found.html = b.clean(found.html, found.web_url, ext)
@@ -363,7 +360,7 @@ def by_quiz(ctx: SyncCtx, course_id: str, quiz_id: str) -> Facts | None:
             LmsAssignment.user_id == ctx.user_id, LmsAssignment.course_id == course_id
         )
     )
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     for row in sorted(rows, key=lambda r: r.link_id is None):
         if str(row.assignment.get("quiz_id") or "") == quiz_id:
             if row.link_id is not None and (link is None or not mirrored(link, False)):

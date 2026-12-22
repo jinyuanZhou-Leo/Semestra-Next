@@ -13,7 +13,8 @@ from semestra.core.config import Settings
 from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
-from semestra.modules.lms import reads, service
+from semestra.modules.lms import reads
+from semestra.modules.lms.connection import calls
 from semestra.modules.lms.models import LmsConnection, LmsCourseLink
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
@@ -223,7 +224,7 @@ async def _saved_sign_in(api: Api, app, expires_in: timedelta = timedelta(minute
             provider="canvas",
             display_name="School",
             config_json=cfg.model_dump(mode="json"),
-            credentials_encrypted=service._seal(
+            credentials_encrypted=calls.seal(
                 ctx,
                 CanvasCredentials(
                     access_token=SecretStr("old-access"),
@@ -343,7 +344,7 @@ async def test_opening_a_file_renews_a_refused_token(
             "course",
             "1",
             meta=FileMeta(external_id="1", name="a.pdf", download_url=f"{CANVAS}/files/1/download"),
-            linked=(cast(LmsCourseLink, link), service.bound(ctx, row)),
+            linked=(cast(LmsCourseLink, link), calls.bound(ctx, row)),
         )
         assert b"".join([chunk async for chunk in chunks]) == b"hello"
 

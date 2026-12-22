@@ -14,14 +14,8 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import (
-    announcement_changes,
-    rules,
-    service,
-    sync,
-    sync_assignments,
-    sync_state,
-)
+from semestra.modules.lms import announcement_changes, rules, sync, sync_assignments, sync_state
+from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.models import (
     LmsAssignment,
     LmsConnection,
@@ -91,16 +85,16 @@ class _Program:
 
 def _program(ctx: SyncCtx, program_id: str) -> _Program | None:
     """None when the Program has no connection."""
-    binding = service.binding_row(ctx, program_id)
+    binding = link_rows.binding_row(ctx, program_id)
     if binding is None:
         return None
-    connection = service.get_connection_row(ctx, binding.connection_id)
+    connection = calls.get_connection_row(ctx, binding.connection_id)
     error = None
     if not connection.credentials_encrypted:
         error = "lms.credentials_missing"
     elif connection.status == "error":
         error = connection.last_error_code
-    by_link = {li.id: li for li in service.program_links(ctx, program_id)}
+    by_link = {li.id: li for li in link_rows.program_links(ctx, program_id)}
     courses = {
         c.id: c for c in academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
     }

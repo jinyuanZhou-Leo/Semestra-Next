@@ -15,7 +15,8 @@ from semestra.core.errors import AppError
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import service as grading
 from semestra.modules.lms import assignment_facts as facts
-from semestra.modules.lms import imports, reads, service
+from semestra.modules.lms import imports, reads
+from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.schemas.io import (
     AssessmentRef,
     AssignmentBindInput,
@@ -44,8 +45,8 @@ async def _cached_courses(ctx: Ctx, program_id: str) -> tuple[dict[str, External
     """The Program's LMS courses the cache holds, and whether that is all of them (the listing
     with past courses, which an import reads) or only the current ones."""
     for include_past in (True, False):
-        with suppress(AppError, service.NotCached), service.cache_only():
-            listing = await service.external_courses(ctx, program_id, include_past=include_past)
+        with suppress(AppError, calls.NotCached), calls.cache_only():
+            listing = await link_rows.external_courses(ctx, program_id, include_past=include_past)
             return {c.external_id: c for c in listing.items}, include_past
     return {}, False
 
@@ -59,10 +60,10 @@ async def external_course_labels(ctx: Ctx, program_id: str, ids: list[str]) -> d
 async def _cached_assignments(ctx: Ctx, course_id: str) -> dict[str, dict[str, Any]] | None:
     """The course's assignments without asking the platform: the mirror, else what a recent
     read left in the cache."""
-    link = await ctx.run(service.link_row, course_id)
+    link = await ctx.run(link_rows.link_row, course_id)
     if link is not None and facts.as_of(link) is not None:
         return {r.external_id: r.assignment for r in await ctx.run(facts.mirror_rows, link.id)}
-    with suppress(AppError, service.NotCached), service.cache_only():
+    with suppress(AppError, calls.NotCached), calls.cache_only():
         data, _ = await reads.raw_assignments(ctx, course_id, refresh=False)
         return {str(a["external_id"]): a for a in data}
     return None
@@ -74,7 +75,7 @@ async def assignment_labels(ctx: Ctx, course_id: str, ids: list[str]) -> dict[st
 
 
 async def _file_name(ctx: Ctx, course_id: str, file_id: str) -> str | None:
-    with suppress(AppError, service.NotCached), service.cache_only():
+    with suppress(AppError, calls.NotCached), calls.cache_only():
         return (await reads.file(ctx, course_id, file_id, refresh=False)).name
     return None
 
@@ -94,12 +95,12 @@ def _connection(ctx: SyncCtx, connection_id: str | None) -> str | None:
     if connection_id is None:
         return None
     with suppress(AppError):
-        return (service.get_connection_row(ctx, connection_id)).display_name
+        return (calls.get_connection_row(ctx, connection_id)).display_name
     return None
 
 
 def _linked(ctx: SyncCtx, course_id: str) -> str | None:
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     if link is None:
         return None
     return _external(link.external_code, link.external_name, link.external_term) or None
@@ -122,7 +123,7 @@ def _link_set_changes(
         if before is not None and before != after:
             change["before"] = before
         changes.append(change)
-    binding = service.binding_row(ctx, program_id)
+    binding = link_rows.binding_row(ctx, program_id)
     if connection := _connection(ctx, binding.connection_id if binding else None):
         changes.append({"field": "connection", "after": connection})
     changes.append({"field": "sync_enabled", "after": inp.sync_enabled})
@@ -146,7 +147,7 @@ async def preview_course_import(ctx: Ctx, inp: CoursesImportInput) -> dict[str, 
 def _course_and_imported(ctx: SyncCtx, course_id: str) -> tuple[str, dict[str, dict[str, str]]]:
     """The course as a preview names it, and what its imported assignments became."""
     target = _course(ctx, course_id)
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     return target, reads.imported_targets(ctx, link.id) if link is not None else {}
 
 
@@ -199,7 +200,7 @@ async def _assessment(ctx: Ctx, assessment_id: str) -> tuple[str, str | None, st
     if row is None:
         return assessment_id, None, None
     bound = None
-    if row.source_kind == "lms" and (link := await ctx.run(service.link_row, row.course_id)):
+    if row.source_kind == "lms" and (link := await ctx.run(link_rows.link_row, row.course_id)):
         done = await ctx.run(reads.imported_targets, link.id)
         external = next((e for e, t in done.items() if t["id"] == row.id), None)
         if external is not None:

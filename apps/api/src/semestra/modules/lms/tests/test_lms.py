@@ -11,7 +11,7 @@ from sqlalchemy import select
 from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
 from semestra.modules.lms import imports as lms_imports
-from semestra.modules.lms import service
+from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncementFlag,
@@ -328,7 +328,7 @@ async def test_import_courses_rolls_back_with_its_links(api: Api, monkeypatch: p
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise AppError("common.internal", 500)
 
-    monkeypatch.setattr(service, "create_link", broken)
+    monkeypatch.setattr(link_rows, "create_link", broken)
     await api.commit(started["session_id"], 500)
     courses = await api.call("GET", f"/programs/{program_id}/courses")
     assert courses["items"] == []  # the course went with the failed link
@@ -659,12 +659,12 @@ async def test_check_results_announce_error_changes_within_a_status(
     def changed(ctx: Any, row: LmsConnection) -> None:
         seen.append((row.status, row.last_error_code))
 
-    monkeypatch.setattr(service, "_status_changed", changed)
+    monkeypatch.setattr(calls, "status_changed", changed)
     async with system_ctx(app.state) as ctx:
         row = await ctx.run(lambda c: c.db.get(LmsConnection, conn["id"]))
         assert row is not None
         for code in ("lms.unreachable", "lms.unreachable", "lms.rate_limited", None, None):
-            await ctx.run(service._record, row, code)  # pyright: ignore[reportPrivateUsage]
+            await ctx.run(calls.record, row, code)  # pyright: ignore[reportPrivateUsage]
     # Still "connected" throughout, but each new error and the recovery are announced once.
     assert seen == [
         ("connected", "lms.unreachable"),

@@ -43,13 +43,13 @@ from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
 from semestra.modules.lms import material_reads
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.material_items import has_copy
 from semestra.modules.lms.material_reads import Found, Key, Material
 from semestra.modules.lms.materials import Impossible, enter, note
 from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.providers import Call
 from semestra.modules.lms.rules import Presence
-from semestra.modules.lms.service import Bound
 from semestra.modules.lms.settings import MaterialSettings
 from semestra.modules.lms.settings import materials as material_settings
 from semestra.modules.lms.sync import (

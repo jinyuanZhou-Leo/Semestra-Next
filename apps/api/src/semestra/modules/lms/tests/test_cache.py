@@ -2,7 +2,7 @@
 
 import pytest
 
-from semestra.modules.lms.cache import LRU_BYTES, LmsRuntime
+from semestra.modules.lms.connection.cache import LRU_BYTES, LmsRuntime
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
 

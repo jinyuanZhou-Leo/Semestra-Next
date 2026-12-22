@@ -25,7 +25,7 @@ from pydantic import BaseModel
 from starlette.datastructures import State
 
 from semestra.core.context import AnyCtx
-from semestra.modules.lms.gate import Gate
+from semestra.modules.lms.providers.gate import Gate
 
 TTL = timedelta(minutes=5)
 # The in-process level is bounded by size, not count: one file preview can be megabytes.
@@ -70,7 +70,7 @@ class LmsRuntime:
         # Reads use the cache on the event loop and synchronous code drops entries in database
         # threads; `TLRUCache` is not thread-safe, so every use of `lru` holds this.
         self._lru_lock = threading.Lock()
-        # Renewed sign-in credentials (`service.fresh`) until they are stored, by connection,
+        # Renewed sign-in credentials (`calls.fresh`) until they are stored, by connection,
         # with the stored credentials they replace: new ones saved by the user win.
         self._renewed: dict[str, tuple[str | None, BaseModel]] = {}
         self._renewal_locks: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)

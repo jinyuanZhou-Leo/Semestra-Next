@@ -29,7 +29,9 @@ from semestra.modules.imports import build, register_commit_hook
 from semestra.modules.imports import service as imports
 from semestra.modules.imports.models import ImportsSession
 from semestra.modules.imports.schemas import Confidence, NewItem, SessionCreateInput, SessionTarget
-from semestra.modules.lms import assignment_refs, html, reads, rules, service
+from semestra.modules.lms import assignment_refs, html, reads, rules
+from semestra.modules.lms.connection import calls, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.fit import OUT, fit, fit_or_default, snapshot_for
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
@@ -43,7 +45,6 @@ from semestra.modules.lms.schemas.io import (
     ExternalCourse,
     ImportStarted,
 )
-from semestra.modules.lms.service import Bound
 
 MAX_TEXT = 100_000
 CODE = re.compile(r"\b([A-Z]{2,5}\s?\d{2,4}[A-Z0-9]{0,3})\b")
@@ -149,7 +150,7 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
         target = SessionTarget(kind="term", term_id=inp.term_id)
     else:
         raise AppError("common.validation", 422, errors=[{"loc": ["term_id"], "code": "missing"}])
-    listing = await service.external_courses(ctx, inp.program_id, include_past=True)
+    listing = await link_rows.external_courses(ctx, inp.program_id, include_past=True)
     wanted = {c.external_id: c for c in listing.items}
     connection_id = listing.connection_id
     row = await _session(
@@ -269,8 +270,8 @@ async def add_to_gradebook(ctx: Ctx, inp: AssignmentsImportInput) -> ImportStart
 async def _import(
     ctx: Ctx, course_id: str, external_ids: list[str], *, gradebook: bool
 ) -> ImportStarted:
-    link, b = await ctx.run(service.require_link, course_id)
-    service.require_feature(b, "assignments")
+    link, b = await ctx.run(link_rows.require_link, course_id)
+    calls.require_feature(b, "assignments")
     data, _ = await reads.raw_assignments(ctx, course_id, refresh=True)
     by_id = {a["external_id"]: a for a in data}
     done, row = await ctx.run(_done_and_unfinished, link.id, course_id)
@@ -542,7 +543,7 @@ async def bind_assignment(ctx: Ctx, inp: AssignmentBindInput) -> AssignmentBindi
     on. Binding changes nothing of the assessment; the next sync fills in what it lacks and asks
     where its due date, weight or grade differs from the platform's (`bound_snapshot`)."""
     row, (link, b) = await ctx.run(_bind_target, inp)
-    service.require_feature(b, "assignments")
+    calls.require_feature(b, "assignments")
     if row.source_kind == "lms":
         raise lms_error("lms.assessment_already_bound")
     data, _ = await reads.raw_assignments(ctx, row.course_id, refresh=True)
@@ -556,7 +557,7 @@ def _bind_target(
     ctx: SyncCtx, inp: AssignmentBindInput
 ) -> tuple[GradingAssessment, tuple[LmsCourseLink, Bound]]:
     row = _assessment(ctx, inp.assessment_id)
-    return row, service.require_link(ctx, row.course_id)
+    return row, link_rows.require_link(ctx, row.course_id)
 
 
 def _bind(
@@ -610,8 +611,8 @@ def unbind_assignment(ctx: SyncCtx, inp: AssessmentRef) -> AssignmentBinding:
 
 
 async def import_syllabus(ctx: Ctx, course_id: str) -> ImportStarted:
-    link, b = await ctx.run(service.require_link, course_id)
-    service.require_feature(b, "syllabus")
+    link, b = await ctx.run(link_rows.require_link, course_id)
+    calls.require_feature(b, "syllabus")
     text = (await reads.syllabus(ctx, course_id, refresh=True)).html
     plain = html.to_text(text)
     if not plain:
@@ -643,8 +644,8 @@ def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> Non
     kind = lms.get("kind")
     meta: dict[str, dict[str, Any]] = lms.get("items") or {}
     if kind == "courses":
-        connection = service.get_connection_row(ctx, row.source_meta["connection_id"])
-        binding = service.binding_row(ctx, row.program_id)
+        connection = calls.get_connection_row(ctx, row.source_meta["connection_id"])
+        binding = link_rows.binding_row(ctx, row.program_id)
         if binding is None or binding.connection_id != connection.id:
             # The Program moved to another connection since the session started: its courses
             # are still created, but links must use the Program's current connection.
@@ -664,9 +665,11 @@ def on_commit(ctx: SyncCtx, row: ImportsSession, created: dict[str, str]) -> Non
                 # Another session linked this platform course meanwhile: the course just
                 # created would be a duplicate, so roll the commit back.
                 raise lms_error("lms.course_already_linked")
-            if taken is not None or service.link_row(ctx, course_id) is not None:
+            if taken is not None or link_rows.link_row(ctx, course_id) is not None:
                 continue  # an existing course that is linked already: keep that link
-            service.create_link(ctx, course_id=course_id, connection=connection, external=external)
+            link_rows.create_link(
+                ctx, course_id=course_id, connection=connection, external=external
+            )
         return
     if kind != "assignments":
         return

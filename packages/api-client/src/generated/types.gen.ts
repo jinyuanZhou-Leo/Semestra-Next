@@ -4578,7 +4578,6 @@ export type CourseList = {
  * CourseOverview
  */
 export type CourseOverview = {
-    link: CourseLink;
     /**
      * Provider
      */
@@ -4610,6 +4609,7 @@ export type CourseOverview = {
      * Truncated
      */
     truncated: boolean;
+    link: CourseLink;
 };
 
 /**

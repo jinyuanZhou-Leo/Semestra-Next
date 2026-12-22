@@ -18,12 +18,13 @@ from semestra.core.context import Ctx, SyncCtx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
-from semestra.modules.lms import html, service
+from semestra.modules.lms import html
+from semestra.modules.lms.connection import calls, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.models import LmsCalendarEvent, LmsCourseLink
 from semestra.modules.lms.providers import Call
 from semestra.modules.lms.rules import presence
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent as CalendarEvent
-from semestra.modules.lms.service import Bound
 from semestra.modules.lms.sync import (
     Notice,
     StageResult,
@@ -66,9 +67,7 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
         link,
         b,
         AREA,
-        lambda: service.call(
-            ctx, b, lambda i: b.provider.calendar_events(i, b.cfg, b.creds, [ext])
-        ),
+        lambda: calls.call(ctx, b, lambda i: b.provider.calendar_events(i, b.cfg, b.creds, [ext])),
         truncated=lambda got: got[1],
     )
     found = [e for e in (read[0] if read is not None else []) if e.external_course_id == ext]
@@ -180,7 +179,7 @@ def lms_events_version(
 def lms_events(ctx: SyncCtx, q: OccurrenceQuery, frame: academics.ProgramFrame) -> list[Occurrence]:
     links = {
         li.id: li
-        for li in service.program_links(ctx, q.program_id)
+        for li in link_rows.program_links(ctx, q.program_id)
         if li.sync_enabled and q.wants_course(li.course_id)
     }
     if not links:

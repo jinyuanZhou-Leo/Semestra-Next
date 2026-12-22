@@ -3,7 +3,7 @@ when the user changed an imported object (its "different" list and undo buttons 
 
 from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
-from semestra.modules.lms import service
+from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.sync import UPDATED
 from semestra.modules.lms.sync_assignments import rezone_program
 
@@ -39,26 +39,26 @@ def on_program_updated(ctx: SyncCtx, event: Event) -> None:
 
 @events.subscribe("academics.course.deleting", in_transaction=True)
 def on_course_deleting(ctx: SyncCtx, event: Event) -> None:
-    service.forget_courses(ctx, event.data["course_ids"])
+    link_rows.forget_courses(ctx, event.data["course_ids"])
 
 
 @events.subscribe("academics.program.deleting", in_transaction=True)
 def on_program_deleting(ctx: SyncCtx, event: Event) -> None:
     if isinstance(program_id := event.data.get("program_id"), str):
-        service.forget_program(ctx, program_id)
+        link_rows.forget_program(ctx, program_id)
 
 
 @events.subscribe("grading.assessment.deleting", in_transaction=True)
 def on_assessment_deleting(ctx: SyncCtx, event: Event) -> None:
     """The assignments can be imported again."""
-    if service.forget_targets(ctx, "assessment", _ids(event, "assessment")):
+    if link_rows.forget_targets(ctx, "assessment", _ids(event, "assessment")):
         _sync_changed(ctx, event)
 
 
 @events.subscribe("tasks.item.deleted")
 def on_task_deleted(ctx: SyncCtx, event: Event) -> None:
     """M05 announces deleted tasks after commit (no `deleting` event yet)."""
-    if service.forget_targets(ctx, "task", _ids(event, "task")):
+    if link_rows.forget_targets(ctx, "task", _ids(event, "task")):
         _sync_changed(ctx, event)
 
 
@@ -80,5 +80,5 @@ def _ids(event: Event, kind: str) -> list[str]:
 
 def _on_updated(ctx: SyncCtx, event: Event, kind: str) -> None:
     changed = set(event.data.get("changed") or [])
-    if changed & FOLLOWED[kind] and service.any_imported(ctx, kind, _ids(event, kind)):
+    if changed & FOLLOWED[kind] and link_rows.any_imported(ctx, kind, _ids(event, kind)):
         _sync_changed(ctx, event)
