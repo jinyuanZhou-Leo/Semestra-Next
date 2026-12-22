@@ -6,7 +6,13 @@ its tools).
 
 Each request adds a line to `data/evals/mcp.jsonl` (not committed): whether it went right, the
 calls it took, which were refused and the tokens. Run it before and after changing tool names,
-descriptions, schemas or skills, and compare; `EVAL_MODEL` picks another model."""
+descriptions, schemas or skills. One answer is partly luck, so each request is made `EVAL_RUNS`
+times (3) and what to compare is how often it goes right; `EVAL_LABEL` names the run:
+
+    jq -s 'group_by(.label, .scenario)[] | [.[0].label, .[0].scenario, (map(select(.right)) |
+      length), length, (map(.calls | length) | add / length)]' -c data/evals/mcp.jsonl
+
+`EVAL_MODEL` picks another model."""
 
 import json
 import os
@@ -33,6 +39,8 @@ from semestra.testing import API_DIR
 pytestmark = pytest.mark.live
 
 MODEL = os.environ.get("EVAL_MODEL", "claude-haiku-5-5")
+RUNS = int(os.environ.get("EVAL_RUNS", "3"))
+LABEL = os.environ.get("EVAL_LABEL", "")
 RESULTS = API_DIR / "data" / "evals" / "mcp.jsonl"
 MOST_REQUESTS = 12
 
@@ -227,9 +235,10 @@ async def _ask(mcp: ClientSession, model: AnthropicModel, request: str) -> Run:
     return run
 
 
+@pytest.mark.parametrize("attempt", range(RUNS))
 @pytest.mark.parametrize("scenario", list(SCENARIOS))
 async def test_a_model_picks_the_right_tools(
-    app: FastAPI, agent: Agent, run_jobs: RunJobs, scenario: str
+    app: FastAPI, agent: Agent, run_jobs: RunJobs, scenario: str, attempt: int
 ):
     key = os.environ.get("ANTHROPIC_API_KEY")
     if not key:
@@ -245,6 +254,7 @@ async def test_a_model_picks_the_right_tools(
     right = await check(world, run)
     RESULTS.parent.mkdir(parents=True, exist_ok=True)
     line = {
+        "label": LABEL,
         "scenario": scenario,
         "model": MODEL,
         "right": right,

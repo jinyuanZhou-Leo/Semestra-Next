@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import select
 
-from semestra.core.capability import Conflict
+from semestra.core.capability import Conflict, withheld_fields
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
@@ -55,7 +55,10 @@ def update_item(ctx: SyncCtx, inp: ItemUpdateInput) -> ImportSessionDetail:
         item.confidence = {}
     if inp.data is not None:
         # Nulls are dropped before validation below, so a misspelt field set to null is caught here.
-        fields = STRICT_MODELS[item.type].model_fields
+        model = STRICT_MODELS[item.type]
+        fields = model.model_fields.keys() - (
+            withheld_fields(model, "agent") if for_agent(ctx) else set()
+        )
         unknown = [name for name in inp.data if name not in fields]
         if unknown:
             errors = [{"loc": ["data", name], "code": "extra_forbidden"} for name in unknown]

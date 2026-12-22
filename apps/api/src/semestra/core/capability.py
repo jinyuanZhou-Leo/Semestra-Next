@@ -74,6 +74,17 @@ def withheld_values(prop: Mapping[str, Any], surface: Surface) -> set[str]:
     return {value for value, surfaces in values.items() if surface not in surfaces}
 
 
+def withheld_fields(model: type[BaseModel], surface: Surface) -> set[str]:
+    """The fields of `model` that callers on `surface` do not have, for a module that takes or
+    returns one as a plain dict, where the checks here cannot see it."""
+    fields = model.model_fields.items()
+    return {n for n, f in fields if not offered(_marks(f.json_schema_extra), surface)}
+
+
+def _marks(extra: object) -> dict[str, Any]:
+    return cast(dict[str, Any], extra) if isinstance(extra, dict) else {}
+
+
 # What a capability's parts may be while modules move to synchronous code: an
 # `async def` taking a `Ctx`, or a `def` taking a `SyncCtx`, entered with `Ctx.run`.
 type Part[*A, R] = Callable[[Ctx, *A], Awaitable[R]] | Callable[[SyncCtx, *A], R]
@@ -174,9 +185,11 @@ class Capability:
     # how it reaches the user (a notification, a routine run's quiet mark). Sem runs it without
     # a card, a routine may run it whatever its permission, and it is not shown as a change.
     changes_data: bool = True
-    # A write that replaces or drops something the user wrote or set up and cannot get back from
-    # Semestra (a note's text, a grading scale's table). MCP clients are told it is destructive,
-    # like a delete, so they ask the user; Sem's card shows the change as for any write.
+    # A write that replaces the whole of one thing the user made, with no way back in Semestra: a
+    # grading scale's table, a sticky note's text, which LMS course a course is linked to. An
+    # update of some of a record's fields (a to-do's notes, a term's breaks) is not one. MCP
+    # clients are told it is destructive, like a delete, so they ask the user; Sem's card shows
+    # the change as for any write.
     overwrites: bool = False
     # Reaches a service outside Semestra (the user's LMS), told to MCP clients (`openWorldHint`).
     external: bool = False
@@ -512,8 +525,7 @@ def _not_offered(value: Any, surface: Surface, loc: tuple[str | int, ...]) -> li
     for name in type(value).model_fields:
         if name not in value.model_fields_set:
             continue
-        extra = type(value).model_fields[name].json_schema_extra
-        marks = cast(dict[str, Any], extra) if isinstance(extra, dict) else {}
+        marks = _marks(type(value).model_fields[name].json_schema_extra)
         inner, at = getattr(value, name), (*loc, name)
         if not offered(marks, surface):
             out.append(_refusal(at, "extra_forbidden", "Extra inputs are not permitted"))

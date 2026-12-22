@@ -266,14 +266,14 @@ def _text(
 
 
 def _cut(text: str, error: bool, cap: Capability | None) -> types.CallToolResult:
-    """The start of a long result, then what to do about the rest: the arguments that narrow this
-    tool. No structured content: half a JSON document is not one, and all of it is too long."""
+    """The start of a long result, then what to do about the rest. No structured content: half a
+    JSON document is not one, and all of it is too long."""
     note = f"Cut here: the first {RESULT_LIMIT:,} of {len(text):,} characters."
     if cap is not None and cap.effect == "read":
-        schema = tools.input_schema(cap, "mcp")
-        narrower = [n for n in schema["properties"] if n not in schema.get("required", [])]
-        if narrower:
-            note += f" For the rest, call it again asking for less: {', '.join(narrower)}."
+        note += (
+            " For the rest, call it again asking for less: a shorter date range, more filters, "
+            "fewer `fields` or a smaller `limit`, whichever it takes."
+        )
     elif not error:
         note += " The change was made; do not repeat it."
     return types.CallToolResult(

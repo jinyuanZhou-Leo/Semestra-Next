@@ -9,8 +9,9 @@
 - A change takes effect as soon as its tool runs. Before deleting anything, changing many records
   at once or committing an import, tell the user what will change and wait for them to agree,
   unless the tool's description says Semestra asks the user itself. Make other changes and say
-  what you did. When a delete tool is missing or refused, the user has not allowed apps to delete:
-  they can in Semestra's settings, or do it there themselves.
+  what you did. When a delete tool is missing or refused, either this connection is read-only (it
+  has no tools that make changes) or the user has not allowed apps to delete, which they can in
+  Semestra's settings. They can also delete it in Semestra themselves.
 - A file the user shared only in this chat cannot be sent to Semestra. To import a document, pass
   its whole text (`source_kind` `text`); a calendar file or a picture of a timetable, add what you
   read in it as items (`source_kind` `agent`). Or ask the user to add the file to the course's

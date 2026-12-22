@@ -580,8 +580,11 @@ async def test_a_long_result_is_cut_and_says_how_to_ask_for_less(
         found = await mcp.call_tool("tasks__item__query", {"fields": ["title", "notes", "due_at"]})
         assert len(_text(found.content[0])) == 40
         assert found.structured_content is None
-        assert "fields" in _text(found.content[1])
         assert "limit" in _text(found.content[1])
+        # A tool whose size depends on arguments it requires, a date range, says so too.
+        days = {"program_id": program["id"], "start": "2026-09-01", "end": "2026-12-31"}
+        listed = await mcp.call_tool("calendar__occurrence__list", days)
+        assert "shorter date range" in _text(listed.content[1])
     tasks = await agent.call("GET", f"/programs/{program['id']}/tasks")
     assert [t["title"] for t in tasks["items"]] == ["Essay"]
 

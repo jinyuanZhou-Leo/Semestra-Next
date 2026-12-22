@@ -10,10 +10,12 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from semestra.core.capability import withheld_fields
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.errors import not_found
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
+    DATA_MODELS,
     IMPORT_ITEM,
     ImportItem,
     ImportSession,
@@ -168,8 +170,12 @@ def session_out(row: ImportsSession) -> ImportSession:
 
 
 def item_out(row: ImportsItem, *, agent: bool = False) -> ImportItem:
-    # `source_ref` only ties an item to its source for re-imports; an assistant never needs it.
-    data = {k: v for k, v in row.data.items() if k != "source_ref"} if agent else row.data
+    data = row.data
+    if agent:
+        # `source_ref` only ties an item to its source for re-imports; an assistant never needs
+        # it. What it could not send back (`held`) it does not see either.
+        hidden = {"source_ref", *withheld_fields(DATA_MODELS[row.type], "agent")}
+        data = {k: v for k, v in data.items() if k not in hidden}
     return IMPORT_ITEM.validate_python(
         {
             "id": row.id,
