@@ -42,7 +42,7 @@ from semestra.modules.lms.schemas.dto import (
     PageSummary,
 )
 from semestra.modules.lms.sync_round import SyncRound
-from semestra.modules.lms.tests.conftest import Api, FakeProvider, report
+from semestra.modules.lms.tests.conftest import POISON, Api, FakeProvider, SyncFailures, report
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.testing import API_DIR, Clock, collect_events, direct_session
 
@@ -2708,6 +2708,57 @@ async def test_an_attachment_comes_in_and_leaves_with_its_announcement(
     fake.announcement_list = []
     await api.sync(program_id)
     assert "Notes 1.pdf" not in (await _files(api, course))[1]
+
+
+@pytest.mark.usefixtures("poison")
+@pytest.mark.parametrize("fails", ["item", "stage"])
+async def test_an_attachment_stays_while_its_announcement_could_not_be_kept(
+    api: Api,
+    fake: FakeProvider,
+    clock: Clock,
+    monkeypatch: pytest.MonkeyPatch,
+    expect_sync_failures: SyncFailures,
+    fails: str,
+):
+    """The instructor posts an announcement again, with the same file. A round that read the
+    list whole but could not write the new post (or anything of the stage) does not know that
+    the file left: it stays the same item, with the name the user gave it (M09 table 3c)."""
+    _ways_in(fake)
+    _attached(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    item = (await _files(api, course))[1]["Notes 1.pdf"]
+    await api.call("PATCH", f"/files/{item['id']}", json={"display_name": "Mine.pdf"})
+
+    [post] = fake.announcement_list or []
+    again = post.model_copy(
+        update={"external_id": "again", "title": POISON if fails == "item" else "Notes"}
+    )
+    fake.announcement_list = [again]
+    save = SyncRound.save
+
+    def broken(self: SyncRound, ctx: Any, link: Any, kinds: Any = None) -> None:
+        save(self, ctx, link, kinds)
+        if kinds == ["announcement"]:
+            raise RuntimeError("the database is full")
+
+    with monkeypatch.context() as patch:
+        if fails == "stage":
+            patch.setattr(SyncRound, "save", broken)
+        clock.advance(minutes=1)
+        await api.sync(program_id)
+    assert expect_sync_failures.events() == [f"lms.sync_{fails}_failed"]
+    assert (await _files(api, course))[1]["Mine.pdf"]["id"] == item["id"]
+
+    # Written the next round: still the same file, and it leaves with its announcement.
+    fake.announcement_list = [again.model_copy(update={"title": "Notes"})]
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    assert (await _files(api, course))[1]["Mine.pdf"]["id"] == item["id"]
+    fake.announcement_list = []
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    assert "Mine.pdf" not in (await _files(api, course))[1]
 
 
 async def test_a_partial_round_does_not_make_a_file_an_attachment_only(

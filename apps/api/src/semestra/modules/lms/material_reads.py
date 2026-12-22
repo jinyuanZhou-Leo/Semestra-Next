@@ -707,7 +707,7 @@ def _attachments(r: _Reader) -> None:
     4d row 7): no read of their own. Whether each was seen only that way, when this round read
     every way in whole (`_saw_everything`)."""
     found = r.found
-    whole = r.round.areas.get(announcements.AREA) == "whole"
+    whole = r.round.results([announcements.AREA]) == ["whole"]
     for file_id, meta in found.attachments.items():
         key = ("file", file_id)
         if key in found.materials or key in found.locked:
@@ -762,15 +762,14 @@ _READ_IN_FULL = ("whole", "hidden", "unsupported")
 def _saw_everything(r: _Reader) -> bool:
     """Every way in of table 4d read in full this round (M09 §4.6, "只作为附件出现的"): the
     areas, the front page (in the whole pages list, else by its way in), this round's stages that
-    kept the texts (a way in turned off not counted), every page that was to be read. Else one
-    of them may list or link a file this round did not see."""
-    areas = r.round.areas
+    kept the texts, all of them written (a way in turned off not counted), every page that was to
+    be read. Else one of them may list or link a file this round did not see."""
     parts = [*AREAS, SYLLABUS_AREA, "assignments", announcements.AREA]
     if r.found.cfg.calendar_links:
         parts.append("calendar")
-    if any(areas.get(a) not in _READ_IN_FULL for a in parts):
+    if any(result not in _READ_IN_FULL for result in r.round.results(parts)):
         return False
-    if areas.get("pages") != "whole" and areas.get("front_page") != "whole":
+    if "whole" not in r.round.results(["pages", "front_page"]):
         return False
     return not r.found.pages_short
 

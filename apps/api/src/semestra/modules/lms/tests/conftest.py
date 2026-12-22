@@ -13,6 +13,8 @@ import respx
 import structlog
 from httpx import AsyncClient, Response
 from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
@@ -20,6 +22,7 @@ from semestra.modules.files.tests.conftest import fake_ai  # noqa: F401 (a fixtu
 from semestra.modules.lms import rules, sync
 from semestra.modules.lms.answers import AreaResult, Gone, Unavailable
 from semestra.modules.lms.errors import lms_error
+from semestra.modules.lms.models import LmsAssignment
 from semestra.modules.lms.providers import Io, register_lms_provider, unregister_lms_provider
 from semestra.modules.lms.providers.canvas import answers as canvas_answers
 from semestra.modules.lms.providers.canvas import provider as canvas_module
@@ -637,6 +640,28 @@ def expect_sync_failures(_no_silent_failures: SyncFailures) -> SyncFailures:
     """The test means a part of the sync to fail: check what `seen` logged."""
     _no_silent_failures.expected = True
     return _no_silent_failures
+
+
+# A value a write of the sync cannot take (`poison`): it stands for a bug, or another module
+# refusing what the platform has.
+POISON = "BOOM"
+
+
+@pytest.fixture
+def poison() -> Iterator[None]:
+    """Any write of a sync row holding `POISON` fails, as a bug in that write would."""
+
+    def check(session: Session, *_: Any) -> None:
+        for obj in (*session.new, *session.dirty):
+            values = [getattr(obj, name, None) for name in ("title", "external_name")]
+            if isinstance(obj, LmsAssignment):
+                values.append(obj.assignment.get("name"))
+            if POISON in values:
+                raise RuntimeError("a write that fails")
+
+    event.listen(Session, "before_flush", check)
+    yield
+    event.remove(Session, "before_flush", check)
 
 
 @pytest.fixture(autouse=True)

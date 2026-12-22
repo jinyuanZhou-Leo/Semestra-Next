@@ -1,7 +1,6 @@
 """A part of the sync failing stops only that part (M09 table 5b): one example per row, then the
 matrix of every read of table 5a against every answer the platform can give (M09 §11)."""
 
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -10,7 +9,6 @@ import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 from sqlalchemy import event, select
-from sqlalchemy.orm import Session
 
 from semestra.core.context import system_ctx
 from semestra.modules.files import sources
@@ -26,7 +24,14 @@ from semestra.modules.lms.models import (
 from semestra.modules.lms.schemas.dto import Announcement, FileMeta, NavTab, PageSummary
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent as Event
 from semestra.modules.lms.sync_round import SyncRound
-from semestra.modules.lms.tests.conftest import Api, FakeProvider, Row, SyncFailures, report
+from semestra.modules.lms.tests.conftest import (
+    POISON,
+    Api,
+    FakeProvider,
+    Row,
+    SyncFailures,
+    report,
+)
 from semestra.modules.lms.tests.test_sync import _assessments, _course
 from semestra.testing import Clock, collect_events
 
@@ -34,9 +39,6 @@ pytestmark = pytest.mark.usefixtures("fake")
 
 STAGES = ("course", "assignments", "announcements", "calendar", "files")
 JAN = datetime(2026, 1, 10, tzinfo=UTC)
-# A value a write of the sync cannot take (`poison`): it stands for a bug, or another module
-# refusing what the platform has.
-POISON = "BOOM"
 
 
 def _file(file_id: str, name: str) -> FileMeta:
@@ -134,23 +136,6 @@ async def _seen(app: FastAPI, api: Api) -> Seen:
             },
             link,
         )
-
-
-@pytest.fixture
-def poison() -> Iterator[None]:
-    """Any write of a sync row holding `POISON` fails, as a bug in that write would."""
-
-    def check(session: Session, *_: Any) -> None:
-        for obj in (*session.new, *session.dirty):
-            values = [getattr(obj, name, None) for name in ("title", "external_name")]
-            if isinstance(obj, LmsAssignment):
-                values.append(obj.assignment.get("name"))
-            if POISON in values:
-                raise RuntimeError("a write that fails")
-
-    event.listen(Session, "before_flush", check)
-    yield
-    event.remove(Session, "before_flush", check)
 
 
 # --- table 5b, one example per row -----------------------------------------------------------

@@ -112,6 +112,8 @@ class SyncRound:
     _nav: Any = _UNREAD
     _checks: dict[Key, Check] | None = None
     _new: dict[Key, _Read] = field(default_factory=lambda: {})
+    # Parts whose stage could not write all it read (`unkept`).
+    _unkept: set[str] = field(default_factory=lambda: set[str]())
     # Why a part was unavailable this round (an error code, with its params).
     _reasons: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=lambda: {})
     # Parts whose record is forgotten (`drop`).
@@ -212,8 +214,18 @@ class SyncRound:
             self._reasons[name] = reason
 
     def results(self, areas: Iterable[str]) -> list[AreaResult]:
-        """This round's results of these areas (one not read this round is not known)."""
-        return [self.areas.get(a, "unavailable") for a in areas]
+        """This round's results of these areas, to judge by: one not read this round is not
+        known, and neither is one its stage did not write in full (`unkept`), as the stages after
+        it read what it holds from the mirror."""
+        return [
+            "unavailable" if a in self._unkept else self.areas.get(a, "unavailable") for a in areas
+        ]
+
+    def unkept(self, parts: Iterable[str]) -> None:
+        """The stage of these parts skipped an item or raised: the mirror may lack something the
+        platform has, so the stages after it judge nothing gone by it (M09 table 3c). What the
+        platform answered stays as recorded (`areas`)."""
+        self._unkept.update(parts)
 
     # --- single reads ---------------------------------------------------------------------
 

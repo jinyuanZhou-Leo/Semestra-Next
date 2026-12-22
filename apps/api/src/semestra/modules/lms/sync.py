@@ -467,6 +467,8 @@ async def _round(
             )
             if problem is not None:
                 problems[stage.name] = problem
+            if result.skipped:
+                this_round.unkept(stage.parts)
 
         try:
             await run_as_system(state, user_id, run)
@@ -498,6 +500,8 @@ async def _round(
             problems[stage.name] = {"code": BUG, "request_id": request_id}
             if stage.name == "course":
                 ended = failed[stage.name]
+        if stage.name in failed:
+            this_round.unkept(stage.parts)
         if ended is not None:
             if stage.name in problems:
                 problems[stage.name]["ended"] = True
