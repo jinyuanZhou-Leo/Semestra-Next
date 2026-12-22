@@ -45,6 +45,9 @@ CANDIDATE_FACTOR = 3  # fused candidates kept per requested result, before adjac
 # every chunk of a small file, so merging all neighbours would turn each file into one hit.
 MERGE_SCORE_RATIO = 0.6
 KEYWORD_LIMIT = 100
+# Files the search did not cover that an agent gets by name, of each kind: enough to say which in
+# an answer. While a term's files are being processed there can be hundreds.
+NAMED_FILES = 5
 # Share of a query's words (`keywords.counted_terms`) a passage must exceed to be a keyword match,
 # for queries of two words or more. Words are OR-ed for ranking, so without it a question matched
 # any passage with one of its words, and a question nothing answers still listed 100. A third: on
@@ -459,15 +462,7 @@ def _finish(
     scores = reciprocal_rank_fusion(rankings)
     top = sorted(scores, key=lambda c: -scores[c])[: inp.top_k * CANDIDATE_FACTOR]
     if not top:
-        return SearchResult(
-            results=[],
-            pending_items=found.pending,
-            unindexed_items=found.unindexed,
-            unreadable_items=found.unreadable,
-            mode_used=mode_used,
-            usage_limited=limited,
-            citations=[],
-        )
+        return _result(ctx, found, [], mode_used, limited)
 
     rows = (
         ctx.db.execute(
@@ -480,11 +475,21 @@ def _finish(
     hits.sort(key=lambda h: -h.score)
     hits = hits[: inp.top_k]
     _mark_visual(ctx, hits)
+    return _result(ctx, found, hits, mode_used, limited)
+
+
+def _result(
+    ctx: SyncCtx, found: _Scope, hits: list[SearchHit], mode_used: SearchMode, limited: bool
+) -> SearchResult:
+    named = None if ctx.surface == "http" else NAMED_FILES
     return SearchResult(
         results=hits,
-        pending_items=found.pending,
-        unindexed_items=found.unindexed,
-        unreadable_items=found.unreadable,
+        pending_items=found.pending[:named],
+        pending_count=len(found.pending),
+        unindexed_items=found.unindexed[:named],
+        unindexed_count=len(found.unindexed),
+        unreadable_items=found.unreadable[:named],
+        unreadable_count=len(found.unreadable),
         mode_used=mode_used,
         usage_limited=limited,
         citations=[citation(h) for h in hits],

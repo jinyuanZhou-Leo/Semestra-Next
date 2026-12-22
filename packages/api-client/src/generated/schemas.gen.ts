@@ -2023,7 +2023,10 @@ export const AssessmentDataSchema = {
                 }
             ],
             title: 'Held',
-            description: 'Set by the app while the user switches the item\'s kind; leave it out'
+            description: 'Set by the app while the user switches the item\'s kind',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -6015,7 +6018,10 @@ export const CommitInputBodySchema = {
                 }
             ],
             title: 'Wizard Courses',
-            description: 'Term wizard: the courses it created from the session\'s course items'
+            description: 'Term wizard: the courses it created from the session\'s course items',
+            'x-only-on': [
+                'http'
+            ]
         },
         item_ids: {
             anyOf: [
@@ -8964,13 +8970,16 @@ export const CoursesImportInputBodySchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term the courses go into; agents create the term first'
+            description: 'Term the courses go into; it must exist already'
         },
         term_wizard: {
             type: 'boolean',
             title: 'Term Wizard',
-            description: 'Only for the app\'s new-term wizard (the term is created afterwards); agents cannot use it',
-            default: false
+            description: 'The new-term wizard: the term is created afterwards',
+            default: false,
+            'x-only-on': [
+                'http'
+            ]
         },
         start_date: {
             anyOf: [
@@ -8983,7 +8992,10 @@ export const CoursesImportInputBodySchema = {
                 }
             ],
             title: 'Start Date',
-            description: 'App wizard only: first day of the term'
+            description: 'Wizard: first day of the term',
+            'x-only-on': [
+                'http'
+            ]
         },
         end_date: {
             anyOf: [
@@ -8996,7 +9008,10 @@ export const CoursesImportInputBodySchema = {
                 }
             ],
             title: 'End Date',
-            description: 'App wizard only: last day of the term'
+            description: 'Wizard: last day of the term',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -22817,6 +22832,12 @@ export const SearchResultSchema = {
             title: 'Pending Items',
             description: 'Files in scope that are still being processed and are not searchable yet'
         },
+        pending_count: {
+            type: 'integer',
+            title: 'Pending Count',
+            description: 'How many are still being processed',
+            default: 0
+        },
         unindexed_items: {
             items: {
                 $ref: '#/components/schemas/PendingItem'
@@ -22825,6 +22846,12 @@ export const SearchResultSchema = {
             title: 'Unindexed Items',
             description: 'Files in scope that are stored but not indexed (automatic indexing is off); the user can index them from the file list'
         },
+        unindexed_count: {
+            type: 'integer',
+            title: 'Unindexed Count',
+            description: 'How many are not indexed',
+            default: 0
+        },
         unreadable_items: {
             items: {
                 $ref: '#/components/schemas/UnreadableItem'
@@ -22832,6 +22859,12 @@ export const SearchResultSchema = {
             type: 'array',
             title: 'Unreadable Items',
             description: 'Files in scope whose text could not be read; search never covers them'
+        },
+        unreadable_count: {
+            type: 'integer',
+            title: 'Unreadable Count',
+            description: 'How many could not be read',
+            default: 0
         },
         mode_used: {
             type: 'string',
@@ -23390,11 +23423,30 @@ export const SessionCreateInputBodySchema = {
                 'agent'
             ],
             title: 'Source Kind',
-            description: 'ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many. `paste` is the app\'s to-do list\'s own (text pasted into a new to-do), never set it'
+            description: 'What the source is; `agent` for items you add yourself with imports.item.add_many',
+            'x-only-on-values': {
+                ics: [
+                    'http',
+                    'agent'
+                ],
+                lms: [
+                    'http'
+                ],
+                lms_announcement: [
+                    'http'
+                ],
+                paste: [
+                    'http'
+                ],
+                timetable_image: [
+                    'http',
+                    'agent'
+                ]
+            }
         },
         target: {
             $ref: '#/components/schemas/SessionTarget',
-            description: 'A term or a course; agents cannot use the wizard'
+            description: 'A term or a course'
         },
         upload_ids: {
             items: {
@@ -23405,7 +23457,10 @@ export const SessionCreateInputBodySchema = {
             type: 'array',
             maxItems: 20,
             title: 'Upload Ids',
-            description: 'Files uploaded in the app; agents use attachment_ids or file_item_ids'
+            description: 'Files uploaded in the app',
+            'x-only-on': [
+                'http'
+            ]
         },
         file_item_ids: {
             items: {
@@ -23427,7 +23482,11 @@ export const SessionCreateInputBodySchema = {
             type: 'array',
             maxItems: 10,
             title: 'Attachment Ids',
-            description: 'Files the user attached to the assistant conversation (the id of an <attachment> block); the importer reads the original file'
+            description: 'Files the user attached to the assistant conversation (the id of an <attachment> block); the importer reads the original file',
+            'x-only-on': [
+                'http',
+                'agent'
+            ]
         },
         text: {
             anyOf: [
@@ -23440,7 +23499,7 @@ export const SessionCreateInputBodySchema = {
                 }
             ],
             title: 'Text',
-            description: 'Only for source_kind `text` (and `paste`): text the user pasted'
+            description: 'With source_kind `text`: text the user pasted, or the whole text of a document Semestra cannot get as a file'
         },
         source_meta: {
             $ref: '#/components/schemas/SourceOptions',
@@ -23731,7 +23790,12 @@ export const SessionTargetSchema = {
                 'course'
             ],
             title: 'Kind',
-            description: 'Where the import goes: `term` or `course`; `term_wizard` is only for the app\'s new-term wizard'
+            description: 'Where the import goes',
+            'x-only-on-values': {
+                term_wizard: [
+                    'http'
+                ]
+            }
         },
         term_id: {
             anyOf: [
@@ -23745,7 +23809,7 @@ export const SessionTargetSchema = {
                 }
             ],
             title: 'Term Id',
-            description: 'Term (kind term: without it, the Program\'s current term; for kind course, without it, the course\'s current or next term; with term_wizard, the existing term the courses are added to, for its real weeks)'
+            description: 'Term (kind term: without it, the Program\'s current term; for kind course, without it, the course\'s current or next term)'
         },
         course_id: {
             anyOf: [
@@ -23772,7 +23836,10 @@ export const SessionTargetSchema = {
                 }
             ],
             title: 'Start Date',
-            description: 'Wizard: first day of the term being created'
+            description: 'Wizard: first day of the term being created',
+            'x-only-on': [
+                'http'
+            ]
         },
         end_date: {
             anyOf: [
@@ -23785,7 +23852,10 @@ export const SessionTargetSchema = {
                 }
             ],
             title: 'End Date',
-            description: 'Wizard: last day of that term'
+            description: 'Wizard: last day of that term',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -24331,7 +24401,10 @@ export const SourceOptionsSchema = {
                     type: 'null'
                 }
             ],
-            description: 'Only with source_kind `paste` (the app\'s to-do list): where the text was pasted'
+            description: 'Only with source_kind `paste` (the app\'s to-do list): where the text was pasted',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     additionalProperties: false,
@@ -26829,8 +26902,16 @@ export const TaskCreateInputBodySchema = {
                 'manual'
             ],
             title: 'Source Kind',
-            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself',
-            default: 'manual'
+            description: 'Where the task came from; an assistant\'s are `agent` when it leaves this out',
+            default: 'manual',
+            'x-only-on-values': {
+                lms: [
+                    'http'
+                ],
+                lms_announcement: [
+                    'http'
+                ]
+            }
         },
         source_ref: {
             anyOf: [
@@ -26855,7 +26936,9 @@ export const TaskCreateInputBodySchema = {
                 }
             ],
             description: 'The term page the task is saved on; the answer says if it left that page',
-            'x-http-only': true
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -27033,7 +27116,10 @@ export const TaskDataSchema = {
                 }
             ],
             title: 'Held',
-            description: 'Set by the app while the user switches the item\'s kind; leave it out'
+            description: 'Set by the app while the user switches the item\'s kind',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -27183,8 +27269,16 @@ export const TaskFieldsSchema = {
                 'manual'
             ],
             title: 'Source Kind',
-            description: 'Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself',
-            default: 'manual'
+            description: 'Where the task came from; an assistant\'s are `agent` when it leaves this out',
+            default: 'manual',
+            'x-only-on-values': {
+                lms: [
+                    'http'
+                ],
+                lms_announcement: [
+                    'http'
+                ]
+            }
         },
         source_ref: {
             anyOf: [
@@ -27934,7 +28028,9 @@ export const TaskUpdateInputBodySchema = {
                 }
             ],
             description: 'The term page the task is saved on; the answer says if it left that page',
-            'x-http-only': true
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -30251,7 +30347,10 @@ export const semestra__core__capability__ItemUpdateInputBody__2Schema = {
             type: 'boolean',
             title: 'Only Touched',
             description: 'Return only the items this change touched instead of all of them',
-            default: false
+            default: false,
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     type: 'object',
@@ -30353,6 +30452,18 @@ export const semestra__modules__lms__schemas__io__AssignmentListSchema = {
             },
             type: 'array',
             title: 'Items'
+        },
+        next_cursor: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Next Cursor',
+            description: 'Set when there are more'
         },
         new_ids: {
             items: {
@@ -31175,8 +31286,11 @@ export const ImportAssessmentFieldsSchema = {
                 }
             ],
             default: null,
-            description: 'Set by the app while the user switches the item\'s kind; leave it out',
-            title: 'Held'
+            description: 'Set by the app while the user switches the item\'s kind',
+            title: 'Held',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     required: [
@@ -32122,8 +32236,11 @@ export const ImportTaskFieldsSchema = {
                 }
             ],
             default: null,
-            description: 'Set by the app while the user switches the item\'s kind; leave it out',
-            title: 'Held'
+            description: 'Set by the app while the user switches the item\'s kind',
+            title: 'Held',
+            'x-only-on': [
+                'http'
+            ]
         }
     },
     required: [
@@ -34545,6 +34662,18 @@ export const semestra__modules__lms__schemas__io__AssignmentListWritableSchema =
             },
             type: 'array',
             title: 'Items'
+        },
+        next_cursor: {
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Next Cursor',
+            description: 'Set when there are more'
         },
         new_ids: {
             items: {

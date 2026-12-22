@@ -498,6 +498,10 @@ AssignmentField = Literal[
 ]  # fmt: skip
 
 
+# About 350 characters each: a page is well within what an agent reads at once.
+AGENT_ASSIGNMENTS = 40
+
+
 class AssignmentsInput(CourseReadInput):
     refresh: bool = Field(
         default=False,
@@ -524,10 +528,16 @@ class AssignmentsInput(CourseReadInput):
         description=f"{_FIELDS}; default name, due_at, points, group_name, submission, "
         f"imported_as, import_action, state, marks. {_BODY}",
     )
+    cursor: str | None = Field(default=None, description="`next_cursor` of the previous page")
+    limit: Annotated[int, Field(ge=1, le=200)] | None = Field(
+        default=None,
+        description=f"Assignments per page (agents: {AGENT_ASSIGNMENTS} by default; the app: all)",
+    )
 
 
 class AssignmentList(BaseModel):
     items: list[AssignmentOut]
+    next_cursor: str | None = Field(default=None, description="Set when there are more")
     new_ids: list[str] = Field(
         description="`external_id` of the new assignments (`rules.is_new`, M09 table 3e): not "
         "imported or ignored, still to do before their due date; soonest first"
@@ -878,17 +888,19 @@ class CoursesImportInput(BaseModel):
         description="External courses to import (`external_id` of lms.course.list)",
     )
     term_id: Id | None = Field(
-        default=None, description="Term the courses go into; agents create the term first"
+        default=None, description="Term the courses go into; it must exist already"
     )
     term_wizard: bool = Field(
         default=False,
-        description="Only for the app's new-term wizard (the term is created afterwards); "
-        "agents cannot use it",
+        description="The new-term wizard: the term is created afterwards",
+        json_schema_extra=HTTP_ONLY,
     )
     start_date: date | None = Field(
-        default=None, description="App wizard only: first day of the term"
+        default=None, description="Wizard: first day of the term", json_schema_extra=HTTP_ONLY
     )
-    end_date: date | None = Field(default=None, description="App wizard only: last day of the term")
+    end_date: date | None = Field(
+        default=None, description="Wizard: last day of the term", json_schema_extra=HTTP_ONLY
+    )
 
 
 class AssignmentsImportInput(BaseModel):

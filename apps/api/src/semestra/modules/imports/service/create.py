@@ -164,13 +164,14 @@ def _begin(
             "common.validation", 422, errors=[{"loc": ["source_kind"], "code": "invalid"}]
         )
     files = [*inp.upload_ids, *inp.attachment_ids]
-    if kind in ("ics", "timetable_image") and not files:
+    if (kind in ("ics", "timetable_image") and not files) or (
+        kind == "syllabus" and not (files or inp.file_item_ids)
+    ):
+        # Named as the caller passes files: the app uploads them, Sem has the conversation's
+        # attachments, an MCP client only the course's files.
+        wanted = {"http": "upload_ids", "agent": "attachment_ids", "mcp": "file_item_ids"}
         raise AppError(
-            "common.validation", 422, errors=[{"loc": ["upload_ids"], "code": "missing"}]
-        )
-    if kind == "syllabus" and not (files or inp.file_item_ids):
-        raise AppError(
-            "common.validation", 422, errors=[{"loc": ["upload_ids"], "code": "missing"}]
+            "common.validation", 422, errors=[{"loc": [wanted[ctx.surface]], "code": "missing"}]
         )
     only = inp.source_meta.only
     mode = read_mode(inp.source_meta.model_dump())

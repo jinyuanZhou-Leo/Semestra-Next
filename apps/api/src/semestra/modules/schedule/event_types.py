@@ -79,12 +79,19 @@ def type_row(ctx: SyncCtx, type_id: str) -> ScheduleEventType:
     return row
 
 
+def unknown_type(loc: list[str | int], known: set[str]) -> AppError:
+    """Names the codes there are: they are the Program's own, so no schema can list them."""
+    return AppError(
+        "common.validation",
+        422,
+        errors=[{"loc": loc, "code": "unknown_type", "ctx": {"expected": sorted(known)}}],
+    )
+
+
 def require_known_type(code: str | None, known: set[str]) -> None:
     """The one rule for a type code: none, or one of the Program's types."""
     if code is not None and code not in known:
-        raise AppError(
-            "common.validation", 422, errors=[{"loc": ["type_code"], "code": "unknown_type"}]
-        )
+        raise unknown_type(["type_code"], known)
 
 
 def check_type_code(ctx: SyncCtx, program_id: str, code: str | None) -> None:

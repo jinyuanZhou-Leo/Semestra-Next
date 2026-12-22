@@ -341,7 +341,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
   | 作业详情：“我的提交”里的迟交时长 | 同上；时长 `submission.seconds_late` 只在有 `late` 时显示 |
   | 待办的提交行 | `lms.assignment.targets` 每项的 `marks` |
   | Canvas 标签页的作业表 | `lms.assignment.list` 每项的 `marks` |
-  | Sem 与 MCP 查作业列表（`lms.assignment.list`） | 每项的 `marks`，与 `state` 并列；工具说明写明看 `state` 与 `marks` |
+  | Sem 与 MCP 查作业列表（`lms.assignment.list`，默认每页 40 项，`limit`/`cursor`；网页一次拿全部） | 每项的 `marks`，与 `state` 并列；工具说明写明看 `state` 与 `marks` |
   | Sem 与 MCP 的作业文本（`lms.content.read(assignment:…)`） | 后端同一个组装：写状态（表 3b）与标记 |
 
   Sem 与 MCP 作业列表的默认字段（`agent_default_fields`）加上 `marks`，`submission` 留着：分数与成绩只在它里面，“我得了多少分”要用；其中平台原始的 `missing`、`late` 随之出现，工具说明写明以 `state` 与 `marks` 为准，免交的作业也可能带着这两个标志。

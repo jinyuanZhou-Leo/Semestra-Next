@@ -12,7 +12,7 @@ from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
-from semestra.modules.schedule.event_types import check_type_code, type_rows
+from semestra.modules.schedule.event_types import check_type_code, type_rows, unknown_type
 from semestra.modules.schedule.meetings import (
     announce_sections,
     check_meeting,
@@ -238,11 +238,7 @@ def create_sections(
         if item.term_id not in course.term_ids:
             raise AppError("schedule.term_not_in_course", 422, index=i)
         if item.type_code not in types:
-            raise AppError(
-                "common.validation",
-                422,
-                errors=[{"loc": ["sections", i, "type_code"], "code": "unknown_type"}],
-            )
+            raise unknown_type(["sections", i, "type_code"], types)
         weeks = _weeks_values(item.weeks) if item.weeks is not None else None
         known = matched(item)
         if weeks is not None and item.section_code:

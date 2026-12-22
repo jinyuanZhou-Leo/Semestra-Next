@@ -50,8 +50,8 @@ agent_hints(
     summary="Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.",
     description=f"""Use when the user shares a syllabus, timetable, ICS file or other document to
 bring into the app ("import this", "set up my courses from this syllabus"). Creates a draft the user
-reviews before anything is written. Pass the files themselves: `attachment_ids` for files attached
-to the conversation, `file_item_ids` for course files (the app passes `upload_ids`), or `text`.
+reviews before anything is written. Pass the files themselves where you can (course files in
+`file_item_ids`), otherwise `text`.
 An import never creates terms: the target term must exist (academics.term.create first). ICS is
 parsed at once (status ready); the other sources are extracted in the background (status
 extracting, or waiting_files while course files are still being processed, → ready): call
@@ -130,9 +130,9 @@ def session_list(ctx: SyncCtx, inp: SessionListInput) -> ImportSessionPage:
     name="imports.item.update",
     summary="Edit an import item's fields or accept/reject it.",
     description="""`data` is merged into the item (send null to clear a field); fields the item's
-type does not have are refused. The item's issues are checked again afterwards. The assistant (and
-an HTTP caller with `only_touched`) gets the session's `summary` with only the items this change
-touched: the edited one and those whose decision or issues changed with it.""",
+type does not have are refused. The item's issues are checked again afterwards. The assistant gets
+the session's `summary` with only the items this change touched: the edited one and those whose
+decision or issues changed with it.""",
     effect="write",
     draft=True,
     http=Http("PATCH", "/imports/{session_id}/items/{item_id}"),
@@ -185,8 +185,8 @@ def _add_preview(ctx: SyncCtx, inp: ItemsAddInput) -> dict[str, Any]:
 @capability(
     name="imports.item.add_many",
     summary="Add items you read yourself to an import draft.",
-    description="""For what you read yourself (source_kind `agent`); files the user attached go
-to imports.session.create with attachment_ids instead. Items refer to each other with `item:<key>`
+    description="""For what you read yourself (source_kind `agent`); a file or text the importers
+read goes to imports.session.create instead. Items refer to each other with `item:<key>`
 in `course_ref` (a course item's `key`) or to existing courses with `course:<id>`. Each type has
 its own fields; unknown fields are refused. The user still reviews the items before commit.
 Returns the session's `summary` and the added items.""",

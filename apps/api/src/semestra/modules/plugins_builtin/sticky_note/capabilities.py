@@ -35,6 +35,7 @@ in this course's sticky"): by default (mode append) the lines go after the note'
 same call made twice adds them twice. To rewrite or delete text, read the note first and send the
 whole new text with mode replace. At most 10 000 characters.""",
     effect="write",
+    overwrites=True,
     http=Http("PUT", "/sticky/notes/{instance_id}"),
     tags=TAGS,
     check=service.check_update,

@@ -1160,7 +1160,7 @@ async def test_a_course_item_takes_its_meetings_to_its_own_term(app: FastAPI, ap
     session_id = session["id"]
     added = await agent(
         "imports.item.add_many",
-        {"session_id": session_id, "ready": True, "items": [
+        {"session_id": session_id, "items": [
             {"key": "w", "type": "course", "data": {"title": "Calculus", "code": "MAT194H1"}},
             {"type": "meeting", "data": {"course_ref": "item:w", "weekday": 2,
                                           "start_time": "09:00", "end_time": "10:00",
@@ -2108,6 +2108,39 @@ async def agent_import(
     return created["id"]
 
 
+async def test_an_agent_neither_sees_nor_sets_a_drafts_app_only_field(app: FastAPI, api: Api):
+    """`data` is a plain dict to the registry, so the import itself keeps `held` from agents:
+    what one reads it can send back, and what the app stored stays."""
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    draft = {"type": "task", "data": {"title": "Read chapter 1", "held": {"weight": 1}}}
+    target = {"kind": "term", "term_id": term_id}
+    session_id = await agent_import(app, api, program_id, target, [draft], agent=False)
+    me = await api.call("GET", "/account/me")
+
+    async def edit(data: dict[str, Any]) -> None:
+        args = {"session_id": session_id, "item_id": item["id"], "data": data}
+        await registry.invoke(ctx, "imports.item.update", args, "agent")
+
+    async with system_ctx(app.state, me["id"]) as ctx:
+        ctx.actor = "agent"
+        read = await registry.invoke(
+            ctx, "imports.session.get", {"session_id": session_id}, "agent"
+        )
+        assert isinstance(read, dict)
+        [item] = read["items"]
+        assert "held" not in item["data"]
+        with pytest.raises(AppError) as refused:
+            await edit({"held": {"weight": 2}})
+        assert refused.value.params["errors"] == [
+            {"loc": ["data", "held"], "code": "extra_forbidden"}
+        ]
+        await edit({**item["data"], "title": "Read chapter 2"})
+        await ctx.commit()
+    [stored] = (await api.call("GET", f"/imports/{session_id}"))["items"]
+    assert (stored["data"]["title"], stored["data"]["held"]) == ("Read chapter 2", {"weight": 1})
+
+
 async def committed(api: Api, session_id: str, drafts: list[dict[str, Any]]) -> dict[str, str]:
     """Commits the session; what each draft (by its `key`) wrote: the id it created or
     updated. Every item must be written."""
@@ -2123,7 +2156,8 @@ async def committed(api: Api, session_id: str, drafts: list[dict[str, Any]]) -> 
 async def test_every_draft_field_reaches_what_the_commit_writes(app: FastAPI, api: Api):
     """Each field of a new item's draft is written to its target, or the commit names it as one
     only the review reads (`committing._REVIEW`): a field added to a draft that the commit does
-    not write (a to-do's place was once missed by the re-read) fails here."""
+    not write (a to-do's place was once missed by the re-read) fails here. Not added by the
+    agent: `held` is the app's own field, which an agent is not offered."""
     program_id = await api.program()
     term_id = await api.term(program_id)
     existing = await api.course(program_id, term_id, code="ECE110H1", title="Electricity")
@@ -2172,7 +2206,7 @@ async def test_every_draft_field_reaches_what_the_commit_writes(app: FastAPI, ap
             "held": {"weight": 1}}},
     ]  # fmt: skip
     session_id = await agent_import(
-        app, api, program_id, {"kind": "term", "term_id": term_id}, drafts
+        app, api, program_id, {"kind": "term", "term_id": term_id}, drafts, agent=False
     )
     written = await committed(api, session_id, drafts)
     course_id = written["c"]

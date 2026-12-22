@@ -64,7 +64,7 @@ In clients that can show MCP forms, Semestra opens a form when:
 - **Confirming a change**: before deleting anything, changing many records at once or committing
   an import, the form lists what will change, the same way Sem's confirmation does (new tasks
   with their due dates, new sections with their class times). Nothing happens until you accept;
-  decline and nothing changes.
+  decline or close the form and nothing changes.
 - **Choosing a course**: when your AI tool isn't sure which course you mean, the form lets you
   pick it from a list. Terms and Programs work the same way.
 - **Settling conflicts**: when an import differs from what is already in Semestra, such as a
@@ -78,7 +78,7 @@ anything, changes many records at once or commits an import.
 
 Sem's skills, such as recording grades, importing a syllabus or answering from course files, work
 in MCP clients too. The client's AI loads the skill that fits your request on its own and follows
-the same steps as Sem. A skill appears only when the connection may use every tool it needs.
+the same steps as Sem. A skill that changes something appears only on read and write connections.
 
 You can also pick one yourself where the client lists MCP prompts (the **+** menu in Claude, a
 slash command in Claude Code): each skill is a prompt there. Clients that support the MCP Skills
@@ -86,6 +86,13 @@ extension find them as skills.
 
 ## Good to know
 
+- To import a file, add it to the course's files in Semestra first. A document you share only in
+  the client's chat can still be imported: the AI passes its text on.
+- A misspelled or unknown argument is refused, and the error names it.
+- A result longer than 60,000 characters is cut, with a note on how to ask for less. Long lists
+  come in pages.
+- One connection can make 120 tool calls a minute. Past that, calls return `common.rate_limited`
+  with `retry_after_seconds`.
 - Tool names are capability names with `__` for dots, e.g. `academics__course__create_many`.
 - Times are in the program's time zone, with the offset.
 - If you have exactly one program, tools that need a `program_id` can be called without it.

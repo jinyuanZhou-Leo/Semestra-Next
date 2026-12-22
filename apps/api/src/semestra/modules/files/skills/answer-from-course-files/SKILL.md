@@ -39,7 +39,8 @@ naming the LMS item (its title and link).
 - No results anywhere: say the course's files (and its {lms}, when linked) do not seem to
   mention it; do not answer from general knowledge as if it came from the course.
 - `pending_items` (still being processed) or `unreadable_items` (could not be read): name those
-  files and say the answer may be incomplete. A file whose processing failed can be read again
+  files, or say how many when there are many (`pending_count`, `unreadable_count`), and say the
+  answer may be incomplete. A file whose processing failed can be read again
   with `files.item.reprocess` when the user wants (it runs in the background).
 
 **Whole documents.** To summarise a file or follow its structure, call `files.document.outline`

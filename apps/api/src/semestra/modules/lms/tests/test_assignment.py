@@ -13,8 +13,10 @@ from alembic.config import Config
 from fastapi import FastAPI
 from sqlalchemy import delete, select
 
+from semestra.core.capability import registry
 from semestra.core.context import system_ctx
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink
+from semestra.modules.lms.schemas import io
 from semestra.modules.lms.schemas.dto import (
     Assignment,
     Quiz,
@@ -464,3 +466,31 @@ async def test_every_place_says_the_same_about_what_an_assignment_can_still_beco
     ]
     await api.commit(added["session_id"])
     assert (await everywhere())["a9"] == (None, None)
+
+
+async def test_agents_read_a_long_list_a_page_at_a_time(app: FastAPI, api: Api, fake: FakeProvider):
+    """120 assignments were 42,000 characters in one answer; the app still gets them all."""
+    fake.course_assignments["101"] = [
+        Assignment(external_id=f"p{n:03}", name=f"Problem set {n}")
+        for n in range(io.AGENT_ASSIGNMENTS + 5)
+    ]
+    _, course = await _course(api)
+    whole = await api.call("GET", f"/courses/{course}/lms/assignments")
+    ids = [a["external_id"] for a in whole["items"]]
+    assert len(ids) == io.AGENT_ASSIGNMENTS + 5
+    assert whole["next_cursor"] is None
+
+    me = await api.call("GET", "/account/me")
+    seen: list[str] = []
+    cursor: str | None = None
+    async with system_ctx(app.state, me["id"]) as ctx:
+        for expected in (io.AGENT_ASSIGNMENTS, 5):
+            page = await registry.invoke(
+                ctx, "lms.assignment.list", {"course_id": course, "cursor": cursor}, "mcp"
+            )
+            assert isinstance(page, dict)
+            assert len(page["items"]) == expected
+            seen += [a["external_id"] for a in page["items"]]
+            cursor = page["next_cursor"]
+    assert cursor is None
+    assert seen == ids

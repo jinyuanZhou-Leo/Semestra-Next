@@ -24,7 +24,13 @@ from pydantic_ai.tools import ToolDefinition
 from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
 from pydantic_ai.toolsets.deferred_loading import DeferredLoadingToolset
 
-from semestra.core.capability import HTTP_ONLY_KEY, Capability, Surface, registry
+from semestra.core.capability import (
+    Capability,
+    Surface,
+    offered,
+    registry,
+    withheld_values,
+)
 from semestra.core.errors import AppError
 from semestra.modules.ai.calls import inline_refs
 
@@ -162,10 +168,7 @@ def input_schema(cap: Capability, surface: Surface = "agent") -> dict[str, Any]:
 
 
 def _input_schema(cap: Capability, surface: Surface) -> dict[str, Any]:
-    schema = _for_model_schema(inline_refs(cap.input_model.model_json_schema()))
-    for name, prop in list(schema.get("properties", {}).items()):
-        if prop.get(HTTP_ONLY_KEY):
-            del schema["properties"][name]
+    schema = _for_model_schema(inline_refs(cap.input_model.model_json_schema()), surface)
     # Arguments the runtime fills from the conversation (the Program) are optional here.
     for name, arg in registry.context_args(cap).items():
         prop = schema["properties"][name]
@@ -225,21 +228,35 @@ def _noise(key: str, value: Any) -> bool:
             return False
 
 
-def _for_model_schema(node: Any, *, properties: bool = False) -> Any:
+def _for_model_schema(node: Any, surface: Surface) -> Any:
+    """`node` without noise and without what `surface` does not have (`core.capability.only_on`),
+    tools named as the model calls them. Objects are closed (`additionalProperties: false`): an
+    argument that is not in the schema is refused (`core.capability`), so the schema says so."""
     if isinstance(node, list):
-        return [_for_model_schema(v) for v in node]  # pyright: ignore[reportUnknownVariableType]
+        return [_for_model_schema(v, surface) for v in node]  # pyright: ignore[reportUnknownVariableType]
     if not isinstance(node, dict):
         return node
     out: dict[str, Any] = {}
+    withheld = withheld_values(node, surface)  # pyright: ignore[reportUnknownArgumentType]
     for key, value in node.items():  # pyright: ignore[reportUnknownVariableType]
-        if properties:  # field names, not schema keywords
-            out[key] = _for_model_schema(value)
-        elif _noise(key, value):
+        if _noise(key, value) or key.startswith("x-only-on"):
             continue
-        elif key == "description" and isinstance(value, str):
+        if key == "description" and isinstance(value, str):
             out[key] = for_model(value)
+        elif key == "properties":
+            out[key] = {
+                name: _for_model_schema(prop, surface)
+                for name, prop in value.items()
+                if offered(prop, surface)
+            }
+        elif key == "enum" and withheld:
+            out[key] = [v for v in value if v not in withheld]
         else:
-            out[key] = _for_model_schema(value, properties=key == "properties")
+            out[key] = _for_model_schema(value, surface)
+    if "properties" in out:
+        out.setdefault("additionalProperties", False)
+        if "required" in out:
+            out["required"] = [name for name in out["required"] if name in out["properties"]]
     return out
 
 
@@ -279,7 +296,7 @@ ASK_DESCRIPTION = (
 
 
 def ask_schema() -> dict[str, Any]:
-    return _for_model_schema(inline_refs(AskUser.model_json_schema()))
+    return _for_model_schema(inline_refs(AskUser.model_json_schema()), "agent")
 
 
 COMPACT_DESCRIPTION = (

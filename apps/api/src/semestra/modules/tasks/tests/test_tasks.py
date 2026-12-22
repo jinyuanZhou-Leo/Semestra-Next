@@ -921,9 +921,8 @@ async def test_agent_find_and_field_selection(app: FastAPI, api: Api, user: User
                     {"program_id": pid, "items": [{"title": "x", "source_kind": kind}]},
                     "agent",
                 )
-            assert refused.value.params["errors"] == [
-                {"loc": ["items", 0, "source_kind"], "code": "not_allowed"}
-            ]
+            [error] = refused.value.params["errors"]
+            assert error["loc"] == ["items", 0, "source_kind"]
     await api.call("GET", "/tasks/find", status=404)
 
 

@@ -6,13 +6,14 @@ and `registry.list/get/invoke`. The agent/MCP front-ends (M12) consume the regis
 
 import inspect
 import re
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import (
     Annotated,
     Any,
     Literal,
     Protocol,
+    cast,
     get_args,
     get_origin,
     get_type_hints,
@@ -42,10 +43,47 @@ from semestra.core.labels import Loader
 Effect = Literal["read", "write", "destructive"]
 Surface = Literal["http", "agent", "mcp"]
 ALL_SURFACES: tuple[Surface, ...] = ("http", "agent", "mcp")
-# `Field(json_schema_extra=HTTP_ONLY)`: an argument for the app only (a cache bypass, say); the
-# agent and MCP schemas leave it out, so the model is not offered it.
-HTTP_ONLY_KEY = "x-http-only"
-HTTP_ONLY: dict[str, Any] = {HTTP_ONLY_KEY: True}
+# Who an argument is for, when not everyone: `Field(json_schema_extra=HTTP_ONLY)` is for the app
+# only (a cache bypass, say), `only_on("http", "agent")` for whoever has conversation attachments.
+# The schema of any other surface leaves it out, at any depth, and a call that sends it anyway is
+# refused like an unknown argument. `only_on_values` does the same for some values of an enum.
+_ONLY_ON = "x-only-on"
+_ONLY_ON_VALUES = "x-only-on-values"
+
+
+def only_on(*surfaces: Surface) -> dict[str, Any]:
+    return {_ONLY_ON: list(surfaces)}
+
+
+def only_on_values(values: Mapping[str, tuple[Surface, ...]]) -> dict[str, Any]:
+    return {_ONLY_ON_VALUES: {value: list(surfaces) for value, surfaces in values.items()}}
+
+
+HTTP_ONLY: dict[str, Any] = only_on("http")
+
+
+def offered(prop: Mapping[str, Any], surface: Surface) -> bool:
+    """Whether an argument, by its JSON schema (or a field's `json_schema_extra`), is there for
+    callers on `surface`."""
+    return surface in prop.get(_ONLY_ON, ALL_SURFACES)
+
+
+def withheld_values(prop: Mapping[str, Any], surface: Surface) -> set[str]:
+    """The values of an enum argument that callers on `surface` do not have."""
+    values: dict[str, list[Surface]] = prop.get(_ONLY_ON_VALUES, {})
+    return {value for value, surfaces in values.items() if surface not in surfaces}
+
+
+def withheld_fields(model: type[BaseModel], surface: Surface) -> set[str]:
+    """The fields of `model` that callers on `surface` do not have, for a module that takes or
+    returns one as a plain dict, where the checks here cannot see it."""
+    fields = model.model_fields.items()
+    return {n for n, f in fields if not offered(_marks(f.json_schema_extra), surface)}
+
+
+def _marks(extra: object) -> dict[str, Any]:
+    return cast(dict[str, Any], extra) if isinstance(extra, dict) else {}
+
 
 # What a capability's parts may be while modules move to synchronous code: an
 # `async def` taking a `Ctx`, or a `def` taking a `SyncCtx`, entered with `Ctx.run`.
@@ -147,6 +185,14 @@ class Capability:
     # how it reaches the user (a notification, a routine run's quiet mark). Sem runs it without
     # a card, a routine may run it whatever its permission, and it is not shown as a change.
     changes_data: bool = True
+    # A write that replaces the whole of one thing the user made, with no way back in Semestra: a
+    # grading scale's table, a sticky note's text, which LMS course a course is linked to. An
+    # update of some of a record's fields (a to-do's notes, a term's breaks) is not one. MCP
+    # clients are told it is destructive, like a delete, so they ask the user; Sem's card shows
+    # the change as for any write.
+    overwrites: bool = False
+    # Reaches a service outside Semestra (the user's LMS), told to MCP clients (`openWorldHint`).
+    external: bool = False
     # Where what the call would write disagrees with what the user has (an import's field that
     # differs from the course, an assessment that is already there). An MCP client that can show
     # forms lets the user choose for each one before it runs; `resolve_conflicts` records the
@@ -263,7 +309,7 @@ class Registry:
         args = raw_args or {}
         if surface != "http":
             args = await self.with_context_args(ctx, cap, args)
-        inp = _parse(cap, args)
+        inp = _parse(cap, args, surface)
         if cap.check is not None:
             await ctx.call(cap.check, inp)
         return inp
@@ -390,7 +436,7 @@ class Registry:
                     value = _sync(arg.fill)(ctx)
                     if value is not None:
                         args[arg_name] = value
-        inp = _parse(cap, args)
+        inp = _parse(cap, args, surface)
         if cap.check is not None:
             _sync(cap.check)(ctx, inp)
         outer, ctx.surface = ctx.surface, surface
@@ -455,11 +501,43 @@ def _token(ctx: Ctx | SyncCtx) -> AuthInfo | None:
     return ctx.auth if ctx.auth is not None and ctx.auth.kind == "pat" else None
 
 
-def _parse(cap: Capability, args: dict[str, Any]) -> BaseModel:
+def _parse(cap: Capability, args: dict[str, Any], surface: Surface) -> BaseModel:
+    """The input model. A model gets a mistake back instead of a call that quietly did something
+    else: off HTTP an argument the tool does not have (a misspelt `due` for `due_date`, at any
+    depth) is refused, not ignored. The app's calls are typed by the generated client."""
     try:
-        return cap.input_model.model_validate(args)
+        inp = cap.input_model.model_validate(args, extra=None if surface == "http" else "forbid")
     except ValidationError as exc:
         raise validation_error(exc) from exc
+    if surface != "http" and (errors := _not_offered(inp, surface, ())):
+        raise AppError("common.validation", 422, errors=errors)
+    return inp
+
+
+def _not_offered(value: Any, surface: Surface, loc: tuple[str | int, ...]) -> list[dict[str, Any]]:
+    """The arguments sent that `surface` does not have (`only_on`), as `field_errors` words an
+    unknown one."""
+    if isinstance(value, list | tuple):
+        return [e for i, v in enumerate(value) for e in _not_offered(v, surface, (*loc, i))]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+    if not isinstance(value, BaseModel):
+        return []
+    out: list[dict[str, Any]] = []
+    for name in type(value).model_fields:
+        if name not in value.model_fields_set:
+            continue
+        marks = _marks(type(value).model_fields[name].json_schema_extra)
+        inner, at = getattr(value, name), (*loc, name)
+        if not offered(marks, surface):
+            out.append(_refusal(at, "extra_forbidden", "Extra inputs are not permitted"))
+        elif isinstance(inner, str) and inner in withheld_values(marks, surface):
+            out.append(_refusal(at, "literal_error", f"{inner!r} is not a value of this tool"))
+        else:
+            out += _not_offered(inner, surface, at)
+    return out
+
+
+def _refusal(loc: tuple[str | int, ...], code: str, msg: str) -> dict[str, Any]:
+    return {"loc": list(loc), "code": code, "msg": msg}
 
 
 registry = Registry()
@@ -494,6 +572,8 @@ def capability(
     always_ask: bool = False,
     draft: bool = False,
     changes_data: bool = True,
+    overwrites: bool = False,
+    external: bool = False,
     conflicts: Part[Any, list[Conflict]] | None = None,
     resolve_conflicts: Part[Any, dict[str, bool], None] | None = None,
     target: Registry | None = None,
@@ -518,6 +598,8 @@ def capability(
                 raise TypeError(f"{name}: confirm names list arguments of the input: {wrong}")
         if not changes_data and effect != "write":
             raise TypeError(f"{name}: only a write can leave the user's data unchanged")
+        if overwrites and effect != "write":
+            raise TypeError(f"{name}: only a write overwrites; a delete is destructive already")
         (target or registry).register(
             Capability(
                 name=name,
@@ -543,6 +625,8 @@ def capability(
                 always_ask=always_ask,
                 draft=draft,
                 changes_data=changes_data,
+                overwrites=overwrites,
+                external=external,
                 conflicts=conflicts,
                 resolve_conflicts=resolve_conflicts,
             )

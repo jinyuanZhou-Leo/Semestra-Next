@@ -410,19 +410,24 @@ class UnreadableItem(BaseModel):
     doc_error_code: str | None = Field(description="Why the text could not be read")
 
 
+# Agents and MCP clients get the first few of each list of files the search did not cover
+# (`search.NAMED_FILES`), with how many there are; the app gets them all.
 class SearchResult(BaseModel):
     results: list[SearchHit]
     pending_items: list[PendingItem] = Field(
         description="Files in scope that are still being processed and are not searchable yet"
     )
+    pending_count: int = Field(default=0, description="How many are still being processed")
     unindexed_items: list[PendingItem] = Field(
         default_factory=list,
         description="Files in scope that are stored but not indexed (automatic indexing is off); "
         "the user can index them from the file list",
     )
+    unindexed_count: int = Field(default=0, description="How many are not indexed")
     unreadable_items: list[UnreadableItem] = Field(
         description="Files in scope whose text could not be read; search never covers them"
     )
+    unreadable_count: int = Field(default=0, description="How many could not be read")
     mode_used: SearchMode
     usage_limited: bool = Field(
         default=False,

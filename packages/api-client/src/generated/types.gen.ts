@@ -1149,7 +1149,7 @@ export type AssessmentData = {
     /**
      * Held
      *
-     * Set by the app while the user switches the item's kind; leave it out
+     * Set by the app while the user switches the item's kind
      */
     held?: {
         [key: string]: unknown;
@@ -5007,25 +5007,25 @@ export type CoursesImportInputBody = {
     /**
      * Term Id
      *
-     * Term the courses go into; agents create the term first
+     * Term the courses go into; it must exist already
      */
     term_id?: string | null;
     /**
      * Term Wizard
      *
-     * Only for the app's new-term wizard (the term is created afterwards); agents cannot use it
+     * The new-term wizard: the term is created afterwards
      */
     term_wizard?: boolean;
     /**
      * Start Date
      *
-     * App wizard only: first day of the term
+     * Wizard: first day of the term
      */
     start_date?: string | null;
     /**
      * End Date
      *
-     * App wizard only: last day of the term
+     * Wizard: last day of the term
      */
     end_date?: string | null;
 };
@@ -12813,17 +12813,35 @@ export type SearchResult = {
      */
     pending_items: Array<PendingItem>;
     /**
+     * Pending Count
+     *
+     * How many are still being processed
+     */
+    pending_count?: number;
+    /**
      * Unindexed Items
      *
      * Files in scope that are stored but not indexed (automatic indexing is off); the user can index them from the file list
      */
     unindexed_items?: Array<PendingItem>;
     /**
+     * Unindexed Count
+     *
+     * How many are not indexed
+     */
+    unindexed_count?: number;
+    /**
      * Unreadable Items
      *
      * Files in scope whose text could not be read; search never covers them
      */
     unreadable_items: Array<UnreadableItem>;
+    /**
+     * Unreadable Count
+     *
+     * How many could not be read
+     */
+    unreadable_count?: number;
     /**
      * Mode Used
      */
@@ -13153,17 +13171,17 @@ export type SessionCreateInputBody = {
     /**
      * Source Kind
      *
-     * ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many. `paste` is the app's to-do list's own (text pasted into a new to-do), never set it
+     * What the source is; `agent` for items you add yourself with imports.item.add_many
      */
     source_kind: 'ics' | 'syllabus' | 'timetable_image' | 'lms' | 'lms_announcement' | 'text' | 'paste' | 'agent';
     /**
-     * A term or a course; agents cannot use the wizard
+     * A term or a course
      */
     target: SessionTarget;
     /**
      * Upload Ids
      *
-     * Files uploaded in the app; agents use attachment_ids or file_item_ids
+     * Files uploaded in the app
      */
     upload_ids?: Array<string>;
     /**
@@ -13181,7 +13199,7 @@ export type SessionCreateInputBody = {
     /**
      * Text
      *
-     * Only for source_kind `text` (and `paste`): text the user pasted
+     * With source_kind `text`: text the user pasted, or the whole text of a document Semestra cannot get as a file
      */
     text?: string | null;
     /**
@@ -13385,13 +13403,13 @@ export type SessionTarget = {
     /**
      * Kind
      *
-     * Where the import goes: `term` or `course`; `term_wizard` is only for the app's new-term wizard
+     * Where the import goes
      */
     kind: 'term_wizard' | 'term' | 'course';
     /**
      * Term Id
      *
-     * Term (kind term: without it, the Program's current term; for kind course, without it, the course's current or next term; with term_wizard, the existing term the courses are added to, for its real weeks)
+     * Term (kind term: without it, the Program's current term; for kind course, without it, the course's current or next term)
      */
     term_id?: string | null;
     /**
@@ -15241,7 +15259,7 @@ export type TaskCreateInputBody = {
     /**
      * Source Kind
      *
-     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself
+     * Where the task came from; an assistant's are `agent` when it leaves this out
      */
     source_kind?: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual';
     /**
@@ -15343,7 +15361,7 @@ export type TaskData = {
     /**
      * Held
      *
-     * Set by the app while the user switches the item's kind; leave it out
+     * Set by the app while the user switches the item's kind
      */
     held?: {
         [key: string]: unknown;
@@ -15425,7 +15443,7 @@ export type TaskFields = {
     /**
      * Source Kind
      *
-     * Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself
+     * Where the task came from; an assistant's are `agent` when it leaves this out
      */
     source_kind?: 'lms' | 'lms_announcement' | 'syllabus' | 'agent' | 'manual';
     /**
@@ -17308,6 +17326,12 @@ export type SemestraModulesLmsSchemasIoAssignmentList = {
      */
     items: Array<AssignmentOut>;
     /**
+     * Next Cursor
+     *
+     * Set when there are more
+     */
+    next_cursor?: string | null;
+    /**
      * New Ids
      *
      * `external_id` of the new assignments (`rules.is_new`, M09 table 3e): not imported or ignored, still to do before their due date; soonest first
@@ -17764,7 +17788,7 @@ export type ImportAssessmentFields = {
     /**
      * Held
      *
-     * Set by the app while the user switches the item's kind; leave it out
+     * Set by the app while the user switches the item's kind
      */
     held?: {
         [key: string]: unknown;
@@ -18256,7 +18280,7 @@ export type ImportTaskFields = {
     /**
      * Held
      *
-     * Set by the app while the user switches the item's kind; leave it out
+     * Set by the app while the user switches the item's kind
      */
     held?: {
         [key: string]: unknown;
@@ -19482,6 +19506,12 @@ export type SemestraModulesLmsSchemasIoAssignmentListWritable = {
      * Items
      */
     items: Array<AssignmentOutWritable>;
+    /**
+     * Next Cursor
+     *
+     * Set when there are more
+     */
+    next_cursor?: string | null;
     /**
      * New Ids
      *
@@ -26726,6 +26756,18 @@ export type LmsAssignmentListData = {
          * Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, import_action, state, marks. `markdown` (or `html`) is the body, as Markdown
          */
         fields?: Array<'web_url' | 'name' | 'html' | 'markdown' | 'due_at' | 'unlock_at' | 'lock_at' | 'points' | 'group_id' | 'group_name' | 'group_weight' | 'submission_types' | 'submission' | 'published' | 'updated_at' | 'locked' | 'lock_explanation' | 'allowed_attempts' | 'rubric' | 'imported_as' | 'import_action' | 'state' | 'marks'> | null;
+        /**
+         * Cursor
+         *
+         * `next_cursor` of the previous page
+         */
+        cursor?: string | null;
+        /**
+         * Limit
+         *
+         * Assignments per page (agents: 40 by default; the app: all)
+         */
+        limit?: number | null;
     };
     url: '/courses/{course_id}/lms/assignments';
 };

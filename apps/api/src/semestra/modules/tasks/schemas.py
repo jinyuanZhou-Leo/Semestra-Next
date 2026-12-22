@@ -3,7 +3,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from semestra.core.capability import HTTP_ONLY
+from semestra.core.capability import HTTP_ONLY, only_on_values
 
 Id = Annotated[str, Field(min_length=1, max_length=64)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -209,8 +209,9 @@ class TaskFields(BaseModel):
     list_id: Id | None = Field(default=None, description="List; omit for the inbox")
     source_kind: SourceKind = Field(
         default="manual",
-        description="Where the task came from. The assistant may only use agent (its default), "
-        "syllabus or manual; lms and lms_announcement tasks are made by the app itself",
+        description="Where the task came from; an assistant's are `agent` when it leaves this out",
+        # Made by the LMS import and an announcement's "Add to to-dos" only (M09 §4.7).
+        json_schema_extra=only_on_values({"lms": ("http",), "lms_announcement": ("http",)}),
     )
     source_ref: Annotated[str, Field(max_length=200)] | None = Field(
         default=None, description="Id of the source item; makes batch imports idempotent"

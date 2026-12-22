@@ -274,6 +274,7 @@ def binding_clear(ctx: SyncCtx, inp: ProgramRef) -> ProgramBinding:
 to a course here: lms.course.link.set (`suggested_course_id`: the unlinked course whose code
 matches this one); to create courses from them: lms.course.import.""",
     effect="read",
+    external=True,
     http=Http("GET", "/programs/{program_id}/lms/courses"),
     tags=TAGS,
     agent_output_fields=(
@@ -344,6 +345,8 @@ An external course can be linked to only one course of the Program
 with lms.course_link_exists (naming that course) unless replace is true; replacing stops tracking
 what was imported through the old link.""",
     effect="write",
+    overwrites=True,
+    external=True,
     http=Http("PUT", "/courses/{course_id}/lms-link"),
     preview=previews.preview_link_set,
     tags=TAGS,
@@ -562,10 +565,12 @@ beside it, `marks` (missing, late), as the app shows them; read those, not the r
 `submission.missing`/`late` flags (an excused assignment can still carry them).
 The answer is what the last sync kept, as of `as_of` (`source: mirror`), or the {lms} just now
 (`source: live`); pass `refresh` only when the user wants what is on the {lms} this minute.
-Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback.
+Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback. More than a
+page: `next_cursor` is set, pass it as `cursor`.
 To add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task
 capabilities directly.""",
     effect="read",
+    external=True,
     http=Http("GET", "/courses/{course_id}/lms/assignments"),
     tags=TAGS,
     agent_default_fields=(
@@ -763,6 +768,7 @@ Only when the user asks to keep a copy, so it opens after the course closes on t
 course files usually have the file already, and reading it does not need a copy. A file the
 course files have keeps its copy in place; one they don't have is added with a copy.""",
     effect="write",
+    external=True,
     http=Http("POST", "/courses/{course_id}/lms/files/{file_id}:save"),
     preview=previews.preview_file_save,
     tags=TAGS,
@@ -781,6 +787,7 @@ async def file_save(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
     description="""Creates an import the user reviews (imports.session.get); committing it creates
 the courses and links them to the LMS in one go.""",
     effect="write",
+    external=True,
     draft=True,
     http=Http("POST", "/programs/{program_id}/lms/imports:courses"),
     preview=previews.preview_course_import,
@@ -799,6 +806,7 @@ its task), the others tasks; the rest are left out. With `into` gradebook, those
 `import_action` is `add_to_gradebook` (tasks only) become assessments and keep their to-do. The
 user reviews it, then commit it like any import (imports.session.commit).""",
     effect="write",
+    external=True,
     draft=True,
     http=Http("POST", "/courses/{course_id}/lms/imports:assignments"),
     preview=previews.preview_assignment_import,
@@ -832,6 +840,7 @@ handed-in to-do). Nothing of it changes now: the platform's differing due date, 
 are offered to the user to take or keep in the app. Importing an
 assignment whose title matches an assessment made by hand binds them already.""",
     effect="write",
+    external=True,
     http=Http("PUT", "/assessments/{assessment_id}/lms-assignment"),
     preview=previews.preview_assignment_bind,
     tags=TAGS,
@@ -860,6 +869,7 @@ def unbind_assignment(ctx: SyncCtx, inp: AssessmentRef) -> AssignmentBinding:
     description="""Starts an AI extraction the user reviews; needs an AI model. Then wait for it and
 commit it like any import (imports.session.get, imports.session.commit).""",
     effect="write",
+    external=True,
     draft=True,
     http=Http("POST", "/courses/{course_id}/lms/imports:syllabus"),
     tags=TAGS,
