@@ -846,7 +846,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.course.link.set` | write | PUT /courses/{id}/lms-link | 参数 external_course_id、sync_enabled；冲突 → `lms.course_already_linked`（params: course_id） |
 | `lms.course.link.update` | write | PATCH /courses/{id}/lms-link | 修改 sync_enabled |
 | `lms.material.count_left` | read | GET /me/lms/materials/held | 参数 course_id?；资料同步已关闭的已关联课程里仍留在课程文件中的资料数（`courses`/`local`/`online`）；只开放 HTTP |
-| `lms.material.remove_left` | write | POST /me/lms/materials:remove | 参数 course_id?；删除上面这些资料（§4.6 关闭同步），返回剩余数量；只开放 HTTP |
+| `lms.material.remove_left` | destructive | POST /me/lms/materials:remove | 参数 course_id?；删除上面这些资料（§4.6 关闭同步），返回剩余数量；只开放 HTTP |
 | `lms.course.link.delete` | write | DELETE /courses/{id}/lms-link | |
 | `lms.course.overview` | read | GET /courses/{id}/lms | 课程信息、导航、default_view、provider、功能标志 |
 | `lms.course.refresh` | write | POST /courses/{id}/lms:refresh | 清掉这门课的读缓存并排一次同步，返回关联状态；只开放 HTTP |
