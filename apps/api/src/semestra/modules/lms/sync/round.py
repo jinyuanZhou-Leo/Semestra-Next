@@ -209,7 +209,10 @@ class SyncRound:
     def like(self, name: str, area: str) -> None:
         """Records part `name` as not read for the reason `area` was not (a read that adds to
         an area's list, not made as the list gave nothing). A closed list leaves it as it was:
-        the closed area tells for both (M09 表 5c, row 8)."""
+        the closed area tells for both (M09 表 5c, row 8). One the provider does not offer stays
+        `unsupported`."""
+        if self.areas.get(name) == "unsupported":
+            return
         if self.areas.get(area, "unavailable") != "unavailable":
             return
         self.areas[name] = "unavailable"

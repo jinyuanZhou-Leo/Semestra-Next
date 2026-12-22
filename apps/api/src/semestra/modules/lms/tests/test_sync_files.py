@@ -30,7 +30,7 @@ from semestra.modules.files.models import FilesDocument, FilesDocumentPage, File
 from semestra.modules.files.tests.conftest import FakeAi, make_pdf
 from semestra.modules.lms import material_reads, older_backups
 from semestra.modules.lms.errors import lms_error
-from semestra.modules.lms.models import LmsMaterial
+from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.schemas.dto import (
     Announcement,
     Attachment,
@@ -2807,6 +2807,24 @@ async def test_a_way_in_the_platform_does_not_have_is_not_one_unread(
         await engine.sync_course(app.state, user_id, course, only=("course", "files"))
     assert (("file", "306") in fake.calls) == (missing is None)
     assert ("Notes.pdf" in (await _files(api, course))[1]) == (missing is None)
+
+
+async def test_a_part_the_platform_does_not_have_is_never_one_not_read(
+    app: FastAPI, api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
+):
+    """The assignments list not read leaves what adds to it unread too, but not the quizzes of a
+    platform without them, also in a round of that stage only (M09 table 2, row 15)."""
+    monkeypatch.setattr(type(fake), "features", fake.features - {"quizzes"})
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    with direct_session(app) as db:
+        user_id = db.scalars(select(LmsCourseLink.user_id)).one()
+    fake.faults["assignments"] = lms_error("lms.unreachable")
+    await engine.sync_course(app.state, user_id, course, only=("assignments",))
+    with direct_session(app) as db:
+        reads = db.scalars(select(LmsCourseLink.area_reads)).one()
+    parts = ("assignments", "submissions", "quizzes")
+    assert [reads[p]["result"] for p in parts] == ["unavailable", "unavailable", "unsupported"]
 
 
 @pytest.mark.usefixtures("poison")
