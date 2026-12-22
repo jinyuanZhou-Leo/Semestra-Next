@@ -1,4 +1,4 @@
-"""Changed dates in announcements (M09 §4.3): read when asked (`lms.announcement.find_changes`,
+"""Changed dates in announcements (M09 §4.7): read when asked (`lms.announcement.find_changes`,
 the tool of the preset routine on new announcements), offered for review as changes to the user's
 deadlines, classes and events, written only on commit."""
 

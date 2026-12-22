@@ -23,7 +23,7 @@ function importName(session: ImportSession): string {
  * being read, waits for review or failed while the user was away, from any page. Clicking it
  * opens the import dialog where the import stands (a failure says why; closing it is seeing it);
  * text pasted into a new to-do goes back to its to-do list, where it is read and reviewed. Term-wizard imports have their way back in the wizard instead, an announcement's changes in
- * the LMS sync panel (M09 §4.3).
+ * the LMS sync panel (M09 §4.7).
  */
 export function useImportLine(): StatusItem | null {
   const { programId } = useParams({ strict: false }) as { programId?: string }

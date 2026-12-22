@@ -37,7 +37,7 @@ export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
 
 /**
  * The announcements of a course, or of every linked course of a term, newest first, as the sync
- * stored them (M09 §4.3): the 公告 page and the card read the same queries. The server answers
+ * stored them (M09 §4.7): the 公告 page and the card read the same queries. The server answers
  * from its own copy, so they keep the app's defaults; the sync's events refresh them.
  */
 export function useAnnouncements(scope: Scope) {

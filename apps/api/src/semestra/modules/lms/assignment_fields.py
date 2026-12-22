@@ -183,7 +183,7 @@ def write(ctx: SyncCtx, ref: LmsImportedRef, name: str, value: Any) -> None:
 
 
 def rezone(ctx: SyncCtx, refs: Iterable[LmsImportedRef], tz: ZoneInfo) -> bool:
-    """Reads the imported deadlines again in the Program's new zone (M09 §4.1). Changing the
+    """Reads the imported deadlines again in the Program's new zone (M09 §4.4). Changing the
     zone changes how the platform's moment reads, not the platform: a due date the object holds
     as taken moves to the day and time it reads as now, without a change record or a question,
     and one the user set apart stays theirs. A question about the due date is put in the new

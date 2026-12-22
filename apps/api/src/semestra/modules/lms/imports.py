@@ -448,7 +448,7 @@ def _group_categories(
 
 
 def snapshot(a: dict[str, Any], weight: float | None = None) -> dict[str, Any]:
-    """What the sync compares (M09 §4.1). The weight is the effective one from the
+    """What the sync compares (M09 §4.4). The weight is the effective one from the
     assignment's group, so a group weight or sibling change shows up as an update too. The
     score is the grade on the platform, so a new or changed grade is offered once."""
     return {
@@ -461,7 +461,7 @@ def snapshot(a: dict[str, Any], weight: float | None = None) -> dict[str, Any]:
     }
 
 
-# The zone an object's due date was last taken from the platform in (M09 §4.1). Assessments and
+# The zone an object's due date was last taken from the platform in (M09 §4.4). Assessments and
 # to-dos keep their due as a wall-clock date and time in the Program's zone (M03 §2, M05): what
 # the sync wrote is the platform's moment read in the Program's zone of the day, so a later change
 # of zone changes what the platform's due reads as, which the sync then follows like any platform
@@ -494,7 +494,7 @@ def bound_snapshot(platform: dict[str, Any]) -> dict[str, Any]:
 
 def platform_excused(a: dict[str, Any]) -> bool:
     """Whether the platform excused the user from the assignment: it does not count in the grade
-    there, so the assessment is not counted either (followed with the grade, M09 §4.1)."""
+    there, so the assessment is not counted either (followed with the grade, M09 §4.4)."""
     return bool((a.get("submission") or {}).get("excused"))
 
 

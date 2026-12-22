@@ -270,7 +270,7 @@ def relative(
     shift: Shift | None = None,
 ) -> date | None:
     """A day written relative to when a message was posted ("tomorrow", "this Friday", "next
-    Monday", "下周三"): an announcement's dates (M09 §4.3). A weekday alone or with "this" is the
+    Monday", "下周三"): an announcement's dates (M09 §4.7). A weekday alone or with "this" is the
     next such day from the posting day on, never one before it, unless the message moves
     something dated `current` and says which way (`shift`, a weekday alone only): later (an
     extension, a postponement) is the first such day after `current`, earlier the last such day

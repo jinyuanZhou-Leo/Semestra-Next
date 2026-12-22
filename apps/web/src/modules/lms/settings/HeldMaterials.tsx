@@ -15,7 +15,7 @@ import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 /**
  * Under the materials settings (a Program, or one course): turning the sync off leaves what came
  * in, no longer following the platform. This row says how much is left and removes it, so
- * turning materials off is never too late (M09 §4.2). Turning the sync on again brings them back.
+ * turning materials off is never too late (M09 §4.6). Turning the sync on again brings them back.
  */
 export function HeldMaterials({
   scope,

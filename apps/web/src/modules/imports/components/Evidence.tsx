@@ -200,7 +200,7 @@ export function evidenceFor(item: ImportItem, fields: readonly string[]): Eviden
     'title',
     'name',
     'code',
-    // A change read from an announcement: the sentence that says all of it (M09 §4.3).
+    // A change read from an announcement: the sentence that says all of it (M09 §4.7).
     'change',
   ]
   for (const key of keys) {

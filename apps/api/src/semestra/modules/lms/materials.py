@@ -1,4 +1,4 @@
-"""The course materials (M09 §4.2): what an item of the platform is called in the course files,
+"""The course materials (M09 §4.6): what an item of the platform is called in the course files,
 the one function that changes a material's state (table 4a), and which pages only list other
 things.
 

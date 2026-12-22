@@ -46,7 +46,7 @@ def on_job_finished(ctx: SyncCtx, event: Event) -> None:
 # An import read in the background (a syllabus, a screenshot, pasted text), once it has been read
 # or could not be; the notification opens it where it stands. One read at once (an ICS file, the
 # assistant's own) is in front of the user already, and one the app starts itself (the changes an
-# announcement makes, M09 §4.3) is shown by the LMS sync's status line, not pushed.
+# announcement makes, M09 §4.7) is shown by the LMS sync's status line, not pushed.
 _IMPORTS = {"ready": "import_ready", "failed": "import_failed"}
 
 

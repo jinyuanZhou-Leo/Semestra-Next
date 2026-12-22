@@ -502,7 +502,7 @@ function ListSkeleton() {
   )
 }
 
-/** Reads an ended term's course now: the sync no longer does on its own (M09 §4.3). */
+/** Reads an ended term's course now: the sync no longer does on its own (M09 §4.7). */
 function SyncCourseButton({ programId, courseId }: { programId: string; courseId: string }) {
   const sync = useMutation({
     mutationFn: () =>

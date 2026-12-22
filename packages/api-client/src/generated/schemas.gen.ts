@@ -2373,7 +2373,7 @@ export const AssessmentPatchDataSchema = {
         'changes'
     ],
     title: 'AssessmentPatchData',
-    description: 'A new deadline for an assessment of the course, read from an announcement (M09 §4.3).'
+    description: 'A new deadline for an assessment of the course, read from an announcement (M09 §4.7).'
 } as const;
 
 export const AssessmentPatchItemSchema = {
@@ -5784,7 +5784,7 @@ export const ClassChangeDataSchema = {
         'original_date'
     ],
     title: 'ClassChangeData',
-    description: 'One class of a weekly class time cancelled or moved, read from an announcement\n(M09 §4.3); written as a change of that day (M04).'
+    description: 'One class of a weekly class time cancelled or moved, read from an announcement\n(M09 §4.7); written as a change of that day (M04).'
 } as const;
 
 export const ClassChangeItemSchema = {
@@ -25084,7 +25084,7 @@ export const SyncAnnouncementSchema = {
         'changes'
     ],
     title: 'SyncAnnouncement',
-    description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.3).'
+    description: 'A new announcement that changes dates of the course\'s deadlines, classes or events: its\nimport waits for review (M09 §4.7).'
 } as const;
 
 export const SyncAnnouncementUnreadSchema = {
@@ -26106,7 +26106,7 @@ export const SyncSummarySchema = {
         'calendar_unreadable'
     ],
     title: 'SyncSummary',
-    description: 'What the status line shows of the Program\'s sync (M09 §4.1): the panel reads the lists\n(`SyncStatus`) when it opens.'
+    description: 'What the status line shows of the Program\'s sync (M09 §4.4): the panel reads the lists\n(`SyncStatus`) when it opens.'
 } as const;
 
 export const SyncUnreadableSchema = {

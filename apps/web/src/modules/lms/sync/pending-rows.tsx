@@ -10,7 +10,7 @@ import { fieldLabel } from './labels'
 import { fieldIcon, Values } from './rows'
 
 /**
- * What the sync asks of the user, one row per question (M09 §4.1), for the desktop panel and the
+ * What the sync asks of the user, one row per question (M09 §4.4), for the desktop panel and the
  * phone's sheet alike: each lays the rows out its own way, the rows themselves (what they say and
  * the answers they offer) are decided here once.
  */

@@ -1,4 +1,4 @@
-"""What a course sync tells is new about assignments (M09 §4.3, for routines on events, M12
+"""What a course sync tells is new about assignments (M09 §4.7, for routines on events, M12
 自动任务): a new assignment, a grade or teacher feedback, a moved due date. Nothing on the
 course's first read."""
 

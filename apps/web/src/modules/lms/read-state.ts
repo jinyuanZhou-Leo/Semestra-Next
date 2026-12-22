@@ -44,7 +44,7 @@ export function markAnnouncementsUpToDate(
 }
 
 /**
- * Opening an unread announcement marks it read (M09 §4.3: in the app, and on the platform when
+ * Opening an unread announcement marks it read (M09 §4.7: in the app, and on the platform when
  * the user allows writes). The course's and the terms' lists (pages, cards, the Canvas tab) drop
  * the mark at once; the 公告 tabs' counts refetch.
  */

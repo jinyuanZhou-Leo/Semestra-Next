@@ -216,7 +216,7 @@ function sessionTitle(session: ImportSessionDetail) {
   return SOURCES[session.source_kind].title()
 }
 
-/** The announcement whose changes are reviewed (M09 §4.3): its title and when it was posted. */
+/** The announcement whose changes are reviewed (M09 §4.7): its title and when it was posted. */
 function announcementOf(session: ImportSessionDetail): string | null {
   const announcement = (session.source_meta as { announcement?: Announcement }).announcement
   if (session.source_kind !== 'lms_announcement' || !announcement) return null

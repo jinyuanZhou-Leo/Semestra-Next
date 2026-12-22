@@ -566,7 +566,7 @@ def create_task_row(
 
 
 # LMS tasks are made by the import, which tracks them, and an announcement's by its "Add to
-# to-dos" (M09 §4.3); the assistant or an MCP client must not make one.
+# to-dos" (M09 §4.7); the assistant or an MCP client must not make one.
 _APP_SOURCES = {"lms", "lms_announcement"}
 
 

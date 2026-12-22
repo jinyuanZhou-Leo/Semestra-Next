@@ -63,7 +63,7 @@ def account(ctx: SyncCtx) -> LmsSettings:
 def followed(cfg: LmsSettings) -> frozenset[str]:
     """The fields the sync applies without asking when the user has not changed them."""
     names = {n for n in ("title", "due_at", "weight", "score") if getattr(cfg, f"follow_{n}")}
-    # Excused or not is part of the grade (M09 §4.1).
+    # Excused or not is part of the grade (M09 §4.4).
     return frozenset(names | ({"dropped"} if cfg.follow_score else set()))
 
 

@@ -6,7 +6,7 @@ import { m } from '@/paraglide/messages'
 import { announcementPath } from '../announcements'
 
 /**
- * A to-do's way back to the announcement it was made from (M09 §4.3, contributed to
+ * A to-do's way back to the announcement it was made from (M09 §4.7, contributed to
  * `tasks.links`). One deleted on the platform since still leads there: the page says so.
  */
 export const taskAnnouncementLink: TaskLink = {

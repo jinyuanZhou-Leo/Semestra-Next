@@ -1313,7 +1313,7 @@ export type AssessmentPage = {
 /**
  * AssessmentPatchData
  *
- * A new deadline for an assessment of the course, read from an announcement (M09 §4.3).
+ * A new deadline for an assessment of the course, read from an announcement (M09 §4.7).
  */
 export type AssessmentPatchData = {
     /**
@@ -3201,7 +3201,7 @@ export type ClassBefore = {
  * ClassChangeData
  *
  * One class of a weekly class time cancelled or moved, read from an announcement
- * (M09 §4.3); written as a change of that day (M04).
+ * (M09 §4.7); written as a change of that day (M04).
  */
 export type ClassChangeData = {
     /**
@@ -14101,7 +14101,7 @@ export type SuggestionList = {
  * SyncAnnouncement
  *
  * A new announcement that changes dates of the course's deadlines, classes or events: its
- * import waits for review (M09 §4.3).
+ * import waits for review (M09 §4.7).
  */
 export type SyncAnnouncement = {
     /**
@@ -14764,7 +14764,7 @@ export type SyncStatus = {
 /**
  * SyncSummary
  *
- * What the status line shows of the Program's sync (M09 §4.1): the panel reads the lists
+ * What the status line shows of the Program's sync (M09 §4.4): the panel reads the lists
  * (`SyncStatus`) when it opens.
  */
 export type SyncSummary = {

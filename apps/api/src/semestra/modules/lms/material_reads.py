@@ -1,4 +1,4 @@
-"""What the `files` stage reads of the course's materials on the platform (M09 §4.2), before it
+"""What the `files` stage reads of the course's materials on the platform (M09 §4.6), before it
 takes the write lock: the items found, their places, and whether each known one not found is
 gone (table 3c).
 

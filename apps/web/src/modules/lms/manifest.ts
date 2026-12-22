@@ -509,13 +509,13 @@ export default defineModule({
         ],
       ]),
     ),
-    // Materials turned off or on: what the sync left behind (M09 §4.2).
+    // Materials turned off or on: what the sync left behind (M09 §4.6).
     'settings.values.updated': ['lmsMaterialCountLeft'],
     // Which courses a term has: the term's links and announcements.
     'academics.course.terms_changed': ['lmsCourseLinkList', 'lmsTermAnnouncementList'],
     // The sync was queued, ran or was answered: its status line, panel and reminders.
     'lms.sync.updated': [(data) => syncTargets(data.program_id)],
-    // The changes an announcement mentions were read, reviewed or ignored (M09 §4.3): the panel
+    // The changes an announcement mentions were read, reviewed or ignored (M09 §4.7): the panel
     // lists the ones waiting for review.
     ...Object.fromEntries(
       ['ready', 'committed', 'discarded', 'up_to_date'].map((status) => [

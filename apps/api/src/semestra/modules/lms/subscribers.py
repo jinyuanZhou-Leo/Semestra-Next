@@ -7,7 +7,7 @@ from semestra.modules.lms.assignment_fields import rezone_program
 from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.sync.stage import UPDATED
 
-# The `changed` names of the fields the sync compares (M09 §4.1).
+# The `changed` names of the fields the sync compares (M09 §4.4).
 FOLLOWED = {
     "assessment": {
         "title",
@@ -29,7 +29,7 @@ def _sync_changed(ctx: SyncCtx, event: Event) -> None:
 
 @events.subscribe("academics.program.updated", in_transaction=True)
 def on_program_updated(ctx: SyncCtx, event: Event) -> None:
-    """Imported deadlines read again in the Program's new zone (M09 §4.1), with the change of
+    """Imported deadlines read again in the Program's new zone (M09 §4.4), with the change of
     zone: they are the platform's moments, not changes from it."""
     if not event.changed("timezone"):
         return

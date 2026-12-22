@@ -47,7 +47,7 @@ defineModule({
 | 视图 | 数据 | 内容 |
 |---|---|---|
 | 首页 | `overview.default_view` | `wiki` → 首页 page；`modules` / `syllabus` / `assignments` → 对应视图；`feed` → 公告列表 |
-| 公告 | `lms.announcement.list` | 列表（标题、作者、时间、未读点），详情显示清洗后的 HTML；数据是同步保存在 Semestra 里的（M09 §4.3） |
+| 公告 | `lms.announcement.list` | 列表（标题、作者、时间、未读点），详情显示清洗后的 HTML；数据是同步保存在 Semestra 里的（M09 §4.7） |
 | 作业 | `lms.assignment.list` | 表格（名称、分组、截止、分值、提交状态、Semestra），按分组折叠；多选"导入"，M08 审核；行点击显示描述 |
 | 成绩 | `lms.grade.list` | Canvas 得分列表；顶部推荐卡片"在成绩簿中计算 GPA 与目标"，跳转到 M03 成绩 Page |
 | 单元 | `lms.module.list` + `lms.module_item.list`（展开时懒加载） | 可展开的模块列表；条目内联渲染：页面（应用内打开）、文件（M07 预览组件 + 下载 + "保存到课程文件"）、外部链接（打开前确认）、作业（跳到作业视图对应行）、测验（跳到测验视图） |
@@ -93,13 +93,13 @@ defineModule({
 - 课程 Page 路由（`_authed.p.$programId.c.$courseId.$page`）现在保留所有字符串 search 参数，属于 Page 自己；插件用 `?tab=&ref=`。`tab` 是原生视图名（`announcements` 等），外部工具和未知页签是 `tab:<external_id>`；原生视图即使在 Canvas 里隐藏了也能打开（单元条目可能指向它），找不到的页签回到首页。
 - 位置同时存 `useUiPref('canvas-tab.location.<courseId>')`；URL 里有位置时以 URL 为准并记下来，没有时把记住的位置写回 URL（replace）。`canvas-tab.` 加入了 UI 状态预取前缀，避免先闪一下首页。
 - "刷新"调用一次 `lms.course.refresh`（服务端清掉这门课的缓存），然后让这门课的 LMS 查询和 M09 的状态查询重新请求；查询键里不带 `refresh`，之后的读取照常走缓存（2026-10-23 评审修复，之前是切换为永久 `refresh=true`）。单元列表带了条目时直接显示，不再逐个单元请求。
-- **先显示上次的内容**（2026-11-12）：概览和各视图从平台现场读的读取（作业与测验、单元及条目、页面、首页、大纲、文件夹、提交）由 M09 前端在 manifest 的 `keptQueries` 里声明（`modules/lms/queries.ts` 的 `LMS_KEPT_QUERIES`；机制在宿主的 `app/kept-queries.ts`，见 M00 §4.7：IndexedDB，保留两周，只存数据不存错误，升级后旧版本存的数据直接丢弃），保存在浏览器里，读同一数据的卡片、选择器也共用同一份。再次打开时先显示保存的数据，过了 `staleTime` 就在后台重新请求；菜单底部的刷新图标在概览或本课内容请求期间转动。存储属于一个账户，换账户或退出登录时清空（2.0 beta 用过的旧库 `semestra-lms` 在登录后删除）。课程改绑或解绑（`lms.course.linked`/`lms.course.unlinked`）时删掉这门课保存的内容，连接被删除（`lms.connection.deleted`）时全部删掉，不会先闪一下原来那门课的内容。文件预览与搜索不保存；公告由同步存进应用（M09 §4.3），读本地很快，也不保存，免得先显示旧列表和旧的未读点（2026-11-20）。`CanvasBoundary` 在已有数据时请求失败，把提示放在原内容上方，不再用提示替换内容。
+- **先显示上次的内容**（2026-11-12）：概览和各视图从平台现场读的读取（作业与测验、单元及条目、页面、首页、大纲、文件夹、提交）由 M09 前端在 manifest 的 `keptQueries` 里声明（`modules/lms/queries.ts` 的 `LMS_KEPT_QUERIES`；机制在宿主的 `app/kept-queries.ts`，见 M00 §4.7：IndexedDB，保留两周，只存数据不存错误，升级后旧版本存的数据直接丢弃），保存在浏览器里，读同一数据的卡片、选择器也共用同一份。再次打开时先显示保存的数据，过了 `staleTime` 就在后台重新请求；菜单底部的刷新图标在概览或本课内容请求期间转动。存储属于一个账户，换账户或退出登录时清空（2.0 beta 用过的旧库 `semestra-lms` 在登录后删除）。课程改绑或解绑（`lms.course.linked`/`lms.course.unlinked`）时删掉这门课保存的内容，连接被删除（`lms.connection.deleted`）时全部删掉，不会先闪一下原来那门课的内容。文件预览与搜索不保存；公告由同步存进应用（M09 §4.7），读本地很快，也不保存，免得先显示旧列表和旧的未读点（2026-11-20）。`CanvasBoundary` 在已有数据时请求失败，把提示放在原内容上方，不再用提示替换内容。
 - `default_view` 为空或未知时首页显示单元。`wiki` 首页用 `lms.page.get` 的保留 ref `@front`（M09 映射到 Canvas `GET /courses/:id/front_page`，一次请求，学生不能列出页面时也能用）；课程没有首页 page（`common.not_found`）时显示单元。
 - 外部工具与未知页签的链接：Canvas Tab 对象的 `html_url` 是相对路径，M09 按连接的 `base_url` 补成绝对地址。
 
 **视图**
 - 共享组件 `components/SafeHtml.tsx`（DOMPurify 3）：后端已用 nh3 清洗，前端再净化一次，禁止 style/表单元素；图片 `loading=lazy`，表格横向滚动，链接新标签页打开；带 `data-lms-kind`/`data-lms-ref` 的链接在插件内跳转（page/assignment/quiz/module/announcement 切换视图，file 打开预览，discussion 仍去 Canvas）。 2026-11-18 起标题行（`ViewHeader`/`DetailHeader`）、显示方式菜单、`LmsHtml`（含课程文件图片走文件代理）、「在 {provider} 中打开」移到 M09 的 `modules/lms/content/`（`IconAction` 2026-11-20 起在 `components/IconAction.tsx`，各处带提示的图标按钮共用），与「公告」页共用；插件经 `LmsContentContext` 提供显示方式与链接处理，链接仍在插件内跳转。
-- 公告列表的未读点是 Semestra 自己的已读状态（2026-11-18 起，M09 §4.3）：在这里或「公告」页读过就消失；允许修改平台时，同步也会带来 Canvas 上的已读。
+- 公告列表的未读点是 Semestra 自己的已读状态（2026-11-18 起，M09 §4.7）：在这里或「公告」页读过就消失；允许修改平台时，同步也会带来 Canvas 上的已读。
 - 作业表（TanStack Table）按作业组分组、可折叠，组标题显示数量与权重；工具栏常驻（不会因勾选改变高度），"导入到成绩簿"/"导入到待办"调用 `lms.assignment.import`（`as_kind`）后用 `openImport({ source: 'session' })` 进入 M08 审核；已导入的行不能勾选（Base UI 的勾选框是 span，生成样式里的 `disabled:` 匹配不到，所以调用方加 `data-disabled:` 让它变淡）。点击行在下方展开描述，`ref` 指向的行会展开并滚动到可见处。表格用 `table-fixed` 和固定列宽（名称列占剩余宽度），展开描述或折叠分组时列不移动。
 - 成绩页顶部 `Alert` 引导到成绩簿（`grades` Page）。测验表每行"在 Canvas 中打开"。
 - 单元条目：页面/作业/测验在插件内打开，点文件名打开预览，行尾有下载、"保存到课程文件"两个按钮，外部链接先弹确认框显示完整地址，外部工具和讨论在 Canvas 中打开。
@@ -125,7 +125,7 @@ defineModule({
   - 公告列表：未读的标题加粗，前面有圆点（之前是行内 span，宽度为 0 不显示）；每条多一行正文摘要（前端从清洗后的 HTML 取文字）。
   - **Canvas 正文里的图片**：Canvas 的图片地址（`/courses/:id/files/:id/preview` 等）要 Canvas 登录才能看。M09 清洗 HTML 时，指向本课程文件的 `<img>` 和链接一样带上 `data-lms-kind="file"`/`data-lms-ref`，`SafeHtml` 新增 `imageSrc`，插件把这些图片指向文件代理 `/courses/{id}/lms/files/{fid}/content`。原地址存进 `data-original-src`，代理加载失败（别的课程的文件、学生的 Files API 读不到的文件）时换回原地址，已登录 Canvas 的浏览器仍可能显示。
   - **修复**：`FileMeta.download_url` 标了 `exclude=True`，而所有读接口都经 `calls.cached()` 把 DTO 转成 JSON 再还原，下载地址因此丢失，Canvas 上的文件预览、下载和"保存到课程文件"一律报 `lms.forbidden`。缓存的 JSON 现在保留 `exclude=True` 的字段（只在服务端）：`Dto` 带一个 wrap 序列化器，序列化上下文 `dto.INTERNAL` 下补回这些字段（嵌套的 DTO 也会，如 `FolderListing.files`），对外的 schema 与输出仍不含它；测试用的假 provider 也像 Canvas 一样在没有下载地址时报错。
-  - **原样显示**（2026-11-06）：页面（含首页）、公告、作业说明和课程大纲可以用“简洁”（应用排版，去掉内联样式，原来的做法）或“Canvas 样式”显示。M09 清洗时保留 `style`，但只留 `lms/html.py` 的 `STYLE_PROPERTIES`（颜色、字体、间距、边框、尺寸等；不留定位、层级、显示与背景图这类会遮挡页面或加载资源的属性），`SafeHtml` 在浏览器里按同一份清单再过滤一次（包括浏览器展开的分写属性）。Agent/MCP 拿到的是 Markdown，不受影响。`SafeHtml` 的 `original` 把内容放在浅色卡片里（`components/safe-html.css` 的 `.lms-original`：Canvas 的字体、文字色和链接色，补回 Tailwind preflight 去掉的标题、列表等默认样式），深色主题下也保持浅色，因为作者的颜色按浅色页面挑选。学校主题文件里按 class 套用的样式拿不到。默认方式原是插件设置 `plugin.canvas-tab` 的 `display`，2026-11-18 起是 LMS 的账户设置 `lms.display`（M09 §4.3，与「公告」页共用），各视图标题旁的下拉菜单（`DisplayMenu`）只改当前打开的页面，不保存。已缓存的读取在刷新或过期（五分钟）前仍是去掉样式的版本。
+  - **原样显示**（2026-11-06）：页面（含首页）、公告、作业说明和课程大纲可以用“简洁”（应用排版，去掉内联样式，原来的做法）或“Canvas 样式”显示。M09 清洗时保留 `style`，但只留 `lms/html.py` 的 `STYLE_PROPERTIES`（颜色、字体、间距、边框、尺寸等；不留定位、层级、显示与背景图这类会遮挡页面或加载资源的属性），`SafeHtml` 在浏览器里按同一份清单再过滤一次（包括浏览器展开的分写属性）。Agent/MCP 拿到的是 Markdown，不受影响。`SafeHtml` 的 `original` 把内容放在浅色卡片里（`components/safe-html.css` 的 `.lms-original`：Canvas 的字体、文字色和链接色，补回 Tailwind preflight 去掉的标题、列表等默认样式），深色主题下也保持浅色，因为作者的颜色按浅色页面挑选。学校主题文件里按 class 套用的样式拿不到。默认方式原是插件设置 `plugin.canvas-tab` 的 `display`，2026-11-18 起是 LMS 的账户设置 `lms.display`（M09 §4.7，与「公告」页共用），各视图标题旁的下拉菜单（`DisplayMenu`）只改当前打开的页面，不保存。已缓存的读取在刷新或过期（五分钟）前仍是去掉样式的版本。
 - **理顺界面（2026-11-07）**：
   - **作业与成绩合并**：Canvas 菜单里的作业、测验、成绩三项合成一项“作业与成绩”（`navigation.ts` 的 `MERGED`，放在三者中第一个的位置），`?tab=grades|quizzes` 跳到 `assignments`。一张表：计分测验并到对应作业行（名称前有测验图标，作业详情里多次数、题目数、限时），练习测验单独成组放最后（不能勾选、不显示反馈）。去掉成绩页的总评卡片和引导 `Alert`，删掉 `GradesView`、`QuizzesView`。
   - 表格用 TanStack 的排序（名称、截止、得分；空值无论升序降序都排最后，得分按得分率；文件页的大小与更新时间同样）和选择（`enableRowSelection` 排除已导入与练习测验）；表头有全选，分组行有本组勾选。勾选状态经 context 传给单元格（React Compiler 会缓存 `row` 不变的单元格，直接读 `row.getIsSelected()` 不会刷新）。展开详情里评分标准表加圆角边框与表头底色，老师评语用 shadcn `Item`。评语与评分标准的渲染在 M09 的 `modules/lms/components/SubmissionFeedback.tsx`，与成绩册的“反馈”对话框共用。

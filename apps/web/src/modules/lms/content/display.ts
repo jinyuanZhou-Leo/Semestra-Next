@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { LmsDisplay } from './context'
 
-/** The account setting that sets how LMS HTML is shown (`lms.display`, M09 §4.3). */
+/** The account setting that sets how LMS HTML is shown (`lms.display`, M09 §4.7). */
 const lmsSettingsOptions = () => settingsValueGetOptions({ path: { namespace: 'lms' } })
 
 /**

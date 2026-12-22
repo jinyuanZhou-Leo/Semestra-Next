@@ -1,4 +1,4 @@
-"""What the course files ask of the materials the sync keeps there (M09 §4.2, M07's hooks):
+"""What the course files ask of the materials the sync keeps there (M09 §4.6, M07's hooks):
 the items that follow the platform, their places for "Organize", their bytes (M07's content
 source), the user deleting, restoring or handing one over, the courses' settings changing, and
 what turning the sync off left behind.

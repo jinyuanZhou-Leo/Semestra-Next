@@ -8,7 +8,7 @@ import { HeldMaterials } from './HeldMaterials'
 import { MATERIAL_FIELDS } from './material-fields'
 
 /**
- * Program settings → LMS → Course materials (M09 §4.2): how the Program's linked courses take in
+ * Program settings → LMS → Course materials (M09 §4.6): how the Program's linked courses take in
  * their materials. A course can set its own in its LMS section, where each choice starts as
  * "Follow Program". With the sync off, what came in before can be removed.
  */

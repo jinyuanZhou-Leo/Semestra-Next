@@ -1,4 +1,4 @@
-"""Which pages of a course only list other things (M09 §4.2)."""
+"""Which pages of a course only list other things (M09 §4.6)."""
 
 from semestra.modules.lms.materials import page_shape
 

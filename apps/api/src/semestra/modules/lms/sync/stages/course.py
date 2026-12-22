@@ -1,4 +1,4 @@
-"""The course stage of the course sync (M09 §4.1)."""
+"""The course stage of the course sync (M09 §4.4)."""
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.lms.connection import link_rows

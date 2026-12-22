@@ -1,4 +1,4 @@
-"""What the app shows about a Program's sync (M09 §4.1): the status line, its panel and the
+"""What the app shows about a Program's sync (M09 §4.4): the status line, its panel and the
 reminders. Read from the database only, so it answers at once while courses sync."""
 
 from collections.abc import Callable, Sequence
@@ -366,7 +366,7 @@ def _course_label(course: AcademicsCourse | None) -> str:
 
 
 def _announcements(ctx: SyncCtx, program_id: str) -> list[SyncAnnouncement]:
-    """The imports of announcements' changes waiting for review (M09 §4.3): each stays until the
+    """The imports of announcements' changes waiting for review (M09 §4.7): each stays until the
     user goes through it (or it is 30 days old, as any import, M08), also once its course no
     longer syncs (they change the user's own objects, not the platform's); unbinding the Program
     discards them."""

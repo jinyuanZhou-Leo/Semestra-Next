@@ -1,4 +1,4 @@
-"""What a stage of the course sync is (`SyncStage`), and how one writes (M09 §4.1, table 5b).
+"""What a stage of the course sync is (`SyncStage`), and how one writes (M09 §4.4, table 5b).
 
 A stage reads the platform first, through the round (`round.SyncRound`), then takes the write lock
 (`hold`) and writes what it read, each item on its own (`one_item`), so one that fails stops only
