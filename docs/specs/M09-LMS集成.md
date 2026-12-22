@@ -81,7 +81,7 @@ class LmsProvider(Protocol):
 
 ### 2.5 代码分层
 
-`modules/lms/` 里的模块只向下引用，不成环（`tests/test_imports.py` 检查，函数里的引入也算）：
+`modules/lms/` 里的模块只向下引用，不成环（`tests/test_import_direction.py` 检查，函数里的引入也算）：
 
 | 层 | 内容 |
 |---|---|

@@ -82,19 +82,21 @@ async def _read(
         )
     except AppError as exc:
         if area is not None and exc.code not in STOPPING:
-            closed = await _nav_closed(ctx, course_id, area, refresh=refresh)
+            closed = await _nav_closed(ctx, (link, b), area, refresh=refresh)
             if b.provider.area_answer(exc, nav_closed=closed) == "hidden":
                 raise lms_error("lms.area_hidden", area=area) from None
         raise
     return data, truncated, link, b
 
 
-async def _nav_closed(ctx: Ctx, course_id: str, area: NavKind, *, refresh: bool) -> bool | None:
+async def _nav_closed(
+    ctx: Ctx, linked: tuple[LmsCourseLink, Bound], area: NavKind, *, refresh: bool
+) -> bool | None:
     """Whether the course's menu leaves `area` out or hides it (None: no menu to tell by): only
     then is a refused list of it the instructor's doing (M09 table 2, rows 7-8). A course gone
     from the platform, or a user no longer enrolled, is refused too, and keeps its own error."""
     try:
-        found = await details(ctx, course_id, refresh)
+        found = await details(ctx, linked, refresh)
     except AppError as exc:
         if exc.code in STOPPING:
             raise  # about the connection, not the course: the read fails with it
@@ -132,9 +134,9 @@ def lock_text(item: Any) -> Any:
     return item
 
 
-async def details(ctx: Ctx, course_id: str, refresh: bool) -> CourseDetails:
+async def details(ctx: Ctx, linked: tuple[LmsCourseLink, Bound], refresh: bool) -> CourseDetails:
     """The platform course itself: its details, menu and what the provider can read of it."""
-    link, b = await ctx.run(link_rows.require_link, course_id)
+    link, b = linked
     ext = link.external_course_id
 
     async def fetch(i: Any) -> dict[str, Any]:

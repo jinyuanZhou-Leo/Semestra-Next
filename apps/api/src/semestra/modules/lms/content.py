@@ -200,7 +200,7 @@ def _open_areas(overview: CourseDetails) -> set[str] | None:
 
 async def _course(ctx: Ctx, course_id: str, refresh: bool) -> _Course:
     linked = await ctx.run(link_rows.require_link, course_id)
-    overview = await reads.details(ctx, course_id, refresh)
+    overview = await reads.details(ctx, linked, refresh)
     course = _Course(
         link=linked[0],
         b=linked[1],

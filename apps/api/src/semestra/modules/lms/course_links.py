@@ -12,6 +12,7 @@ from semestra.core.events import events
 from semestra.modules.academics import service as academics
 from semestra.modules.lms import announcement_changes, material_items, reads, sync_state
 from semestra.modules.lms.connection import calls, connections, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsConnection,
@@ -165,13 +166,15 @@ def link_state(ctx: SyncCtx, course_id: str) -> CourseLinkState:
 
 async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
     """The platform course with its link and the state its last sync left (the Canvas tab)."""
-    found = await reads.details(ctx, course_id, refresh)
-    link = await ctx.run(_shown_link, course_id)
+    linked = await ctx.run(link_rows.require_link, course_id)
+    found = await reads.details(ctx, linked, refresh)
+    # The link the platform was read by: the user may have changed it meanwhile.
+    link = await ctx.run(_shown_link, linked)
     return CourseOverview(link=link, **dict(found))
 
 
-def _shown_link(ctx: SyncCtx, course_id: str) -> CourseLink:
-    link, b = link_rows.require_link(ctx, course_id)
+def _shown_link(ctx: SyncCtx, linked: tuple[LmsCourseLink, Bound]) -> CourseLink:
+    link, b = linked
     return link_out(link, b.row.provider, sync_state.states(ctx, [link])[link.id])
 
 

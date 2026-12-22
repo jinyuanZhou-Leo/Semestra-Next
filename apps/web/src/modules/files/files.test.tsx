@@ -2179,7 +2179,7 @@ test('a deleted file leaves the list at once, and comes back with a toast when t
   )
   // Gone, and the confirmation closed, before the server answers.
   await waitFor(() => expect(screen.queryByRole('button', { name: 'syllabus.pdf' })).toBeNull())
-  expect(screen.queryByRole('alertdialog')).toBeNull()
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull())
   await waitFor(() => expect(answer).not.toBe(noAnswer))
   answer(
     HttpResponse.json(

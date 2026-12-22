@@ -21,7 +21,6 @@ from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
     LmsAssignment,
-    LmsCalendarEvent,
     LmsConnection,
     LmsCourseLink,
     LmsImportedRef,
@@ -277,7 +276,6 @@ def _forget_tracked(ctx: SyncCtx, links: Sequence[LmsCourseLink]) -> None:
         LmsAssignment,
         LmsMaterial,
         LmsAnnouncement,
-        LmsCalendarEvent,
         LmsItemCheck,
     ):
         ctx.db.execute(delete(model).where(model.link_id.in_(link_ids)))

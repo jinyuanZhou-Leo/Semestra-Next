@@ -1323,3 +1323,28 @@ async def test_an_assessment_is_bound_to_an_assignment_and_unbound(api: Api):
     assert next(a for a in listed["items"] if a["external_id"] == "a2")["imported_as"] is None
     gone = await api.call("DELETE", url, 409)
     assert gone["error"]["code"] == "lms.assessment_not_bound"
+
+
+@pytest.mark.parametrize("change", ["replaced", "removed"])
+async def test_a_course_read_tells_the_link_it_was_read_by(
+    api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch, change: str
+):
+    """The user links the course to another platform course, or unlinks it, while the platform is
+    read: the answer is one course's, not the new link with the old course's details."""
+    program_id, term_id, _ = await setup_program(api)
+    course = await api.course(program_id, term_id)
+    await api.link(course, "101")
+    await api.run_jobs()
+    get_course = fake.get_course
+
+    async def changed_meanwhile(*args: Any) -> Any:
+        monkeypatch.setattr(fake, "get_course", get_course)
+        if change == "replaced":
+            await api.link(course, "102", replace=True)
+        else:
+            await api.call("DELETE", f"/courses/{course}/lms-link")
+        return await get_course(*args)
+
+    monkeypatch.setattr(fake, "get_course", changed_meanwhile)
+    read = await api.call("GET", f"/courses/{course}/lms", params={"refresh": True})
+    assert (read["link"]["external_course_id"], read["course"]["external_id"]) == ("101", "101")
