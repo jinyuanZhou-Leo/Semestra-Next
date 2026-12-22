@@ -49,6 +49,8 @@ agent_hints(
         "common.not_found": "The id is wrong or the item was deleted (params name which one). "
         "Look it up again with a find or list tool; never guess an id.",
         "common.conflict": "Someone changed this at the same time. Read it again, then retry once.",
+        "common.rate_limited": "Too many calls in a short time. Wait `retry_after_seconds`, then "
+        "go on; ask for more in one call where a tool takes several ids or items.",
         "common.quota_exceeded": "The user's storage is full. Tell them; do not retry.",
         "plugins.not_installed": "The plugin is not installed; the user installs it in settings.",
     }

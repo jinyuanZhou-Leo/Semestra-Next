@@ -217,7 +217,7 @@ async def test_import_review_edit_reads_courses_once(
             added = await registry.invoke(
                 ctx,
                 "imports.item.add_many",
-                {"session_id": session["id"], "ready": True, "items": items},
+                {"session_id": session["id"], "items": items},
                 "agent",
             )
             await ctx.commit()

@@ -34,9 +34,18 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import Receive, Scope, Send
 
+from semestra import __version__
 from semestra.core.capability import Capability, registry
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Ctx, Identity, SyncCtx, close_session, session_thread
+from semestra.core.context import (
+    DEFAULT_LOCALE,
+    AuthInfo,
+    Ctx,
+    Identity,
+    SyncCtx,
+    close_session,
+    session_thread,
+)
 from semestra.core.errors import AppError
 from semestra.modules.agent import mcp_elicit, outcome, service, skills, tools, view
 from semestra.modules.agent.context import instructions, prompt
@@ -45,6 +54,9 @@ from semestra.modules.agent.runtime import agent_ctx
 _IDENTITY = "semestra_mcp_identity"
 LOAD_SKILL = "load_skill"
 SKILLS_EXTENSION = "io.modelcontextprotocol/skills"
+# Longer results are cut: apps refuse or drop what is far past this (Claude Code reads 25,000
+# tokens of one result, claude.ai about 150,000 characters), and it crowds out the conversation.
+RESULT_LIMIT = 60_000
 
 
 @dataclass(frozen=True)
@@ -97,15 +109,25 @@ def _callable(ctx: SyncCtx, caps: list[Capability], ident: McpIdentity) -> list[
     return out
 
 
+def _hints(*, read: bool, destructive: bool = False, external: bool) -> types.ToolAnnotations:
+    """Every hint is stated: a client assumes the worst of one left out (a tool that deletes and
+    reaches the open web)."""
+    return types.ToolAnnotations(
+        read_only_hint=read, destructive_hint=destructive, open_world_hint=external
+    )
+
+
 def _tool(cap: Capability) -> types.Tool:
     schema = tools.input_schema(cap, "mcp")
     return types.Tool(
         name=tools.tool_name(cap.name),
+        title=mcp_elicit.action(DEFAULT_LOCALE, cap),
         description=tools.description(cap),
         input_schema=schema,
-        annotations=types.ToolAnnotations(
-            read_only_hint=cap.effect == "read",
-            destructive_hint=cap.effect == "destructive",
+        annotations=_hints(
+            read=cap.effect == "read",
+            destructive=cap.effect == "destructive" or cap.overwrites,
+            external=cap.external,
         ),
     )
 
@@ -158,9 +180,10 @@ def _view_tool() -> types.Tool:
     can see them; there are no conversation attachments here."""
     return types.Tool(
         name=tools.VIEW_PAGES,
+        title="View pages of a file",
         description=view.description(attachments=False),
         input_schema=view.schema(attachments=False),
-        annotations=types.ToolAnnotations(read_only_hint=True),
+        annotations=_hints(read=True, external=True),  # a file may be on the LMS
     )
 
 
@@ -168,8 +191,8 @@ async def _view(state: State, ident: McpIdentity, args: dict[str, Any]) -> types
     async def allowed(c: Ctx) -> bool:
         return any(cap.name == VIEW_NEEDS for cap in await _tools_for(c, ident))
 
-    if "attachment_id" in args or not await _with_ctx(state, ident, allowed):
-        return _text({"error": f"Unknown tool {tools.VIEW_PAGES!r}"}, error=True)
+    if not await _with_ctx(state, ident, allowed):
+        raise _unknown_tool(tools.VIEW_PAGES)
     result = await view.view_pages(state, ident.user_id, None, args, actor="mcp")
     if not (result.metadata or {}).get("ok"):
         return types.CallToolResult(
@@ -194,6 +217,7 @@ def _load_skill_tool(found: list[skills.Skill]) -> types.Tool:
     catalog = "\n".join(f"- {s.name}: {tools.for_model(s.description)}" for s in found)
     return types.Tool(
         name=LOAD_SKILL,
+        title="Load a skill",
         description=(
             f"{prompt('about')}\n\nThis tool loads one of Semestra's skills: a step-by-step "
             "workflow for a common task, with the tools it uses. Load the one that covers the "
@@ -205,7 +229,7 @@ def _load_skill_tool(found: list[skills.Skill]) -> types.Tool:
             "required": ["name"],
             "additionalProperties": False,
         },
-        annotations=types.ToolAnnotations(read_only_hint=True),
+        annotations=_hints(read=True, external=False),
     )
 
 
@@ -222,11 +246,41 @@ def _workflow(skill: skills.Skill) -> str:
     )
 
 
-def _text(payload: Any, *, error: bool = False) -> types.CallToolResult:
+def _unknown_tool(name: str) -> MCPError:
+    """A name this server does not have is a mistake in the request, not a tool that failed (MCP
+    spec, tools: error handling)."""
+    return MCPError(types.INVALID_PARAMS, f"Unknown tool: {name}")
+
+
+def _text(
+    payload: Any, *, error: bool = False, cap: Capability | None = None
+) -> types.CallToolResult:
     text = json.dumps(payload, ensure_ascii=False, default=str)
+    if len(text) > RESULT_LIMIT:
+        return _cut(text, error, cap)
     return types.CallToolResult(
         content=[types.TextContent(type="text", text=text)],
         structured_content=payload if isinstance(payload, dict) else None,
+        is_error=error,
+    )
+
+
+def _cut(text: str, error: bool, cap: Capability | None) -> types.CallToolResult:
+    """The start of a long result, then what to do about the rest: the arguments that narrow this
+    tool. No structured content: half a JSON document is not one, and all of it is too long."""
+    note = f"Cut here: the first {RESULT_LIMIT:,} of {len(text):,} characters."
+    if cap is not None and cap.effect == "read":
+        schema = tools.input_schema(cap, "mcp")
+        narrower = [n for n in schema["properties"] if n not in schema.get("required", [])]
+        if narrower:
+            note += f" For the rest, call it again asking for less: {', '.join(narrower)}."
+    elif not error:
+        note += " The change was made; do not repeat it."
+    return types.CallToolResult(
+        content=[
+            types.TextContent(type="text", text=text[:RESULT_LIMIT]),
+            types.TextContent(type="text", text=note),
+        ],
         is_error=error,
     )
 
@@ -235,6 +289,10 @@ async def _call_tool(
     ctx: Any, params: types.CallToolRequestParams
 ) -> types.CallToolResult | types.InputRequiredResult:
     state, ident = _identity(ctx)
+    try:
+        state.mcp_calls.hit(ident.token_id or ident.user_id, state.now())
+    except AppError as exc:
+        return _text(outcome.error_payload(exc), error=True)
     if params.name == LOAD_SKILL:
         wanted = (params.arguments or {}).get("name")
         found = await _skill_list(state, ident)
@@ -246,6 +304,9 @@ async def _call_tool(
     if params.name == tools.VIEW_PAGES:
         return await _view(state, ident, dict(params.arguments or {}))
     name = tools.capability_name(params.name)
+    cap = next((c for c in registry.list("mcp") if c.name == name), None)
+    if cap is None:
+        raise _unknown_tool(params.name)
     args = dict(params.arguments or {})
     before: Callable[[Ctx], Awaitable[None]] | None = None
     if mcp_elicit.can_ask(ctx):
@@ -253,12 +314,12 @@ async def _call_tool(
         if isinstance(step, mcp_elicit.Ask):
             return step.result
         if isinstance(step, mcp_elicit.Declined):
-            return _text(mcp_elicit.declined_payload())
+            return _text(mcp_elicit.declined_payload(step))
         if step is not None:
             args = step.args
             before = partial(
                 outcome.settle_conflicts,
-                cap=registry.get(name),
+                cap=cap,
                 args=args,
                 keep=step.keep,
                 surface="mcp",
@@ -270,7 +331,7 @@ async def _call_tool(
     result = await outcome.invoke(
         state, ident.user_id, None, name, args, surface="mcp", auth=auth, before=before
     )
-    return _text(result.payload, error=not result.ok)
+    return _text(result.payload, error=not result.ok, cap=cap)
 
 
 async def _ask(
@@ -295,7 +356,7 @@ async def _ask(
 
 
 async def _skill_list(state: State, ident: McpIdentity) -> list[skills.Skill]:
-    """Skills whose tools this token may all call: a read-only token sees no write workflow."""
+    """Skills whose tools this token may call: a read-only token sees no write workflow."""
 
     async def run(c: Ctx) -> list[skills.Skill]:
         return skills.visible_skills(await _tools_for(c, ident))
@@ -430,7 +491,7 @@ def _principal(ctx: ServerRequestContext[Any, Any]) -> str | None:
 def make_server(settings: Settings) -> Server[Any]:
     server = Server(
         "semestra",
-        version="0.1.0",
+        version=__version__,
         instructions=tools.for_model(instructions("mcp")),
         on_list_tools=_list_tools,
         on_call_tool=_call_tool,

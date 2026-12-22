@@ -116,6 +116,7 @@ def scale_get(ctx: SyncCtx, inp: ProgramRef) -> GradingScale:
 table; the ranges must not overlap and must reach from 0 to 100, with points of at most
 `max_points`. Every GPA of the Program is recalculated from the new scale.""",
     effect="write",
+    overwrites=True,
     http=Http("PUT", "/programs/{program_id}/grading-scale"),
     tags=TAGS,
     agent_output_fields=("program_id", CHANGED),

@@ -21,7 +21,7 @@ from typing import Any
 
 import yaml
 
-from semestra.core.capability import Capability, expand_terms
+from semestra.core.capability import Capability, expand_terms, registry
 
 MODULES_DIR = Path(__file__).resolve().parent.parent
 FILENAME = "SKILL.md"
@@ -122,5 +122,12 @@ def all_skills() -> tuple[Skill, ...]:
 
 
 def visible_skills(available: list[Capability]) -> list[Skill]:
+    """The skills whose tools can be called here. Delete tools do not count: an MCP client may not
+    delete unless the user allows it (off by default), and a workflow that can also delete
+    something (an import that can be discarded) is worth as much without that step."""
     names = {c.name for c in available}
-    return [s for s in all_skills() if all(t in names for t in s.tools)]
+    return [
+        s
+        for s in all_skills()
+        if all(t in names or registry.get(t).effect == "destructive" for t in s.tools)
+    ]

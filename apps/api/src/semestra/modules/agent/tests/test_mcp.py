@@ -13,6 +13,7 @@ from mcp import ClientSession
 from mcp.shared.exceptions import MCPError
 from pydantic import RootModel
 
+from semestra.modules.agent import mcp_limit, mcp_server
 from semestra.modules.agent.tests.conftest import (
     Agent,
     FakeModel,
@@ -21,6 +22,7 @@ from semestra.modules.agent.tests.conftest import (
     mcp_session,
     say,
 )
+from semestra.testing import Clock
 
 Connect = Callable[[str], AbstractAsyncContextManager[ClientSession]]
 
@@ -154,7 +156,7 @@ async def test_skills_reach_the_client_as_prompts_tool_and_extension(app: FastAP
         load = next(t for t in (await mcp.list_tools()).tools if t.name == "load_skill")
         assert "- grade-planning: Use when" in (load.description or "")
         # It says what Semestra is and when to turn to it, for a model that sees only tools.
-        assert (load.description or "").startswith("Semestra is the user's own study planner.")
+        assert (load.description or "").startswith("Semestra is the user's own study planner")
         assert "record-grades" not in (load.description or "")
         loaded = await mcp.call_tool("load_skill", {"name": "answer-schedule-questions"})
         assert "Answering schedule questions" in _text(loaded.content[0])
@@ -168,7 +170,8 @@ async def test_skills_reach_the_client_as_prompts_tool_and_extension(app: FastAP
         prompt = await mcp.get_prompt("record-grades")
         assert "Recording grades" in _text(prompt.messages[0].content)
         prompts = {p.name for p in (await mcp.list_prompts()).prompts}
-        assert "manage-terms-and-courses" not in prompts  # deletes are off by default
+        # Deletes are off by default; the rest of these workflows is there all the same.
+        assert {"manage-terms-and-courses", "import-from-documents"} <= prompts
     # The MCP Skills extension: SKILL.md files with the same rules on what a token sees.
     async with _connector(app, modern=True)(token) as mcp:
         caps = mcp.server_capabilities
@@ -296,6 +299,10 @@ async def test_a_delete_waits_for_the_user_to_confirm_it(app: FastAPI, agent: Ag
         assert isinstance(asked, types.InputRequiredResult)
         declined = await _answer(mcp, tool, args, asked, "confirm", action="decline")
         assert _payload(declined)["rejected"] is True
+        # Closing the form is not a no: the model is told to ask, not to give up.
+        closed = await _answer(mcp, tool, args, asked, "confirm", action="cancel")
+        assert _payload(closed)["cancelled"] is True
+        assert "rejected" not in _payload(closed)
         assert (await agent.call("GET", f"/courses/{course['id']}/gradebook"))["assessments"]
 
         asked = await mcp.call_tool(tool, args, allow_input_required=True)
@@ -487,3 +494,139 @@ def test_new_records_read_as_on_sem_s_card() -> None:
         "\n  - Lab report · Due 2026-12-09 23:59 · Priority !!!"
         "\n  - Quiz · Tue 17:00\N{EN DASH}18:00"
     )
+
+
+# --- the tools' contract ----------------------------------------------------------------------
+
+
+async def test_every_tool_has_a_title_and_states_its_hints(app: FastAPI, agent: Agent):
+    await agent.call("PATCH", "/agent/preferences", json={"mcp_allow_destructive": True})
+    async with _connector(app)(await _token(agent, ["read", "write"])) as mcp:
+        listed = {t.name: t for t in (await mcp.list_tools()).tools}
+    vague = [
+        name
+        for name, t in listed.items()
+        if not t.title
+        or t.annotations is None
+        or None
+        in (
+            t.annotations.read_only_hint,
+            t.annotations.destructive_hint,
+            t.annotations.open_world_hint,
+        )
+    ]
+    assert vague == []
+
+    def hints(name: str) -> tuple[bool | None, bool | None]:
+        found = listed[name].annotations
+        assert found is not None
+        return found.destructive_hint, found.open_world_hint
+
+    assert listed["tasks__item__create"].title == "Add a task"
+    assert hints("tasks__item__create") == (False, False)
+    assert hints("tasks__item__delete") == (True, False)
+    assert hints("grading__scale__update") == (True, False)  # replaces the user's own table
+    assert hints("lms__course__link__set") == (True, True)
+    assert hints("lms__content__search") == (False, True)
+
+
+async def test_an_argument_a_tool_does_not_have_is_refused(app: FastAPI, agent: Agent):
+    program = await agent.program()
+    async with _connector(app)(await _token(agent, ["read", "write"])) as mcp:
+        args = {"program_id": program["id"], "title": "Essay", "due": "2026-10-09"}
+        refused = await mcp.call_tool("tasks__item__create", args)
+        assert refused.is_error is True
+        [error] = _payload(refused)["error"]["params"]["errors"]
+        assert (error["loc"], error["code"]) == (["due"], "extra_forbidden")
+        nested = await mcp.call_tool(
+            "tasks__item__create_many",
+            {"program_id": program["id"], "items": [{"title": "Essay", "due": "2026-10-09"}]},
+        )
+        [error] = _payload(nested)["error"]["params"]["errors"]
+        assert error["loc"] == ["items", 0, "due"]
+        viewed = await mcp.call_tool("view_pages", {"item_id": "x", "attachment_id": "y"})
+        assert "attachment_id" in _text(viewed.content[0])
+    tasks = await agent.call("GET", f"/programs/{program['id']}/tasks")
+    assert tasks["items"] == []
+
+
+async def test_an_unknown_tool_is_a_protocol_error(app: FastAPI, agent: Agent):
+    async with _connector(app)(await _token(agent, ["read"])) as mcp:
+        for name in ("tasks__item__find_all", "agent__session__list"):  # none; not for MCP
+            with pytest.raises(MCPError) as err:
+                await mcp.call_tool(name, {})
+            assert err.value.error.code == types.INVALID_PARAMS
+            assert name in err.value.error.message
+
+
+async def test_a_long_result_is_cut_and_says_how_to_ask_for_less(
+    app: FastAPI, agent: Agent, monkeypatch: pytest.MonkeyPatch
+):
+    program = await agent.program()
+    monkeypatch.setattr(mcp_server, "RESULT_LIMIT", 40)
+    async with _connector(app)(await _token(agent, ["read", "write"])) as mcp:
+        # A change that was made is not reported as a failure, or the model makes it again.
+        made = await mcp.call_tool(
+            "tasks__item__create",
+            {
+                "program_id": program["id"],
+                "title": "Essay",
+                "notes": "x" * 900,
+                "due_date": "2026-10-09",
+            },
+        )
+        assert made.is_error is False
+        assert "do not repeat it" in _text(made.content[1])
+        found = await mcp.call_tool("tasks__item__query", {"fields": ["title", "notes", "due_at"]})
+        assert len(_text(found.content[0])) == 40
+        assert found.structured_content is None
+        assert "fields" in _text(found.content[1])
+        assert "limit" in _text(found.content[1])
+    tasks = await agent.call("GET", f"/programs/{program['id']}/tasks")
+    assert [t["title"] for t in tasks["items"]] == ["Essay"]
+
+
+async def test_one_connection_makes_so_many_calls_a_minute(
+    app: FastAPI, agent: Agent, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.setattr(mcp_limit, "CALLS_PER_MINUTE", 2)
+    first, second = await _token(agent, ["read"]), await _token(agent, ["read"])
+    async with _connector(app)(first) as mcp:
+        for _ in range(2):
+            assert (await mcp.call_tool("academics__program__list", {})).is_error is False
+        clock.advance(seconds=20)
+        refused = await mcp.call_tool("academics__program__list", {})
+        assert refused.is_error is True
+        error = _payload(refused)["error"]
+        assert error["code"] == "common.rate_limited"
+        assert error["params"]["retry_after_seconds"] == 40
+        async with _connector(app)(second) as other:  # a limit of its own
+            assert (await other.call_tool("academics__program__list", {})).is_error is False
+        clock.advance(seconds=40)
+        assert (await mcp.call_tool("academics__program__list", {})).is_error is False
+
+
+async def test_the_instructions_start_with_what_matters_most(app: FastAPI, agent: Agent):
+    # Some clients show the model only the first 512 characters.
+    async with _connector(app)(await _token(agent, ["read"])) as mcp:
+        start = (mcp.instructions or "")[:512]
+    assert "load_skill" in start
+    assert "wait for a yes" in start
+
+
+async def test_an_import_over_mcp_offers_only_what_a_client_can_give(app: FastAPI, agent: Agent):
+    async with _connector(app)(await _token(agent, ["read", "write"])) as mcp:
+        listed = {t.name: t for t in (await mcp.list_tools()).tools}
+        schema = listed["imports__session__create"].input_schema
+        props = schema["properties"]
+        assert {"file_item_ids", "text"} <= set(props)
+        assert not {"attachment_ids", "upload_ids"} & set(props)
+        assert set(props["source_kind"]["enum"]) == {"syllabus", "text", "agent"}
+        assert set(props["target"]["properties"]) == {"kind", "term_id", "course_id"}
+        assert set(props["target"]["properties"]["kind"]["enum"]) == {"term", "course"}
+        assert "pasted" not in props["source_meta"]["properties"]
+        # The workflow is there although this connection may not delete (the default), so it cannot
+        # discard an import; what to do with a file that is only in the chat comes with it.
+        assert "imports__session__discard" not in listed
+        loaded = await mcp.call_tool("load_skill", {"name": "import-from-documents"})
+        assert "cannot be sent to Semestra" in _text(loaded.content[0])

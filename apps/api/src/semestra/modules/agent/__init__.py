@@ -23,6 +23,7 @@ from semestra.modules.agent import (  # noqa: F401  (registers on import)
     portability,
     service,
 )
+from semestra.modules.agent.mcp_limit import CallLimit
 from semestra.modules.agent.routes import router
 from semestra.modules.agent.routines import (  # noqa: F401  (registers on import)
     capabilities as routine_capabilities,
@@ -81,6 +82,7 @@ events.coalesce(memory.MEMORY_CHANGED)
 
 def register(app: FastAPI) -> None:
     app.state.agent = AgentRuntime()
+    app.state.mcp_calls = CallLimit()
     registry.set_token_policy(mcp_changes.McpTokenPolicy())
     app.include_router(router)
     app.router.routes.append(Route("/mcp", endpoint=_LazyMcp(), methods=["GET", "POST", "DELETE"]))

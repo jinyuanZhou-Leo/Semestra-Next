@@ -20,6 +20,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from semestra.core.capability import HTTP_ONLY, only_on, only_on_values
 from semestra.core.openapi_models import publish_schema
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics.schemas import Credits, Id, Instructor
@@ -72,7 +73,7 @@ Day = date  # `EventData.date` shadows the type inside that class
 # --- item data, one model per type ----------------------------------------------------------
 
 
-HELD = "Set by the app while the user switches the item's kind; leave it out"
+HELD = "Set by the app while the user switches the item's kind"
 SOURCE_REF = "Where the item came from (a UID, URL or page); repeats with the same value are merged"
 COURSE_REF = (
     "`item:<key>` for a course item of this import, or `course:<id>` for an existing course"
@@ -332,7 +333,7 @@ class AssessmentData(BaseModel):
         "source is set; differing values come later as reviewed updates",
     )
     # Fields of the other kind (M09).
-    held: dict[str, Any] | None = Field(default=None, description=HELD)
+    held: dict[str, Any] | None = Field(default=None, description=HELD, json_schema_extra=HTTP_ONLY)
 
 
 class TaskData(BaseModel):
@@ -356,7 +357,7 @@ class TaskData(BaseModel):
         default=None, description=SOURCE_REF
     )
     # Fields of the other kind (M09).
-    held: dict[str, Any] | None = Field(default=None, description=HELD)
+    held: dict[str, Any] | None = Field(default=None, description=HELD, json_schema_extra=HTTP_ONLY)
 
 
 # --- outputs --------------------------------------------------------------------------------
@@ -549,22 +550,24 @@ class SourceRef(BaseModel):
 
 class SessionTarget(BaseModel):
     kind: TargetKind = Field(
-        description=(
-            "Where the import goes: `term` or `course`; `term_wizard` is only for the app's "
-            "new-term wizard"
-        )
+        description="Where the import goes",
+        # The new-term wizard creates the term and its courses itself, before the commit.
+        json_schema_extra=only_on_values({"term_wizard": ("http",)}),
     )
     term_id: Id | None = Field(
         default=None,
         description="Term (kind term: without it, the Program's current term; for kind "
-        "course, without it, the course's current or next term; with term_wizard, the existing "
-        "term the courses are added to, for its real weeks)",
+        "course, without it, the course's current or next term)",
     )
     course_id: Id | None = Field(default=None, description="Course (kind course)")
     start_date: date | None = Field(
-        default=None, description="Wizard: first day of the term being created"
+        default=None,
+        description="Wizard: first day of the term being created",
+        json_schema_extra=HTTP_ONLY,
     )
-    end_date: date | None = Field(default=None, description="Wizard: last day of that term")
+    end_date: date | None = Field(
+        default=None, description="Wizard: last day of that term", json_schema_extra=HTTP_ONLY
+    )
 
 
 class CourseWeights(BaseModel):
@@ -683,21 +686,34 @@ class SourceOptions(BaseModel):
         default=None,
         description="Only with source_kind `paste` (the app's to-do list): where the text was "
         "pasted",
+        json_schema_extra=HTTP_ONLY,
     )
 
 
 class SessionCreateInput(BaseModel):
     program_id: Id = Field(description="Program id")
     source_kind: SourceKind = Field(
-        description="ics, syllabus, timetable_image, text, or agent for items you add yourself "
-        "with imports.item.add_many. `paste` is the app's to-do list's own (text pasted into a "
-        "new to-do), never set it"
+        description="What the source is; `agent` for items you add yourself with "
+        "imports.item.add_many",
+        # `paste` is the app's to-do list's own (M05 §5.1) and the LMS module starts its own
+        # imports. An MCP client cannot hand over a file, and course files are only read as
+        # syllabi.
+        json_schema_extra=only_on_values(
+            {
+                "paste": ("http",),
+                "lms": ("http",),
+                "lms_announcement": ("http",),
+                "ics": ("http", "agent"),
+                "timetable_image": ("http", "agent"),
+            }
+        ),
     )
-    target: SessionTarget = Field(description="A term or a course; agents cannot use the wizard")
+    target: SessionTarget = Field(description="A term or a course")
     upload_ids: list[Id] = Field(
         default_factory=list,
         max_length=20,
-        description="Files uploaded in the app; agents use attachment_ids or file_item_ids",
+        description="Files uploaded in the app",
+        json_schema_extra=HTTP_ONLY,
     )
     file_item_ids: list[Id] = Field(
         default_factory=list, max_length=20, description="Course files, from files.item.list"
@@ -709,9 +725,12 @@ class SessionCreateInput(BaseModel):
             "Files the user attached to the assistant conversation (the id of an <attachment> "
             "block); the importer reads the original file"
         ),
+        json_schema_extra=only_on("http", "agent"),
     )
     text: Annotated[str, Field(max_length=100_000)] | None = Field(
-        default=None, description="Only for source_kind `text` (and `paste`): text the user pasted"
+        default=None,
+        description="With source_kind `text`: text the user pasted, or the whole text of a "
+        "document Semestra cannot get as a file",
     )
     source_meta: SourceOptions = Field(
         default_factory=SourceOptions, description="Options for this import"
@@ -788,6 +807,7 @@ class ItemUpdateInput(BaseModel):
     only_touched: bool = Field(
         default=False,
         description="Return only the items this change touched instead of all of them",
+        json_schema_extra=HTTP_ONLY,  # agents always get only those
     )
 
 
@@ -984,6 +1004,7 @@ class CommitInput(BaseModel):
     wizard_courses: list[WizardCourse] | None = Field(
         default=None,
         description="Term wizard: the courses it created from the session's course items",
+        json_schema_extra=HTTP_ONLY,
     )
     item_ids: list[Id] | None = Field(
         default=None,

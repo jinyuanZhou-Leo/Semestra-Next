@@ -44,6 +44,10 @@ DECLINED = (
     "The user declined in Semestra's form; nothing was changed. Do not call it again unless they "
     "ask."
 )
+CANCELLED = (
+    "The user closed Semestra's form without answering; nothing was changed. That is not a no: "
+    "ask them in the chat whether to go on before calling it again."
+)
 
 PICK_NOTE = (
     "Leave it out when the user has not said which one, or several match: Semestra asks the user "
@@ -123,7 +127,9 @@ class Go:
 
 @dataclass
 class Declined:
-    pass
+    """The form came back without a yes: `cancelled` when it was closed, not answered."""
+
+    cancelled: bool = False
 
 
 def _state(raw: str | None) -> dict[str, Any]:
@@ -160,7 +166,7 @@ async def step(
     answer = _answer(answers, PICK, state)
     if answer is not None:
         if answer.action != "accept":
-            return Declined()
+            return Declined(cancelled=answer.action == "cancel")
         for name in state.get("fields", []):
             value = (answer.content or {}).get(name)
             if isinstance(value, str):
@@ -180,7 +186,7 @@ async def step(
     answer = _answer(answers, CONFIRM, state)
     if answer is not None:
         if answer.action != "accept":
-            return Declined()
+            return Declined(cancelled=answer.action == "cancel")
         content = answer.content or {}
         keep = {c.key: _kept(c, content.get(c.key)) for c in conflicts}
         return Go(call, {k: v for k, v in keep.items() if v is not None})
@@ -451,5 +457,7 @@ def _kept(conflict: Conflict, value: Any) -> bool | None:
     return None
 
 
-def declined_payload() -> dict[str, Any]:
+def declined_payload(declined: Declined) -> dict[str, Any]:
+    if declined.cancelled:
+        return {"cancelled": True, "message": CANCELLED}
     return {"rejected": True, "message": DECLINED}

@@ -29,6 +29,7 @@ user; the instructor may hide some (pages, files...), and their items are then r
 through the modules. Pages in no module are in `other_pages`. Use it to see what a course has;
 to find something specific, lms.content.search is faster.""",
     effect="read",
+    external=True,
     http=Http("GET", "/courses/{course_id}/lms/outline"),
     expose=AGENTS,
     tags=TAGS,
@@ -52,6 +53,7 @@ language and try other words before concluding it is not there. Each hit has a `
 lms.content.read and a snippet; `skipped` says what could not be searched (an area the
 instructor hid, a limit, the LMS not reachable: what the app keeps is still found).""",
     effect="read",
+    external=True,
     http=Http("GET", "/courses/{course_id}/lms/search"),
     expose=AGENTS,
     tags=TAGS,
@@ -72,6 +74,7 @@ files.document.read); `note` says when one was read from the LMS instead. A long
 in parts: call again with `next_offset`. Links in the text written `lms:<ref>` open with this
 tool. An assignment or a quiz has `app_url`: in an answer about it, link its name to that.""",
     effect="read",
+    external=True,
     http=Http("GET", "/courses/{course_id}/lms/content"),
     expose=AGENTS,
     tags=TAGS,
@@ -90,6 +93,7 @@ LMS by themselves (due date, weight, grade); what the user and the LMS both chan
 user in the app's sync panel. Read an item in full with lms.content.read; a material with an
 `item_id` is a course file (files.document.read).""",
     effect="read",
+    external=True,
     http=Http("GET", "/me/lms/activity"),
     expose=AGENTS,
     tags=TAGS,

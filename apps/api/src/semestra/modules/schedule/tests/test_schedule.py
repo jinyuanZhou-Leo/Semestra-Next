@@ -149,6 +149,9 @@ async def test_section_validation(api: Api):
     assert r["error"]["code"] == "schedule.week_range_invalid"
     r = await api.section(course_id, term_id, 422, type_code="XYZ")
     assert r["error"]["code"] == "common.validation"
+    # The codes are the Program's own: the error names them, nothing else tells an agent.
+    [error] = r["error"]["params"]["errors"]
+    assert {"LEC", "TUT"} <= set(error["ctx"]["expected"])
     # A code names one section of the course in the term.
     tut = await api.section(course_id, term_id, type_code="TUT", section_code="TUT0101")
     await api.section(course_id, term_id, type_code="TUT", section_code="TUT0102")

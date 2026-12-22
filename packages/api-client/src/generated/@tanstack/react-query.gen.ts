@@ -2922,14 +2922,13 @@ export const filesDocumentReadOptions = (options: Options<FilesDocumentReadData>
  * Use to answer questions about course content (syllabus rules, dates, lecture
  * material): finds the passages of the user's files that match, with page numbers. Narrow it with
  * course_ids, term_id or folder_id (a folder and its subfolders). Quote results with their
- * citation_id. If pending_items is not empty, some files are still being processed; if
- * unindexed_items is not empty, those files are not indexed yet
- * (tell the user they can index them with "Index" in the file list); if unreadable_items is not
- * empty, those files could not be read at all. In all these cases tell the user the answer may be
- * incomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may
- * miss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you
- * cannot, tell the user once that those pages are handwritten or drawn and the answer may be
- * incomplete. Do not use to find a file by its name; use files.item.list.
+ * citation_id. Files the search did not cover are counted, the first few by name: pending (still
+ * being processed), unindexed (the user can index them with "Index" in the file list) and
+ * unreadable (could not be read at all). When any are, tell the user the answer may be incomplete.
+ * Pages in visual_pages have handwriting, a large figure or a scan, and their text may miss some of
+ * it: if you can view pages (view_pages), look at the ones the answer depends on; if you cannot, tell
+ * the user once that those pages are handwritten or drawn and the answer may be incomplete. Do not
+ * use to find a file by its name; use files.item.list.
  */
 export const filesDocumentSearchMutation = (options?: Partial<Options<FilesDocumentSearchData>>): UseMutationOptions<FilesDocumentSearchResponse, FilesDocumentSearchError, Options<FilesDocumentSearchData>> => {
     const mutationOptions: UseMutationOptions<FilesDocumentSearchResponse, FilesDocumentSearchError, Options<FilesDocumentSearchData>> = {
@@ -4204,9 +4203,9 @@ export const importsItemDecideManyMutation = (options?: Partial<Options<ImportsI
  * Edit an import item's fields or accept/reject it.
  *
  * `data` is merged into the item (send null to clear a field); fields the item's
- * type does not have are refused. The item's issues are checked again afterwards. The assistant (and
- * an HTTP caller with `only_touched`) gets the session's `summary` with only the items this change
- * touched: the edited one and those whose decision or issues changed with it.
+ * type does not have are refused. The item's issues are checked again afterwards. The assistant gets
+ * the session's `summary` with only the items this change touched: the edited one and those whose
+ * decision or issues changed with it.
  */
 export const importsItemUpdateMutation = (options?: Partial<Options<ImportsItemUpdateData>>): UseMutationOptions<ImportsItemUpdateResponse, ImportsItemUpdateError, Options<ImportsItemUpdateData>> => {
     const mutationOptions: UseMutationOptions<ImportsItemUpdateResponse, ImportsItemUpdateError, Options<ImportsItemUpdateData>> = {
@@ -4305,8 +4304,8 @@ export const importsSessionListInfiniteOptions = (options: Options<ImportsSessio
  *
  * Use when the user shares a syllabus, timetable, ICS file or other document to
  * bring into the app ("import this", "set up my courses from this syllabus"). Creates a draft the user
- * reviews before anything is written. Pass the files themselves: `attachment_ids` for files attached
- * to the conversation, `file_item_ids` for course files (the app passes `upload_ids`), or `text`.
+ * reviews before anything is written. Pass the files themselves where you can (course files in
+ * `file_item_ids`), otherwise `text`.
  * An import never creates terms: the target term must exist (academics.term.create first). ICS is
  * parsed at once (status ready); the other sources are extracted in the background (status
  * extracting, or waiting_files while course files are still being processed, → ready): call
@@ -4912,7 +4911,8 @@ export const lmsAssignmentListQueryKey = (options: Options<LmsAssignmentListData
  * `submission.missing`/`late` flags (an excused assignment can still carry them).
  * The answer is what the last sync kept, as of `as_of` (`source: mirror`), or the LMS (Canvas) just now
  * (`source: live`); pass `refresh` only when the user wants what is on the LMS (Canvas) this minute.
- * Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback.
+ * Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback. More than a
+ * page: `next_cursor` is set, pass it as `cursor`.
  * To add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task
  * capabilities directly.
  */
@@ -4928,6 +4928,47 @@ export const lmsAssignmentListOptions = (options: Options<LmsAssignmentListData>
     },
     queryKey: lmsAssignmentListQueryKey(options)
 });
+
+export const lmsAssignmentListInfiniteQueryKey = (options: Options<LmsAssignmentListData>): QueryKey<Options<LmsAssignmentListData>> => createQueryKey('lmsAssignmentList', options, true);
+
+/**
+ * Assignments and graded quizzes of a linked course on its LMS (Canvas), with the user's scores and the course total, marked when imported.
+ *
+ * For "what is due", "what is missing" and "what did I get": filter by `state`
+ * and due dates; `include_total` adds the course total. Where the user is with each is `state` and,
+ * beside it, `marks` (missing, late), as the app shows them; read those, not the raw
+ * `submission.missing`/`late` flags (an excused assignment can still carry them).
+ * The answer is what the last sync kept, as of `as_of` (`source: mirror`), or the LMS (Canvas) just now
+ * (`source: live`); pass `refresh` only when the user wants what is on the LMS (Canvas) this minute.
+ * Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback. More than a
+ * page: `next_cursor` is set, pass it as `cursor`.
+ * To add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task
+ * capabilities directly.
+ */
+export const lmsAssignmentListInfiniteOptions = (options: Options<LmsAssignmentListData>) => {
+    const opts = infiniteQueryOptions<LmsAssignmentListResponse, LmsAssignmentListError, InfiniteData<LmsAssignmentListResponse>, QueryKey<Options<LmsAssignmentListData>>, string | null | Pick<QueryKey<Options<LmsAssignmentListData>>[0], 'body' | 'headers' | 'path' | 'query'>>(
+    // @ts-ignore
+    {
+        queryFn: async ({ pageParam, queryKey, signal }) => {
+            // @ts-ignore
+            const page: Pick<QueryKey<Options<LmsAssignmentListData>>[0], 'body' | 'headers' | 'path' | 'query'> = typeof pageParam === 'object' ? pageParam : {
+                query: {
+                    cursor: pageParam
+                }
+            };
+            const params = createInfiniteParams(queryKey, page);
+            const { data } = await lmsAssignmentList({
+                ...options,
+                ...params,
+                signal,
+                throwOnError: true
+            });
+            return data;
+        },
+        queryKey: lmsAssignmentListInfiniteQueryKey(options)
+    });
+    return opts as Omit<typeof opts, 'initialData'>;
+};
 
 export const lmsAssignmentTargetsQueryKey = (options: Options<LmsAssignmentTargetsData>) => createQueryKey('lmsAssignmentTargets', options);
 

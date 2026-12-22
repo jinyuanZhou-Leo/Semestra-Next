@@ -7570,7 +7570,7 @@
           "files"
         ],
         "summary": "Search what the course files say.",
-        "description": "Use to answer questions about course content (syllabus rules, dates, lecture\nmaterial): finds the passages of the user's files that match, with page numbers. Narrow it with\ncourse_ids, term_id or folder_id (a folder and its subfolders). Quote results with their\ncitation_id. If pending_items is not empty, some files are still being processed; if\nunindexed_items is not empty, those files are not indexed yet\n(tell the user they can index them with \"Index\" in the file list); if unreadable_items is not\nempty, those files could not be read at all. In all these cases tell the user the answer may be\nincomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may\nmiss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you\ncannot, tell the user once that those pages are handwritten or drawn and the answer may be\nincomplete. Do not use to find a file by its name; use files.item.list.",
+        "description": "Use to answer questions about course content (syllabus rules, dates, lecture\nmaterial): finds the passages of the user's files that match, with page numbers. Narrow it with\ncourse_ids, term_id or folder_id (a folder and its subfolders). Quote results with their\ncitation_id. Files the search did not cover are counted, the first few by name: pending (still\nbeing processed), unindexed (the user can index them with \"Index\" in the file list) and\nunreadable (could not be read at all). When any are, tell the user the answer may be incomplete.\nPages in visual_pages have handwriting, a large figure or a scan, and their text may miss some of\nit: if you can view pages (view_pages), look at the ones the answer depends on; if you cannot, tell\nthe user once that those pages are handwritten or drawn and the answer may be incomplete. Do not\nuse to find a file by its name; use files.item.list.",
         "operationId": "filesDocumentSearch",
         "security": [
           {
@@ -11246,7 +11246,7 @@
           "imports"
         ],
         "summary": "Edit an import item's fields or accept/reject it.",
-        "description": "`data` is merged into the item (send null to clear a field); fields the item's\ntype does not have are refused. The item's issues are checked again afterwards. The assistant (and\nan HTTP caller with `only_touched`) gets the session's `summary` with only the items this change\ntouched: the edited one and those whose decision or issues changed with it.",
+        "description": "`data` is merged into the item (send null to clear a field); fields the item's\ntype does not have are refused. The item's issues are checked again afterwards. The assistant gets\nthe session's `summary` with only the items this change touched: the edited one and those whose\ndecision or issues changed with it.",
         "operationId": "importsItemUpdate",
         "security": [
           {
@@ -11389,7 +11389,7 @@
           "imports"
         ],
         "summary": "Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.",
-        "description": "Use when the user shares a syllabus, timetable, ICS file or other document to\nbring into the app (\"import this\", \"set up my courses from this syllabus\"). Creates a draft the user\nreviews before anything is written. Pass the files themselves: `attachment_ids` for files attached\nto the conversation, `file_item_ids` for course files (the app passes `upload_ids`), or `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
+        "description": "Use when the user shares a syllabus, timetable, ICS file or other document to\nbring into the app (\"import this\", \"set up my courses from this syllabus\"). Creates a draft the user\nreviews before anything is written. Pass the files themselves where you can (course files in\n`file_item_ids`), otherwise `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
         "operationId": "importsSessionCreate",
         "security": [
           {
@@ -13465,7 +13465,7 @@
           "lms"
         ],
         "summary": "Assignments and graded quizzes of a linked course on its LMS (Canvas), with the user's scores and the course total, marked when imported.",
-        "description": "For \"what is due\", \"what is missing\" and \"what did I get\": filter by `state`\nand due dates; `include_total` adds the course total. Where the user is with each is `state` and,\nbeside it, `marks` (missing, late), as the app shows them; read those, not the raw\n`submission.missing`/`late` flags (an excused assignment can still carry them).\nThe answer is what the last sync kept, as of `as_of` (`source: mirror`), or the LMS (Canvas) just now\n(`source: live`); pass `refresh` only when the user wants what is on the LMS (Canvas) this minute.\nEach has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback.\nTo add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task\ncapabilities directly.",
+        "description": "For \"what is due\", \"what is missing\" and \"what did I get\": filter by `state`\nand due dates; `include_total` adds the course total. Where the user is with each is `state` and,\nbeside it, `marks` (missing, late), as the app shows them; read those, not the raw\n`submission.missing`/`late` flags (an excused assignment can still carry them).\nThe answer is what the last sync kept, as of `as_of` (`source: mirror`), or the LMS (Canvas) just now\n(`source: live`); pass `refresh` only when the user wants what is on the LMS (Canvas) this minute.\nEach has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback. More than a\npage: `next_cursor` is set, pass it as `cursor`.\nTo add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task\ncapabilities directly.",
         "operationId": "lmsAssignmentList",
         "security": [
           {
@@ -13623,6 +13623,44 @@
               "title": "Fields"
             },
             "description": "Agent/MCP only: return just these fields of each item (and its external_id); default name, due_at, points, group_name, submission, imported_as, import_action, state, marks. `markdown` (or `html`) is the body, as Markdown"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "`next_cursor` of the previous page",
+              "title": "Cursor"
+            },
+            "description": "`next_cursor` of the previous page"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 200,
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Assignments per page (agents: 40 by default; the app: all)",
+              "title": "Limit"
+            },
+            "description": "Assignments per page (agents: 40 by default; the app: all)"
           }
         ],
         "responses": {
@@ -23705,7 +23743,10 @@
               }
             ],
             "title": "Held",
-            "description": "Set by the app while the user switches the item's kind; leave it out"
+            "description": "Set by the app while the user switches the item's kind",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -27621,7 +27662,10 @@
               }
             ],
             "title": "Wizard Courses",
-            "description": "Term wizard: the courses it created from the session's course items"
+            "description": "Term wizard: the courses it created from the session's course items",
+            "x-only-on": [
+              "http"
+            ]
           },
           "item_ids": {
             "anyOf": [
@@ -30565,13 +30609,16 @@
               }
             ],
             "title": "Term Id",
-            "description": "Term the courses go into; agents create the term first"
+            "description": "Term the courses go into; it must exist already"
           },
           "term_wizard": {
             "type": "boolean",
             "title": "Term Wizard",
-            "description": "Only for the app's new-term wizard (the term is created afterwards); agents cannot use it",
-            "default": false
+            "description": "The new-term wizard: the term is created afterwards",
+            "default": false,
+            "x-only-on": [
+              "http"
+            ]
           },
           "start_date": {
             "anyOf": [
@@ -30584,7 +30631,10 @@
               }
             ],
             "title": "Start Date",
-            "description": "App wizard only: first day of the term"
+            "description": "Wizard: first day of the term",
+            "x-only-on": [
+              "http"
+            ]
           },
           "end_date": {
             "anyOf": [
@@ -30597,7 +30647,10 @@
               }
             ],
             "title": "End Date",
-            "description": "App wizard only: last day of the term"
+            "description": "Wizard: last day of the term",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -44165,6 +44218,12 @@
             "title": "Pending Items",
             "description": "Files in scope that are still being processed and are not searchable yet"
           },
+          "pending_count": {
+            "type": "integer",
+            "title": "Pending Count",
+            "description": "How many are still being processed",
+            "default": 0
+          },
           "unindexed_items": {
             "items": {
               "$ref": "#/components/schemas/PendingItem"
@@ -44173,6 +44232,12 @@
             "title": "Unindexed Items",
             "description": "Files in scope that are stored but not indexed (automatic indexing is off); the user can index them from the file list"
           },
+          "unindexed_count": {
+            "type": "integer",
+            "title": "Unindexed Count",
+            "description": "How many are not indexed",
+            "default": 0
+          },
           "unreadable_items": {
             "items": {
               "$ref": "#/components/schemas/UnreadableItem"
@@ -44180,6 +44245,12 @@
             "type": "array",
             "title": "Unreadable Items",
             "description": "Files in scope whose text could not be read; search never covers them"
+          },
+          "unreadable_count": {
+            "type": "integer",
+            "title": "Unreadable Count",
+            "description": "How many could not be read",
+            "default": 0
           },
           "mode_used": {
             "type": "string",
@@ -44729,11 +44800,30 @@
               "agent"
             ],
             "title": "Source Kind",
-            "description": "ics, syllabus, timetable_image, text, or agent for items you add yourself with imports.item.add_many. `paste` is the app's to-do list's own (text pasted into a new to-do), never set it"
+            "description": "What the source is; `agent` for items you add yourself with imports.item.add_many",
+            "x-only-on-values": {
+              "ics": [
+                "http",
+                "agent"
+              ],
+              "lms": [
+                "http"
+              ],
+              "lms_announcement": [
+                "http"
+              ],
+              "paste": [
+                "http"
+              ],
+              "timetable_image": [
+                "http",
+                "agent"
+              ]
+            }
           },
           "target": {
             "$ref": "#/components/schemas/SessionTarget",
-            "description": "A term or a course; agents cannot use the wizard"
+            "description": "A term or a course"
           },
           "upload_ids": {
             "items": {
@@ -44744,7 +44834,10 @@
             "type": "array",
             "maxItems": 20,
             "title": "Upload Ids",
-            "description": "Files uploaded in the app; agents use attachment_ids or file_item_ids"
+            "description": "Files uploaded in the app",
+            "x-only-on": [
+              "http"
+            ]
           },
           "file_item_ids": {
             "items": {
@@ -44766,7 +44859,11 @@
             "type": "array",
             "maxItems": 10,
             "title": "Attachment Ids",
-            "description": "Files the user attached to the assistant conversation (the id of an <attachment> block); the importer reads the original file"
+            "description": "Files the user attached to the assistant conversation (the id of an <attachment> block); the importer reads the original file",
+            "x-only-on": [
+              "http",
+              "agent"
+            ]
           },
           "text": {
             "anyOf": [
@@ -44779,7 +44876,7 @@
               }
             ],
             "title": "Text",
-            "description": "Only for source_kind `text` (and `paste`): text the user pasted"
+            "description": "With source_kind `text`: text the user pasted, or the whole text of a document Semestra cannot get as a file"
           },
           "source_meta": {
             "$ref": "#/components/schemas/SourceOptions",
@@ -45063,7 +45160,12 @@
               "course"
             ],
             "title": "Kind",
-            "description": "Where the import goes: `term` or `course`; `term_wizard` is only for the app's new-term wizard"
+            "description": "Where the import goes",
+            "x-only-on-values": {
+              "term_wizard": [
+                "http"
+              ]
+            }
           },
           "term_id": {
             "anyOf": [
@@ -45077,7 +45179,7 @@
               }
             ],
             "title": "Term Id",
-            "description": "Term (kind term: without it, the Program's current term; for kind course, without it, the course's current or next term; with term_wizard, the existing term the courses are added to, for its real weeks)"
+            "description": "Term (kind term: without it, the Program's current term; for kind course, without it, the course's current or next term)"
           },
           "course_id": {
             "anyOf": [
@@ -45104,7 +45206,10 @@
               }
             ],
             "title": "Start Date",
-            "description": "Wizard: first day of the term being created"
+            "description": "Wizard: first day of the term being created",
+            "x-only-on": [
+              "http"
+            ]
           },
           "end_date": {
             "anyOf": [
@@ -45117,7 +45222,10 @@
               }
             ],
             "title": "End Date",
-            "description": "Wizard: last day of that term"
+            "description": "Wizard: last day of that term",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -45654,7 +45762,10 @@
                 "type": "null"
               }
             ],
-            "description": "Only with source_kind `paste` (the app's to-do list): where the text was pasted"
+            "description": "Only with source_kind `paste` (the app's to-do list): where the text was pasted",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "additionalProperties": false,
@@ -48114,8 +48225,16 @@
               "manual"
             ],
             "title": "Source Kind",
-            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself",
-            "default": "manual"
+            "description": "Where the task came from; an assistant's are `agent` when it leaves this out",
+            "default": "manual",
+            "x-only-on-values": {
+              "lms": [
+                "http"
+              ],
+              "lms_announcement": [
+                "http"
+              ]
+            }
           },
           "source_ref": {
             "anyOf": [
@@ -48140,7 +48259,9 @@
               }
             ],
             "description": "The term page the task is saved on; the answer says if it left that page",
-            "x-http-only": true
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -48315,7 +48436,10 @@
               }
             ],
             "title": "Held",
-            "description": "Set by the app while the user switches the item's kind; leave it out"
+            "description": "Set by the app while the user switches the item's kind",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -48463,8 +48587,16 @@
               "manual"
             ],
             "title": "Source Kind",
-            "description": "Where the task came from. The assistant may only use agent (its default), syllabus or manual; lms and lms_announcement tasks are made by the app itself",
-            "default": "manual"
+            "description": "Where the task came from; an assistant's are `agent` when it leaves this out",
+            "default": "manual",
+            "x-only-on-values": {
+              "lms": [
+                "http"
+              ],
+              "lms_announcement": [
+                "http"
+              ]
+            }
           },
           "source_ref": {
             "anyOf": [
@@ -49200,7 +49332,9 @@
               }
             ],
             "description": "The term page the task is saved on; the answer says if it left that page",
-            "x-http-only": true
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -51464,7 +51598,10 @@
             "type": "boolean",
             "title": "Only Touched",
             "description": "Return only the items this change touched instead of all of them",
-            "default": false
+            "default": false,
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "type": "object",
@@ -51559,6 +51696,18 @@
             },
             "type": "array",
             "title": "Items"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Set when there are more"
           },
           "new_ids": {
             "items": {
@@ -52356,8 +52505,11 @@
               }
             ],
             "default": null,
-            "description": "Set by the app while the user switches the item's kind; leave it out",
-            "title": "Held"
+            "description": "Set by the app while the user switches the item's kind",
+            "title": "Held",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "required": [
@@ -53294,8 +53446,11 @@
               }
             ],
             "default": null,
-            "description": "Set by the app while the user switches the item's kind; leave it out",
-            "title": "Held"
+            "description": "Set by the app while the user switches the item's kind",
+            "title": "Held",
+            "x-only-on": [
+              "http"
+            ]
           }
         },
         "required": [

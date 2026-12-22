@@ -30,12 +30,13 @@ tools one by one.
    names it. **An import never creates terms**: if the document is for a term that does not
    exist yet, create it first with `academics.term.create` (name and dates from the document or
    the user).
-2. **Start the import.** `imports.session.create` with the files themselves, never their text
-   copied into arguments: files attached to this conversation go in `attachment_ids` (the `id`
-   of their `<attachment>` block), course files in `file_item_ids`. `source_kind` is `ics` for a
-   calendar file (read exactly, with cancelled dates, without AI), `syllabus` for course
-   documents, `timetable_image` for a screenshot of a timetable, `text` only for text that is in no
-   file Semestra has (text the user pasted). When the user only wants the deadlines and dates in a
+2. **Start the import.** `imports.session.create` with the files themselves whenever Semestra can
+   get them, not their text copied into arguments: course files go in `file_item_ids`, files
+   attached to this conversation in `attachment_ids` (the `id` of their `<attachment>` block) when
+   the tool has that argument. `source_kind` is `syllabus` for course documents, `ics` for a
+   calendar file (read exactly, with cancelled dates, without AI), `timetable_image` for a
+   screenshot of a timetable, `text` only for text that is in no file Semestra can get (text the
+   user pasted). When the user only wants the deadlines and dates in a
    text or document (not courses or a grade breakdown), add `source_meta: {only: "dates"}`.
    Mixed files: one import per kind. `ai.not_configured`: tell the user AI needs a model
    in the settings; ICS files work without one.

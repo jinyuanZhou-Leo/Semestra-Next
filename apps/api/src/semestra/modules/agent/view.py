@@ -17,7 +17,7 @@ import json
 from typing import Any
 
 import structlog
-from pydantic import BaseModel, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_ai import ToolReturn
 from pydantic_ai.messages import BinaryContent, UserContent
 from starlette.datastructures import State
@@ -68,7 +68,7 @@ def schema(*, attachments: bool) -> dict[str, Any]:
     if attachments:
         attachment = {"type": "string", "description": "A file attached to the conversation."}
         properties = {"attachment_id": attachment, **properties}
-    return {"type": "object", "properties": properties}
+    return {"type": "object", "properties": properties, "additionalProperties": False}
 
 
 DESCRIPTION = description(attachments=True)
@@ -76,6 +76,8 @@ SCHEMA = schema(attachments=True)
 
 
 class ViewInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     attachment_id: str | None = None
     item_id: str | None = None
     course_id: str | None = None
@@ -113,11 +115,13 @@ async def view_pages(
     name = ""
     try:
         inp = ViewInput.model_validate(args)
+        if inp.attachment_id is not None and actor == "mcp":
+            raise AppError("common.validation", 422, errors=["attachment_id is not an argument"])
         async with agent_ctx(state, user_id, scope=scope, actor=actor) as ctx:
             name, data = await _source(ctx, inp)
             shown = await _render(ctx, inp, name, data)
     except ValidationError as exc:
-        errors = [str(e["msg"]) for e in exc.errors()]
+        errors = [": ".join([*map(str, e["loc"]), str(e["msg"])]) for e in exc.errors()]
         return _failed(AppError("common.validation", 422, errors=errors), name)
     except AppError as exc:
         return _failed(exc, name)

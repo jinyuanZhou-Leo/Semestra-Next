@@ -2943,14 +2943,13 @@ export const filesDocumentRead = <ThrowOnError extends boolean = false>(options:
  * Use to answer questions about course content (syllabus rules, dates, lecture
  * material): finds the passages of the user's files that match, with page numbers. Narrow it with
  * course_ids, term_id or folder_id (a folder and its subfolders). Quote results with their
- * citation_id. If pending_items is not empty, some files are still being processed; if
- * unindexed_items is not empty, those files are not indexed yet
- * (tell the user they can index them with "Index" in the file list); if unreadable_items is not
- * empty, those files could not be read at all. In all these cases tell the user the answer may be
- * incomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may
- * miss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you
- * cannot, tell the user once that those pages are handwritten or drawn and the answer may be
- * incomplete. Do not use to find a file by its name; use files.item.list.
+ * citation_id. Files the search did not cover are counted, the first few by name: pending (still
+ * being processed), unindexed (the user can index them with "Index" in the file list) and
+ * unreadable (could not be read at all). When any are, tell the user the answer may be incomplete.
+ * Pages in visual_pages have handwriting, a large figure or a scan, and their text may miss some of
+ * it: if you can view pages (view_pages), look at the ones the answer depends on; if you cannot, tell
+ * the user once that those pages are handwritten or drawn and the answer may be incomplete. Do not
+ * use to find a file by its name; use files.item.list.
  */
 export const filesDocumentSearch = <ThrowOnError extends boolean = false>(options: Options<FilesDocumentSearchData, ThrowOnError>): RequestResult<FilesDocumentSearchResponses, FilesDocumentSearchErrors, ThrowOnError> => (options.client ?? client).post<FilesDocumentSearchResponses, FilesDocumentSearchErrors, ThrowOnError>({
     security: [
@@ -4598,9 +4597,9 @@ export const importsItemDecideMany = <ThrowOnError extends boolean = false>(opti
  * Edit an import item's fields or accept/reject it.
  *
  * `data` is merged into the item (send null to clear a field); fields the item's
- * type does not have are refused. The item's issues are checked again afterwards. The assistant (and
- * an HTTP caller with `only_touched`) gets the session's `summary` with only the items this change
- * touched: the edited one and those whose decision or issues changed with it.
+ * type does not have are refused. The item's issues are checked again afterwards. The assistant gets
+ * the session's `summary` with only the items this change touched: the edited one and those whose
+ * decision or issues changed with it.
  */
 export const importsItemUpdate = <ThrowOnError extends boolean = false>(options: Options<ImportsItemUpdateData, ThrowOnError>): RequestResult<ImportsItemUpdateResponses, ImportsItemUpdateErrors, ThrowOnError> => (options.client ?? client).patch<ImportsItemUpdateResponses, ImportsItemUpdateErrors, ThrowOnError>({
     security: [
@@ -4696,8 +4695,8 @@ export const importsSessionList = <ThrowOnError extends boolean = false>(options
  *
  * Use when the user shares a syllabus, timetable, ICS file or other document to
  * bring into the app ("import this", "set up my courses from this syllabus"). Creates a draft the user
- * reviews before anything is written. Pass the files themselves: `attachment_ids` for files attached
- * to the conversation, `file_item_ids` for course files (the app passes `upload_ids`), or `text`.
+ * reviews before anything is written. Pass the files themselves where you can (course files in
+ * `file_item_ids`), otherwise `text`.
  * An import never creates terms: the target term must exist (academics.term.create first). ICS is
  * parsed at once (status ready); the other sources are extracted in the background (status
  * extracting, or waiting_files while course files are still being processed, → ready): call
@@ -5394,7 +5393,8 @@ export const lmsAssignmentImport = <ThrowOnError extends boolean = false>(option
  * `submission.missing`/`late` flags (an excused assignment can still carry them).
  * The answer is what the last sync kept, as of `as_of` (`source: mirror`), or the LMS (Canvas) just now
  * (`source: live`); pass `refresh` only when the user wants what is on the LMS (Canvas) this minute.
- * Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback.
+ * Each has a `ref`: lms.content.read gives its text, rubric and the teacher's feedback. More than a
+ * page: `next_cursor` is set, pass it as `cursor`.
  * To add them to the gradebook or tasks use lms.assignment.import, never the gradebook or task
  * capabilities directly.
  */

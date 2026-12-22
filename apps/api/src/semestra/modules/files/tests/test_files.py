@@ -3,13 +3,14 @@
 import hashlib
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
+from semestra.core.capability import registry
 from semestra.core.config import Settings
 from semestra.core.context import system_ctx
-from semestra.modules.files import pipeline, transcribe
+from semestra.modules.files import pipeline, search, transcribe
 from semestra.modules.files.parse import ParsedPage
 from semestra.modules.files.parse.render import OcrLine
 from semestra.modules.files.tests.conftest import (
@@ -867,6 +868,22 @@ async def test_search_scope_and_pending(fx: Fx):
     scoped = await fx.search("shared keyword", course_ids=[other])
     assert {h["course_id"] for h in scoped["results"]} == {other}
     assert (await fx.search("shared keyword", top_k=1))["results"].__len__() == 1
+
+
+async def test_an_agent_gets_the_first_files_a_search_missed_and_how_many(fx: Fx):
+    # While a term's files are processed, naming them all took 54,000 characters of one answer.
+    for n in range(search.NAMED_FILES + 2):
+        await fx.upload(f"{n}.docx", make_docx([("Normal", f"alpha {n}")]))
+    whole = await fx.search("alpha")
+    assert len(whole["pending_items"]) == whole["pending_count"] == search.NAMED_FILES + 2
+    me = await fx.call("GET", "/account/me")
+    async with system_ctx(fx.app.state, me["id"]) as ctx:
+        args = {"program_id": fx.program_id, "query": "alpha"}
+        found = cast(
+            dict[str, Any], await registry.invoke(ctx, "files.document.search", args, "mcp")
+        )
+    assert len(found["pending_items"]) == search.NAMED_FILES
+    assert found["pending_count"] == search.NAMED_FILES + 2
 
 
 async def test_search_reports_wrong_courses_and_unreadable_files(fx: Fx):

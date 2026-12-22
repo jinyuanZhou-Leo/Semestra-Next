@@ -306,6 +306,7 @@ takes storage quota; one too large or beyond the quota left is refused. The choi
 but `stored` stays false until the background job has saved the bytes: that is not a failure (a
 failed save shows in the app's status bar).""",
     effect="write",
+    external=True,
     http=Http("POST", "/files/{item_id}:keep-copy"),
     check=items.check_follows_source,
     tags=TAGS,
@@ -324,6 +325,7 @@ def keep_copy(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
 whatever the course's setting, and its storage is freed. Refused while the LMS cannot give the
 file (its saved copy is then the only one left).""",
     effect="write",
+    external=True,
     http=Http("POST", "/files/{item_id}:drop-copy"),
     check=items.check_follows_source,
     tags=TAGS,
@@ -360,14 +362,13 @@ def mark_seen(ctx: SyncCtx, inp: ItemRef) -> ItemOut:
     description="""Use to answer questions about course content (syllabus rules, dates, lecture
 material): finds the passages of the user's files that match, with page numbers. Narrow it with
 course_ids, term_id or folder_id (a folder and its subfolders). Quote results with their
-citation_id. If pending_items is not empty, some files are still being processed; if
-unindexed_items is not empty, those files are not indexed yet
-(tell the user they can index them with "Index" in the file list); if unreadable_items is not
-empty, those files could not be read at all. In all these cases tell the user the answer may be
-incomplete. Pages in visual_pages have handwriting, a large figure or a scan, and their text may
-miss some of it: if you can view pages (view_pages), look at the ones the answer depends on; if you
-cannot, tell the user once that those pages are handwritten or drawn and the answer may be
-incomplete. Do not use to find a file by its name; use files.item.list.""",
+citation_id. Files the search did not cover are counted, the first few by name: pending (still
+being processed), unindexed (the user can index them with "Index" in the file list) and
+unreadable (could not be read at all). When any are, tell the user the answer may be incomplete.
+Pages in visual_pages have handwriting, a large figure or a scan, and their text may miss some of
+it: if you can view pages (view_pages), look at the ones the answer depends on; if you cannot, tell
+the user once that those pages are handwritten or drawn and the answer may be incomplete. Do not
+use to find a file by its name; use files.item.list.""",
     effect="read",
     http=Http("POST", "/programs/{program_id}/files:search"),
     tags=TAGS,

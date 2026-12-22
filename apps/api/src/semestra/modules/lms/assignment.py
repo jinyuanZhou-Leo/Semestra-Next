@@ -25,6 +25,7 @@ from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink, LmsImportedRef
 from semestra.modules.lms.schemas.dto import FileMeta, Quiz
 from semestra.modules.lms.schemas.io import (
+    AGENT_ASSIGNMENTS,
     AssignmentDetail,
     AssignmentList,
     AssignmentsInput,
@@ -102,12 +103,12 @@ def _refs_and_zone(
 
 async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
     """The course's assignments with what each was imported as (and the course total when
-    asked). The filters narrow `items` only: `new_ids` is about the whole list."""
+    asked). The filters and pages narrow `items` only: `new_ids` is about the whole list."""
     linked = await ctx.run(link_rows.require_link, inp.course_id)
     got = await facts.course(ctx, inp.course_id, refresh=inp.refresh, linked=linked)
     refs, zone = await ctx.run(_refs_and_zone, linked[0].id, inp)
     after, before = reads.aware(inp.due_after, zone), reads.aware(inp.due_before, zone)
-    items: list[dict[str, Any]] = []
+    wanted: list[Facts] = []
     for f in got.items:
         due = _due(f)
         if after and (due is None or due < after):
@@ -116,6 +117,12 @@ async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
             continue
         if inp.state is not None and state(f) != inp.state:
             continue
+        wanted.append(f)
+    start = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    limit = inp.limit or (None if ctx.surface == "http" else AGENT_ASSIGNMENTS)
+    end = len(wanted) if limit is None else start + limit
+    items: list[dict[str, Any]] = []
+    for f in wanted[start:end]:
         ref = refs.get(f.external_id)
         target = (
             {"kind": ref.target_kind or "", "id": ref.target_id}
@@ -126,6 +133,7 @@ async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
     return AssignmentList.model_validate(
         {
             "items": items,
+            "next_cursor": str(end) if end < len(wanted) else None,
             "new_ids": new_ids(got.items, refs, ctx.now),
             "total": got.total if inp.include_total else None,
             "truncated": got.truncated,

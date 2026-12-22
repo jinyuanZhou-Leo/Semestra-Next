@@ -102,6 +102,53 @@ async def test_schemas_leave_out_noise_and_the_program_is_optional(agent: Agent)
     assert "title" in tools.input_schema(registry.get("tasks.item.create"))["properties"]
 
 
+def _open_objects(node: Any, path: str) -> list[str]:
+    """Objects with named properties that do not say nothing else is allowed."""
+    if isinstance(node, list):
+        return [p for v in node for p in _open_objects(v, path)]  # pyright: ignore[reportUnknownVariableType]
+    if not isinstance(node, dict):
+        return []
+    here = [path] if "properties" in node and node.get("additionalProperties") is not False else []  # pyright: ignore[reportUnknownMemberType]
+    return here + [p for k, v in node.items() for p in _open_objects(v, f"{path}.{k}")]  # pyright: ignore[reportUnknownVariableType]
+
+
+async def test_schemas_are_closed_and_offer_nothing_that_is_only_for_the_app(agent: Agent):
+    """An unknown argument is refused (`core.capability`), so every schema says so."""
+    del agent
+    for surface in ("agent", "mcp"):
+        for cap in registry.list(surface):
+            schema = tools.input_schema(cap, surface)
+            assert _open_objects(schema, cap.name) == []
+            assert "x-only-on" not in json.dumps(schema), cap.name
+
+
+async def test_what_the_app_only_sends_is_refused_from_an_agent(agent: Agent):
+    program = await agent.program()
+    me = await agent.call("GET", "/account/me")
+    async with system_ctx(agent.app.state, me["id"]) as ctx:
+        cap = registry.get("imports.session.create")
+        args: dict[str, Any] = {
+            "program_id": program["id"],
+            "source_kind": "text",
+            "text": "Midterm on Oct 9",
+            "target": {"kind": "term"},
+        }
+        await registry.validate(ctx, cap, args, "mcp")
+        for wrong, loc in (
+            ({"upload_ids": ["x"]}, ["upload_ids"]),
+            ({"target": {"kind": "term", "start_date": "2026-09-01"}}, ["target", "start_date"]),
+            ({"source_kind": "paste"}, ["source_kind"]),
+            ({"attachment_ids": ["x"]}, ["attachment_ids"]),
+        ):
+            with pytest.raises(AppError) as err:
+                await registry.validate(ctx, cap, {**args, **wrong}, "mcp")
+            assert [e["loc"] for e in err.value.params["errors"]] == [loc]
+        # Sem has the conversation's attachments.
+        await registry.validate(ctx, cap, {**args, "attachment_ids": ["x"]}, "agent")
+        # The app sends all of it.
+        await registry.validate(ctx, cap, {**args, "upload_ids": ["x"]}, "http")
+
+
 async def test_schemas_are_built_once_and_handed_out_as_copies(
     agent: Agent, monkeypatch: pytest.MonkeyPatch
 ):
