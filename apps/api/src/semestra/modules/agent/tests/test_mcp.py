@@ -533,6 +533,7 @@ async def test_every_tool_has_a_title_and_states_its_hints(app: FastAPI, agent: 
 async def test_no_tool_tells_other_apps_to_cite_the_way_only_sem_shows(app: FastAPI, agent: Agent):
     """`[[cite:<id>]]` is a badge in Sem's answers and stray text anywhere else: how to cite
     belongs in each surface's instructions (`prompts/`)."""
+    await agent.call("PATCH", "/agent/preferences", json={"mcp_allow_destructive": True})
     async with _connector(app)(await _token(agent, ["read", "write"])) as mcp:
         tools = (await mcp.list_tools()).tools
     assert [t.name for t in tools if "[[cite" in t.model_dump_json()] == []

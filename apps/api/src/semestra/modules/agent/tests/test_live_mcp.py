@@ -274,7 +274,9 @@ async def test_a_model_picks_the_right_tools(
 ):
     try:
         model = infer_model(MODEL)
-    except UserError as exc:  # no key
+    except UserError as exc:  # no key; a model someone chose must not look like that
+        if "EVAL_MODEL" in os.environ:
+            raise
         pytest.skip(str(exc))
     world = await _world(agent, run_jobs)
     token = await agent.call(
