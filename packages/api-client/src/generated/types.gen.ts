@@ -8083,7 +8083,7 @@ export type JobWaiting = {
     /**
      * Reason
      *
-     * What the running job waits for: `ai.provider_busy` (the provider's limit of requests at a time) or `ai.rate_limited`.
+     * What the running job waits for: `ai.provider_busy` (the provider's limit of requests at a time), `ai.rate_limited` or `files.parse_slot` (a free file reader).
      */
     reason: string;
     /**

@@ -5,9 +5,9 @@ process they get an address-space limit and a deadline, and a stuck or exploding
 instead of tying up a job worker or the API's memory. macOS does not enforce the address-space
 limit: there only the deadline applies.
 
-At most `MAX_CHILDREN` children run at once (per event loop), so the file pipeline, imports and
-chat attachments together cannot stack up their memory limits. Callers close the generators here
-with `contextlib.aclosing`, so a child ends (and its slot frees) when the caller stops reading.
+At most `MAX_CHILDREN` children run at once (per event loop). Background jobs together use at
+most one of them, leaving room for uploads, imports and chat attachments. Callers close the
+generators here with `contextlib.aclosing`, so a child ends when the caller stops reading.
 """
 
 import asyncio
@@ -25,18 +25,26 @@ from multiprocessing.context import ForkServerContext, SpawnContext
 from multiprocessing.process import BaseProcess
 
 import anyio
+import anyio.lowlevel
 import anyio.to_thread
 
+from semestra.core import jobs
 from semestra.modules.files.parse.detect import Detected
 from semestra.modules.files.parse.readers import ParsedDocument, ParseError, parse
 from semestra.modules.files.parse.render import OcrLine, OcrPart, PageImage, PageRenderer
 
 _POLL_SECONDS = 0.25
 MAX_CHILDREN = 3
-_limiters: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, anyio.CapacityLimiter] = (
-    weakref.WeakKeyDictionary()
-)
-_ocr_limiters: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, anyio.CapacityLimiter] = (
+
+
+class _Limiters:
+    def __init__(self) -> None:
+        self.background = anyio.CapacityLimiter(1)
+        self.ocr = anyio.CapacityLimiter(1)
+        self.total = anyio.CapacityLimiter(MAX_CHILDREN)
+
+
+_limiters: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _Limiters] = (
     weakref.WeakKeyDictionary()
 )
 
@@ -318,29 +326,8 @@ async def ocr_session(
     """A local OCR child for one document (a PDF, or an image when not `pdf`); one at a time on
     the server (each holds a gigabyte or more), and it counts as one of the `MAX_CHILDREN`. The
     first page read gets `load_limit` more to load the model."""
-    async with _slot(_ocr_limiter()), _slot(_limiter()):
-        ours, theirs = multiprocessing.Pipe()
-        args = (theirs, model, data, pdf)
-        process = _context().Process(target=_ocr_child, args=args, daemon=True)
-        await anyio.to_thread.run_sync(process.start)
-        theirs.close()
-        try:
-            yield OcrSession(ours, process, load_limit)
-        finally:
-            with contextlib.suppress(OSError, ValueError):
-                ours.send(None)
-            ours.close()
-            await anyio.to_thread.run_sync(process.join, 2)
-            if process.is_alive():
-                process.kill()
-                await anyio.to_thread.run_sync(process.join, 5)
-
-
-def _ocr_limiter() -> anyio.CapacityLimiter:
-    loop = asyncio.get_running_loop()
-    if (limiter := _ocr_limiters.get(loop)) is None:
-        limiter = _ocr_limiters[loop] = anyio.CapacityLimiter(1)
-    return limiter
+    async with _process(_ocr_child, (model, data, pdf), ocr=True) as (conn, process):
+        yield OcrSession(conn, process, load_limit)
 
 
 async def render_isolated(
@@ -395,6 +382,90 @@ async def parse_isolated(
                 raise
 
 
+@asynccontextmanager
+async def _child_slot(*, ocr: bool) -> AsyncGenerator[None]:
+    """Queue for the background slot before reserving OCR or a general slot, and always take
+    the general slot last. Report one wait even if several limits are reached in turn."""
+    loop = asyncio.get_running_loop()
+    if (limits := _limiters.get(loop)) is None:
+        limits = _limiters[loop] = _Limiters()
+    needed: list[anyio.CapacityLimiter] = []
+    if jobs.in_background():
+        needed.append(limits.background)
+    if ocr:
+        needed.append(limits.ocr)
+    needed.append(limits.total)
+
+    # A second request by the holder of an exclusive slot must fail rather than wait for
+    # itself. Capture the borrower here: another task may close the generator and release it.
+    task = asyncio.current_task()
+    owner = weakref.ref(task) if task is not None else object()
+    with contextlib.ExitStack() as held:
+        async with contextlib.AsyncExitStack() as queue:
+            waiting = False
+            for limiter in needed:
+                borrower = object() if limiter is limits.total else owner
+                try:
+                    limiter.acquire_on_behalf_of_nowait(borrower)
+                except anyio.WouldBlock:
+                    if not waiting:
+                        await queue.enter_async_context(jobs.waiting("files.parse_slot"))
+                        waiting = True
+                    await limiter.acquire_on_behalf_of(borrower)
+                # Including cancellation while notifying the job that the wait ended.
+                held.callback(limiter.release_on_behalf_of, borrower)
+        yield
+
+
+async def _finish_in_thread(fn: Callable[[], None]) -> None:
+    """Neither a cancelled scope nor a direct Task.cancel() may leave a thread starting or
+    reaping a child after we have handed its slot to someone else."""
+    with anyio.CancelScope(shield=True):
+        work = asyncio.create_task(anyio.to_thread.run_sync(fn))
+        cancelled = None
+        while not work.done():
+            try:
+                await asyncio.shield(work)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+        work.result()
+        if cancelled is not None:
+            raise cancelled
+
+
+@asynccontextmanager
+async def _process(
+    target: Callable[..., None], args: tuple[object, ...], *, ocr: bool = False
+) -> AsyncGenerator[tuple[Connection, BaseProcess]]:
+    async with _child_slot(ocr=ocr):
+        # The uncontended path takes its slots without yielding. Honor cancellation before
+        # shielding the actual start, and again if the scope was cancelled during the start.
+        await anyio.lowlevel.checkpoint()
+        ours, theirs = multiprocessing.Pipe(duplex=ocr)
+        process = _context().Process(target=target, args=(theirs, *args), daemon=True)
+
+        def stop() -> None:
+            if ocr:
+                with contextlib.suppress(OSError, ValueError):
+                    ours.send(None)
+            ours.close()
+            if process.pid is None:  # start failed
+                return
+            if ocr:
+                process.join(2)
+            if process.is_alive():
+                process.kill()
+            process.join(5)
+
+        try:
+            with theirs:
+                await _finish_in_thread(process.start)
+            await anyio.lowlevel.checkpoint_if_cancelled()
+            yield ours, process
+        finally:
+            await _finish_in_thread(stop)
+
+
 async def _run(
     target: Callable[..., None],
     args: tuple[object, ...],
@@ -404,45 +475,8 @@ async def _run(
 ) -> AsyncGenerator[object]:
     """Runs `target(conn, *args)` in a child process and yields what it sends until `None`.
     With `step_limit`, each message moves the deadline to that long after it."""
-    child = _child_messages(target, args, time_limit, step_limit)
-    async with _slot(_limiter()), aclosing(child) as messages:
-        async for message in messages:
-            yield message
-
-
-@asynccontextmanager
-async def _slot(limiter: anyio.CapacityLimiter) -> AsyncGenerator[None]:
-    """One of `limiter`'s tokens, held for one child rather than for the task that asked: a
-    generator holding it may still be closed from another task (the garbage collector's, when a
-    caller forgot `aclosing`), which must give it back. Held for a task, the token would stay
-    with it, and that task could never start another child."""
-    child = object()
-    await limiter.acquire_on_behalf_of(child)
-    try:
-        yield
-    finally:
-        limiter.release_on_behalf_of(child)
-
-
-def _limiter() -> anyio.CapacityLimiter:
-    loop = asyncio.get_running_loop()
-    if (limiter := _limiters.get(loop)) is None:
-        limiter = _limiters[loop] = anyio.CapacityLimiter(MAX_CHILDREN)
-    return limiter
-
-
-async def _child_messages(
-    target: Callable[..., None],
-    args: tuple[object, ...],
-    time_limit: float,
-    step_limit: float | None = None,
-) -> AsyncGenerator[object]:
-    receiver, sender = multiprocessing.Pipe(duplex=False)
-    process = _context().Process(target=target, args=(sender, *args), daemon=True)
-    await anyio.to_thread.run_sync(process.start)
-    sender.close()
-    deadline = time.monotonic() + time_limit
-    try:
+    async with _process(target, args) as (receiver, process):
+        deadline = time.monotonic() + time_limit
         while True:
             ready = await anyio.to_thread.run_sync(receiver.poll, _POLL_SECONDS)
             if time.monotonic() > deadline:
@@ -464,8 +498,3 @@ async def _child_messages(
             if step_limit is not None:
                 deadline = time.monotonic() + step_limit
             yield message
-    finally:
-        receiver.close()
-        if process.is_alive():
-            process.kill()
-        await anyio.to_thread.run_sync(process.join, 5)

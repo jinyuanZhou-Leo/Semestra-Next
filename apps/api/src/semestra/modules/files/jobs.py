@@ -90,15 +90,14 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
 @job_handler(
     "files.process_synced",
     stages=PROCESS_STAGES,
-    max_attempts=1,
+    max_attempts=3,
     on_failure=_process_failed,
     lane="background",
     listed=False,
     labels="files.process",
-    # Parsing works the machine, not the network: the files a sync brings take one of the
-    # parse children (`parse.isolated.MAX_CHILDREN`) at a time, as with one background worker,
-    # and never crowd out the user's own uploads, imports and attachments (M00 §3.7).
-    at_once=1,
+    # Download the next file while one is being read. Leave a worker for course syncs
+    # when possible. The child-process limit is enforced separately in parse.isolated.
+    at_once=lambda workers: max(1, workers - 1),
     priority=-2,
     subject=lambda p: p.item_id,
 )

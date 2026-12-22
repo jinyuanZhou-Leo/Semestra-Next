@@ -19,6 +19,7 @@ from starlette.datastructures import State
 
 from semestra.core.context import Ctx, SyncCtx, is_async, run_as_system
 from semestra.core.errors import AppError, not_found
+from semestra.core.jobs import RetryJob, in_background
 from semestra.core.storage import get_storage
 from semestra.modules.files.models import FilesItem
 
@@ -35,17 +36,24 @@ SourceNames = Callable[[SyncCtx, Sequence[str]], dict[str, str]]
 class _Source:
     open: ContentOpener
     names: SourceNames
+    transient_errors: frozenset[str]
 
 
 _sources: dict[str, _Source] = {}
 
 
-def register_content_source(kind: str, opener: ContentOpener, names: SourceNames) -> None:
+def register_content_source(
+    kind: str,
+    opener: ContentOpener,
+    names: SourceNames,
+    *,
+    transient_errors: frozenset[str] = frozenset(),
+) -> None:
     if kind in _sources:
         raise ValueError(f"duplicate content source {kind!r}")
     if is_async(names):
         raise TypeError(f"{names!r}: a source's names are synchronous (def taking SyncCtx)")
-    _sources[kind] = _Source(opener, names)
+    _sources[kind] = _Source(opener, names, transient_errors)
 
 
 def _source(row: FilesItem) -> ContentOpener | None:
@@ -131,7 +139,15 @@ async def read_all(state: State, user_id: str, row: FilesItem, limit: int) -> by
         await read(state.storage.open(row.storage_key))
         return bytes(data)
 
-    await read(await open_detached(state, user_id, row.id))
+    try:
+        await read(await open_detached(state, user_id, row.id))
+    except AppError as exc:
+        # Only the background download, including a stream interrupted after its first
+        # byte. A retry opens a fresh stream and checks the current version again.
+        source = _sources.get(row.source_kind or "")
+        if in_background() and source and exc.code in source.transient_errors:
+            raise RetryJob(exc.code, exc.status, **exc.params) from exc
+        raise
     return bytes(data)
 
 

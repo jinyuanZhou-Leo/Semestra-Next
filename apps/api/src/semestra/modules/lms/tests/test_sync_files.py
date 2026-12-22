@@ -2,11 +2,13 @@
 come into the course's files in the folders they are in on the platform without taking storage,
 follow the platform, and leave alone what the user moved, renamed or deleted."""
 
+import asyncio
 import hashlib
 import io
 import json
 import sqlite3
 import zipfile
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -851,6 +853,99 @@ async def test_a_file_the_user_had_put_there_is_pointed_out(api: Api, fake: Fake
     ]
 
 
+async def test_synced_download_retries_after_the_platforms_delay(
+    api: Api, fake: FakeProvider, app: FastAPI, clock: Clock, monkeypatch: pytest.MonkeyPatch
+):
+    fake.course_file_list = [_file("201", "Lecture.txt")]
+    program_id, course = await _course(api)
+    original = fake.open_file
+    attempts = 0
+
+    async def throttled(*args: Any, **kwargs: Any) -> AsyncIterator[bytes]:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise lms_error("lms.rate_limited", retry_after=75)
+        async for chunk in original(*args, **kwargs):
+            yield chunk
+
+    monkeypatch.setattr(fake, "open_file", throttled)
+    await api.sync(program_id)
+    assert attempts == 1
+    assert await _pending(app, "files.process_synced") == 1
+    clock.advance(seconds=74)
+    await api.run_jobs()
+    assert attempts == 1
+    clock.advance(seconds=1)
+    await api.run_jobs()
+    assert attempts == 2
+    assert (await _files(api, course))[1]["Lecture.txt"]["doc_status"] == "ready"
+
+
+async def test_stop_during_a_download_does_not_leave_a_retry(
+    api: Api, fake: FakeProvider, app: FastAPI, monkeypatch: pytest.MonkeyPatch
+):
+    fake.course_file_list = [_file("201", "Lecture.txt")]
+    program_id, course = await _course(api)
+
+    async def interrupted(*args: Any, **kwargs: Any) -> AsyncIterator[bytes]:
+        yield b"partial"
+        await api.call("POST", "/me/files/processing:cancel")
+        raise lms_error("lms.unreachable")
+
+    monkeypatch.setattr(fake, "open_file", interrupted)
+    await api.sync(program_id)
+    assert await _pending(app, "files.process_synced") == 0
+    assert (await _files(api, course))[1]["Lecture.txt"]["doc_error_code"] == "files.cancelled"
+
+
+@pytest.mark.parametrize(("workers", "downloads"), [(1, 1), (2, 1), (3, 2)])
+async def test_synced_downloads_overlap_but_leave_room_for_a_sync(
+    api: Api,
+    fake: FakeProvider,
+    app: FastAPI,
+    monkeypatch: pytest.MonkeyPatch,
+    workers: int,
+    downloads: int,
+):
+    fake.course_file_list = [_file(str(i), f"{i}.txt") for i in range(4)]
+    program_id, _ = await _course(api)
+    runner = jobs.JobRunner(app.state, background=workers)
+    await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
+    assert await runner.run_one(BACKGROUND)
+    original = fake.open_file
+    started = asyncio.Queue[str]()
+    release = asyncio.Event()
+
+    async def slow(*args: Any, **kwargs: Any) -> AsyncIterator[bytes]:
+        async for chunk in original(*args, **kwargs):
+            started.put_nowait("download")
+            await release.wait()
+            yield chunk
+
+    monkeypatch.setattr(fake, "open_file", slow)
+
+    async def take() -> None:
+        if not await runner.run_one(BACKGROUND):
+            started.put_nowait("idle")
+
+    running = []
+    try:
+        for _ in range(downloads):
+            running.append(asyncio.create_task(take()))
+            assert await asyncio.wait_for(started.get(), 5) == "download"
+        running.append(asyncio.create_task(take()))
+        assert await asyncio.wait_for(started.get(), 5) == "idle"
+        if workers > 1:
+            await api.call("POST", f"/programs/{program_id}/lms/sync", json={"force": True})
+            assert await runner.run_one(BACKGROUND)
+            assert await _pending(app, "lms.course.sync") == 0
+    finally:
+        release.set()
+        await asyncio.gather(*running)
+    await api.run_jobs()
+
+
 async def test_stored_here_and_read_again(api: Api, fake: FakeProvider, clock: Clock):
     _materials(fake)
     program_id, course = await _course(api)
@@ -871,7 +966,10 @@ async def test_stored_here_and_read_again(api: Api, fake: FakeProvider, clock: C
     fake.fail_downloads = True
     clock.advance(minutes=1)
     await api.sync(program_id)
-    await api.run_jobs()
+    # A prolonged outage: both automatic download retries fail too.
+    for delay in (10, 20):
+        clock.advance(seconds=delay)
+        await api.run_jobs()
     new = (await _files(api, course))[1]["Lecture 10.pdf"]
     assert (new["doc_status"], new["doc_error_code"]) == ("failed", "lms.unreachable")
     fake.fail_downloads = False

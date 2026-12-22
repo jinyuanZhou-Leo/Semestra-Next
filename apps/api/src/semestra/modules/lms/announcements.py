@@ -153,7 +153,7 @@ def _apply(
     read: bool,
 ) -> StageResult:
     """What the stage read, written under the write lock."""
-    hold(ctx, link)
+    hold(ctx, link, b.row)
     sync_round.save(ctx, link, ["announcement"])
     rows = {
         r.external_id: r

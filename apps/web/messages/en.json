@@ -465,6 +465,7 @@
   "job_pending": "Waiting",
   "job_running": "Working…",
   "job_cancelled": "Stopped",
+  "job_waiting_parse_slot": "Waiting for a file reader",
   "job_waiting_provider_busy": "Waiting for the provider",
   "job_waiting_rate_limited": "Rate limited by the provider, continuing in about {seconds} s",
   "job_waiting_rate_limited_soon": "Rate limited by the provider, continuing soon",

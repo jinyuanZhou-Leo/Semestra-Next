@@ -11,11 +11,11 @@
   failed, not cancelled), with the last such request's payload.
 * Workers are asyncio tasks in the API process. A claimed job holds a lease that a heartbeat
   renews; if the process dies the lease runs out and another worker retries the job.
-* Idle workers do not poll: each sleeps until `enqueue` or the end of a job in its lanes wakes
-  it, or until the next job's time (a later `run_after`, a lease that ends), at most
-  `IDLE_SECONDS`.
-* An `AppError` from a handler fails the job at once (the input is wrong, retrying will not
-  help). Any other exception is retried with exponential backoff up to `max_attempts`.
+* Idle workers do not poll: an enqueue wakes one, and each successful claim wakes another.
+  A worker that finishes looks again itself. Sleep ends at the next job's time (a later
+  `run_after`, a lease that ends), at most `IDLE_SECONDS`.
+* An `AppError` from a handler fails the job at once unless explicitly raised as `RetryJob`.
+  Transient failures and unexpected exceptions back off up to `max_attempts`.
 * `on_failure=fn` (`def fn(ctx: SyncCtx, payload, job)`) runs once when the job ends `failed` or
   `cancelled`, whatever ended it: the handler, a cancel before it started, or a worker that died
   (its lease ran out). A module that keeps its own copy of the job's state (a file "processing",
@@ -130,6 +130,8 @@ class CoreJob(Base, OwnedMixin):
         # Per user, so one user's key can never return another user's job.
         UniqueConstraint("user_id", "dedupe_key"),
         Index("ix_core_jobs_status_run_after", "status", "run_after"),
+        # `_behind` checks only this user's running jobs for each candidate, not a week of jobs.
+        Index("ix_core_jobs_status_user", "status", "user_id"),
         # Each user's last turn (`_first`).
         Index("ix_core_jobs_user_claimed", "user_id", "claimed_at"),
         # A kind's jobs, and those about one thing (`subject_id`).
@@ -181,7 +183,7 @@ BACKGROUND: frozenset[Lane] = frozenset(("background",))
 class JobWaiting(BaseModel):
     reason: str = Field(
         description="What the running job waits for: `ai.provider_busy` (the provider's limit of "
-        "requests at a time) or `ai.rate_limited`."
+        "requests at a time), `ai.rate_limited` or `files.parse_slot` (a free file reader)."
     )
     until: datetime | None = Field(default=None, description="When it expects to go on, if known.")
 
@@ -285,6 +287,10 @@ class JobCancelled(Exception):
     """Raised by `JobCtx.check_cancelled()`; the job ends as `cancelled`."""
 
 
+class RetryJob(AppError):
+    """A temporary error the handler can retry from scratch. `retry_after` is in seconds."""
+
+
 @dataclass
 class JobCtx(Ctx):
     """`Ctx` for a job handler (actor "system", user = the job's owner) plus progress helpers.
@@ -353,6 +359,10 @@ class JobCtx(Ctx):
             raise JobCancelled
 
 
+# An absolute limit, or a limit derived from the number of workers in the lane.
+type AtOnce = int | Callable[[int], int]
+
+
 @dataclass(frozen=True)
 class JobHandler:
     kind: str
@@ -369,7 +379,7 @@ class JobHandler:
     # Due jobs of a higher priority are taken first, whatever their age (default 0).
     priority: int = 0
     # At most this many of the kind run at once (None: as many as its lane's workers).
-    at_once: int | None = None
+    at_once: AtOnce | None = None
     # What a job of the kind works on (a file's id), from its payload: stored as `subject_id`.
     subject: Callable[[Any], str] | None = None
 
@@ -388,7 +398,7 @@ def job_handler(
     listed: bool = True,
     labels: str | None = None,
     priority: int = 0,
-    at_once: int | None = None,
+    at_once: AtOnce | None = None,
     subject: Callable[[Any], str] | None = None,
 ) -> Callable[[Callable[[JobCtx, Any], Awaitable[Any]]], Callable[[JobCtx, Any], Awaitable[Any]]]:
     keys = [k for k, _ in stages]
@@ -697,7 +707,7 @@ def _behind(lanes: frozenset[Lane], now: datetime) -> ColumnElement[bool]:
     )
 
 
-def _full(now: datetime) -> ColumnElement[bool]:
+def _full(now: datetime, runner: JobRunner) -> ColumnElement[bool]:
     """A job of a kind that already runs its `at_once` jobs (checked again as it is taken, in
     the same statement, so two workers never both take the last place)."""
     full: list[ColumnElement[bool]] = []
@@ -711,7 +721,11 @@ def _full(now: datetime) -> ColumnElement[bool]:
             .where(other.kind == kind, other.status == "running", other.lease_expires_at > now)
             .scalar_subquery()
         )
-        full.append(and_(CoreJob.kind == kind, running >= handler.at_once))
+        limit = handler.at_once
+        if callable(limit):
+            workers = runner.background if handler.lane == "background" else runner.concurrency
+            limit = limit(workers)
+        full.append(and_(CoreJob.kind == kind, running >= limit))
     return or_(*full) if full else false()
 
 
@@ -771,6 +785,15 @@ def _end_values(now: datetime) -> dict[str, Any]:
     return {"finished_at": now, "lease_owner": None, "lease_expires_at": None, "dedupe_key": None}
 
 
+def _cancel_pending(ctx: SyncCtx, job: CoreJob, now: datetime) -> None:
+    job.status = "cancelled"
+    job.cancel_requested = True
+    job.error_code = job.error_params = None
+    for key, value in _end_values(now).items():
+        setattr(job, key, value)
+    ctx.db.flush()
+
+
 def _run_again(ctx: SyncCtx, job: CoreJob, dedupe_key: str | None) -> None:
     """A job asked for again while it ran (`next_payload`) that has now ended: the one that
     follows it, in the transaction that ends it. Not after a cancel: the user stopped it."""
@@ -804,6 +827,13 @@ async def _until_next_beat() -> None:
 type _Values = dict[str, Any] | Callable[[], dict[str, Any]]
 
 
+@dataclass
+class _WorkerPool:
+    claiming: asyncio.Lock = field(default_factory=asyncio.Lock)
+    sleepers: set[asyncio.Event] = field(default_factory=set[asyncio.Event])
+    generation: int = 0
+
+
 class JobRunner:
     """Workers and the periodic scheduler for one process (`app.state.jobs`)."""
 
@@ -820,8 +850,7 @@ class JobRunner:
         # queue of them never delays the others, however few workers those have.
         self.background = max(1, background)
         self.owner = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        # Each worker's own wake-up call, by the lanes it runs.
-        self._wakes: list[tuple[frozenset[Lane], asyncio.Event]] = []
+        self._pools = {FOREGROUND: _WorkerPool(), BACKGROUND: _WorkerPool()}
         self._tasks: list[asyncio.Task[None]] = []
         # The session of each running job's handler (`_update`).
         self._sessions: dict[str, Session] = {}
@@ -844,10 +873,14 @@ class JobRunner:
         self._tasks = []
 
     def wake(self, lanes: frozenset[Lane] = LANES) -> None:
-        """Something in these lanes may have become due: their idle workers look again."""
-        for worker_lanes, wake in self._wakes:
+        """Start one look per affected pool. Each worker that finds work passes it on."""
+        for worker_lanes, pool in self._pools.items():
             if worker_lanes & lanes:
-                wake.set()
+                if pool.sleepers:
+                    next(iter(pool.sleepers)).set()
+                else:
+                    # The last free worker might already have read an empty queue.
+                    pool.generation += 1
 
     async def run_until_idle(self) -> None:
         """Run due jobs of every lane one by one until none is left (tests, CLI)."""
@@ -855,32 +888,36 @@ class JobRunner:
             pass
 
     async def _work(self, lanes: frozenset[Lane]) -> None:
-        """One worker: runs due jobs of its lanes while there are any, then sleeps until it is
-        woken (`wake`: a job was queued or one ended) or the next job's time comes (a later
-        `run_after`, a lease that ends), at most `IDLE_SECONDS`. Its wake-up call is cleared
-        before it looks, so one that comes while it looks is not lost."""
+        """After a job ends, look again: it may have freed a whole batch (`_behind`, `_full`,
+        bulk). If nobody was asleep to take a wake during a look, check again before sleeping."""
+        pool = self._pools[lanes]
         wake = asyncio.Event()
-        self._wakes.append((lanes, wake))
         while True:
-            wake.clear()
+            generation = pool.generation
+            before: datetime = self.state.now()
             try:
                 if await self.run_one(lanes):
                     continue
-                due = await self._next_due(lanes)
+                due = await self._next_due(lanes, before)
             except Exception:  # e.g. the database is busy: try again shortly
                 log.exception("job_worker_error")
                 await asyncio.sleep(RETRY_SECONDS)
                 continue
+            if generation != pool.generation:
+                continue
             now: datetime = self.state.now()
             seconds = IDLE_SECONDS if due is None else (due - now).total_seconds()
-            await _sleep(wake, min(max(seconds, 0.0), IDLE_SECONDS))
+            wake.clear()
+            pool.sleepers.add(wake)
+            try:
+                await _sleep(wake, min(max(seconds, 0.0), IDLE_SECONDS))
+            finally:
+                pool.sleepers.remove(wake)
 
-    async def _next_due(self, lanes: frozenset[Lane]) -> datetime | None:
+    async def _next_due(self, lanes: frozenset[Lane], now: datetime) -> datetime | None:
         """When the next job of these lanes becomes due: the earliest later `run_after` of a
-        pending job or end of a running job's lease. None when there is no such job. A job held
-        back only by others running (`_behind`, `_full`, the bulk slots) is due when one of them
-        ends, which wakes the workers."""
-        now: datetime = self.state.now()
+        pending job or end of a running job's lease. Count from before the look, so a deadline
+        that passed during it triggers another look at once."""
         later_run = (
             select(func.min(CoreJob.run_after))
             .where(CoreJob.status == "pending", CoreJob.run_after > now, _in_lanes(lanes))
@@ -910,25 +947,23 @@ class JobRunner:
 
     async def run_one(self, lanes: frozenset[Lane] = FOREGROUND) -> bool:
         """Runs one due job of these lanes; False when there is none."""
-        # A bulk slot is taken before claiming (no await in between), so two workers looking at
-        # once cannot both start a bulk job; it is given back when the job is not one.
-        held = "bulk" in lanes and self._bulk_running < self.bulk
-        if held:
-            self._bulk_running += 1
-        open_lanes = lanes if held else lanes - {"bulk"}
-        try:
+        # Workers can also finish or hit a deadline together. Serialize only the choice and
+        # claim within their pool, so they cannot all pick the same job (or last bulk slot).
+        pool = self._pools[FOREGROUND if lanes & FOREGROUND else BACKGROUND]
+        async with pool.claiming:
+            open_lanes = lanes if self._bulk_running < self.bulk else lanes - {"bulk"}
             job = await self._claim(open_lanes)
-            if held and job is not None and _lane(job.kind) != "bulk":
-                self._bulk_running -= 1
-                held = False
             if job is None:
                 return False
+            lane = _lane(job.kind)
+            if lane == "bulk":
+                self._bulk_running += 1
+        try:
+            self.wake(frozenset({lane}))
             await self._execute(job)
-            # Its end may let others of its lanes start (`_behind`, `_full`, a bulk slot).
-            self.wake(frozenset({_lane(job.kind)}))
             return True
         finally:
-            if held:
+            if lane == "bulk":
                 self._bulk_running -= 1
 
     async def _claim(self, lanes: frozenset[Lane] = LANES) -> CoreJob | None:
@@ -940,7 +975,7 @@ class JobRunner:
             or_(and_(CoreJob.status == "pending", CoreJob.run_after <= now), lapsed),
             _in_lanes(lanes),
             not_(_behind(lanes, now)),
-            not_(_full(now)),
+            not_(_full(now, self)),
         )
 
         def look(db: Session) -> Sequence[Any] | None:
@@ -1125,6 +1160,10 @@ class JobRunner:
             if row is None:
                 _discard(sync)  # lease lost: another worker owns the job now
                 return None
+            if row.status == "pending" and row.cancel_requested:
+                # Stop arrived during the attempt. Check under the same lock as the retry
+                # write, so it cannot sit in backoff or start another download.
+                _cancel_pending(sync, row, self.state.now())
             _on_failure(sync, row)
             _run_again(sync, row, job.dedupe_key)
             sync.db.commit()
@@ -1148,34 +1187,34 @@ class JobRunner:
                     _waits.pop(job.id, None)
             except JobCancelled:
                 row = await ctx.run(finish, {"status": "cancelled", **end()}, discard=True)
-            except AppError as exc:
-                row = await ctx.run(
-                    finish,
-                    {
-                        "status": "failed",
-                        "error_code": exc.code,
-                        "error_params": exc.params,
-                        **end(),
-                    },
-                    discard=True,
-                )
-            except Exception:
-                log.exception("job_failed", job_id=job.id, kind=job.kind, attempt=job.attempts)
-                error = {"error_code": "common.internal", "error_params": None}
-                if job.attempts >= job.max_attempts:
+            except Exception as exc:
+                if isinstance(exc, AppError):
+                    error = {"error_code": exc.code, "error_params": exc.params}
+                    transient = isinstance(exc, RetryJob)
+                else:
+                    log.exception("job_failed", job_id=job.id, kind=job.kind, attempt=job.attempts)
+                    error = {"error_code": "common.internal", "error_params": None}
+                    transient = True
+                if not transient or job.attempts >= job.max_attempts:
                     row = await ctx.run(
                         finish, {"status": "failed", **error, **end()}, discard=True
                     )
                 else:
+                    delay = _backoff(job.attempts)
+                    if isinstance(exc, RetryJob):
+                        seconds = exc.params.get("retry_after")
+                        if isinstance(seconds, int) and seconds > 0:
+                            delay = max(delay, timedelta(seconds=min(seconds, 86400)))
                     retry = {
                         "status": "pending",
                         # From the failure, not the start: a long run still waits its backoff.
-                        "run_after": self.state.now() + _backoff(job.attempts),
+                        "run_after": self.state.now() + delay,
                         "lease_owner": None,
                         "lease_expires_at": None,
-                        # Running again reads everything afresh.
-                        "next_payload": None,
                     }
+                    if not isinstance(exc, RetryJob):
+                        # Running again after a crash reads everything afresh.
+                        retry["next_payload"] = None
                     row = await ctx.run(finish, {**retry, **error}, discard=True)
             else:
                 # Success commits together with the handler's own writes.
@@ -1321,12 +1360,7 @@ its next checkpoint, so it may still finish. Cancelling a finished job changes n
 def job_cancel(ctx: SyncCtx, inp: JobRef) -> JobOut:
     job = _own_job(ctx, inp.job_id)
     if job.status == "pending":
-        job.status = "cancelled"
-        job.cancel_requested = True
-        for key, value in _end_values(ctx.now).items():
-            setattr(job, key, value)
-        ctx.db.flush()
-        # It never ran: what the handler would have done on cancelling happens here.
+        _cancel_pending(ctx, job, ctx.now)
         _on_failure(ctx, job)
         events.publish(ctx, JOB_PROGRESS, _event(job).data)
         events.publish(ctx, JOB_FINISHED, _finished(job).data)
