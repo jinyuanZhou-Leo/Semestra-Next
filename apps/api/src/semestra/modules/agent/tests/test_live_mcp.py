@@ -128,8 +128,36 @@ async def _due_told(world: World, run: Run) -> bool:
     return "essay" in run.answer.lower()
 
 
-SYLLABUS = """MAT188H1 Linear Algebra, Winter 2026. Instructor: Ada Lovelace.
-Grading: Quizzes 20%, Midterm 30% (February 26, 18:00), Final exam 50%."""
+# Long enough to read as a document: two lines of it are the user telling the scheme, which is
+# rightly added by hand (setup-gradebook).
+SYLLABUS = """MAT188H1 Linear Algebra
+Faculty of Applied Science and Engineering, Winter 2026
+Course Syllabus
+
+Instructor: Ada Lovelace (ada.lovelace@example.edu), office hours Tuesdays 14:00-15:00, GB 120
+Lectures: Monday and Wednesday 11:00-12:00, MY 150. Tutorials: Friday 13:00-15:00, GB 244
+
+1. Course description
+Systems of linear equations, matrices, vector spaces, linear transformations, determinants,
+eigenvalues and diagonalization, with applications to engineering problems.
+
+2. Textbook
+Linear Algebra with Applications, W. Keith Nicholson, open edition.
+
+3. Assessment
+Quizzes (5, in tutorial, best 4 count)    20%
+Midterm test, February 26, 18:00-20:00    30%
+Final exam, date set by the Faculty       50%
+
+4. Schedule
+Weeks 1-3: linear systems and matrix algebra. Quiz 1 on January 23.
+Weeks 4-6: vector spaces and bases. Quiz 2 on February 6.
+Weeks 7-9: linear transformations. Quiz 3 on March 6.
+Weeks 10-12: eigenvalues and diagonalization. Quiz 4 on March 20, quiz 5 on April 2.
+
+5. Policies
+A missed quiz counts as zero unless you hand in a declaration of absence within one week.
+Regrade requests are accepted for two weeks after a test is returned."""
 
 SCENARIOS: dict[str, tuple[str, Check]] = {
     "today": ("What classes do I have today?", _today_told),
