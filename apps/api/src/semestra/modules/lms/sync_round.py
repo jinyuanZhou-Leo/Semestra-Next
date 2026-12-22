@@ -59,13 +59,15 @@ class _Read:
 @dataclass(frozen=True)
 class Asked:
     """An item `judge` is asked about: whether it was in one of this round's area lists, whether
-    it can be read on its own, and whether it is older than the window its list reads."""
+    it can be read on its own, whether it is older than the window its list reads, and whether
+    everything else that may bring it in (a text linking it) was read and kept in full."""
 
     kind: str
     external_id: str
     listed: bool = False
     readable: bool = True
     before_lookback: bool = False
+    saw_everything: bool = True
 
 
 @dataclass
@@ -213,12 +215,13 @@ class SyncRound:
         if (reason := self._reasons.get(area)) is not None:
             self._reasons[name] = reason
 
-    def results(self, areas: Iterable[str]) -> list[AreaResult]:
+    def results(self, areas: Iterable[str], *, kept: bool = True) -> list[AreaResult]:
         """This round's results of these areas, to judge by: one not read this round is not
         known, and neither is one its stage did not write in full (`unkept`), as the stages after
-        it read what it holds from the mirror."""
+        it read what it holds from the mirror. Not `kept`: what the platform answered only."""
         return [
-            "unavailable" if a in self._unkept else self.areas.get(a, "unavailable") for a in areas
+            "unavailable" if kept and a in self._unkept else self.areas.get(a, "unavailable")
+            for a in areas
         ]
 
     def unkept(self, parts: Iterable[str]) -> None:
@@ -351,6 +354,7 @@ class SyncRound:
                 read=self.read_this_round(*key),
                 last=self.last(ctx, link, *key),
                 before_lookback=item.before_lookback,
+                saw_everything=item.saw_everything,
             )
             if verdict == "check":
                 if item.readable:

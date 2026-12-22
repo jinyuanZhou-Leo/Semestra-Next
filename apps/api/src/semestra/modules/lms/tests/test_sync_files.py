@@ -2761,6 +2761,113 @@ async def test_an_attachment_stays_while_its_announcement_could_not_be_kept(
     assert "Mine.pdf" not in (await _files(api, course))[1]
 
 
+def _open_areas(fake: FakeProvider) -> None:
+    """The files and pages of `_ways_in` can be listed, with nothing in the lists."""
+    fake.files_hidden = fake.pages_hidden = False
+    fake.page_list = []
+
+
+@pytest.mark.usefixtures("poison")
+async def test_a_file_linked_by_an_announcement_that_could_not_be_kept_stays(
+    api: Api, fake: FakeProvider, clock: Clock, expect_sync_failures: SyncFailures
+):
+    """No list has a file only linked, and its last read of its own is over a day old: with the
+    new post that links it not written, it is read on its own, not taken as gone (3c, row 10)."""
+    _ways_in(fake)
+    _open_areas(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    assert "Slides 1.pdf" in (await _files(api, course))[1]
+    [post] = fake.announcement_list or []
+    fake.announcement_list = [post.model_copy(update={"external_id": "again", "title": POISON})]
+    clock.advance(days=2)
+    await api.sync(program_id)
+    assert expect_sync_failures.events() == ["lms.sync_item_failed"]
+    assert "Slides 1.pdf" in (await _files(api, course))[1]
+
+    # Read on its own, a file the platform no longer has still leaves.
+    fake.deleted_files.add("303")
+    clock.advance(days=2)
+    await api.sync(program_id)
+    assert "Slides 1.pdf" not in (await _files(api, course))[1]
+
+
+async def test_a_file_linked_by_a_page_that_could_not_be_read_stays(
+    api: Api, fake: FakeProvider, clock: Clock
+):
+    _ways_in(fake)
+    _open_areas(fake)
+    fake.unlisted_files.append(_file("401", "Extra.pdf"))
+    page = PageSummary(external_id="p1", ref="notes", title="Notes", updated_at=JAN)
+    link = '<ul><li><a href="https://fake/courses/101/files/401">Extra</a></li></ul>'
+    fake.page_list, fake.page_texts = [page], {"notes": ("Notes", link)}
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    assert "Extra.pdf" in (await _files(api, course))[1]
+    fake.page_list = [page.model_copy(update={"updated_at": FEB})]
+    fake.faults["page"] = lms_error("lms.unreachable")
+    clock.advance(days=2)
+    await api.sync(program_id)
+    assert "Extra.pdf" in (await _files(api, course))[1]
+
+
+@pytest.mark.usefixtures("poison")
+@pytest.mark.parametrize("missed", ["assignment-unwritten", "assignments-unread", "files-unread"])
+async def test_an_attachment_moved_where_the_round_could_not_see_stays(
+    api: Api, fake: FakeProvider, clock: Clock, expect_sync_failures: SyncFailures, missed: str
+):
+    """The announcement goes and an assignment, or the files area, has its file now, but this
+    round did not read or did not write that: nothing says the file left (3c, row 10)."""
+    _ways_in(fake)
+    _attached(fake)
+    fake.unlisted_files.append(_file("305", "Notes 1.pdf"))
+    if missed == "files-unread":
+        _open_areas(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    item = (await _files(api, course))[1]["Notes 1.pdf"]
+    fake.announcement_list = []
+    if missed == "files-unread":
+        fake.course_file_list = [_file("305", "Notes 1.pdf")]
+        fake.faults["course_files"] = lms_error("lms.unreachable")
+    else:
+        assignment = fake.course_assignments["101"][0]
+        assignment.html = '<p><a href="https://fake/courses/101/files/305">Notes</a></p>'
+        if missed == "assignment-unwritten":
+            assignment.name = POISON
+        else:
+            fake.faults["assignments"] = lms_error("lms.unreachable")
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    failed = ["lms.sync_item_failed"] if missed == "assignment-unwritten" else []
+    assert expect_sync_failures.events() == failed
+    assert (await _files(api, course))[1]["Notes 1.pdf"]["id"] == item["id"]
+
+
+@pytest.mark.usefixtures("poison")
+async def test_an_attachment_first_seen_beside_an_unwritten_assignment_leaves_in_the_end(
+    api: Api, fake: FakeProvider, clock: Clock, expect_sync_failures: SyncFailures
+):
+    """An assignment that cannot be written does not keep a file from being known as only an
+    attachment: once every way in is written again, it leaves with its announcement (§4.6)."""
+    _ways_in(fake)
+    _attached(fake)
+    fake.refused_files.add("305")
+    assignment = fake.course_assignments["101"][0]
+    name, assignment.name = assignment.name, POISON
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    fake.announcement_list = []
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    assert expect_sync_failures.events() == ["lms.sync_item_failed"] * 2
+    assert "Notes 1.pdf" in (await _files(api, course))[1]
+    assignment.name = name
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    assert "Notes 1.pdf" not in (await _files(api, course))[1]
+
+
 async def test_a_partial_round_does_not_make_a_file_an_attachment_only(
     api: Api, fake: FakeProvider
 ):

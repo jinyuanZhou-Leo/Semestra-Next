@@ -313,9 +313,14 @@ async def judge(
     3c, `SyncRound.judge`): one followed, or restored by the user (`absent` and quiet). Files and
     pages can be read on their own; one given that way is the platform's (`Found.given`)."""
     r = _Reader(ctx, link, b, sync_round, found)
+    # A text or a page may bring in a file or a page as well as the areas do, so one has left
+    # only when all of them were read and written in full (row 9, else 10). The syllabus and the
+    # rest come in by their areas only.
+    everything = _saw_everything(r)
     asked = [
         Asked(key[0], key[1], listed=key in found.listed or key in found.locked,
-              readable=key[0] in READABLE)
+              readable=key[0] in READABLE,
+              saw_everything=everything or key[0] not in READABLE or key == SYLLABUS)
         for key, mat in found.known.items()
         if key not in found.materials
         and (mat.state in FOLLOWED or (mat.state == "absent" and mat.quiet))
@@ -705,7 +710,8 @@ def _entries(ctx: SyncCtx, r: _Reader) -> None:
 def _attachments(r: _Reader) -> None:
     """The announcements' attachments no list showed come in from what the mirror holds (table
     4d row 7): no read of their own. Whether each was seen only that way, when this round read
-    every way in whole (`_saw_everything`)."""
+    every way in whole (`_saw_everything`): by what the platform answered, so an item another
+    stage keeps failing to write does not leave the mark as it was for good."""
     found = r.found
     whole = r.round.results([announcements.AREA]) == ["whole"]
     for file_id, meta in found.attachments.items():
@@ -729,7 +735,7 @@ def _attachments(r: _Reader) -> None:
         )
         if whole:
             found.given.add(key)
-    if not _saw_everything(r):
+    if not _saw_everything(r, kept=False):
         return
     elsewhere = found.linked_elsewhere()
     for (kind, external_id), m in found.materials.items():
@@ -759,15 +765,15 @@ def _known_version(found: Found, key: Key) -> str | None:
 _READ_IN_FULL = ("whole", "hidden", "unsupported")
 
 
-def _saw_everything(r: _Reader) -> bool:
+def _saw_everything(r: _Reader, *, kept: bool = True) -> bool:
     """Every way in of table 4d read in full this round (M09 §4.6, "只作为附件出现的"): the
     areas, the front page (in the whole pages list, else by its way in), this round's stages that
-    kept the texts, all of them written (a way in turned off not counted), every page that was to
-    be read. Else one of them may list or link a file this round did not see."""
+    kept the texts (a way in turned off not counted), every page that was to be read. Else one
+    of them may list or link a file this round did not see. `kept`: and all of it was written."""
     parts = [*AREAS, SYLLABUS_AREA, "assignments", announcements.AREA]
     if r.found.cfg.calendar_links:
         parts.append("calendar")
-    if any(result not in _READ_IN_FULL for result in r.round.results(parts)):
+    if any(result not in _READ_IN_FULL for result in r.round.results(parts, kept=kept)):
         return False
     if "whole" not in r.round.results(["pages", "front_page"]):
         return False
