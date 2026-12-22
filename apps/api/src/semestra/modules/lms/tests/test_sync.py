@@ -3,9 +3,11 @@ platform, what the user changed too is asked about, new and removed assignments 
 user, and the scheduler syncs what is due."""
 
 import asyncio
+import functools
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from unittest.mock import patch
@@ -15,11 +17,13 @@ from fastapi import FastAPI
 from sqlalchemy import event, select
 
 from semestra.core.context import system_ctx
-from semestra.core.jobs import BACKGROUND
-from semestra.modules.lms import sync
+from semestra.core.jobs import BACKGROUND, CoreJob
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
+from semestra.modules.lms.providers import Io, round_shared
+from semestra.modules.lms.providers.canvas import CanvasProvider
 from semestra.modules.lms.schemas.dto import Assignment, CourseTotal, Submission
+from semestra.modules.lms.sync import engine, schedule, stage
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, SyncFailures, report
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.modules.notifications import service as notifications
@@ -211,7 +215,7 @@ async def test_sync_keeps_a_title_answer_given_while_it_reads_the_new_due_date(
 
 
 async def test_rows_read_before_the_write_lock_are_read_again_under_it(api: Api, app: FastAPI):
-    """`sync.hold` is the one place that keeps a stage or a user's answer from comparing against,
+    """`stage.hold` is the one place that keeps a stage or a user's answer from comparing against,
     or writing back, a row it read before the lock: what was committed meanwhile shows once it
     holds the lock, without each caller reading its rows again."""
     program_id, course = await _course(api, "a1")
@@ -233,7 +237,7 @@ async def test_rows_read_before_the_write_lock_are_read_again_under_it(api: Api,
             db.commit()
 
         def held(c: Any) -> object:
-            sync.hold(c, link)
+            stage.hold(c, link)
             return ref.snapshot.get("title")
 
         assert await ctx.run(held) == "Changed meanwhile"
@@ -370,7 +374,7 @@ async def test_a_new_grade_is_applied_and_announced(api: Api, app: FastAPI, fake
         await api.sync(program_id)
     lab2 = (await _assessments(api, course))["a2"]
     assert (lab2["points_earned"], lab2["points_possible"]) == (27, 30)
-    [synced] = [m["data"] for m in messages if m["type"] == sync.SYNCED]
+    [synced] = [m["data"] for m in messages if m["type"] == engine.SYNCED]
     assert synced["applied"] == [
         {
             "change_id": synced["applied"][0]["change_id"],
@@ -383,7 +387,7 @@ async def test_a_new_grade_is_applied_and_announced(api: Api, app: FastAPI, fake
     # Told once: the next sync finds nothing to do.
     with collect_events(app, user_id) as messages:
         await api.sync(program_id)
-    [synced] = [m["data"] for m in messages if m["type"] == sync.SYNCED]
+    [synced] = [m["data"] for m in messages if m["type"] == engine.SYNCED]
     assert synced["applied"] == []
 
 
@@ -424,7 +428,7 @@ async def test_a_new_course_total_refreshes_the_assignments(
         clock.advance(minutes=1)
         with collect_events(app, user_id) as messages:
             await api.sync(program_id)
-        return sync.ASSIGNMENTS_UPDATED in {m["type"] for m in messages}
+        return stage.ASSIGNMENTS_UPDATED in {m["type"] for m in messages}
 
     await told()
     assert not await told()  # nothing changed
@@ -630,7 +634,7 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
 
     async def due() -> int:
         async with system_ctx(app.state) as ctx:
-            await sync.sync_due(ctx)
+            await schedule.sync_due(ctx)
             await ctx.commit()
         status = await api.status(program_id)
         await api.run_jobs()
@@ -654,13 +658,13 @@ async def test_the_scheduler_syncs_what_is_due(api: Api, app: FastAPI, clock: Cl
 
     async def queued_while_away() -> bool:
         async with system_ctx(app.state) as ctx:
-            await sync.sync_due(ctx)
+            await schedule.sync_due(ctx)
             await ctx.commit()
         async with system_ctx(app.state) as ctx:
             found = await ctx.run(
                 lambda c: c.db.scalar(
-                    sync.select(sync.CoreJob.id).where(
-                        sync.CoreJob.kind == sync.JOB, sync.CoreJob.status == "pending"
+                    select(CoreJob.id).where(
+                        CoreJob.kind == schedule.JOB, CoreJob.status == "pending"
                     )
                 )
             )
@@ -698,7 +702,7 @@ async def test_a_sync_the_user_asks_for_counts_its_courses(
     assert await app.state.jobs.run_one(BACKGROUND) is True
     assert (await api.call("GET", path))["round"] == {"done": 1, "total": 2}
     # Asked again meanwhile: the course synced again is still one of the two.
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(0))
     await api.call("POST", path, json={"force": True})
     assert (await api.call("GET", path))["round"]["total"] == 2
     await api.run_jobs()
@@ -721,7 +725,7 @@ async def test_the_server_sets_the_shortest_interval(api: Api, app: FastAPI, clo
     # A shorter choice saved before counts as the server's shortest.
     clock.advance(minutes=30)
     async with system_ctx(app.state) as ctx:
-        await sync.sync_due(ctx)
+        await schedule.sync_due(ctx)
         await ctx.commit()
     assert not (await api.status(program_id))["syncing"]
 
@@ -730,7 +734,7 @@ async def test_the_shortest_interval_holds_when_the_app_asks(
     api: Api, app: FastAPI, fake: FakeProvider, clock: Clock, monkeypatch: pytest.MonkeyPatch
 ):
     program_id, _ = await _course(api)
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(minutes=1))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(minutes=1))
     app.state.settings = app.state.settings.model_copy(update={"lms_sync_min_interval": "1h"})
     path = f"/programs/{program_id}/lms/sync"
     assert (await api.call("POST", path, json={"force": True}))["queued"] == 1
@@ -848,7 +852,7 @@ async def test_editing_an_imported_item_refreshes_the_sync_panel(api: Api, app: 
     lab = (await _assessments(api, course))["a1"]
 
     def told(messages: list[dict[str, Any]]) -> list[Any]:
-        return [m["data"] for m in messages if m["type"] == sync.UPDATED]
+        return [m["data"] for m in messages if m["type"] == stage.UPDATED]
 
     with collect_events(app, user_id) as messages:
         await api.call("PATCH", f"/assessments/{lab['id']}", json={"note": "bring a calculator"})
@@ -1041,3 +1045,49 @@ async def test_a_platform_value_semestra_cannot_hold_is_fitted_or_set_apart(
     status = await api.sync(program_id)
     assert status["different"] == []
     assert (await _assessments(api, course))["a3"]["weight"] == 60
+
+
+async def test_a_stage_reads_the_lists_it_declares(
+    api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
+):
+    """The lists the stages declare (`SyncStage.reads`) are read ahead, side by side, and taken
+    by the stages with the same arguments: one declared but not read, or read but not declared
+    (then not ahead of time), is a declaration that no longer says what the stage does."""
+    ahead: ContextVar[bool] = ContextVar("ahead", default=False)
+    early: list[str] = []
+    late: list[str] = []
+    kept: list[dict[Any, Any]] = []
+
+    def recorded(method: str) -> Any:
+        read = getattr(type(fake), method)
+
+        @functools.wraps(read)
+        async def run(*args: Any, **kwargs: Any) -> Any:
+            (early if ahead.get() else late).append(method)
+            return await read(*args, **kwargs)
+
+        return round_shared(run)
+
+    shared = [m for m in dir(CanvasProvider) if hasattr(getattr(CanvasProvider, m), "round_shared")]
+    for method in shared:
+        monkeypatch.setattr(type(fake), method, recorded(method))
+    prefetch = engine.prefetch
+
+    async def watched(io: Io, *args: Any) -> None:
+        assert io.shared is not None
+        kept.append(io.shared)
+        ahead.set(True)
+        try:
+            await prefetch(io, *args)
+        finally:
+            ahead.set(False)
+
+    monkeypatch.setattr(engine, "prefetch", watched)
+    program_id, term_id, _ = await setup_program(api)
+    await api.link(await api.course(program_id, term_id), "101")
+    early.clear()
+    late.clear()
+    await api.sync(program_id)
+    assert (sorted(early), late) == (sorted(shared), [])
+    [answers] = kept
+    assert [key for key in answers if str(key[0]).startswith("read:")] == []

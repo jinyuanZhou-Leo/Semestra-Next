@@ -3,12 +3,13 @@
 course's first read."""
 
 from datetime import datetime
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
 
-from semestra.modules.lms import sync
 from semestra.modules.lms.schemas.dto import Assignment, SubmissionComment, SubmissionDetail
+from semestra.modules.lms.sync import engine
 from semestra.modules.lms.tests.conftest import Api, FakeProvider, SyncFailures
 from semestra.modules.lms.tests.test_announcements import _course
 from semestra.testing import Clock, collect_events
@@ -21,7 +22,7 @@ async def _told(api: Api, app: FastAPI, clock: Clock, program_id: str) -> set[tu
     clock.advance(hours=1)
     with collect_events(app, user_id) as messages:
         await api.sync(program_id)
-    [synced] = [m["data"] for m in messages if m["type"] == sync.SYNCED]
+    [synced] = [m["data"] for m in messages if m["type"] == engine.SYNCED]
     return {(n["kind"], n["external_id"]) for n in synced["notices"]}
 
 
@@ -68,7 +69,7 @@ async def test_assignments_the_sync_missed_before_are_not_told_as_new(
     monkeypatch: pytest.MonkeyPatch,
     expect_sync_failures: SyncFailures,
 ):
-    from semestra.modules.lms import sync_assignments
+    from semestra.modules.lms.sync.stages import assignments as assignments_stage
 
     program_id, _, _ = await _course(api)
     listed = fake.course_assignments["101"]
@@ -85,15 +86,15 @@ async def test_assignments_the_sync_missed_before_are_not_told_as_new(
     assert await _told(api, app, clock, program_id) == set()
 
     # One the sync could not write is not news once it is written.
-    one = sync_assignments._one  # pyright: ignore[reportPrivateUsage]
+    write_one = assignments_stage._write_one  # pyright: ignore[reportPrivateUsage]
     failing = True
 
-    def flaky(*args: object, **kwargs: object) -> None:
-        if failing and args[3] == "a5":
+    def flaky(ctx: Any, s: Any, one: Any, out: Any) -> None:
+        if failing and one.external_id == "a5":
             raise RuntimeError("bug")
-        one(*args, **kwargs)  # pyright: ignore[reportArgumentType]
+        write_one(ctx, s, one, out)
 
-    monkeypatch.setattr(sync_assignments, "_one", flaky)
+    monkeypatch.setattr(assignments_stage, "_write_one", flaky)
     listed.append(lab5)
     assert await _told(api, app, clock, program_id) == set()
     assert [f["external_id"] for f in expect_sync_failures.seen] == ["a5"]

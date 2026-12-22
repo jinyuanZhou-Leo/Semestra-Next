@@ -123,7 +123,7 @@ class SyncRound:
     _dropped: set[str] = field(default_factory=lambda: set[str]())
     # Reads that failed on a bug of Semestra's in the provider (M09 table 2, row 20), the parts
     # and the items read on their own: about that read only, and the stage they were read in
-    # reports them (`sync.sync_course`, `sync_problems`), as every round will hit them again.
+    # reports them (`engine.sync_course`, `sync_problems`), as every round will hit them again.
     bug_reads: list[str] = field(default_factory=lambda: [])
     bug_items: list[Key] = field(default_factory=lambda: [])
 
@@ -209,7 +209,10 @@ class SyncRound:
     def like(self, name: str, area: str) -> None:
         """Records part `name` as not read for the reason `area` was not (a read that adds to
         an area's list, not made as the list gave nothing). A closed list leaves it as it was:
-        the closed area tells for both (M09 表 5c, row 8)."""
+        the closed area tells for both (M09 表 5c, row 8). One the provider does not offer stays
+        `unsupported`."""
+        if self.areas.get(name) == "unsupported":
+            return
         if self.areas.get(area, "unavailable") != "unavailable":
             return
         self.areas[name] = "unavailable"
@@ -398,7 +401,7 @@ class SyncRound:
 
     def save(self, ctx: SyncCtx, link: LmsCourseLink, kinds: Iterable[str] | None = None) -> None:
         """Writes the single reads of these kinds (all when None) and the areas read so far:
-        under the stage's write lock (`sync.hold`)."""
+        under the stage's write lock (`stage.hold`)."""
         wanted = set(kinds) if kinds is not None else None
         todo = {k: r for k, r in self._new.items() if wanted is None or k[0] in wanted}
         if todo:

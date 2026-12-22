@@ -3,9 +3,9 @@ when the user changed an imported object (its "different" list and undo buttons 
 
 from semestra.core.context import SyncCtx
 from semestra.core.events import Event, events
+from semestra.modules.lms.assignment_fields import rezone_program
 from semestra.modules.lms.connection import link_rows
-from semestra.modules.lms.sync import UPDATED
-from semestra.modules.lms.sync_assignments import rezone_program
+from semestra.modules.lms.sync.stage import UPDATED
 
 # The `changed` names of the fields the sync compares (M09 §4.1).
 FOLLOWED = {

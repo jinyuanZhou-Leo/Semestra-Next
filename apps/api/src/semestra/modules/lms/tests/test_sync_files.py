@@ -28,9 +28,9 @@ from semestra.modules.agent import view
 from semestra.modules.files import content, pipeline, sources
 from semestra.modules.files.models import FilesDocument, FilesDocumentPage, FilesItem
 from semestra.modules.files.tests.conftest import FakeAi, make_pdf
-from semestra.modules.lms import material_reads, older_backups, sync, sync_files
+from semestra.modules.lms import material_reads, older_backups
 from semestra.modules.lms.errors import lms_error
-from semestra.modules.lms.models import LmsMaterial
+from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.schemas.dto import (
     Announcement,
     Attachment,
@@ -41,7 +41,9 @@ from semestra.modules.lms.schemas.dto import (
     ModuleItem,
     PageSummary,
 )
-from semestra.modules.lms.sync_round import SyncRound
+from semestra.modules.lms.sync import engine
+from semestra.modules.lms.sync.round import SyncRound
+from semestra.modules.lms.sync.stages import files as files_stage
 from semestra.modules.lms.tests.conftest import POISON, Api, FakeProvider, SyncFailures, report
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.testing import API_DIR, Clock, collect_events, direct_session
@@ -756,7 +758,7 @@ async def test_a_large_course_comes_in_whole_in_one_run(
 ):
     """More new items than one transaction writes come in together, a batch at a time, and
     the course settles: what the platform adds later is news."""
-    monkeypatch.setattr(sync_files, "BATCH", 3)
+    monkeypatch.setattr(files_stage, "BATCH", 3)
     fake.module_list = []
     fake.page_list = []
     fake.course_file_list = [_file(str(300 + n), f"Notes {n}.pdf") for n in range(8)]
@@ -2299,7 +2301,7 @@ async def test_one_budget_for_files_and_pages(
     await api.run_jobs()
     # Five a round: the way to the front page, the two the modules point at (the page read every
     # round: no list gives its version), and two of the hidden ones.
-    monkeypatch.setattr(sync, "SyncRound", partial(SyncRound, budget=5))
+    monkeypatch.setattr(engine, "SyncRound", partial(SyncRound, budget=5))
     fake.files_hidden = True
     fake.pages_hidden = True
     rounds: list[list[tuple[str, str]]] = []
@@ -2683,17 +2685,24 @@ def _attached(fake: FakeProvider, file_id: str = "305", name: str = "Notes 1.pdf
     ]
 
 
-@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize(
+    "case",
+    ["alone", "linked", "no-pages", "no-assignments", "no-calendar", "no-modules", "no-folders"],
+)
 async def test_an_attachment_comes_in_and_leaves_with_its_announcement(
-    api: Api, fake: FakeProvider, linked: bool
+    api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch, case: str
 ):
     """An announcement's attachment comes into the course's files from what the announcement
     gave, opened by its address (no read of the file, which the hidden files area refuses).
     Deleted with its announcement, it leaves (M09 §4.6, "公告附件"), also when the
-    announcement's own text links it ("see the attached notes"): that link goes with it."""
+    announcement's own text links it ("see the attached notes"): that link goes with it. So too
+    on a platform without one of the other ways in: nothing was missed there."""
     _ways_in(fake)
     _attached(fake)
-    if linked:
+    if case.startswith("no-"):
+        feature = case.removeprefix("no-")
+        monkeypatch.setattr(type(fake), "features", fake.features - {feature})
+    if case == "linked":
         [post] = fake.announcement_list or []
         post.html = '<p>See <a href="https://fake/courses/101/files/305">the notes</a></p>'
     fake.refused_files.add("305")
@@ -2765,6 +2774,57 @@ def _open_areas(fake: FakeProvider) -> None:
     """The files and pages of `_ways_in` can be listed, with nothing in the lists."""
     fake.files_hidden = fake.pages_hidden = False
     fake.page_list = []
+
+
+@pytest.mark.parametrize("missing", ["assignments", "announcements", None])
+async def test_a_way_in_the_platform_does_not_have_is_not_one_unread(
+    app: FastAPI,
+    api: Api,
+    fake: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str | None,
+):
+    """A file taken off the files list leaves once every other way in was read. A platform
+    without assignments, or announcements, has none that could link it (M09 table 2, row 15). A
+    round of some stages only does not know what the others hold: the file is read on its own,
+    and stays as the platform still has it."""
+    _ways_in(fake)
+    _open_areas(fake)
+    fake.course_file_list = [_file("306", "Notes.pdf")]
+    if missing is not None:
+        monkeypatch.setattr(type(fake), "features", fake.features - {missing})
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    assert "Notes.pdf" in (await _files(api, course))[1]
+    fake.course_file_list = []
+    fake.calls.clear()
+    if missing is not None:
+        await api.sync(program_id)
+    else:
+        with direct_session(app) as db:
+            user_id = db.scalars(select(LmsMaterial.user_id)).first()
+        assert user_id is not None
+        await engine.sync_course(app.state, user_id, course, only=("course", "files"))
+    assert (("file", "306") in fake.calls) == (missing is None)
+    assert ("Notes.pdf" in (await _files(api, course))[1]) == (missing is None)
+
+
+async def test_a_part_the_platform_does_not_have_is_never_one_not_read(
+    app: FastAPI, api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch
+):
+    """The assignments list not read leaves what adds to it unread too, but not the quizzes of a
+    platform without them, also in a round of that stage only (M09 table 2, row 15)."""
+    monkeypatch.setattr(type(fake), "features", fake.features - {"quizzes"})
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    with direct_session(app) as db:
+        user_id = db.scalars(select(LmsCourseLink.user_id)).one()
+    fake.faults["assignments"] = lms_error("lms.unreachable")
+    await engine.sync_course(app.state, user_id, course, only=("assignments",))
+    with direct_session(app) as db:
+        reads = db.scalars(select(LmsCourseLink.area_reads)).one()
+    parts = ("assignments", "submissions", "quizzes")
+    assert [reads[p]["result"] for p in parts] == ["unavailable", "unavailable", "unsupported"]
 
 
 @pytest.mark.usefixtures("poison")

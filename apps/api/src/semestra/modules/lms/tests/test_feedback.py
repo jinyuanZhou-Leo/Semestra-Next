@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from fastapi import FastAPI
 
-from semestra.modules.lms import sync
 from semestra.modules.lms.schemas.dto import (
     RubricCriterion,
     RubricRating,
@@ -15,6 +14,7 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionComment,
     SubmissionDetail,
 )
+from semestra.modules.lms.sync import engine
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_sync import _assessments, _course
 from semestra.testing import Clock, collect_events
@@ -120,7 +120,7 @@ async def test_feedback_is_kept_and_follows_the_platform(
     clock.advance(minutes=2)
     with collect_events(app, user_id) as messages:
         status = await api.sync(program_id)
-    [synced] = [m["data"] for m in messages if m["type"] == sync.SYNCED]
+    [synced] = [m["data"] for m in messages if m["type"] == engine.SYNCED]
     assert [(a["name"], a["field"]) for a in synced["applied"]] == [("Lab 1", "feedback")]
     [change] = [c for c in status["recent"] if c["field"] == "feedback"]
     assert change["new"] == {"comments": 1, "rubric": False}

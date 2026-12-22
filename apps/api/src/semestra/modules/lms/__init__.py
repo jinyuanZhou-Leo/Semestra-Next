@@ -28,15 +28,12 @@ from semestra.modules.lms import (  # noqa: F401  (registers on import)
     portability,
     reads,
     subscribers,
-    sync,
-    sync_assignments,
-    sync_files,
-    sync_stages,
 )
 from semestra.modules.lms.connection.cache import runtime
 from semestra.modules.lms.connection.link_rows import linked_course_ids
 from semestra.modules.lms.settings import LmsSettings, MaterialSettings, offered
-from semestra.modules.lms.sync_status import forget_old_changes
+from semestra.modules.lms.sync import engine, schedule  # noqa: F401  (registers on import)
+from semestra.modules.lms.sync.status import forget_old_changes
 from semestra.modules.settings import register_settings
 
 register_course_source("lms", linked_course_ids)

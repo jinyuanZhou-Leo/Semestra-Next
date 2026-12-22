@@ -21,7 +21,7 @@ the announcement was stored.
 import html as htmllib
 import re
 from collections.abc import Iterable, Sequence
-from datetime import UTC, datetime, timedelta
+from datetime import datetime
 from typing import Any, get_args
 
 import structlog
@@ -35,7 +35,6 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import sources as files
 from semestra.modules.lms import html, refs
 from semestra.modules.lms.connection import calls, link_rows
-from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -44,13 +43,12 @@ from semestra.modules.lms.models import (
     LmsImportedRef,
     LmsMaterial,
 )
-from semestra.modules.lms.providers import Call
 from semestra.modules.lms.schemas.agent import (
     LmsFlaggedAnnouncement,
     LmsFlaggedInput,
     LmsFlaggedList,
 )
-from semestra.modules.lms.schemas.dto import Announcement, Attachment, FileMeta
+from semestra.modules.lms.schemas.dto import Attachment, FileMeta
 from semestra.modules.lms.schemas.io import (
     AnnouncementAttachment,
     AnnouncementFlagInput,
@@ -67,32 +65,15 @@ from semestra.modules.lms.schemas.io import (
     UnreadCounts,
 )
 from semestra.modules.lms.settings import writes_allowed
-from semestra.modules.lms.sync import (
-    Notice,
-    Shared,
-    StageResult,
-    active_course_ids,
-    cleaned,
-    cleaned_html,
-    hold,
-    mirror,
-    register_sync_stage,
-)
-from semestra.modules.lms.sync_round import Asked, SyncRound, one_by_one
+from semestra.modules.lms.sync.courses import active_course_ids
 from semestra.modules.tasks import service as tasks
 from semestra.modules.tasks.models import TasksItem
 from semestra.modules.tasks.schemas import Task, TaskFields
 
 log = structlog.get_logger()
 
-# How far back the stage reads. Announcements posted before that stay as they are: the platform
-# was not asked about them.
-LOOKBACK = timedelta(days=180)
 AREA = "announcements"
 KIND = "announcement"
-# A new announcement posted longer ago than this is not reported (the course was paused, the
-# server was down): it is still unread.
-STALE = timedelta(days=2)
 # The course's stored announcements changed (the stage, a read mark): {course_id, program_id}.
 UPDATED = "lms.announcement.updated"
 events.coalesce(UPDATED)
@@ -109,132 +90,10 @@ def task_ref(link: LmsCourseLink, external_id: str) -> str:
 _MARK = re.compile(r'data-lms-kind="([^"]*)" data-lms-ref="([^"]*)"')
 
 
-# --- the sync stage -------------------------------------------------------------------------
+# --- the mirror -----------------------------------------------------------------------------
 
 
-async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> StageResult:
-    now = ctx.now
-    since = _since(sync_round, now)
-    ext = link.external_course_id
-
-    async def read_list() -> tuple[list[Announcement], bool]:
-        return await calls.call(
-            ctx, b, lambda i: b.provider.announcements(i, b.cfg, b.creds, [ext], since=since)
-        )
-
-    got = await sync_round.area(ctx, link, b, AREA, read_list, truncated=lambda r: r[1])
-    found = got[0] if got is not None else []
-    listed = {a.external_id for a in found}
-    # Not listed this round: gone only as `rules.presence` says (one read alone when the list is
-    # closed); posted before the window, never asked about.
-    stored = await ctx.run(_stored, link)
-    unlisted = {
-        r.external_id: (r.posted_at is not None and r.posted_at < since)
-        for r in stored
-        if r.external_id not in listed
-    }
-    gone = await _gone(ctx, link, b, sync_round, unlisted)
-    own = [a for a in found if a.external_course_id in ("", ext)]
-    html = await cleaned(b, own, ext, lambda a: a.html)
-    return await ctx.run(_apply, link, b, sync_round, own, html, gone, got is not None)
-
-
-def _stored(ctx: SyncCtx, link: LmsCourseLink) -> list[LmsAnnouncement]:
-    return list(ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id)))
-
-
-def _apply(
-    ctx: SyncCtx,
-    link: LmsCourseLink,
-    b: Bound,
-    sync_round: SyncRound,
-    found: list[Announcement],
-    html: dict[str, str | Exception | None],
-    gone: set[str],
-    read: bool,
-) -> StageResult:
-    """What the stage read, written under the write lock."""
-    hold(ctx, link, b.row)
-    sync_round.save(ctx, link, ["announcement"])
-    rows = {
-        r.external_id: r
-        for r in ctx.db.scalars(select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id))
-    }
-    first = link.watched_at is None
-
-    def marks(c: SyncCtx) -> bool:
-        return "mark_read" in b.provider.features and writes_allowed(c)
-
-    platform_marks = Shared(marks)
-
-    def write(a: Announcement, row: LmsAnnouncement | None) -> tuple[bool, list[Notice]]:
-        return _write(ctx, link, a, cleaned_html(html, a.external_id), row, first, platform_marks)
-
-    def drop(row: LmsAnnouncement) -> None:
-        # Gone from the platform: deleted with it, quietly.
-        ctx.db.delete(row)
-        ctx.db.execute(_flag_query(link.course_id, row.external_id, delete))
-
-    result = StageResult()
-    changed = mirror(ctx, link, result, KIND, found, rows, write, lambda _: gone, drop)
-    # A course whose list was closed has read nothing yet: its first read is still to come.
-    first = first and read
-    if first:
-        link.watched_at = ctx.now
-    # The first read also changes what the lists say (no longer "not read yet").
-    if changed or first:
-        _updated(ctx, link)
-    return result
-
-
-def _write(
-    ctx: SyncCtx,
-    link: LmsCourseLink,
-    a: Announcement,
-    html: str | None,
-    row: LmsAnnouncement | None,
-    first: bool,
-    platform_marks: Shared[bool],
-) -> tuple[bool, list[Notice]]:
-    """Keeps one listed announcement as the platform has it: whether anything changed, and the
-    notice of a new one."""
-    now = ctx.now
-    values = {
-        "title": a.title,
-        "html": html,
-        "author": a.author,
-        "web_url": a.web_url,
-        "posted_at": a.posted_at,
-        "updated_at": a.updated_at,
-        "attachments": [_kept(x) for x in a.attachments],
-    }
-    changed = False
-    news: list[Notice] = []
-    if row is None:
-        row = LmsAnnouncement(
-            user_id=ctx.user_id,
-            link_id=link.id,
-            external_id=a.external_id,
-            read_at=now if first else None,
-            **values,
-        )
-        ctx.db.add(row)
-        changed = True
-        if not first and (a.posted_at is None or a.posted_at >= now - STALE):
-            news.append(Notice("announcement", a.external_id, a.title))
-    else:
-        for name, value in values.items():
-            if getattr(row, name) != value:
-                setattr(row, name, value)
-                changed = True
-    if not a.unread and row.read_at is None and platform_marks.get(ctx):
-        row.read_at = now
-        changed = True
-    ctx.db.flush()
-    return changed, news
-
-
-def _kept(x: Attachment) -> dict[str, Any]:
+def kept_attachment(x: Attachment) -> dict[str, Any]:
     """An attachment as the mirror keeps it: with what is not sent (its download address, when
     it changed)."""
     return x.model_dump(mode="json") | {
@@ -262,52 +121,8 @@ def attachment_files(row: LmsAnnouncement) -> list[FileMeta]:
     ]
 
 
-async def _gone(
-    ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound, unlisted: dict[str, bool]
-) -> set[str]:
-    """Of the stored announcements not listed this round (each with whether it was posted
-    before the window read), the ones gone from the platform (M09 table 3c, `SyncRound.judge`).
-    One is read on its own when the provider reads discussions."""
-    ext = link.external_course_id
-    readable = "discussions" in b.provider.features
-
-    async def one(kind: str, topic: str) -> object:
-        del kind
-        got, _ = await calls.call(
-            ctx, b, lambda i: b.provider.discussion(i, b.cfg, b.creds, ext, topic)
-        )
-        return got
-
-    asked = [
-        Asked(KIND, e, readable=readable, before_lookback=before) for e, before in unlisted.items()
-    ]
-    judged = await sync_round.judge(ctx, link, b, asked, areas=[AREA], read=one_by_one(one))
-    return {e for (_, e), verdict in judged.verdicts.items() if verdict == "gone"}
-
-
-def _updated(ctx: SyncCtx, link: LmsCourseLink) -> None:
+def changed_event(ctx: SyncCtx, link: LmsCourseLink) -> None:
     events.publish(ctx, UPDATED, {"course_id": link.course_id, "program_id": link.program_id})
-
-
-def _announces(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
-    del ctx, link
-    return "announcements" in b.provider.features
-
-
-def _since(sync_round: SyncRound, now: datetime) -> datetime:
-    """The window the list reads, from when the round began (the same for `_reads`)."""
-    return (sync_round.started or now) - LOOKBACK
-
-
-def _reads(link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> list[Call]:
-    del b
-    since = _since(sync_round, datetime.now(UTC))
-    return [Call("announcements", ([link.external_course_id],), {"since": since})]
-
-
-register_sync_stage(
-    "announcements", stage, order=40, enabled=_announces, parts=(AREA,), reads=_reads
-)
 
 
 # --- reads ----------------------------------------------------------------------------------
@@ -545,7 +360,7 @@ def mark_read(ctx: SyncCtx, course_id: str, external_id: str) -> CourseAnnouncem
         raise lms_error("lms.not_found")
     if row.read_at is None:
         row.read_at = ctx.now
-        _updated(ctx, link)
+        changed_event(ctx, link)
         if write_back:
             state, user_id = ctx.state, ctx.user_id
 
@@ -588,7 +403,7 @@ def _linked_row(
     return link, row
 
 
-def _flag_query(course_id: str, external_id: str, verb: Any = select) -> Any:
+def flag_query(course_id: str, external_id: str, verb: Any = select) -> Any:
     return verb(LmsAnnouncementFlag).where(
         LmsAnnouncementFlag.course_id == course_id,
         LmsAnnouncementFlag.external_id == external_id,
@@ -621,16 +436,16 @@ def set_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
             .on_conflict_do_nothing()
         )
     else:
-        stmt = _flag_query(link.course_id, row.external_id, delete)
+        stmt = flag_query(link.course_id, row.external_id, delete)
     if (ctx.db.execute(stmt)).rowcount:  # pyright: ignore[reportAttributeAccessIssue]
-        _updated(ctx, link)
+        changed_event(ctx, link)
     return (_out(ctx, [row], [link]))[0]
 
 
 def preview_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> dict[str, Any]:
     """The assistant's confirmation card (M12 §3.5): the announcement by its title."""
     link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
-    flagged = ctx.db.scalar(_flag_query(link.course_id, row.external_id)) is not None
+    flagged = ctx.db.scalar(flag_query(link.course_id, row.external_id)) is not None
     return {
         "target": row.title,
         "changes": [{"field": "flagged", "before": flagged, "after": inp.flagged}],
@@ -654,7 +469,7 @@ def add_task(ctx: SyncCtx, inp: AnnouncementTaskInput) -> Task:
         source_ref=task_ref(link, row.external_id),
     )
     made = tasks.create_tasks(ctx, link.program_id, [fields])
-    _updated(ctx, link)
+    changed_event(ctx, link)
     if made.created:
         return made.created[0]
     return tasks.item_out(ctx, tasks.get_item_row(ctx, made.skipped[0].task_id))

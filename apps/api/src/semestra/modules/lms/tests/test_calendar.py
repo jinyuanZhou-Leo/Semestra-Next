@@ -11,8 +11,9 @@ from fastapi import FastAPI
 from sqlalchemy import make_url, select
 
 from semestra.core.context import system_ctx
-from semestra.modules.lms import html, sync
+from semestra.modules.lms import html
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent
+from semestra.modules.lms.sync import schedule
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.modules.notifications.models import NotificationsReminder
@@ -271,7 +272,7 @@ async def test_opening_a_program_reads_at_most_a_round_of_calendars(
     other = await api.course(program_id, term_id, code="MAT186H1", title="Calculus")
     await api.link(other, "102")
     await api.run_jobs()
-    monkeypatch.setattr(sync, "PER_TICK", 1)
+    monkeypatch.setattr(schedule, "PER_TICK", 1)
     fake.calls.clear()
     await _open(api, program_id)
     assert len([c for c in fake.calls if c[0] == "calendar_events"]) == 1

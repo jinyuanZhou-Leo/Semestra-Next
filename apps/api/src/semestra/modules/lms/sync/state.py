@@ -1,6 +1,6 @@
 """What a course's last sync left not updated, and why (M09 表 5c): the one place it is worked
 out, from the link's `sync_problems` and `area_reads` and the items' last single reads. The sync
-panel (`sync_status`), the status line, the course's settings (`CourseLink.sync_state`), the
+panel (`status.py`), the status line, the course's settings (`CourseLink.sync_state`), the
 assignment's details and the materials' "Remove" all read it, and keep no state of their own.
 
 Two sides, each told once:
@@ -21,8 +21,8 @@ from sqlalchemy import func, select
 from semestra.core.context import SyncCtx
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import rules, sync
-from semestra.modules.lms.answers import AREA_OF, SIDE_PARTS
+from semestra.modules.lms import rules
+from semestra.modules.lms.answers import AREA_OF
 from semestra.modules.lms.models import (
     LmsAnnouncement,
     LmsAssignment,
@@ -32,30 +32,11 @@ from semestra.modules.lms.models import (
     LmsMaterial,
 )
 from semestra.modules.lms.settings import materials_of
+from semestra.modules.lms.sync import courses
+from semestra.modules.lms.sync.stages import STAGES
 
 # The parts of a course, in the order they are named (表 5c).
-PARTS = (
-    "course",
-    "assignments",
-    "submissions",
-    "quizzes",
-    "total",
-    "announcements",
-    "calendar",
-    "files",
-    "pages",
-    "modules",
-    "syllabus",
-    "front_page",
-)
-# The parts the sync still reads of a course it no longer visits (its term ended, §4.8).
-ENDED_PARTS = ("calendar",)
-# The stages whose problems still count for such a course.
-ENDED_STAGES = ("course", "calendar")
-# Areas a teacher closes whose kept content the panel names (表 5c, row 8). Not the files area
-# nor the pages: their items are each read on their own, found from the front page, the modules
-# and the pages, and listed one by one when not got (row 9).
-CLOSABLE = ("announcements", "assignments", "quizzes", "modules", "syllabus")
+_PARTS = tuple(p for s in STAGES for p in s.parts)
 
 State = Literal["ok", "stale", "failed"]
 
@@ -155,9 +136,10 @@ class CourseSync:
 def problems_of(link: LmsCourseLink, visited: bool = True) -> list[Problem]:
     """The link's problems of Semestra's own; of a course the sync no longer visits, those of
     the stages it still runs."""
+    still = {s.name for s in STAGES if s.after_term}
     out: list[Problem] = []
     for stage, p in (link.sync_problems or {}).items():
-        if not visited and stage not in ENDED_STAGES:
+        if not visited and stage not in still:
             continue
         out.append(
             Problem(
@@ -177,12 +159,15 @@ def parts_of(link: LmsCourseLink, visited: bool = True) -> list[Parts]:
     itself refused is the one row of the course (row 5)."""
     reads: dict[str, Any] = dict(link.area_reads or {})
     groups: dict[tuple[str, tuple[tuple[str, Any], ...]], list[str]] = {}
-    for part in PARTS if visited else ENDED_PARTS:
+    for p in _PARTS:
+        if not visited and not p.after_term:
+            continue
+        part = p.name
         entry = reads.get(part) or {}
         if entry.get("result") != "unavailable":
             continue
         if rules.area_closed(reads, part) or (
-            part in SIDE_PARTS and rules.area_closed(reads, "assignments")
+            p.within is not None and rules.area_closed(reads, p.within)
         ):
             continue  # still closed, as far as anyone can tell: the closed area's row (row 8)
         code = str(entry.get("reason") or "common.internal")
@@ -206,7 +191,7 @@ def areas_of(link: LmsCourseLink) -> list[str]:
     reads = link.area_reads or {}
     return [
         a
-        for a in CLOSABLE
+        for a in (p.name for p in _PARTS if p.closable)
         if rules.area_closed(reads, a) and (reads.get(a) or {}).get("read_at") is not None
     ]
 
@@ -335,10 +320,10 @@ def course_syncs(
     ctx: SyncCtx, links: Sequence[LmsCourseLink], visited: set[str] | None = None
 ) -> dict[str, CourseSync]:
     """Each link's `CourseSync`, by link id. `visited`: the links the sync still visits (None:
-    those of an active term, `sync.active_course_ids`); of the others only what the sync still
+    those of an active term, `courses.active_course_ids`); of the others only what the sync still
     reads counts (§4.8)."""
     if visited is None:
-        active = sync.active_course_ids(ctx)
+        active = courses.active_course_ids(ctx)
         visited = {li.id for li in links if li.course_id in active}
     out = {li.id: CourseSync(li) for li in links}
     whole: list[LmsCourseLink] = []

@@ -1,13 +1,12 @@
-"""The course stage of the course sync (M09 §4.1); assignments are in `sync_assignments.py`,
-announcements in `announcements.py`."""
+"""The course stage of the course sync (M09 §4.1)."""
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.models import LmsCourseLink
 from semestra.modules.lms.schemas.dto import LmsCourse
-from semestra.modules.lms.sync import StageResult, hold, one_item, register_sync_stage
-from semestra.modules.lms.sync_round import SyncRound
+from semestra.modules.lms.sync.round import SyncRound
+from semestra.modules.lms.sync.stage import Part, StageResult, SyncStage, hold, one_item
 
 
 async def course(ctx: Ctx, link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> StageResult:
@@ -28,4 +27,4 @@ def _write(ctx: SyncCtx, link: LmsCourseLink, b: Bound, external: LmsCourse) -> 
     return result
 
 
-register_sync_stage("course", course, order=0, parts=("course",))
+COURSE = SyncStage("course", course, parts=(Part("course"),), after_term=True)

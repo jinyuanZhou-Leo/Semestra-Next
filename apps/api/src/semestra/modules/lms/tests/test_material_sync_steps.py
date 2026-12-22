@@ -37,6 +37,7 @@ from semestra.modules.lms.schemas.dto import (
     NavTab,
     PageSummary,
 )
+from semestra.modules.lms.sync import schedule
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.testing import Clock, MakeUser
@@ -258,11 +259,11 @@ async def test_material_sync_steps(
     fake: FakeProvider,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    from semestra.modules.lms import sync
+    from semestra.modules.lms.sync import engine
 
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(0))
     hits = {"sync": 0, "in_sync": False}
-    sync_course, throttle = sync.sync_course, fake._throttle
+    sync_course, throttle = engine.sync_course, fake._throttle
 
     async def counted_sync(*args: Any, **kwargs: Any) -> Any:
         hits["in_sync"] = True
@@ -278,7 +279,7 @@ async def test_material_sync_steps(
             hits["sync"] += hits["in_sync"]
             raise
 
-    monkeypatch.setattr(sync, "sync_course", counted_sync)
+    monkeypatch.setattr(engine, "sync_course", counted_sync)
     monkeypatch.setattr(fake, "_throttle", counted_throttle)
     user = await make_user(email=f"steps{next(_users)}@example.com")
     client.cookies.clear()  # each example signs in as a user of its own

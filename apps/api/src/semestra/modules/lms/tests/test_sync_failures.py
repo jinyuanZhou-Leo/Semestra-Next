@@ -12,7 +12,6 @@ from sqlalchemy import event, select
 
 from semestra.core.context import system_ctx
 from semestra.modules.files import sources
-from semestra.modules.lms import sync
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncement,
@@ -23,7 +22,8 @@ from semestra.modules.lms.models import (
 )
 from semestra.modules.lms.schemas.dto import Announcement, FileMeta, NavTab, PageSummary
 from semestra.modules.lms.schemas.dto import LmsCalendarEvent as Event
-from semestra.modules.lms.sync_round import SyncRound
+from semestra.modules.lms.sync import engine
+from semestra.modules.lms.sync.round import SyncRound
 from semestra.modules.lms.tests.conftest import (
     POISON,
     Api,
@@ -346,7 +346,7 @@ async def test_row7_an_item_that_fails_is_left_as_it_was(
         status = await api.sync(program_id)
     assert report(status) == {(4, stage, "common.internal")}
     assert expect_sync_failures.items() == [(*expected, "common.internal")]
-    [synced] = [m["data"] for m in pushed if m["type"] == sync.SYNCED]
+    [synced] = [m["data"] for m in pushed if m["type"] == engine.SYNCED]
     assert expected[1] not in {n["external_id"] for n in synced["notices"]}  # never told of it
     seen = await _seen(app, api)
     assert all(seen.wrote(s) for s in STAGES[1:])  # the rest of its stage too

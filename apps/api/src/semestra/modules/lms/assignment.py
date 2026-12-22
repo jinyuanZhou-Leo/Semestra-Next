@@ -17,9 +17,9 @@ from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.grading import service as grading
-from semestra.modules.lms import announcements, reads, rules, sync_state
+from semestra.modules.lms import announcements, reads, rules
 from semestra.modules.lms import assignment_facts as facts
-from semestra.modules.lms.assignment_facts import Facts
+from semestra.modules.lms.assignment_facts import Facts, has_feedback
 from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink, LmsImportedRef
@@ -34,7 +34,7 @@ from semestra.modules.lms.schemas.io import (
     InTasks,
     QuizFacts,
 )
-from semestra.modules.lms.sync_assignments import has_feedback
+from semestra.modules.lms.sync import state as sync_state
 from semestra.modules.tasks.models import TasksItem
 
 # How a quiz is asked for by its own id.

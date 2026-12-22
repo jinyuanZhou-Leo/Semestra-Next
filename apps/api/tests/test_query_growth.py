@@ -27,9 +27,9 @@ from httpx import AsyncClient
 from sqlalchemy import event
 
 from devtools.bench.cases import PAGES, Get, fill
-from semestra.modules.lms import sync
 from semestra.modules.lms.providers import register_lms_provider, unregister_lms_provider
 from semestra.modules.lms.schemas.dto import Assignment, LmsCourse
+from semestra.modules.lms.sync import schedule
 from semestra.modules.lms.tests.conftest import FakeProvider
 from semestra.testing import Clock, MakeUser
 
@@ -279,7 +279,7 @@ async def account(
     run_jobs: Callable[[], Awaitable[None]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> Account:
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(0))
     await login_as(client, await make_user())
     account = Account(client, clock.now.date(), fake, run_jobs)
     await account.start()

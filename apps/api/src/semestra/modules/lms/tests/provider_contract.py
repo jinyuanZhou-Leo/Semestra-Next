@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 from pydantic import BaseModel
 
 from semestra.core.config import Settings
-from semestra.modules.lms.announcements import LOOKBACK
 from semestra.modules.lms.providers import Io, LmsProvider
 from semestra.modules.lms.schemas import dto
+from semestra.modules.lms.sync.stages.announcements import LOOKBACK
 
 
 async def check_provider(

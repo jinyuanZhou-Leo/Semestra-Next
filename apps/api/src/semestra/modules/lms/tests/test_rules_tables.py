@@ -24,7 +24,8 @@ from semestra.modules.lms.answers import (
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
 from semestra.modules.lms.rules import CHECK_EVERY, Check, import_action, presence
-from semestra.modules.lms.sync_round import SyncRound, one_by_one
+from semestra.modules.lms.sync.round import SyncRound, one_by_one
+from semestra.modules.lms.sync.stages import STAGES
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN
 
 API = f"{CANVAS}/api/v1"
@@ -120,7 +121,7 @@ async def test_t2_row1_course_read(settings: Settings, io: Io, mock: respx.MockR
 async def test_t2_row2_course_refused_ends_the_round(
     settings: Settings, io: Io, mock: respx.MockRouter, response: Response
 ):
-    """The course stage raises: the round ends there (`sync.sync_course`) and judges nothing."""
+    """The course stage raises: the round ends there (`engine.sync_course`) and judges nothing."""
     p, cfg, creds = _canvas(settings)
     mock.get(f"{API}/courses/101").mock(return_value=response)
     with pytest.raises(AppError):
@@ -253,9 +254,8 @@ OLD = NOW - CHECK_EVERY - timedelta(minutes=1)
 
 def test_t3c_row1_course_unread_judges_nothing():
     """The course stage raised: no stage runs, so `presence` is never asked (`sync_course`)."""
-    from semestra.modules.lms import sync
 
-    assert sync.stages()[0].name == "course"
+    assert STAGES[0].name == "course"
 
 
 @pytest.mark.parametrize(

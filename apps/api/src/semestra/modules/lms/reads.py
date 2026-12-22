@@ -41,8 +41,6 @@ from semestra.modules.lms.schemas.io import (
     QuizList,
 )
 
-# Platform requests one `read_many` runs at once.
-MANY_CONCURRENCY = 4
 # Page texts read for the assistant's search stay longer than other reads: a course has dozens
 # of pages, which rarely change. One whose last change is in the key stays until it changes (the
 # key changes with it); one known only from a module (the pages list hidden) for an hour.
@@ -374,7 +372,8 @@ async def read_many(
     ttl: timedelta = cache.TTL,
 ) -> list[Any | AppError]:
     """Reads of one kind for one course (`(params, fetch)` each, like `_read`): cached ones from
-    the cache, the others from the platform side by side in one attempt (the session is not
+    the cache, the others from the platform side by side in one attempt, as many at once as the
+    connection's gate lets through (the session is not
     shared between tasks: only the provider calls run concurrently). An item the platform
     refuses or lacks is its error in the result; a broken connection fails the whole call."""
     link, b = linked
@@ -394,18 +393,16 @@ async def read_many(
             out[n] = hit["data"]
     if not missing:
         return out
-    gate = asyncio.Semaphore(MANY_CONCURRENCY)
 
     async def one(i: Any, n: int) -> Any:
-        async with gate:
-            try:
-                return calls.dump(await wanted[n][1](b, i, ext))
-            except AppError as exc:
-                if exc.code in STOPPING:
-                    raise
-                return exc  # about this item only
-            except Exception as exc:
-                return calls.provider_failure(b, exc)  # about this item only too
+        try:
+            return calls.dump(await wanted[n][1](b, i, ext))
+        except AppError as exc:
+            if exc.code in STOPPING:
+                raise
+            return exc  # about this item only
+        except Exception as exc:
+            return calls.provider_failure(b, exc)  # about this item only too
 
     async def run(i: Any) -> list[Any]:
         return await asyncio.gather(*(one(i, n) for n in missing))

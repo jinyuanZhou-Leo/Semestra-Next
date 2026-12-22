@@ -74,17 +74,15 @@ from semestra.modules.lms.schemas.dto import (
     RichText,
 )
 from semestra.modules.lms.settings import MaterialSettings
-from semestra.modules.lms.sync_round import Asked, SyncRound
+from semestra.modules.lms.sync.round import Asked, SyncRound
 
 Key = tuple[str, str]
-# The areas a material may be listed in, by the provider feature that offers each (table 3c:
-# materials are judged by all of them; a page or a module may link a file of the files area).
-AREAS: dict[str, str] = {"files": "folders", "modules": "modules", "pages": "pages"}
+# The areas a material may be listed in (table 3c: materials are judged by all of them; a page
+# or a module may link a file of the files area).
+AREAS = ("files", "modules", "pages")
 # The syllabus is listed only in its own area, where nothing else is.
 SYLLABUS_AREA = "syllabus"
 SYLLABUS: tuple[str, str] = ("syllabus", SYLLABUS_ID)
-# The parts of the course the stage reads (M09 表 5c).
-PARTS = (*AREAS, SYLLABUS_AREA)
 # The texts kept by the stages before this one that are ways in (table 4d, rows 6-8), in the
 # order they place what only they link to, with the table holding each.
 ENTRIES = ("assignments", "announcements", "calendar")
@@ -290,9 +288,6 @@ async def read(
     found.reread = reread
     r = _Reader(ctx, link, b, sync_round, found)
     features = b.provider.features
-    for area, feature in {**AREAS, SYLLABUS_AREA: SYLLABUS_AREA}.items():
-        if feature not in features:
-            sync_round.unsupported(area)
     if "modules" in features:
         await _modules(r)
     if SYLLABUS_AREA in features:
@@ -339,7 +334,7 @@ async def judge(
     for wanted, areas in (
         (
             [a for a in asked if (a.kind, a.external_id) != SYLLABUS and not attached(a)],
-            tuple(AREAS),
+            AREAS,
         ),
         ([a for a in asked if (a.kind, a.external_id) == SYLLABUS], (SYLLABUS_AREA,)),
         (
@@ -775,7 +770,8 @@ def _saw_everything(r: _Reader, *, kept: bool = True) -> bool:
         parts.append("calendar")
     if any(result not in _READ_IN_FULL for result in r.round.results(parts, kept=kept)):
         return False
-    if "whole" not in r.round.results(["pages", "front_page"]):
+    pages, front_page = r.round.results(["pages", "front_page"])
+    if pages != "unsupported" and "whole" not in (pages, front_page):
         return False
     return not r.found.pages_short
 

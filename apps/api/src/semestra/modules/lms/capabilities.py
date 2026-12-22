@@ -7,15 +7,13 @@ from semestra.modules.lms import (
     announcement_changes,
     announcements,
     assignment,
+    assignment_answers,
     course_links,
     files,
     imports,
     material_items,
     previews,
     reads,
-    sync,
-    sync_assignments,
-    sync_status,
 )
 from semestra.modules.lms.connection import connections, link_rows
 from semestra.modules.lms.schemas.agent import LmsFlaggedInput, LmsFlaggedList
@@ -101,6 +99,8 @@ from semestra.modules.lms.schemas.sync import (
     SyncStatus,
     SyncSummary,
 )
+from semestra.modules.lms.sync import schedule
+from semestra.modules.lms.sync import status as sync_status
 from semestra.modules.tasks.schemas import Task
 
 HTTP_ONLY = ("http",)
@@ -416,7 +416,7 @@ def course_refresh(ctx: SyncCtx, inp: CourseRef) -> CourseLinkState:
     reads.refresh_course(ctx, inp.course_id)
     state = course_links.link_state(ctx, inp.course_id)
     if state.link is not None:
-        sync.request_sync(ctx, state.link.program_id, inp.course_id, force=True)
+        schedule.request_sync(ctx, state.link.program_id, inp.course_id, force=True)
     return state
 
 
@@ -909,7 +909,7 @@ asks on opening); with it all of them (the user's "Sync now"). Runs in the backg
     tags=TAGS,
 )
 def sync_request(ctx: SyncCtx, inp: SyncRequestInput) -> SyncQueued:
-    queued = sync.request_sync(
+    queued = schedule.request_sync(
         ctx, inp.program_id, inp.course_id, force=inp.force, stages=inp.stages
     )
     return SyncQueued(queued=queued)
@@ -925,7 +925,7 @@ def sync_request(ctx: SyncCtx, inp: SyncRequestInput) -> SyncQueued:
     tags=TAGS,
 )
 def sync_resolve(ctx: SyncCtx, inp: SyncResolveInput) -> SyncStatus:
-    program_id = sync_assignments.resolve(ctx, inp.item_id, inp.choice)
+    program_id = assignment_answers.resolve(ctx, inp.item_id, inp.choice)
     return sync_status.status(ctx, program_id)
 
 
@@ -939,7 +939,7 @@ def sync_resolve(ctx: SyncCtx, inp: SyncResolveInput) -> SyncStatus:
     tags=TAGS,
 )
 def sync_dismiss(ctx: SyncCtx, inp: SyncDismissInput) -> SyncStatus:
-    sync_assignments.dismiss(ctx, inp.program_id, inp.assignment_ids, inp.dismissed)
+    assignment_answers.dismiss(ctx, inp.program_id, inp.assignment_ids, inp.dismissed)
     return sync_status.status(ctx, inp.program_id)
 
 
@@ -955,7 +955,7 @@ A value taken from the platform is logged as a recent change, so it can be put b
     tags=TAGS,
 )
 def sync_field_resolve(ctx: SyncCtx, inp: SyncFieldResolveInput) -> SyncStatus:
-    program_id = sync_assignments.answer(ctx, inp.item_id, inp.field, inp.choice)
+    program_id = assignment_answers.answer(ctx, inp.item_id, inp.field, inp.choice)
     return sync_status.status(ctx, program_id)
 
 
@@ -1057,7 +1057,7 @@ instead of replacing it.""",
     tags=TAGS,
 )
 def sync_revert(ctx: SyncCtx, inp: SyncChangeRef) -> SyncStatus:
-    program_id = sync_assignments.revert(ctx, inp.change_id)
+    program_id = assignment_answers.revert(ctx, inp.change_id)
     return sync_status.status(ctx, program_id)
 
 
@@ -1072,5 +1072,5 @@ again.""",
     tags=TAGS,
 )
 def sync_reapply(ctx: SyncCtx, inp: SyncChangeRef) -> SyncStatus:
-    program_id = sync_assignments.revert(ctx, inp.change_id, undone=False)
+    program_id = assignment_answers.revert(ctx, inp.change_id, undone=False)
     return sync_status.status(ctx, program_id)

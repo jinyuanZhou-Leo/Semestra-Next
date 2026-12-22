@@ -367,3 +367,14 @@ def by_quiz(ctx: SyncCtx, course_id: str, quiz_id: str) -> Facts | None:
                 continue
             return from_row(row, link)
     return None
+
+
+def feedback_comments(comments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The comments that are feedback: not the user's own."""
+    return [c for c in comments if not c.get("own")]
+
+
+def has_feedback(submission: dict[str, Any] | None) -> bool:
+    """Whether the teacher left feedback: someone else's comments, or rubric scores."""
+    s = submission or {}
+    return bool(feedback_comments(s.get("comments") or []) or s.get("rubric_scores"))
