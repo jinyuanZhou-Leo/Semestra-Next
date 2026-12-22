@@ -19,7 +19,8 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import register_content_source, sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
-from semestra.modules.lms import announcements, reads, rules, service, sync_state
+from semestra.modules.lms import announcements, reads, rules, sync_state
+from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.html import with_math
 from semestra.modules.lms.materials import enter
@@ -56,7 +57,7 @@ def homes(ctx: SyncCtx, course_id: str) -> list[sources.Home]:
     """The course's materials still where the sync put them but away from their place on the
     platform now (filed by type before places were kept, or moved on the platform since): for
     the course's "Organize" to offer moving back."""
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     if link is None:
         return []
     mats = [
@@ -262,7 +263,7 @@ def restore_all(ctx: SyncCtx, program_id: str) -> None:
     """Every material the user deleted in the Program's syncing courses comes in again, as with
     `restore`: all in this transaction, one sync queued per course."""
     academics.get_program_row(ctx, program_id)  # owned, or not found
-    links = [li for li in service.program_links(ctx, program_id) if _restorable(ctx, li)]
+    links = [li for li in link_rows.program_links(ctx, program_id) if _restorable(ctx, li)]
     if not links:
         return
     hold(ctx, links[0])  # the database's write lock: one for every course
@@ -320,7 +321,7 @@ def remove_unreadable(ctx: SyncCtx, material_id: str) -> str:
 def remove_all_unreadable(ctx: SyncCtx, program_id: str) -> None:
     """Removes every such material of the Program, in one transaction."""
     academics.get_program_row(ctx, program_id)  # owned, or not found
-    links = service.program_links(ctx, program_id)
+    links = link_rows.program_links(ctx, program_id)
     if links:
         hold(ctx, links[0])  # the database's write lock: one for every course
     found = removable(ctx, links)
@@ -335,10 +336,10 @@ def _scope_links(ctx: SyncCtx, scope: MaterialsScope) -> list[LmsCourseLink]:
     """The links where the setting was changed: a Program's, like its settings, or one course's."""
     if scope.program_id is not None:
         academics.get_program_row(ctx, scope.program_id)  # owned, or not found
-        return service.program_links(ctx, scope.program_id)
+        return link_rows.program_links(ctx, scope.program_id)
     course_id = scope.course_id or ""
     academics.get_course_row(ctx, course_id)  # owned, or not found
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     if link is None:
         raise lms_error("lms.course_not_linked")
     return [link]
@@ -425,13 +426,13 @@ def on_store_changing(ctx: SyncCtx, event: Event) -> None:
     ):
         return
     if scope.get("type") == "program" and isinstance(program_id := scope.get("id"), str):
-        every = service.program_links(ctx, program_id)
+        every = link_rows.program_links(ctx, program_id)
         resolved = settings_service.get_values_many(
             ctx, "lms.materials", "course", [li.course_id for li in every]
         )
         links = [li for li in every if resolved[li.course_id].sources.get("store") != "course"]
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
-        link = service.link_row(ctx, scope_id)
+        link = link_rows.link_row(ctx, scope_id)
         links = [link] if link is not None else []
     else:
         return
@@ -457,9 +458,9 @@ def on_settings_changed(ctx: SyncCtx, event: Event) -> None:
     if data.get("namespace") != "lms.materials" or not isinstance(scope, dict):
         return
     if scope.get("type") == "program" and isinstance(program_id := scope.get("id"), str):
-        links = service.program_links(ctx, program_id)
+        links = link_rows.program_links(ctx, program_id)
     elif scope.get("type") == "course" and isinstance(scope_id := scope.get("id"), str):
-        link = service.link_row(ctx, scope_id)
+        link = link_rows.link_row(ctx, scope_id)
         links = [link] if link is not None else []
     else:
         return

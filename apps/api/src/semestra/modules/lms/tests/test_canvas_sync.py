@@ -11,8 +11,8 @@ from fastapi import FastAPI
 from httpx import Request, Response
 from sqlalchemy import select
 
-from semestra.modules.lms.gate import START, Gate, allowed
 from semestra.modules.lms.models import LmsMaterial
+from semestra.modules.lms.providers.gate import START, Gate, allowed
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN, Api, canvas_api
 from semestra.testing import direct_session
 

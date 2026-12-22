@@ -35,12 +35,13 @@ from semestra.modules.lms import (
     reads,
     refs,
     rules,
-    service,
     sync_status,
 )
 from semestra.modules.lms import assignment_facts as facts
 from semestra.modules.lms import search as ranking
 from semestra.modules.lms.assignment_facts import Facts
+from semestra.modules.lms.connection import link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import BROKEN_ON_READ, lms_error
 from semestra.modules.lms.markdown import to_markdown
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink, LmsMaterial
@@ -63,8 +64,7 @@ from semestra.modules.lms.schemas.agent import (
     LmsSkipped,
 )
 from semestra.modules.lms.schemas.dto import DiscussionDetail, Module, ModuleItem
-from semestra.modules.lms.schemas.io import CourseAnnouncement, CourseOverview
-from semestra.modules.lms.service import Bound
+from semestra.modules.lms.schemas.io import CourseAnnouncement, CourseDetails
 from semestra.modules.lms.sync_assignments import has_feedback
 
 # Module items one outline call returns at most; the rest come with `next_cursor`.
@@ -105,7 +105,7 @@ def _linked(ctx: SyncCtx, course_id: str) -> tuple[LmsCourseLink, Bound] | None:
     """The course's link, or None when it has none (any more): what the app kept of it (the
     teacher's feedback) is still read."""
     try:
-        return service.require_link(ctx, course_id)
+        return link_rows.require_link(ctx, course_id)
     except AppError as exc:
         if exc.code != "lms.course_not_linked":
             raise
@@ -175,7 +175,7 @@ def _not_kept_note(item: FilesItem | None) -> str:
 class _Course:
     link: LmsCourseLink
     b: Bound
-    overview: CourseOverview
+    overview: CourseDetails
     open_areas: set[str] | None
     modules: list[Module]
     pages: list[LmsOutlinePage] | None  # None: the pages area is hidden or not offered
@@ -188,7 +188,7 @@ class _Course:
         return feature in self.b.provider.features
 
 
-def _open_areas(overview: CourseOverview) -> set[str] | None:
+def _open_areas(overview: CourseDetails) -> set[str] | None:
     if "navigation" not in overview.features or not overview.navigation:
         return None
     return {
@@ -199,8 +199,8 @@ def _open_areas(overview: CourseOverview) -> set[str] | None:
 
 
 async def _course(ctx: Ctx, course_id: str, refresh: bool) -> _Course:
-    linked = await ctx.run(service.require_link, course_id)
-    overview = await reads.overview(ctx, course_id, refresh)
+    linked = await ctx.run(link_rows.require_link, course_id)
+    overview = await reads.details(ctx, linked, refresh)
     course = _Course(
         link=linked[0],
         b=linked[1],
@@ -664,7 +664,7 @@ async def _search_platform(
 def _feedback(ctx: SyncCtx, course_id: str) -> list[Facts]:
     """The course's assignments with the teacher's feedback that the app keeps: the mirror's,
     and what is held for its assessments and to-dos (a course unlinked keeps only those)."""
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     rows = ctx.db.scalars(
         select(LmsAssignment).where(
             LmsAssignment.user_id == ctx.user_id, LmsAssignment.course_id == course_id
@@ -1057,7 +1057,7 @@ def _activity_here(
     """What `activity` reads of what the app keeps: since when, which courses (and their
     labels), and the materials the sync kept."""
     if inp.course_id is not None:
-        service.require_link(ctx, inp.course_id)
+        link_rows.require_link(ctx, inp.course_id)
         course_ids = [inp.course_id]
         zone = reads.course_zone(ctx, inp.course_id)
     else:
@@ -1100,7 +1100,7 @@ def _material_activity(
     ctx: SyncCtx, course_ids: list[str], labels: dict[str, str], since: datetime
 ) -> list[LmsActivityItem]:
     """What the sync lately did to the courses' materials, as the sync panel lists it."""
-    links = [li for c in course_ids if (li := service.link_row(ctx, c)) is not None]
+    links = [li for c in course_ids if (li := link_rows.link_row(ctx, c)) is not None]
     out: list[LmsActivityItem] = []
     for news in sync_status.material_changes(ctx, links, since):
         m = news.material
@@ -1122,7 +1122,7 @@ def _material_activity(
 
 def _term_courses(ctx: SyncCtx, term_id: str) -> list[str]:
     term = academics.get_term_row(ctx, term_id)
-    links = service.program_links(ctx, term.program_id)
+    links = link_rows.program_links(ctx, term.program_id)
     program = academics.get_program_row(ctx, term.program_id)
     rows = academics.courses_by_id(ctx, [li.course_id for li in links])
     courses = academics.courses_out(ctx, program, rows)
@@ -1133,7 +1133,7 @@ def _term_courses(ctx: SyncCtx, term_id: str) -> list[str]:
 async def _course_activity(
     ctx: Ctx, course_id: str, label: str, since: datetime, refresh: bool
 ) -> list[LmsActivityItem]:
-    linked = await ctx.run(service.require_link, course_id)
+    linked = await ctx.run(link_rows.require_link, course_id)
     b = linked[1]
     out: list[LmsActivityItem] = []
 

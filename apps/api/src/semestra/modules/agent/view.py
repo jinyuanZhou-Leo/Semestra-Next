@@ -136,12 +136,12 @@ async def _source(ctx: Ctx, inp: ViewInput) -> tuple[str, bytes]:
     if inp.course_id is not None and inp.ref is not None:
         from semestra.modules.lms import files as lms_files
         from semestra.modules.lms import reads, refs
-        from semestra.modules.lms import service as lms
+        from semestra.modules.lms.connection import link_rows
 
         kind, file_id = refs.parse(inp.ref)
         if kind != "file":
             raise AppError("agent.view_unsupported", 422)
-        linked = await ctx.run(lms.require_link, inp.course_id)
+        linked = await ctx.run(link_rows.require_link, inp.course_id)
         in_course = await ctx.run(lms_files.course_item, linked[0], inp.ref)
         if in_course is None:
             meta = await reads.file(ctx, inp.course_id, file_id, False, linked=linked)

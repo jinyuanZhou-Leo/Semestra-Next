@@ -15,20 +15,21 @@ from semestra.modules.files.parse import ParseError, detect, parse
 from semestra.modules.files.parse.detect import DOCX, PPTX, XLSX
 from semestra.modules.files.parse.isolated import Parsed, parse_isolated
 from semestra.modules.files.schemas import ItemOut
-from semestra.modules.lms import cache, reads, refs, service
+from semestra.modules.lms import reads, refs
+from semestra.modules.lms.connection import cache, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.materials import Impossible, enter, file_version
 from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.schemas.dto import FileMeta
 from semestra.modules.lms.schemas.io import FilePreview, FileSaveInput, SavedFile
-from semestra.modules.lms.service import Bound
 
 
 async def save_to_course(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
     """The file in the course's files with a local copy, following the platform like the
     materials the sync brings in (`sync_files.py`). Once per file: one the course's files have
     already keeps a local copy (stored by a job: `stored` false until it has run)."""
-    link, _ = linked = await ctx.run(service.require_link, inp.course_id)
+    link, _ = linked = await ctx.run(link_rows.require_link, inp.course_id)
     mat = await ctx.run(_material, link.id, inp.file_id)
     if mat is not None and mat.state == "synced":
         found = await ctx.run(sources.find_items, [mat.item_id or ""])
@@ -146,7 +147,7 @@ def _read_here(ctx: SyncCtx, link: LmsCourseLink, file_id: str) -> FilePreview |
 def _preview_here(
     ctx: SyncCtx, course_id: str, file_id: str, refresh: bool
 ) -> tuple[tuple[LmsCourseLink, Bound], FilePreview | None]:
-    linked = service.require_link(ctx, course_id)
+    linked = link_rows.require_link(ctx, course_id)
     return linked, None if refresh else _read_here(ctx, linked[0], file_id)
 
 
@@ -225,7 +226,7 @@ async def download(
 ) -> bytes:
     """The whole file, at most the upload limit (`lms.file_too_large` beyond it): for previews
     and for the assistant to look at its pages."""
-    linked = linked or await ctx.run(service.require_link, course_id)
+    linked = linked or await ctx.run(link_rows.require_link, course_id)
     meta = meta or await reads.file(ctx, course_id, file_id, False, linked=linked)
     limit = ctx.settings.files_max_upload_bytes
     if meta.size_bytes is not None and meta.size_bytes > limit:

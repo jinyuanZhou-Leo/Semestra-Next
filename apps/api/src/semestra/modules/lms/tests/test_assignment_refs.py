@@ -19,7 +19,7 @@ pytestmark = pytest.mark.usefixtures("fake")
 
 IMPOSSIBLE = "impossible"
 # The row goes, the object stays with the assignment's content held for it (unbound, unlinked,
-# kept). An object deleted takes what was held for it along (`service.forget_targets`).
+# kept). An object deleted takes what was held for it along (`link_rows.forget_targets`).
 KEPT = "kept"
 
 # Table 4b as the spec writes it: state -> event -> state after (None: no row).

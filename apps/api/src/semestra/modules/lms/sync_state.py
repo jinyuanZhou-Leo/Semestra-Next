@@ -22,8 +22,7 @@ from semestra.core.context import SyncCtx
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.lms import rules, sync
-from semestra.modules.lms.answers import AREA_OF
-from semestra.modules.lms.assignment_facts import SIDE_PARTS
+from semestra.modules.lms.answers import AREA_OF, SIDE_PARTS
 from semestra.modules.lms.models import (
     LmsAnnouncement,
     LmsAssignment,

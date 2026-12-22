@@ -11,7 +11,7 @@ from sqlalchemy import select
 from semestra.core.context import system_ctx
 from semestra.core.errors import AppError
 from semestra.modules.lms import imports as lms_imports
-from semestra.modules.lms import service
+from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
     LmsAnnouncementFlag,
@@ -328,7 +328,7 @@ async def test_import_courses_rolls_back_with_its_links(api: Api, monkeypatch: p
     def broken(*args: Any, **kwargs: Any) -> Any:
         raise AppError("common.internal", 500)
 
-    monkeypatch.setattr(service, "create_link", broken)
+    monkeypatch.setattr(link_rows, "create_link", broken)
     await api.commit(started["session_id"], 500)
     courses = await api.call("GET", f"/programs/{program_id}/courses")
     assert courses["items"] == []  # the course went with the failed link
@@ -659,12 +659,12 @@ async def test_check_results_announce_error_changes_within_a_status(
     def changed(ctx: Any, row: LmsConnection) -> None:
         seen.append((row.status, row.last_error_code))
 
-    monkeypatch.setattr(service, "_status_changed", changed)
+    monkeypatch.setattr(calls, "status_changed", changed)
     async with system_ctx(app.state) as ctx:
         row = await ctx.run(lambda c: c.db.get(LmsConnection, conn["id"]))
         assert row is not None
         for code in ("lms.unreachable", "lms.unreachable", "lms.rate_limited", None, None):
-            await ctx.run(service._record, row, code)  # pyright: ignore[reportPrivateUsage]
+            await ctx.run(calls.record, row, code)  # pyright: ignore[reportPrivateUsage]
     # Still "connected" throughout, but each new error and the recovery are announced once.
     assert seen == [
         ("connected", "lms.unreachable"),
@@ -1323,3 +1323,28 @@ async def test_an_assessment_is_bound_to_an_assignment_and_unbound(api: Api):
     assert next(a for a in listed["items"] if a["external_id"] == "a2")["imported_as"] is None
     gone = await api.call("DELETE", url, 409)
     assert gone["error"]["code"] == "lms.assessment_not_bound"
+
+
+@pytest.mark.parametrize("change", ["replaced", "removed"])
+async def test_a_course_read_tells_the_link_it_was_read_by(
+    api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch, change: str
+):
+    """The user links the course to another platform course, or unlinks it, while the platform is
+    read: the answer is one course's, not the new link with the old course's details."""
+    program_id, term_id, _ = await setup_program(api)
+    course = await api.course(program_id, term_id)
+    await api.link(course, "101")
+    await api.run_jobs()
+    get_course = fake.get_course
+
+    async def changed_meanwhile(*args: Any) -> Any:
+        monkeypatch.setattr(fake, "get_course", get_course)
+        if change == "replaced":
+            await api.link(course, "102", replace=True)
+        else:
+            await api.call("DELETE", f"/courses/{course}/lms-link")
+        return await get_course(*args)
+
+    monkeypatch.setattr(fake, "get_course", changed_meanwhile)
+    read = await api.call("GET", f"/courses/{course}/lms", params={"refresh": True})
+    assert (read["link"]["external_course_id"], read["course"]["external_id"]) == ("101", "101")

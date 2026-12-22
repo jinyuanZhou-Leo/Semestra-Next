@@ -43,8 +43,10 @@ from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCtx, enqueue_many, job_handler, periodic
 from semestra.modules.academics import service as academics
 from semestra.modules.auth import service as auth
-from semestra.modules.lms import rules, service
+from semestra.modules.lms import rules
 from semestra.modules.lms.answers import BUG, STOPPING
+from semestra.modules.lms.connection import calls, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.models import (
     LmsAnnouncement,
     LmsAssignment,
@@ -56,7 +58,6 @@ from semestra.modules.lms.models import (
     LmsMaterial,
 )
 from semestra.modules.lms.providers import Call, prefetch
-from semestra.modules.lms.service import Bound
 from semestra.modules.lms.settings import account, floor, interval
 from semestra.modules.lms.sync_round import SyncRound
 from semestra.modules.notifications import service as notifications
@@ -413,8 +414,8 @@ async def sync_course(
     only: Sequence[str] | None = None,
 ) -> SyncOutcome:
     """Runs every stage for one course (or `only` these), each in a transaction of its own.
-    Its provider calls share their answers (`service.shared_reads`)."""
-    with service.shared_reads():
+    Its provider calls share their answers (`calls.shared_reads`)."""
+    with calls.shared_reads():
         return await _round(state, user_id, course_id, manual, progress, only)
 
 
@@ -516,7 +517,7 @@ async def _round(
     )
 
     def finish(sys: SyncCtx) -> None:
-        link = service.link_row(sys, course_id)
+        link = link_rows.link_row(sys, course_id)
         if link is None:
             return
         if only is None:
@@ -601,14 +602,14 @@ async def _prefetch(
         if linked is None:
             return
         link, b, enabled = linked
-        calls: list[Call] = []
+        ahead: list[Call] = []
         for stage in enabled:
             assert stage.reads is not None
-            calls += stage.reads(link, b, this_round)
-        if not calls:
+            ahead += stage.reads(link, b, this_round)
+        if not ahead:
             return
         with contextlib.suppress(AppError):
-            await service.call(sys, b, lambda i: prefetch(i, b.provider, b.cfg, b.creds, calls))
+            await calls.call(sys, b, lambda i: prefetch(i, b.provider, b.cfg, b.creds, ahead))
 
     try:
         await run_as_system(state, user_id, run)
@@ -622,10 +623,10 @@ def _linked(
 ) -> tuple[LmsCourseLink, Bound, list[SyncStage]] | None:
     """The course's link and its bound connection while the link syncs, with those of `stages`
     that are on for the course."""
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     if link is None or not link.sync_enabled:
         return None
-    b = service.bound(ctx, service.get_connection_row(ctx, link.connection_id))
+    b = calls.bound(ctx, calls.get_connection_row(ctx, link.connection_id))
     return link, b, [s for s in stages if s.enabled is None or s.enabled(ctx, link, b)]
 
 
@@ -660,7 +661,7 @@ def _off(ctx: SyncCtx, link: LmsCourseLink, unreached: Sequence[SyncStage]) -> s
     if not unreached:
         return set()
     try:
-        b = service.bound(ctx, service.get_connection_row(ctx, link.connection_id))
+        b = calls.bound(ctx, calls.get_connection_row(ctx, link.connection_id))
     except AppError:
         return set()
     return {s.name for s in unreached if s.enabled is not None and not s.enabled(ctx, link, b)}

@@ -1,6 +1,6 @@
 """Every read the Canvas provider makes for the sync, by every HTTP answer Canvas can give, to the
 code of M09 table 2 (M09 §11). An answer the provider cannot make sense of is `lms.unreachable`,
-or a `ValidationError` that `service.call` makes it (table 2, row 19)."""
+or a `ValidationError` that `calls.call` makes it (table 2, row 19)."""
 
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
@@ -44,7 +44,7 @@ READS: dict[str, Read] = {
     "file": lambda p, io, cfg, creds: p.file(io, cfg, creds, "101", "77"),
 }
 
-PAYLOAD = "payload"  # not understood: `lms.unreachable` once `service.call` has it
+PAYLOAD = "payload"  # not understood: `lms.unreachable` once `calls.call` has it
 ANSWERS: dict[str, tuple[Response | Exception, str]] = {
     "401-bearer": (
         Response(401, headers={"www-authenticate": 'Bearer realm="canvas-lms"'}),

@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from semestra.core.context import AnyCtx, Ctx, SyncCtx
 from semestra.core.errors import AppError
-from semestra.modules.lms import rules, service
+from semestra.modules.lms import rules
 from semestra.modules.lms.answers import (
     AREA_HIDDEN,
     AREA_OF,
@@ -32,9 +32,10 @@ from semestra.modules.lms.answers import (
     nav_closed,
     result_of,
 )
+from semestra.modules.lms.connection import calls
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.models import LmsCourseLink, LmsItemCheck
 from semestra.modules.lms.rules import CHECKS_PER_RUN, Check, Presence, area_entry, presence
-from semestra.modules.lms.service import Bound
 
 Key = tuple[str, str]
 _UNREAD = object()
@@ -140,13 +141,13 @@ class SyncRound:
             if "navigation" in b.provider.features:
                 ext = link.external_course_id
                 try:
-                    self._nav, _ = await service.call(
+                    self._nav, _ = await calls.call(
                         ctx, b, lambda i: b.provider.navigation(i, b.cfg, b.creds, ext)
                     )
                 except AppError as exc:
                     if exc.code in STOPPING:
                         raise  # about the connection: the stage stops and changes nothing
-                    self._nav = None  # a bug is logged (`service.provider_failure`)
+                    self._nav = None  # a bug is logged (`calls.provider_failure`)
         return nav_closed(self._nav, area)
 
     async def area[T](

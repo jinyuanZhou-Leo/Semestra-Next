@@ -12,11 +12,15 @@ from sqlalchemy import select
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
+from semestra.core.http import safe_client
 from semestra.modules.academics import service as academics
-from semestra.modules.lms import answers, cache, html, rules, service, sync_state
+from semestra.modules.lms import answers, html, rules
 from semestra.modules.lms.answers import STOPPING
+from semestra.modules.lms.connection import cache, calls, link_rows
+from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsCourseLink, LmsImportedRef
+from semestra.modules.lms.providers import Io
 from semestra.modules.lms.schemas.dto import (
     DiscussionDetail,
     FileMeta,
@@ -29,14 +33,13 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionDetail,
 )
 from semestra.modules.lms.schemas.io import (
-    CourseOverview,
+    CourseDetails,
     FileList,
     ModuleItemList,
     ModuleList,
     PageList,
     QuizList,
 )
-from semestra.modules.lms.service import Bound
 
 # Platform requests one `read_many` runs at once.
 MANY_CONCURRENCY = 4
@@ -64,11 +67,11 @@ async def _read(
     `linked` is the course's link when the caller looked it up already. `area` marks a read of a
     whole area (the pages, the quizzes...): the platform refusing it means the instructor hid
     that area (`lms.area_hidden`), not that something is missing."""
-    link, b = linked or await ctx.run(service.require_link, course_id)
-    service.require_feature(b, feature)
+    link, b = linked or await ctx.run(link_rows.require_link, course_id)
+    calls.require_feature(b, feature)
     ext = link.external_course_id
     try:
-        data, truncated = await service.cached(
+        data, truncated = await calls.cached(
             ctx,
             b,
             method,
@@ -79,19 +82,21 @@ async def _read(
         )
     except AppError as exc:
         if area is not None and exc.code not in STOPPING:
-            closed = await _nav_closed(ctx, course_id, area, refresh=refresh)
+            closed = await _nav_closed(ctx, (link, b), area, refresh=refresh)
             if b.provider.area_answer(exc, nav_closed=closed) == "hidden":
                 raise lms_error("lms.area_hidden", area=area) from None
         raise
     return data, truncated, link, b
 
 
-async def _nav_closed(ctx: Ctx, course_id: str, area: NavKind, *, refresh: bool) -> bool | None:
+async def _nav_closed(
+    ctx: Ctx, linked: tuple[LmsCourseLink, Bound], area: NavKind, *, refresh: bool
+) -> bool | None:
     """Whether the course's menu leaves `area` out or hides it (None: no menu to tell by): only
     then is a refused list of it the instructor's doing (M09 table 2, rows 7-8). A course gone
     from the platform, or a user no longer enrolled, is refused too, and keeps its own error."""
     try:
-        found = await overview(ctx, course_id, refresh)
+        found = await details(ctx, linked, refresh)
     except AppError as exc:
         if exc.code in STOPPING:
             raise  # about the connection, not the course: the read fails with it
@@ -129,8 +134,9 @@ def lock_text(item: Any) -> Any:
     return item
 
 
-async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
-    link, b = await ctx.run(service.require_link, course_id)
+async def details(ctx: Ctx, linked: tuple[LmsCourseLink, Bound], refresh: bool) -> CourseDetails:
+    """The platform course itself: its details, menu and what the provider can read of it."""
+    link, b = linked
     ext = link.external_course_id
 
     async def fetch(i: Any) -> dict[str, Any]:
@@ -148,14 +154,11 @@ async def overview(ctx: Ctx, course_id: str, refresh: bool) -> CourseOverview:
             "fetched_at": ctx.now.isoformat(),
         }
 
-    data, truncated = await service.cached(
+    data, truncated = await calls.cached(
         ctx, b, "overview", {"course": ext}, fetch, refresh=refresh, scope=cache.course_scope(ext)
     )
-    return CourseOverview.model_validate(
+    return CourseDetails.model_validate(
         {
-            "link": service.link_out(
-                link, b.row.provider, (await ctx.run(sync_state.states, [link]))[link.id]
-            ),
             "provider": b.row.provider,
             "provider_name": b.provider.display_name,
             "features": sorted(b.provider.features),
@@ -247,9 +250,9 @@ def _with_due(ctx: Ctx, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 async def module_items(ctx: Ctx, course_id: str, module_id: str, refresh: bool) -> ModuleItemList:
-    linked = await ctx.run(service.require_link, course_id)
+    linked = await ctx.run(link_rows.require_link, course_id)
     link, b = linked
-    service.require_feature(b, "modules")
+    calls.require_feature(b, "modules")
     if not refresh:
         # The module list usually came with its items: no platform request for them.
         key = cache.cache_key(ctx.user_id, b.row.id, "modules", {"course": link.external_course_id})
@@ -375,7 +378,7 @@ async def read_many(
     shared between tasks: only the provider calls run concurrently). An item the platform
     refuses or lacks is its error in the result; a broken connection fails the whole call."""
     link, b = linked
-    service.require_feature(b, feature)
+    calls.require_feature(b, feature)
     ext = link.external_course_id
     keys = [
         cache.cache_key(ctx.user_id, b.row.id, method, {"course": ext, **params})
@@ -396,18 +399,18 @@ async def read_many(
     async def one(i: Any, n: int) -> Any:
         async with gate:
             try:
-                return service.dump(await wanted[n][1](b, i, ext))
+                return calls.dump(await wanted[n][1](b, i, ext))
             except AppError as exc:
                 if exc.code in STOPPING:
                     raise
                 return exc  # about this item only
             except Exception as exc:
-                return service.provider_failure(b, exc)  # about this item only too
+                return calls.provider_failure(b, exc)  # about this item only too
 
     async def run(i: Any) -> list[Any]:
         return await asyncio.gather(*(one(i, n) for n in missing))
 
-    fetched, _ = await service.call(ctx, b, run)
+    fetched, _ = await calls.call(ctx, b, run)
     for n, data in zip(missing, fetched, strict=True):
         out[n] = data
         if not isinstance(data, AppError):
@@ -545,23 +548,20 @@ async def open_file(
     """Metadata plus a byte stream that keeps its own HTTP client open until it is consumed or
     closed. Errors before the first byte (forbidden, blocked redirect) are raised here. The
     metadata (with the download address) comes from the cache unless the caller has it."""
-    linked = linked or await ctx.run(service.require_link, course_id)
+    linked = linked or await ctx.run(link_rows.require_link, course_id)
     link, b = linked
     ext = link.external_course_id
     if meta is None:
-        service.require_feature(b, "files")
+        calls.require_feature(b, "files")
         # A cached address is fine: Canvas's download URL carries the file's own verifier, which
         # does not expire, and the request is sent with the user's token anyway.
         meta = await file(ctx, course_id, file_id, refresh=False, linked=linked)
-
-    from semestra.core.http import safe_client
-    from semestra.modules.lms.providers import Io
 
     client = safe_client(ctx.settings)
 
     async def begin() -> tuple[AsyncIterator[bytes], bytes]:
         opened = b.provider.open_file(
-            Io(client=client, settings=ctx.settings, gate=service.gate(ctx, b)),
+            Io(client=client, settings=ctx.settings, gate=calls.gate(ctx, b)),
             b.cfg,
             b.creds,
             ext,
@@ -573,7 +573,7 @@ async def open_file(
             return opened, b""
 
     try:
-        stream, first = await service.attempt(ctx, b, begin)
+        stream, first = await calls.attempt(ctx, b, begin)
     except BaseException:
         await client.aclose()
         raise
@@ -701,5 +701,5 @@ async def search_files(ctx: Ctx, course_id: str, term: str, refresh: bool) -> Fi
 def refresh_course(ctx: SyncCtx, course_id: str) -> None:
     """Forgets everything cached about one course ("Refresh" in the Canvas tab); the next reads
     ask the platform."""
-    link, b = service.require_link(ctx, course_id)
+    link, b = link_rows.require_link(ctx, course_id)
     cache.drop_scope(ctx, b.row.id, cache.course_scope(link.external_course_id))

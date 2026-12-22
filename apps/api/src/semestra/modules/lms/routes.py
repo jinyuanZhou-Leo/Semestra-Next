@@ -8,7 +8,8 @@ from fastapi.responses import Response, StreamingResponse
 
 from semestra.core.context import Ctx, SyncCtx, get_ctx, run_after_commit
 from semestra.modules.files import sources
-from semestra.modules.lms import announcements, assignment, files, reads, refs, service
+from semestra.modules.lms import announcements, assignment, files, reads, refs
+from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.schemas.dto import FileMeta
 
 router = APIRouter(tags=["lms"])
@@ -56,7 +57,7 @@ def _kept_copy(
 ) -> Response | None:
     """A file the course files keep a current local copy of opens from that copy, without
     asking the platform."""
-    link, _ = service.require_link(ctx, course_id)
+    link, _ = link_rows.require_link(ctx, course_id)
     item = files.course_item(ctx, link, refs.make("file", file_id))
     chunks = sources.current_copy(ctx, item) if item is not None else None
     if item is None or chunks is None:

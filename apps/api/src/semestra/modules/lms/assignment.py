@@ -17,9 +17,10 @@ from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.grading import service as grading
-from semestra.modules.lms import announcements, reads, rules, service, sync_state
+from semestra.modules.lms import announcements, reads, rules, sync_state
 from semestra.modules.lms import assignment_facts as facts
 from semestra.modules.lms.assignment_facts import Facts
+from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAssignment, LmsCourseLink, LmsImportedRef
 from semestra.modules.lms.schemas.dto import FileMeta, Quiz
@@ -102,7 +103,7 @@ def _refs_and_zone(
 async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
     """The course's assignments with what each was imported as (and the course total when
     asked). The filters narrow `items` only: `new_ids` is about the whole list."""
-    linked = await ctx.run(service.require_link, inp.course_id)
+    linked = await ctx.run(link_rows.require_link, inp.course_id)
     got = await facts.course(ctx, inp.course_id, refresh=inp.refresh, linked=linked)
     refs, zone = await ctx.run(_refs_and_zone, linked[0].id, inp)
     after, before = reads.aware(inp.due_after, zone), reads.aware(inp.due_before, zone)
@@ -249,7 +250,7 @@ def _kept_detail(
     """`get` from what Semestra keeps, when it can be: the row held for an object, or a quiz
     as last read (not `refresh`). The course's link either way."""
     academics.get_course_row(ctx, course_id)  # owned, or not found
-    link = service.link_row(ctx, course_id)
+    link = link_rows.link_row(ctx, course_id)
     if held_for is not None:
         kind, target_id = held_for.split(":", 1)
         row = ctx.db.scalar(
@@ -285,7 +286,7 @@ async def get(
         if quiz is None:
             raise lms_error("lms.not_found")
         if quiz.assignment_id is None:
-            _, b = await ctx.run(service.require_link, course_id)
+            _, b = await ctx.run(link_rows.require_link, course_id)
             return _practice(b.row.provider, quiz)
         ref = quiz.assignment_id
     return await ctx.run(detail, await facts.one(ctx, course_id, ref, refresh=refresh), link)

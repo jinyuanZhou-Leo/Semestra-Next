@@ -61,6 +61,9 @@ AREA_OF: dict[str, str] = {
     "announcement": "announcements",
 }
 
+# The reads that add to the assignments list, as parts of the course (M09 表 5c).
+SIDE_PARTS = ("submissions", "quizzes", "total")
+
 # Parts that are no tab of the course's navigation: a refused read of one is never the
 # instructor closing it (`hidden`), only not known (table 2, rows 17 and 21).
 OFF_NAV: frozenset[str] = frozenset(("calendar", "front_page"))

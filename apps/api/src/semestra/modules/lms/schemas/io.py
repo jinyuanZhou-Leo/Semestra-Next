@@ -329,8 +329,9 @@ class CourseReadInput(BaseModel):
     )
 
 
-class CourseOverview(BaseModel):
-    link: CourseLink
+class CourseDetails(BaseModel):
+    """A platform course as the platform gives it."""
+
     provider: str
     provider_name: str
     features: list[LmsFeature]
@@ -341,6 +342,10 @@ class CourseOverview(BaseModel):
         default=None, description="When the course was last read from the platform (cached)"
     )
     truncated: bool
+
+
+class CourseOverview(CourseDetails):
+    link: CourseLink
 
 
 _FIELDS = "Agent/MCP only: return just these fields of each item (and its external_id)"

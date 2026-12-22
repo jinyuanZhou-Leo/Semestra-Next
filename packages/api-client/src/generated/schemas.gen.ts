@@ -8136,9 +8136,6 @@ export const CourseListSchema = {
 
 export const CourseOverviewSchema = {
     properties: {
-        link: {
-            $ref: '#/components/schemas/CourseLink'
-        },
         provider: {
             type: 'string',
             title: 'Provider'
@@ -8208,18 +8205,21 @@ export const CourseOverviewSchema = {
         truncated: {
             type: 'boolean',
             title: 'Truncated'
+        },
+        link: {
+            $ref: '#/components/schemas/CourseLink'
         }
     },
     type: 'object',
     required: [
-        'link',
         'provider',
         'provider_name',
         'features',
         'course',
         'navigation',
         'default_view',
-        'truncated'
+        'truncated',
+        'link'
     ],
     title: 'CourseOverview'
 } as const;
