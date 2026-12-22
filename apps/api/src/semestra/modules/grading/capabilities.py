@@ -306,9 +306,8 @@ def assessment_create(ctx: SyncCtx, inp: AssessmentCreateInput) -> Assessment:
     summary="Add one or more assessments (quiz, exam, assignment...) to a course gradebook.",
     description="""Use when the user adds graded items in the chat, one or several. Give each
 deadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a
-score on an existing assessment; use grading.assessment.update. A grading scheme in a document
-(a syllabus), pasted as text too, goes through imports.session.create, and LMS assignments
-through lms.assignment.import.
+score on an existing assessment; use grading.assessment.update. A grading scheme in a file goes
+through imports.session.create, and LMS assignments through lms.assignment.import.
 Items that carry `source_kind` and `source_ref` are skipped when the course
 already has an assessment from the same source, so repeating an import creates no duplicates.""",
     effect="write",

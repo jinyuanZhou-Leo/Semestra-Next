@@ -4,6 +4,6 @@
 
 <!-- area: api -->
 <!-- en -->
-Paste a syllabus into Claude, ChatGPT or another connected app and it now starts an import you check first, instead of adding the course straight away.
+Answers from course content in Claude, ChatGPT or another connected app no longer show stray citation marks.
 <!-- zh -->
-在 Claude、ChatGPT 等已连接的应用里粘贴课程大纲时，会先建立导入供你核对，而不是直接写入课程。
+在 Claude、ChatGPT 等已连接的应用里根据课程内容回答时，不再出现多余的引用标记。

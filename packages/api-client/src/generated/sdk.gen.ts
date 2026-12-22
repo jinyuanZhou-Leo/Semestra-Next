@@ -532,7 +532,7 @@ export const academicsCourseCreate = <ThrowOnError extends boolean = false>(opti
  * Use when the user adds courses in the chat, one or several. Get term ids from
  * academics.term.list. For a year-long course whose second term does not exist yet, link the current
  * term only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a
- * document (a timetable, a syllabus), pasted as text too, go through imports.session.create.
+ * document or file (a timetable, a syllabus) go through imports.session.create instead.
  */
 export const academicsCourseCreateMany = <ThrowOnError extends boolean = false>(options: Options<AcademicsCourseCreateManyData, ThrowOnError>): RequestResult<AcademicsCourseCreateManyResponses, AcademicsCourseCreateManyErrors, ThrowOnError> => (options.client ?? client).post<AcademicsCourseCreateManyResponses, AcademicsCourseCreateManyErrors, ThrowOnError>({
     security: [
@@ -3788,9 +3788,8 @@ export const gradingAssessmentCreate = <ThrowOnError extends boolean = false>(op
  *
  * Use when the user adds graded items in the chat, one or several. Give each
  * deadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a
- * score on an existing assessment; use grading.assessment.update. A grading scheme in a document
- * (a syllabus), pasted as text too, goes through imports.session.create, and LMS assignments
- * through lms.assignment.import.
+ * score on an existing assessment; use grading.assessment.update. A grading scheme in a file goes
+ * through imports.session.create, and LMS assignments through lms.assignment.import.
  * Items that carry `source_kind` and `source_ref` are skipped when the course
  * already has an assessment from the same source, so repeating an import creates no duplicates.
  */
@@ -4694,10 +4693,10 @@ export const importsSessionList = <ThrowOnError extends boolean = false>(options
 /**
  * Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.
  *
- * Use when the user shares a syllabus, timetable, ICS file or other document, or
- * pastes the text of one, to bring into the app ("import this", "set up my courses from this
- * syllabus"). Creates a draft the user reviews before anything is written. Pass the files themselves
- * where you can (course files in `file_item_ids`), otherwise `text`.
+ * Use when the user shares a syllabus, timetable, ICS file or other document to
+ * bring into the app ("import this", "set up my courses from this syllabus"). Creates a draft the user
+ * reviews before anything is written. Pass the files themselves where you can (course files in
+ * `file_item_ids`), otherwise `text`.
  * An import never creates terms: the target term must exist (academics.term.create first). ICS is
  * parsed at once (status ready); the other sources are extracted in the background (status
  * extracting, or waiting_files while course files are still being processed, → ready): call

@@ -1,6 +1,6 @@
 ---
 name: manage-terms-and-courses
-description: Use when the user wants to add, rename, re-date or delete a semester or course, set reading weeks and holidays, or make a course year-long. A course set up from its syllabus or timetable, as a file or pasted text, is imported instead (import-from-documents).
+description: Use when the user wants to add, rename, re-date or delete a semester or course, set reading weeks and holidays, or make a course year-long.
 metadata:
   title: Manage terms and courses
   title-zh-CN: 管理学期与课程
@@ -47,8 +47,7 @@ returns every term with its dates and breaks and marks the current one (`is_curr
   is year-long but the next term does not exist yet, link only the current term and set
   `planned_terms: 2`.
 - Credits default to the Program's default; the subject (e.g. "APS") is parsed from the code.
-- Courses or dates in a document (a timetable, a syllabus), also one pasted into the chat as
-  text, are imported instead: load
+- Courses or dates in a document (a timetable, a syllabus) are imported instead: load
   `import-from-documents`. An import never creates a term, so create a missing term here first.
 
 **Changing.**

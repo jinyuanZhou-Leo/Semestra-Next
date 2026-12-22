@@ -48,10 +48,10 @@ agent_hints(
     name="imports.session.create",
     untrusted=True,
     summary="Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.",
-    description=f"""Use when the user shares a syllabus, timetable, ICS file or other document, or
-pastes the text of one, to bring into the app ("import this", "set up my courses from this
-syllabus"). Creates a draft the user reviews before anything is written. Pass the files themselves
-where you can (course files in `file_item_ids`), otherwise `text`.
+    description=f"""Use when the user shares a syllabus, timetable, ICS file or other document to
+bring into the app ("import this", "set up my courses from this syllabus"). Creates a draft the user
+reviews before anything is written. Pass the files themselves where you can (course files in
+`file_item_ids`), otherwise `text`.
 An import never creates terms: the target term must exist (academics.term.create first). ICS is
 parsed at once (status ready); the other sources are extracted in the background (status
 extracting, or waiting_files while course files are still being processed, → ready): call

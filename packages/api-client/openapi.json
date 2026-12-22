@@ -1867,7 +1867,7 @@
           "academics"
         ],
         "summary": "Add one or more courses, each to one term or to several (year-long).",
-        "description": "Use when the user adds courses in the chat, one or several. Get term ids from\nacademics.term.list. For a year-long course whose second term does not exist yet, link the current\nterm only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a\ndocument (a timetable, a syllabus), pasted as text too, go through imports.session.create.",
+        "description": "Use when the user adds courses in the chat, one or several. Get term ids from\nacademics.term.list. For a year-long course whose second term does not exist yet, link the current\nterm only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a\ndocument or file (a timetable, a syllabus) go through imports.session.create instead.",
         "operationId": "academicsCourseCreateMany",
         "security": [
           {
@@ -9452,7 +9452,7 @@
           "grading"
         ],
         "summary": "Add one or more assessments (quiz, exam, assignment...) to a course gradebook.",
-        "description": "Use when the user adds graded items in the chat, one or several. Give each\ndeadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a\nscore on an existing assessment; use grading.assessment.update. A grading scheme in a document\n(a syllabus), pasted as text too, goes through imports.session.create, and LMS assignments\nthrough lms.assignment.import.\nItems that carry `source_kind` and `source_ref` are skipped when the course\nalready has an assessment from the same source, so repeating an import creates no duplicates.",
+        "description": "Use when the user adds graded items in the chat, one or several. Give each\ndeadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a\nscore on an existing assessment; use grading.assessment.update. A grading scheme in a file goes\nthrough imports.session.create, and LMS assignments through lms.assignment.import.\nItems that carry `source_kind` and `source_ref` are skipped when the course\nalready has an assessment from the same source, so repeating an import creates no duplicates.",
         "operationId": "gradingAssessmentCreateMany",
         "security": [
           {
@@ -11389,7 +11389,7 @@
           "imports"
         ],
         "summary": "Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.",
-        "description": "Use when the user shares a syllabus, timetable, ICS file or other document, or\npastes the text of one, to bring into the app (\"import this\", \"set up my courses from this\nsyllabus\"). Creates a draft the user reviews before anything is written. Pass the files themselves\nwhere you can (course files in `file_item_ids`), otherwise `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
+        "description": "Use when the user shares a syllabus, timetable, ICS file or other document to\nbring into the app (\"import this\", \"set up my courses from this syllabus\"). Creates a draft the user\nreviews before anything is written. Pass the files themselves where you can (course files in\n`file_item_ids`), otherwise `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
         "operationId": "importsSessionCreate",
         "security": [
           {

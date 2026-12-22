@@ -1,6 +1,6 @@
 ---
 name: import-from-documents
-description: Use when the user shares a syllabus, timetable, ICS file or screenshot, as a file or pasted into the chat as text, and wants its courses, grading scheme, class times or dates in the app ("import this", "import syllabus", "set up this course", "set up my courses from these"), or to finish an import an LMS tool started.
+description: Use when the user shares a syllabus, timetable, ICS file or screenshot and wants its courses, grading scheme, class times or dates in the app ("import this", "import syllabus", "set up my courses from these"), or to finish an import an LMS tool started.
 metadata:
   title: Import from documents
   title-zh-CN: 从文档导入

@@ -372,7 +372,7 @@ def course_create(ctx: SyncCtx, inp: CourseCreateInput) -> Course:
     description="""Use when the user adds courses in the chat, one or several. Get term ids from
 academics.term.list. For a year-long course whose second term does not exist yet, link the current
 term only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a
-document (a timetable, a syllabus), pasted as text too, go through imports.session.create.""",
+document or file (a timetable, a syllabus) go through imports.session.create instead.""",
     effect="write",
     confirm=("courses",),
     http=Http("POST", "/programs/{program_id}/courses:batch"),
