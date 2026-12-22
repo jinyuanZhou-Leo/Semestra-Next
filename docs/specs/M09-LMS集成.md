@@ -70,7 +70,7 @@ class LmsProvider(Protocol):
 ### 2.3 Canvas Provider（`modules/lms/providers/canvas/`）
 - Canvas REST API v1，认证使用 `Authorization: Bearer <token>`，按 `Link` 头分页（单次最多 50 页，超出后截断并在结果中标记 `truncated`）。
 - 配置 `base_url` 的规范化与旧版一致：没有协议时补 `https://`；只允许 http/https（托管版只允许 https）；拒绝查询串和片段；拒绝 `/api/v1` 路径；去掉末尾斜杠。访问令牌校验：不含空白和 `@`，长度至少 8。
-- **凭证两种形态**：① 手填个人访问令牌（`access_token`，默认，托管版与自托管都可用）；② 自托管开启 `SEMESTRA_LMS_CANVAS_SIGN_IN` 后，可在学校登录页完成 SSO/MFA，把回调地址粘回应用（`sign_in.py`）。后者借用 Canvas 官方移动端 OAuth 客户端（`sso.canvaslms.com/api/v1/mobile_verify.json`），换到的 refresh token 长期有效，access token 临近过期或 401 时自动续期；续期后的凭证在请求提交后用单独短事务写回（与读缓存一样，不在读请求事务里写库）。关闭开关后不再续期：已有连接在 access token 过期后变为 `lms.invalid_credentials`，用户改填令牌；删除或更换这类连接时仍会尽力撤销（必要时用 refresh token 换一次 access token）。文件预览和下载与其它读取一样，遇 401 续期后重试一次。`credentials_hint` 为 `{method: "sign_in"}` 或令牌掩码。只允许 https（`lms.sign_in_https_required`）：换码和续期都会发送 client secret 与 refresh token。删除或更换凭证时，提交后尽力向 Canvas 撤销旧令牌：撤销需要有效的 access token，所以过期时先续期，遇 401 再续期重试一次；refresh token 已失效说明用户已在 Canvas 上移除，不算失败；其它失败只记日志。未验证：按 Canvas 开源代码，开发者密钥开了 `force_token_reuse` 时重新登录不返回 refresh token，换码以 `lms.sign_in_failed`（`no_token`）失败，旧连接不受影响（可删除后重连）；开了 `replace_tokens` 时登录会废掉同一密钥下的其它令牌，包括手机 App 的。移动端密钥是否开启这两项无法从外部确认。
+- **凭证两种形态**：① 手填个人访问令牌（`access_token`，默认，托管版与自托管都可用）；② 自托管开启 `SEMESTRA_LMS_CANVAS_SIGN_IN` 后，可在学校登录页完成 SSO/MFA，把回调地址粘回应用（`sign_in.py`）。后者借用 Canvas 官方移动端 OAuth 客户端（`sso.canvaslms.com/api/v1/mobile_verify.json`），换到的 refresh token 长期有效，access token 临近过期或 401 时自动续期；续期后的凭证在请求提交后用单独短事务写回（不在读请求的事务里写库）。关闭开关后不再续期：已有连接在 access token 过期后变为 `lms.invalid_credentials`，用户改填令牌；删除或更换这类连接时仍会尽力撤销（必要时用 refresh token 换一次 access token）。文件预览和下载与其它读取一样，遇 401 续期后重试一次。`credentials_hint` 为 `{method: "sign_in"}` 或令牌掩码。只允许 https（`lms.sign_in_https_required`）：换码和续期都会发送 client secret 与 refresh token。删除或更换凭证时，提交后尽力向 Canvas 撤销旧令牌：撤销需要有效的 access token，所以过期时先续期，遇 401 再续期重试一次；refresh token 已失效说明用户已在 Canvas 上移除，不算失败；其它失败只记日志。未验证：按 Canvas 开源代码，开发者密钥开了 `force_token_reuse` 时重新登录不返回 refresh token，换码以 `lms.sign_in_failed`（`no_token`）失败，旧连接不受影响（可删除后重连）；开了 `replace_tokens` 时登录会废掉同一密钥下的其它令牌，包括手机 App 的。移动端密钥是否开启这两项无法从外部确认。
 - 所有请求都通过 `core.http.safe_client()`。文件下载跟随的重定向只允许同源或 Canvas 文件 CDN，每一跳都要在解析后检查不是私网地址。
 - **并发上限**（`providers/gate.py`）：同一连接的所有请求（同步、文件下载、用户打开的页面）经同一个闸门。Canvas 按令牌限流（`request_throttle.rb`：漏桶，托管版 700、自部署默认 600，每个请求在途时占 50、结束时退回，用满就拒绝），每个回应带 `X-Rate-Limit-Remaining`。闸门让同时在途的请求在全部在途时仍给桶留下至少 280（`LOW`，300 减去请求本身的少量开销）：桶 700 时 8 个、600 时 6 个，剩余越少越窄，最少一次一个，最多 10 个；开始时 6 个（两种桶都安全），估计的桶从这 6 个假定的 580 开始。桶有多大只从平台报的剩余判断，不往高猜：一个回答报的剩余加上此刻其它在途请求的 50（它们未必都还在平台那里）是桶的上限，报的剩余本身是下限；闸门取见过的最高下限（起点 580），并把它压到最新的上限以下（别的客户端在用同一个令牌时会变窄）。所以同步开头一批并发请求的回答不会把闸门收窄，要等在途较少时更高的回答才放宽。只有带令牌发往 Canvas 的请求计入（`slot(held=…)`；跳到别的域名下载的文件不占桶），剩余额度只能由请求在自己的位置里报告（`place.left`），头缺失或不是有限数字时忽略。仍然被限流时照常是 `lms.rate_limited`（表 2 第 11 行），这一轮结束，下一轮再读。有人在等的读取先走（M00 §3.7 落到请求这一层）：`background` 车道任务（同步、同步带来的文件）发的请求在有其它请求等着时让它们先进，闸门放宽时也只用到上限减一个，给用户打开的页面、预览和 Sem 的读取留一个位置；同一类里先到先得。
 - `navigation` 映射 Canvas tabs：`home`、`announcements`、`assignments`、`grades`、`modules`、`pages`、`quizzes`、`syllabus`、`files`、`discussions` 映射为对应的内置类型，`type=external` 映射为 `external`，其它映射为 `unknown`。
@@ -78,7 +78,7 @@ class LmsProvider(Protocol):
 - 错误映射（归一结果见 §4.1 表 2）：带 `WWW-Authenticate` 的 401 → `lms.invalid_credentials`；不带的 401（已登录但某个页面或文件被锁）和普通 403 → `lms.forbidden`；403 且正文含 `Rate Limit Exceeded` 或 `X-Rate-Limit-Remaining` 已降到 0 → `lms.rate_limited`（Canvas 默认用 403 限流，站点开启后才用 429；没有 `Retry-After`，按 60 秒）；429 → `lms.rate_limited`（带 `retry_after`）；404 → `common.not_found`；网络错误或超时 → `lms.unreachable`；私网地址 → `lms.blocked_address`；学校登录未开启 → `lms.sign_in_disabled`；Canvas 不认识该校 → `lms.sign_in_unavailable`；学校登录用了 http 地址 → `lms.sign_in_https_required`；粘贴的回调无授权码/已过期 → `lms.sign_in_failed`。
 
 ### 2.4 读缓存
-只有实时读取（表 1 里“读的时候从哪读”是“平台”的那几类）经过缓存：进程内 LRU（按字节限 64 MB；条目存成 JSON 编码后的字节，连同键与簿记的固定开销计入上限，每次命中解出一份新的副本；`cachetools.TLRUCache` 逐条到期，过期的条目不必等被读到才腾出上限），TTL 5 分钟（唯一的例外是 Sem 搜索读的页面正文，见 §8：带版本的键保留 14 天，只从单元得知的 1 小时；它们也只在这个进程内，重启后重新读），键为 `(user_id, connection_id, 方法, 参数)`，每条带范围 `course:<外部课程 id>`；凭证更新时清除该连接的全部缓存。缓存里只放 provider 交出的事实（DTO），不放派生值（§4.2），所以规则改了不会读到按旧规则算好的值。请求带 `?refresh=true` 时绕过缓存。没有数据库层（`lms_cache` 表删除）：同步保存的数据本来就在库里，实时读的内容 5 分钟后过期，跨进程留着没有意义。
+只有实时读取（表 1 里“读的时候从哪读”是“平台”的那几类）经过缓存：进程内 LRU（按字节限 64 MB；条目存成 JSON 编码后的字节，连同键与簿记的固定开销计入上限，每次命中解出一份新的副本；`cachetools.TLRUCache` 逐条到期，过期的条目不必等被读到才腾出上限），TTL 5 分钟（例外有两个：文件预览解析出的文字保留 7 天，`files.PREVIEW_TTL`；Sem 搜索读的页面正文，见 §8：带版本的键保留 14 天，只从单元得知的 1 小时；它们也只在这个进程内，重启后重新读），键为 `(user_id, connection_id, 方法, 参数)`，每条带范围 `course:<外部课程 id>`；凭证更新时清除该连接的全部缓存。缓存里只放 provider 交出的事实（DTO），不放派生值（§4.2），所以规则改了不会读到按旧规则算好的值。请求带 `?refresh=true` 时绕过缓存。没有数据库层（`lms_cache` 表删除）：同步保存的数据本来就在库里，实时读的内容 5 分钟后过期，跨进程留着没有意义。
 
 ### 2.5 代码分层
 
@@ -179,7 +179,7 @@ lms_imported_refs                    # 平台上的作业与它在 Semestra 里�
   conflicts {字段: {value, raw}}, removed_at?, dismissed_at?, submitted_at?
   UNIQUE(link_id, external_id)   # 一个作业只对应一个 Semestra 对象
 
-lms_materials                        # 课程资料与它在课程文件里的项（§4.6、表 4a）；项对应哪份资料只记在 item_id；download_url：同步最近一次读到这个文件时给的下载地址（Canvas 的带文件自己的 verifier、不过期），平台上锁定时清空（平台不给地址），只作为公告附件出现时为空（用公告自己的地址）；只有同步带来的下载（background 车道的存本地副本、文件处理，紧跟在列出它的那一轮之后）直接用它，不再先单独读 files/{id}；用户自己打开、预览仍先读文件信息（期间可能被锁定）；为空（升级后第一轮同步之前、从备份恢复后）时照旧先读。不发给客户端、不进备份
+lms_materials                        # 课程资料与它在课程文件里的项（§4.6、表 4a）；项对应哪份资料只记在 item_id；download_url：同步最近一次读到这个文件时给的下载地址（Canvas 的带文件自己的 verifier、不过期），平台上锁定时清空（平台不给地址），只作为公告附件出现时为空（用公告自己的地址）；只有同步带来的下载（background 车道的存本地副本、文件处理，紧跟在列出它的那一轮之后）直接用它，不再先单独读 files/{id}；用户自己打开、预览仍先读文件信息（期间可能被锁定）；为空（如从备份恢复后）时照旧先读。不发给客户端、不进备份
   id, user_id, link_id, kind ('file'|'page'|'link'), external_id,
   item_id?, title?, version?,        # version 只给没有跟随项的资料（list、dismissed 的页面），跟随中的版本在项的 source_version（§4.6）
   name?, path?, placed_folder_id?,
@@ -278,7 +278,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - 第二个平台的 provider 写自己的这张表，契约测试 `tests/provider_contract.py` 对每个 provider 逐行检查。
 
 ### 4.2 表 3：派生值
-派生值都是 `rules.py` 里的纯函数，输入是镜像里的事实，输出作为计算字段跟着对象返回；时间相关的用服务器的 `ctx.now`。前端只负责显示，不判断（前端的 `assignmentState` 等规则删除）；Sem 与 MCP 的过滤用同一个函数。
+派生值都是 `rules.py` 里的纯函数，输入是镜像里的事实，输出作为计算字段跟着对象返回；时间相关的用服务器的 `ctx.now`。前端只负责显示，不判断；Sem 与 MCP 的过滤用同一个函数。
 
 **3a 提交状态 `submission_status`**
 
@@ -471,9 +471,9 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `appeared`、`list` | 同步 `files` 阶段，对这一轮读到的每一份资料（按是不是列表页发其中一个） | 全部（无记录、`synced`、`list`、`dismissed`、`absent`） | — |
 | `gone` | 同步 `files` 阶段，对已知资料中表 3c 判为已离开的 | `synced`、`list`、带 `quiet` 的 `absent` | 表 3c 只判断跟随中的与用户恢复的（`material_reads.judge`）：`dismissed` 和不带 `quiet` 的 `absent` 已不跟随，留在面板“已移除”或交给了用户，不再判断；无记录的不在已知资料里 |
 | `deleted` | M07 删除课程文件里的项（`files.item.deleting`，`on_item_deleting`） | `synced` | 只有 `synced` 指向跟随中的项（唯一索引）；同步、移除、取消关联先转换再删项 |
-| `saved` | “保存到课程文件”（`lms.file.save`） | 无记录、`synced`、`dismissed`、`absent` | 只对文件发，`list` 只会是页面 |
+| `saved` | “保存到课程文件”（`lms.file.save_to_course`） | 无记录、`synced`、`dismissed`、`absent` | 只对文件发，`list` 只会是页面 |
 | `restored` | `lms.sync.material.restore` / `.restore_all` | `dismissed` | 入口先检查，其余状态回 `lms.sync_nothing_to_resolve` |
-| `released` | 关闭资料同步后“移除…”（`lms.materials.held.remove`） | `synced` | 入口只取留在课程文件里的项（`_left`） |
+| `released` | 关闭资料同步后“移除…”（`lms.material.remove_left`） | `synced` | 入口只取留在课程文件里的项（`_left`） |
 | `removed` | `lms.sync.material.remove` / `.remove_all` | `synced` | 入口先检查（`removable`），其余回 `lms.sync_nothing_to_resolve` |
 | `unlinked` | 取消关联（`lms.course.unlinking`） | `synced` | 只有 `synced` 有项要处理；其余的行随关联一起删掉 |
 
@@ -494,13 +494,13 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 
 | 事件 | 入口 | 可能遇到的状态 | 其余状态为什么遇不到 |
 |---|---|---|---|
-| `import` | 导入提交钩子（`imports.on_commit`）；绑定（`lms.assessment.bind`） | 无记录、已忽略 | 已导入与平台上已删除都有对象：提交钩子先拒绝这次提交（回滚），已导入报 `lms.assignment_already_imported`，平台上已删除报 `lms.assignment_removed`（这个作业已在平台上删除，先在同步面板里回答保留或删除）；绑定先查 `imported_targets`（有对象的都在里面），报 `lms.assignment_already_imported` |
+| `import` | 导入提交钩子（`imports.on_commit`）；绑定（`lms.assignment.bind`） | 无记录、已忽略 | 已导入与平台上已删除都有对象：提交钩子先拒绝这次提交（回滚），已导入报 `lms.assignment_already_imported`，平台上已删除报 `lms.assignment_removed`（这个作业已在平台上删除，先在同步面板里回答保留或删除）；绑定先查 `imported_targets`（有对象的都在里面），报 `lms.assignment_already_imported` |
 | `move` | 导入提交钩子，提交的是考核、作业已导入成待办 | 已导入 | 只在已导入时选 `move`；平台上已删除的先被上一行拒绝 |
 | `ignore`、`remind` | `lms.sync.dismiss` | `ignore`：无记录；`remind`：已忽略 | 入口跳过已导入、平台上已删除，和已经是要去的状态的（重复请求不改什么） |
 | `gone`、`back` | 同步 `assignments` 阶段，对有记录的每个作业 | 已忽略、已导入、平台上已删除 | 只遍历有记录的 |
 | `keep`、`delete` | `lms.sync.resolve` | 平台上已删除 | 入口先检查，其余回 `lms.sync_nothing_to_resolve` |
-| `detach` | 解绑（`lms.assessment.unbind`）；删掉对象（`forget_targets`） | 已导入、平台上已删除 | 都按对象找记录，已忽略没有对象 |
-| `unlink` | 取消关联（`_remove_link`），对这门课有记录的每个作业 | 已忽略、已导入、平台上已删除 | 只遍历有记录的 |
+| `detach` | 解绑（`lms.assignment.unbind`）；删掉对象（`forget_targets`） | 已导入、平台上已删除 | 都按对象找记录，已忽略没有对象 |
+| `unlink` | 取消关联（`remove_link`），对这门课有记录的每个作业 | 已忽略、已导入、平台上已删除 | 只遍历有记录的 |
 
 ### 4.4 同步
 - **任务**：每门课一个任务 `lms.course.sync`（去重键 `lms.course.sync:<course_id>`，`background` 任务道，`listed=False`，同步有自己的状态行）。按 `STAGES` 的顺序跑各阶段（每个是一个 `SyncStage` 声明，§2.5；`run(ctx, link, b, round)` 经这一轮的 `SyncRound` 读区域与单项）：`course`、`assignments`（作业、提交与反馈、跟随、提交后完成待办）、`announcements`、`calendar`、`files`（最后：它跟随前几个阶段保存的正文里的链接，并按它们这一轮读到的来判断）。`schedule.queue(course, stages=…)` 可以只跑指定阶段（刷新用）。每个阶段先读平台（不拿写锁），再用 `stage.hold` 拿写锁、重读要比较的本地值、写库（`hold` 拿到锁后让会话里此前读到的行全部过期，之后用到时重新读，所以锁前读到的旧对象不会被拿去比较或写回，各阶段与用户回答不必各自重读）；每一部分的读取结果写进 `area_reads`（表 5c）。**一部分出错不让其余的同步停下**：每个阶段读什么见表 5a，哪一部分出错时什么停下、什么照常、记在哪里见表 5b；只有课程本身读不到才结束这次同步。跑完推进 `synced_at`，发 `lms.course.synced`（`{course_id, program_id, manual, applied, notices, pending, errors}`）与 `lms.sync.updated {program_id}`。**平台上没变的一轮不写数据、不发数据事件**：课程阶段只在平台课程的代码、名称、学期或地址变了时才写关联、丢概览缓存、发 `lms.course.link_updated {course_id, program_id}`；其余阶段本来就只在镜像行变化时写入与发事件。每轮仍会写的只有记录本身：`synced_at`、各部分的 `area_reads`（作业详情的“截至”时间读它）和单项读取的时间。
@@ -542,7 +542,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **平台在一轮中途整个连不上时的代价**：表 5b 第 3、4 行把连不上当作这一次读取的问题，一轮不会因此提前结束。平台在课程读到之后才挂掉时，后面的每一次读取各自等到超时（`core/http.py`：连接 10 秒、读 20 秒，不重试）再记为连不上，这一轮照常跑完，只是什么都没判断、没改（§4.4 的区域与单项都按表 3c 不判断）；最坏情况下这一轮多花“剩余读取次数 × 超时”的时间，之后的轮次在第 1 行（课程读不到）就停下。之所以不在第一次连不上时就结束：一个接口持续 5xx 与整个平台挂掉在单次回答里分不出来，前者按第 1 行停下会让其余内容一直不同步，这正是本表要避免的。 之后的轮次多快再试见表 5c 下“再试”：按读不到的时长退避，一直读不到时回到平常的频率，不会因为加快重试而多出成倍的请求。
 
 - `synced_at` 每一轮都推进（第 1、2 行也是）：下一次按同步频率再试；用户手动同步时，上次出错的课程不受 1 分钟的限制（§4.4“什么时候同步”）。
-- 第 7 行在一个事务里做到：一项一个保存点（`core/events.py` 新增 `events.savepoint(ctx)`：保存点加上回滚时丢掉这期间排下的事件与 `ctx.after_commit` 工作；事务内订阅者在保存点里跑，跟着一起回滚；规则写进 M00 §3.8，M08 提交时逐项的保存点也改用它）；一项出错时只回到它的保存点，不在每项之间提交，一项一次写锁。只有要写的项才进保存点：已跟随的资料平台上版本和标题都没变、不用重读文字、所在文件夹的名字与平台一致或用户改过（`SourceFolders.names_followed` 按记住的文件夹比对，不靠本轮是否核对过）时，以及仍是列表的页面、用户删掉的（`dismissed`）资料（`_unchanged`），只在内存里记下本轮看到的内容（`_keep`，不会失败），不开保存点、不查库（`test_a_round_with_nothing_changed_takes_no_savepoint`）；本地副本一步只对 `sources.copy_in_line` 为假或到了重试时间的文件逐项处理，其余文件排队中的副本任务用一条查询撤掉（`sources.drop_queued_copies`）。300 个文件的课无变化一轮从 1932 条语句降到 151 条。发给 M18 的新内容（`notices`、`applied`）也只在这一项写成后才记下。
+- 第 7 行在一个事务里做到：一项一个保存点（`core/events.py` 的 `events.savepoint(ctx)`：保存点加上回滚时丢掉这期间排下的事件与 `ctx.after_commit` 工作；事务内订阅者在保存点里跑，跟着一起回滚；规则见 M00 §3.8，M08 提交时逐项的保存点也用它）；一项出错时只回到它的保存点，不在每项之间提交，一项一次写锁。只有要写的项才进保存点：已跟随的资料平台上版本和标题都没变、不用重读文字、所在文件夹的名字与平台一致或用户改过（`SourceFolders.names_followed` 按记住的文件夹比对，不靠本轮是否核对过）时，以及仍是列表的页面、用户删掉的（`dismissed`）资料（`_unchanged`），只在内存里记下本轮看到的内容（`_keep`，不会失败），不开保存点、不查库（`test_a_round_with_nothing_changed_takes_no_savepoint`）；本地副本一步只对 `sources.copy_in_line` 为假或到了重试时间的文件逐项处理，其余文件排队中的副本任务用一条查询撤掉（`sources.drop_queued_copies`）。发给 M18 的新内容（`notices`、`applied`）也只在这一项写成后才记下。
 - “不会发生”在第 7 行里只影响那一项；§11 的穷举测试保证它们真的不会发生。
 
 **表 5c：没更新的内容怎么告诉用户**（表 5b 最后一列的展开；部分失败不拖垮整体，行为易懂、不隐藏）
@@ -657,11 +657,11 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
   - 第 2–4 行：“同步出错”（destructive）。
   - 第 5–7、9 行：“部分未更新”（secondary）。
   - 其余：“正常”，后面是 `synced_at` 的相对时间。
-  - 接口 `CourseLink` 的 `sync_errors` 换成 `sync_state: ok | stale | failed`，由同一个函数得出。
+  - 接口 `CourseLink` 的 `sync_state: ok | stale | failed` 由同一个函数得出。
 - **作业详情**（§7.3）：
   - 正文顶上的说明“这份作业暂未从 {平台} 更新。”在下面任一种时出现：这个作业在 `sync_problems.assignments.items` 里；`assignments` 这一部分最近一次没读回来；这个作业的单独读取最近一次没读到（第 9 行）。
   - `submissions` 最近一次没读回来时，提交与反馈区的标题右侧写“提交状态更新于 {时间}”（{时间} = `submissions.read_at`；没有时不写这一句）。
-  - `lms.assignment.get` 的 `sync_failed` 换成 `stale`（上面的说明）与 `submission_as_of`（为空即最新），与已有的 `as_of` 一起。
+  - `lms.assignment.get` 返回 `stale`（上面的说明）、`submission_as_of`（为空即最新）与 `as_of`。
 - **日历**：
   - 读不到的日历按第 5–7 行列在各自课程下。
   - “{N} 门课程的日历尚未同步”与日历筛选面板里的两句不变（§4.8）。
@@ -720,7 +720,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
   - **公告附件**（带进来）：
     - **在不在**：镜像里有一条公告带着它，它就算“列在”公告区域（表 3c 第 3 行，来源是镜像而不是这一轮的列表，所以回看期之前保留的公告的附件不会因为不在这一轮的列表里被当成离开）。
     - **只作为附件出现的**：一份资料最近一次只由附件给出（不在任何区域列表里，也没有入口链接它）时记 `lms_materials.attached = true`。只有**这一轮知道得全**时才改这一列：表 4d 的**每个入口**这一轮都读全了：区域（文件区、单元、页面、课程大纲）都是 `whole` 或 `hidden`（`hidden`：栏目对本人关着，本人只能从公告里看到它，这正是这一列要认出的情况）；首页读到了（页面列表 `whole` 时首页就在列表里，不经入口读，算读到；不是 `whole` 时要经入口读到）；作业、公告、日历这一轮的阶段都是 `whole` 或 `hidden`（镜像是新的；关掉的入口不算）；这一轮要读的页面都读到了（没有读不到的、没有因名额排到下一轮的）。这里只看平台的回答，不看有没有写进镜像，免得一个作业一直写不进去时这一列永远停在旧值。任何一个入口没读全（`partial`、`unavailable`，含一时读不到的 `passing`），都可能漏看一个列出或链接它的地方，这时，`attached` 保持上一轮的值，不因一次部分失败改变判断依据；这一轮在区域列表里，或被公告以外的入口（页面、大纲、作业、日历事件）链接到时写回 false（看到了就是知道）；公告正文里的链接（“见附件”）不算：它和附件一起随公告消失，说明不了文件在别处。这样的资料，它可能出现的区域**只有公告**（不再看文件区、单元与页面，也不单独读）：它在公告区域里“在”的条件是镜像里有公告带着它或在正文里链接它（这时不按文件 id 单独读）；都没有了（公告离开了平台、镜像删了它，或老师编辑公告去掉了附件和链接）时，公告区域与其余入口这一轮都读全、并且都写进了镜像 → 已离开（表 3c 第 9 行，按表 4a 交给用户或移除，与其他离开的资料相同）；否则（它可能已改由作业、文件区带着，或镜像是旧的）→ 不判断（第 10、11 行），下一轮再看。所以它总有终点，不会因为按文件 id 读被拒而每轮重读、一直显示“无法访问”（文件栏目隐藏的课程里按 id 读通常被拒，而公告删了，附件多半也随之不再给学生看）。同一个文件这一轮也在区域列表里或被入口链接，就是普通的列出或链接的文件（`attached = false`），按表 3c 的规则。
-    - **版本**：与文件区里的文件**同一个字段、同一个换算**：provider 把附件按单个文件的同一个映射给出修改时间（`Attachment.content_at`/`updated_at`，Canvas 附件就是文件对象，`modified_at`/`updated_at`，与 `FileMeta` 同名同义），资料版本用同一个函数算（`materials.file_version`：`"{content_at 或 updated_at}|{size}"`）。镜像为此在每个附件里存 `content_at`、`updated_at`（`lms_announcements.attachments` 是 JSON）。所以同一个文件这一轮从文件区、下一轮从附件得到时版本相同，不会来回重新处理。镜像里没有这两个字段（升级前写入的公告）时不比较版本、不重新处理；公告阶段在附件的字段与平台不同时就重写这一行（含缺字段），升级后第一轮同步补齐。
+    - **版本**：与文件区里的文件**同一个字段、同一个换算**：provider 把附件按单个文件的同一个映射给出修改时间（`Attachment.content_at`/`updated_at`，Canvas 附件就是文件对象，`modified_at`/`updated_at`，与 `FileMeta` 同名同义），资料版本用同一个函数算（`materials.file_version`：`"{content_at 或 updated_at}|{size}"`）。镜像为此在每个附件里存 `content_at`、`updated_at`（`lms_announcements.attachments` 是 JSON）。所以同一个文件这一轮从文件区、下一轮从附件得到时版本相同，不会来回重新处理。镜像里没有这两个字段时不比较版本、不重新处理；公告阶段在附件的字段与平台不同时就重写这一行（含缺字段）。
     - **打开**：按一定读得到的那条路选：只要镜像里有公告带着它（不论它是否也在文件区或被链接），内容源就按公告自己的下载地址读（`announcements.attachment_meta` → `reads.open_file(meta=…)`，Canvas 的地址带附件的验证码，文件栏目隐藏时也能读）；镜像里没有任何公告带着它时才按文件 id 读，与其他文件相同。
     - **不占名额**：附件不单独读，也不进 `lms_item_checks`。
   - **作业、公告、日历的文件夹名**（放进文件夹，可在设置里关掉）：建文件夹时按账户语言取名（“作业”“公告”“日历”/ “Assignments”“Announcements”“Calendar”），按来源记住（`files_source_folders` 的位置键 `entry:assignments` 等），之后与其他由来源建的文件夹相同：用户改名、移动后不再动它；账户语言改了、用户没改过名时下一次同步跟着改名。没有按每个作业、每条公告再分一层：只被作业链接的多是这份作业的说明或模板，一层足够找到，按条目分会在“公告”下堆出几十个只有一份文件的文件夹。设置 `entry_folders` 关掉时这几种都第一次放在顶层（与首页、大纲相同）。
@@ -772,18 +772,18 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | → `synced`（另存：“保存到课程文件”、⋯“保存在 Semestra”） | `save_bytes_as_file(source_kind="lms")` | 同上 |
 | `synced` → `list`、→ `absent`（在线读取、`gone`）、关闭同步后“移除…”、“未更新”里移除（→ `dismissed`） | `purge_items` | 同一事务，先 `enter` 再删项 |
 | `synced` → `absent`（有副本、`handed_over`；“读不到的项”里转为我的文件） | `detach_from_source`（清空 `source_kind`） | 同一事务 |
-| `synced` → `dismissed`（用户删掉那一项） | 用户的删除走 `purge_items` | 改为同一事务：`purge_items` 在删行前发事务内事件 `files.item.deleting`，M09 订阅它转到 `dismissed` |
+| `synced` → `dismissed`（用户删掉那一项） | 用户的删除走 `purge_items` | 同一事务：`purge_items` 在删行前发事务内事件 `files.item.deleting`，M09 订阅它转到 `dismissed` |
 | 取消关联 | `lms.course.unlinking`（事务内）里先把 `synced` 资料转到 `absent`，再 `purge_items` / `detach_from_source`，随后删掉这门课的资料行 | 同一事务，先 `enter` 再删项（与其它由同步发起的删除相同，不会被当作用户删除） |
 
   资料只经 `enter` 改状态、项只经上面这些函数建删和交出，所以不变式在每个事务结束时成立；同步读到“项已不在”就是错误，不兜底。
 - `source_kind` 由来源模块给出，为空就是用户自己的文件（上传的和 Sem 存的都为空）；平台条目的 id 只在 `lms_materials` 上，`files_items` 不另存。
 - 交出（`detach_from_source`）同时清空文件的 `url`（平台上的地址）：交出后它是用户的普通文件，与平台再无联系。
 - `lms_materials.version` 非空只在第 5 行的情况：进入任何状态时清空（`enter`），`synced` 的版本只在它的项上。用户删掉一个页面（→ `dismissed`）后，下一轮把它的正文再读一遍以得到第 5 行的版本。
-- 结果：跟随中的项只有第 1、3、4 行，平台上是哪份、版本几何、由谁读，各有一处；改资料模型时不必再同时维护两边。
-- 用户看得到的变化：
-  - 平台上删除后交给用户的文件，以及取消关联时交给用户的文件，不再显示平台名与“在 {平台} 中打开”。
-  - Sem 存的文件现在算用户自己的文件：「整理」会把放在根目录的这类文件列进去（M07 §整理）；同步新带进来的文件与它同名且大小相同时，资料记为 `duplicate`（“可能与已有文件重复”）而不是 `added`。
-- 接口：`FileItemOut` 去掉 `source_ref`，`source_kind` 只有 `lms`/空，`source_name` 保留（由来源给出）；个人令牌与 MCP 用 `fields=["source_ref"]` 会得到 422。兼容级别见 PR 说明。
+- 结果：跟随中的项只有第 1、3、4 行，平台上是哪份、版本几何、由谁读，各有一处；改资料模型时不必同时维护两边。
+- 界面上：
+  - 平台上删除后交给用户的文件，以及取消关联时交给用户的文件，不显示平台名与“在 {平台} 中打开”。
+  - Sem 存的文件算用户自己的文件：「整理」会把放在根目录的这类文件列进去（M07 §整理）；同步新带进来的文件与它同名且大小相同时，资料记为 `duplicate`（“可能与已有文件重复”）而不是 `added`。
+- 接口：`FileItemOut` 的 `source_kind` 只有 `lms`/空，`source_name` 由来源给出。
 - **出站**：远程文件的预览与下载经后端代理读平台。
 
 ### 4.7 公告
@@ -795,7 +795,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **标记**：标记是 Semestra 自己的（`lms_announcement_flags`），只用来找回，不改排序；同步改公告内容时保留，公告离开平台时随行删除。标记按课程与平台公告 id 记，不挂在保存的公告上：取消课程关联、改关联到另一门平台课、换连接或删连接时，课程的公告离开 Semestra，标记留着，重新关联同一门平台课、同步读回公告后标记随之回来。由公告建的待办的链接只在它的课程还关联时给出；没有关联时课程没有公告页，链接不显示，重新关联后回来。`lms.flag.set`（全部表面，带 `preview`；agent 只拿到公告 id、课程、标题与是否标记）设置或取消，`lms.flag.list`（全部表面）按 Program 列出已标记的公告，两者对 agent 都标为不可信（`untrusted`）。平台内容一律不可信：`tests/test_capability_untrusted.py` 要求每个对 agent/MCP 开放的 `lms.*` 工具都标 `untrusted`（只返回 id 与数量的除外，列在测试里），其他模块的工具输出里可能带平台 HTML 时也一样；列表里每条带 `flagged`。公告页、卡片、手机页与 Canvas Tab 显示同一个旗标；公告页与手机页的列表上方有“只看已标记”开关（`Switch` + `Label`，立即生效），公告页另有按标题与正文的页内搜索（前端对已加载的列表筛选；有文字时末尾有清除按钮，Esc 清空，与 M07 §6.1 的搜索框一致）。备份带上标记，旧备份没有这一项，恢复后都是未标记。
 - **加入待办**：`lms.announcement.add_task`（只开放 HTTP）在公告所属课程建一条待办，来源 `source_kind = lms_announcement`、`source_ref` = `lms:<课程>:announcement:<平台 id>`（按公告所在的 Semestra 课程区分：同一门 LMS 课关联到两个 Program 时是两门课，各是各的；重新关联课程后仍对得上；备份恢复时课程先于待办导入，其中的课程 id 随之换新，有测试）；同一条公告只建一条（再调返回已有的），删掉待办后可再建。列表里每条带 `task_id`（按来源查待办得出，不在公告上另存）。`lms.announcement.tasks`（只开放 HTTP）给出 Program 里由公告建的待办与公告所在课程，待办上的“公告”链接（`TASK_LINKS`）据此打开公告页；重复待办的下一次不再带来源。公告被删除后待办保留，链接仍在：公告页阅读区显示“公告已删除”（旧链接、书签同样如此），不报错也不跳到别处。
 - **显示方式**：账户设置 `lms.display`（`simplified`/`original`），页面上的菜单只改当前页面。
-- **日期变化**：由 Sem 的工具 `lms.announcement.find_changes`（课程 + 最多 20 条公告的 ref）读公告，读出的截止时间、上课和考试变化作为一次 M08 导入（`lms_announcement`）列在同步面板「待处理」里，用户核对后才写入，从不自动改；平台日历上的事件跟随平台，不在这里改。同步不再自己读公告：用户用 M12 的自动任务（预设「公告中的日期变化」，事件「新公告」）决定读不读、读哪些课；它和其它自动任务一样可以看到、停用、修改。升级时每个绑了 LMS 的 Program 各建一个这样的任务，只有原设置 `lms.read_announcements` 开着（默认）、能对话且账户启用的自动任务不到 10 个时才开启；关掉过的用户记在账户上，随备份走；更早的备份恢复时按同样的规则从旧设置读出），之后新绑定的 Program 加上的这个任务也是关闭的。
+- **日期变化**：由 Sem 的工具 `lms.announcement.find_changes`（课程 + 最多 20 条公告的 ref）读公告，读出的截止时间、上课和考试变化作为一次 M08 导入（`lms_announcement`）列在同步面板「待处理」里，用户核对后才写入，从不自动改；平台日历上的事件跟随平台，不在这里改。同步自己不读公告：用户用 M12 的自动任务（预设「公告中的日期变化」，事件「新公告」）决定读不读、读哪些课；它和其它自动任务一样可以看到、停用、修改。新绑定的 Program 自动加上这个任务，默认关闭。
   - **给模型看的对象**：每周的课全部列出，其余（考核、待办、事件、平台日历事件）按日期离公告发布日从近到远取，合计最多 `MAX_CANDIDATES` = 150 个，没有日期的排最后；作业很多的课也能对上课和事件。
   - **对象决定改法**：模型给的 `kind` 只是措辞，改什么由 key 指向的对象决定：考核、待办 → 截止日与时间（`deadline`、`event_changed`、`class_moved` 都算）；事件 → 日期、时间与地点；课 → 那一天停课（只有 `class_cancelled`）或调课（其余种类）；考核、待办和事件不会被“取消”。
   - **新事件**：`source_ref` 写成 `lms_announcement:<标题>:<日期>`，提交时由 `build.shared_source_ref` 补上课程（与大纲同一处规则 `COURSE_SCOPED`），两门课同名同日的新事件各建一个；课程已有同名同日的事件（含平台日历上的、没列给模型的）时不建。
@@ -822,9 +822,9 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **第一次读**（只针对第 2 行“还没读过”的课程；落到第 1 或第 3 行后回到 §4.4 的规则，不再优先）。从没试过的课程按下面排；试过、只因限流或连不上没读到的，学期在范围内的交给 §4.4 的正常同步（它每轮都读日历），学期结束超过 30 天的距上次尝试超过同步频率下限（`SEMESTRA_LMS_SYNC_MIN_INTERVAL`）才再排一次，所以平台一直限流或连不上时不会每 5 分钟重排、也不占每轮的名额：
   - 学期在 §4.4 的范围内（进行中、未开始、结束不到 30 天）的课程：照常整次同步；`lms.sync_due` 把它们排在最前面，打开 Program 时不受 30 分钟门槛限制、立即排。
   - 学期结束超过 30 天的课程：只排 `course` 与 `calendar` 两个阶段（`schedule.queue(course, stages=["course", "calendar"])`），不跑作业、公告、资料，不改成绩、不下载资料；同样由 `lms.sync_due` 优先排、打开 Program 时立即排。
-  - 打开 Program 时一次最多排 `PER_TICK`（20）门这样的课程，其余由 `lms.sync_due` 在之后几轮里排，免得升级后第一次打开就一起请求平台、触发限流。
+  - 打开 Program 时一次最多排 `PER_TICK`（20）门这样的课程，其余由 `lms.sync_due` 在之后几轮里排，免得一起请求平台、触发限流。
 - **界面说明**：`lms.sync.status` 带 `calendar_waiting` 与 `calendar_unreadable`（上表第 2、3 行的课程数）。日历筛选面板里平台那一行在它们大于 0 时各显示一行灰字（上表的文字）；同步状态行的面板只列“尚未同步”一句，读不到的按表 5c 逐门课列出；情况变了自动更新。
-- **升级时的过渡**：升级后所有课程都是第 2 行，日历里平台事件先不显示、“还没读过”的说明出现；用户打开 Program 即开始读，每门课读完即显示。不保留实时读取作为后备（一份数据只有一条读取路径）。
+- **不保留实时读取作为后备**：一份数据只有一条读取路径。还没读过的课程在日历里先不显示平台事件，并说明“还没读过”；读完即显示。
 - **`sync_enabled=false`**：不出现在日历里；已存的行保留，重新打开同步后照常显示并继续跟随。
 - **提醒**：平台日历事件按“事件”提醒（M18 §4，`event_reminder`）：M18 规划时读 `lms.events` 源，所以关掉同步的课程不提醒，全天事件不提醒。与同一门课的课程或待办同时开始的平台事件不另外提醒（平台常把课表里的那节课、或已作为考核待办的考试也列进日历；`reminders._once`，每日摘要同样不重复计数）。
 - **导出**：`lms_calendar_events` 随 LMS 适配器导出与恢复；2.0 起的旧备份里没有这张表，恢复后为空、`area_reads.calendar` 为空，按“还没读过”处理。
@@ -849,7 +849,10 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.material.remove_left` | write | POST /me/lms/materials:remove | 参数 course_id?；删除上面这些资料（§4.6 关闭同步），返回剩余数量；只开放 HTTP |
 | `lms.course.link.delete` | write | DELETE /courses/{id}/lms-link | |
 | `lms.course.overview` | read | GET /courses/{id}/lms | 课程信息、导航、default_view、provider、功能标志 |
+| `lms.course.refresh` | write | POST /courses/{id}/lms:refresh | 清掉这门课的读缓存并排一次同步，返回关联状态；只开放 HTTP |
 | `lms.announcement.list` | read | GET /courses/{id}/lms/announcements | 已保存的公告（§4.7），`checked_at` 为空表示还没读过这门课 |
+| `lms.term.announcement.list` | read | GET /terms/{id}/lms/announcements | 一个学期所有已关联课程的公告，每条带 `course_id`；只开放 HTTP |
+| `lms.announcement.find_changes` | write | POST /courses/{id}/lms/announcements:find-changes | 从公告里找出改动、取消或新增的截止时间、上课与事件，放进 M08 的导入等用户核对（§4.7） |
 | `lms.announcement.mark_read` | write | POST /courses/{id}/lms/announcements/{id}:read | 本地已读；`allow_writes` 开时也写回平台；只开放 HTTP |
 | `lms.announcement.unread` | read | GET /programs/{id}/lms/announcements/unread | 每门课的未读数，可按 `term_id` 筛选；只开放 HTTP |
 | `lms.flag.set` | write | POST /courses/{id}/lms/announcements/{id}:flag | 标记或取消标记（§4.7），带 `preview` |
@@ -864,12 +867,17 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.page.list` / `lms.page.get` | read | GET /courses/{id}/lms/pages[/{ref}] | 返回清洗后的 HTML |
 | `lms.quiz.list` | read | GET /courses/{id}/lms/quizzes | |
 | `lms.syllabus.get` | read | GET /courses/{id}/lms/syllabus | |
+| `lms.folder.get` | read | GET /courses/{id}/lms/folders | 平台上一个文件夹的子文件夹与文件，不带 `folder_id` 是根目录；只开放 HTTP |
+| `lms.file.search` | read | GET /courses/{id}/lms/files | 按文件名找平台上的文件；只开放 HTTP |
 | `lms.file.get` | read | GET /courses/{id}/lms/files/{file_id} | 元数据 |
+| `lms.file.preview` | read | GET /courses/{id}/lms/files/{file_id}/preview | 文件逐页的文字，不保存进课程；只开放 HTTP |
 | 文件内容代理 | — | GET /courses/{id}/lms/files/{file_id}/content | `routes.py`，流式代理，用于预览和下载；课程文件里有这份文件的当前版本副本时直接从副本读（`check` 也不再问平台）。文件预览（`lms.file.preview`）对课程文件已经解析过的文件直接用 M07 的页面文本（M07 `sources.current_copy`/`document_pages`），其余照旧从平台下载解析 |
 | `lms.file.save_to_course` | write | POST /courses/{id}/lms/files/{file_id}:save | 调用 M07 `save_bytes_as_file`，`source_kind='lms'`，资料行记 `item_id`（§4.6） |
 | `lms.course.import` | write | POST /programs/{id}/lms/imports:courses | 选中的外部课程（可选目标学期）→ M08 session（course items，带关联信息；`source_ref` 为 `lms:<连接>:<平台课程 id>`，每次导入同一门课都一样，学期向导据此替换重复导入的行），返回 session id |
 | `lms.assignment.import` | write | POST /courses/{id}/lms/imports:assignments | 选中的作业 → M08 session：有分值的成为考核（assignment group → 课程已有分类或新分类，规则见 M08 的分类映射；权重按 group weight 推算，无法推算时留空），没有分值的成为待办；已导入的不再重复（已作为待办导入的作业转成考核只由下一行的 `add_to_gradebook` / `into: gradebook` 负责）；session 留给审核，由用户（或 Agent 经 `imports.session.commit`）提交 |
 | `lms.assignment.add_to_gradebook` | write | POST /courses/{id}/lms/imports:gradebook | 已导入为待办的作业 → 考核（同一流程）；M05 让新考核接管同来源的待办，导入记录改指向考核。成绩册的导入选择器里，已是待办、有分值的作业也能勾选（标“在待办中”）：前端把新作业交给 `lms.assignment.import`、这些交给本接口，两次都进这门课同一个未完成的导入，审核时一起列出 |
+| `lms.assignment.bind` | write | PUT /assessments/{id}/lms-assignment | 把手动建的考核绑定到这门课还没导入的平台作业，带 `preview`；考核的值不变，与平台不同的字段由用户取用或保留 |
+| `lms.assignment.unbind` | write | DELETE /assessments/{id}/lms-assignment | 考核不再跟随平台作业，本身不变，带 `preview` |
 | `lms.syllabus.import` | write | POST /courses/{id}/lms/imports:syllabus | syllabus HTML → M08 文本抽取 session |
 | `lms.sync.status` | read | GET /programs/{id}/lms/sync | 后台同步的状态与各列表（§4.4），面板读；只开放 HTTP |
 | `lms.sync.summary` | read | GET /programs/{id}/lms/sync/summary | 状态行要的计数（§4.4），没有列表；只开放 HTTP |
@@ -889,16 +897,15 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `lms.activity.list` | read | GET /me/lms/activity | Agent 用：一门课或整个学期的新公告、新成绩、新作业和课程资料的变化 |
 
 - 课程级读取接口要求该课程已关联（否则 `lms.course_not_linked`），并检查 provider 功能标志（否则 `lms.feature_unsupported`）。
-- M08 提交时，item 的 `data.lms_ref` 带回外部引用。本模块订阅 `imports.session.committed`，写入 `lms_imported_refs`。导入课程时也在同一个提交里创建 `lms_course_links`（M08 的 course item 带 `data.lms_link`，本模块在 `imports.session.committing` 钩子里写入，保证在同一事务中）。
 
 ## 6. 事件与扩展
-- 订阅：`academics.course.deleting`（删除关联与导入记录）、`academics.program.deleting`（删除绑定）、`grading.assessment.deleting` / `tasks.task.deleting`（删除对应的导入记录，之后可以再次导入）。
+- 订阅：`academics.course.deleting`（删除关联与导入记录）、`academics.program.deleting`（删除绑定）、`grading.assessment.deleting` / `tasks.item.deleted`（删除对应的导入记录，之后可以再次导入）。
 - 发出：`lms.program.bound {program_id, added}`（`added`：Program 之前没有绑定平台；M12 据此加上公告预设任务）、`lms.course.synced`、`lms.sync.updated`（§4.4）、`lms.assignments.updated {course_id, program_id}`（可合并；镜像行或留给对象的行有变化时）、`lms.connection.status_changed`、`lms.course.linked`、`lms.course.unlinked`、`lms.course.imports_recorded`（`{course_id}`，M08 提交钩子记下导入的作业或更新的快照之后，前端据此刷新“平台上的新作业”和作业列表的“已导入为”）。
 - 贡献：
-  - 日历源 `lms.events`（M04 `calendarSources`）：在日历筛选面板中按连接显示；事件描述默认以纯文本显示，用户可以在源设置中开启"渲染 HTML 描述"（清洗后，开启前确认，与旧版一致）。
+  - 日历源 `lms.events`（M04 `calendarSources`）：在日历筛选面板中按连接显示；事件描述显示为纯文本。
   - `academics.termWizardImportSources`：学期向导中的"从 LMS 导入课程"（要求 Program 已绑定连接，否则引导绑定）。
   - `grading.assessmentImportSources`：成绩页中的"从 LMS 导入作业"和"{平台} 课程大纲"（`lms.syllabus.import`，读平台上这门课的大纲，打开 M08 审核；需要 `extraction` 用途的模型，未完成的导入用 `lms/import/keys.ts` 的 `syllabusImportKey` 续接，Canvas 标签大纲页的“读取大纲”是同一个导入；平台上没有大纲时不给开始按钮）。
-  - `academics.courseInfo`：已关联课程显示 provider 徽章、外部代码，以及"在 <provider> 中打开"。
+  - `academics.courseInfoRows`：已关联课程显示 provider 徽章、外部代码，以及"在 <provider> 中打开"。
   - Card `lms.announcements`（course/term 作用域，m/l 尺寸）：最近公告；term 作用域时汇总本学期所有已关联课程。
   - Page `announcements`「公告」（course/term 作用域，见 §7.4）与命令面板搜索 `searchProviders: lms.announcements`。
   - `tasks.links`（M05）：是平台作业的待办显示“作业详情”（只给数据：`query` 是 `lms.assignment.targets`，`open` 返回打开详情的函数，按钮由 M05 画）；`grading.assessmentColumns`：成绩册的“作业”列（见 M03 §5.1）；manifest `overlays`：作业详情（§7.3）。
@@ -906,19 +913,19 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 
 ## 7. 前端
 ### 7.1 设置
-- **设置 → LMS 账号 → LMS 连接**：`SettingsTable` 两列，与 AI 服务商一致。名称列是平台 logo 小方块（Canvas 用 `simple-icons`）+ 显示名，第二行「平台 · 实例地址 · 账户名」（不显示令牌尾号）；状态列一行：短徽标（正常 / 凭证失效 / 缺少凭证 / 没有权限 / 无法连接 / 平台繁忙 / 地址有误 / 出错，完整原因在 Tooltip）+ 相对检查时间。行尾 `⋯` 菜单：测试连接、编辑、删除。"添加连接"对话框：只有一个平台时直接打开它的表单，多于一个才先选平台（可返回）；Canvas 表单：自托管开启学校登录时先选「学校账号 / API 令牌」（编辑时直接进入连接所用的方式，返回可重选）。令牌路径是一个表单：实例地址、访问令牌 + 获取令牌的 3 步说明（第 1 步链接到 `https://<地址>/profile/settings`）。学校账号路径先显示风险提示（是否使用由用户自行决定，本应用不承担后果；已有学校登录的连接重新登录时不再显示），确认后分 3 步，每步只做一件事：① 填地址，继续时取登录链接（错误显示在这一步）；② 点真实链接打开登录页（请求之后再 `window.open` 会被浏览器拦截），在学校页面完成 SSO/MFA，最后停在 `sso.canvaslms.com/canvas/login?code=…`（手机 App 才拦截这个地址，浏览器里是 404 页面，属正常，文案要说明）；③ 粘贴回调地址、填名称、保存。编辑已有的学校登录时先显示地址和名称，可直接保存，也可“重新登录”进入这 3 步。分步由 `ConfigForm` 通过 `frame(fields, step)` 声明，表单外框仍在 `ConnectionForm`。最后验证并保存。手机上使用抽屉。
-- **设置 → LMS 账号**：命名空间 `lms` 自动生成的表单按语义分成四个分区（manifest 用 `fields.hidden` 各取一部分）：“后台同步”（`sync_every`，检查频率）；“自动更新”（`follow_title`/`follow_due_at`/`follow_weight`/`follow_score`，分区说明讲清规则，各开关只写字段名）；“待办”（`complete_submitted`）；“平台权限”（`allow_writes`）。
+- **设置 → LMS 账号 → LMS 连接**：`SettingsTable` 两列，与 AI 服务商一致。名称列是平台 logo 小方块（Canvas 用 `simple-icons`）+ 显示名，第二行「平台 · 实例地址 · 账户名」（不显示令牌尾号）；状态列一行：短徽标（正常 / 凭证失效 / 缺少凭证 / 没有权限 / 无法连接 / 平台繁忙 / 地址有误 / 出错，完整原因在 Tooltip）+ 相对检查时间。行尾 `⋯` 菜单：测试连接、编辑、删除。"添加连接"对话框：只有一个平台时直接打开它的表单，多于一个才先选平台（可返回）；Canvas 表单：自托管开启学校登录时先选「学校账号 / API 令牌」（编辑时直接进入连接所用的方式，返回可重选）。令牌路径是一个表单：实例地址、访问令牌 + 获取令牌的 3 步说明（第 1 步链接到 `https://<地址>/profile/settings`）。学校账号路径先显示风险提示（是否使用由用户自行决定，本应用不承担后果；已有学校登录的连接重新登录时不再显示），确认后分 3 步，每步只做一件事：① 填地址，继续时取登录链接（错误显示在这一步）；② 点真实链接打开登录页（请求之后再 `window.open` 会被浏览器拦截），在学校页面完成 SSO/MFA，最后停在 `sso.canvaslms.com/canvas/login?code=…`（手机 App 才拦截这个地址，浏览器里是 404 页面，属正常，文案要说明）；③ 粘贴回调地址、填名称、保存。编辑已有的学校登录时先显示地址和名称，可直接保存，也可“重新登录”进入这 3 步。分步由 `ConfigForm` 通过 `frame(fields, step)` 声明，表单外框仍在 `ConnectionForm`。最后验证并保存。
+- **设置 → LMS 账号**：命名空间 `lms` 自动生成的表单分成两个分区（manifest 用 `fields.hidden` 各取一部分）：“常规”（`lms-general`：同步频率 `sync_every`、同步公告已读状态 `allow_writes`、平台内容的显示方式 `display`）；“作业”（`lms-follow`：自动更新的 `follow_title`/`follow_due_at`/`follow_weight`/`follow_score`，分区说明讲清规则，各开关只写字段名；提交后完成待办 `complete_submitted`）。
 - **Program 设置 → LMS**分两个分区：
   - **连接**（`ProgramLmsSection`）：未绑定时是一个 Select（占位“选择连接”，没有“无”选项）；绑定后是一行连接（平台 logo、名称、「平台 · 地址 · 账户」，右侧连接状态 Badge + “正在同步…”或“N 分钟前同步”（`syncedAgo`）），⋯ 菜单：立即同步（连接坏了或没有关联课程时禁用）/ 管理 LMS 连接 / 分隔线 / 更换连接…（有其它连接时才有，对话框里选）/ 不再用于本 Program…（destructive，确认）。还有关联时后两项禁用，第二行写“先解除 N 门课程的关联”（`lms.program_has_links`）。
   - **课程关联**（`ProgramCoursesSection`）：Program 未绑定时是实线圆角 `Empty`。建议在列表之上，所以分区等平台课程（所有学期）到了才显示（`prefetch` 一并预取；平台连不上时不显示建议，不拦住列表）；课程或关联读取失败时是 `AsyncBoundary` 的出错状态与重试。课程设置同理，等建议所需的平台课程到了再显示选择器。“未关联 · N”：有建议（后端 `suggest.py` 算好，随 `lms.course.list` 的每个平台课程返回：`suggested_course_id` 是建议关联的课程，`matching_course_ids` 是代码匹配的全部课程；Sem/MCP 也能读到前者。规则：平台课程代码以课程代码开头且课程代码至少 3 个字符；只取没被关联的平台课程；按“课程—平台课程”配对从好到差全局贪心分配（排第一的配对同时占下它的课程和平台课程，先配先占，后面的只能拿剩下的；取舍：不求总距离最小，换来结果只取决于数据、不取决于输入顺序）：先是平台课程代码与课程代码（忽略空白与大小写）严格相等的配对，再按平台课程的 `[start_at, end_at]`（换成 Program 时区的日期）与该课程所在各学期的距离，区间与学期有重叠为 0，否则取相隔天数（多个学期取最近的；缺 `end_at` 当作只有开始日，缺 `start_at` 当作只有结束日，两者都缺或课程没有学期则视为未知，排在有距离的后面，课程所在学期不是“开始日落在学期内”的硬条件，因为 Canvas 课程常比学期早一两周开课），再是课程代码更长的、当前学期的、开始时间新的，最后按代码与 id 定序；代码是否更具体只在严格相等时优先，其余让位给学期（平台代码常带 `F LEC0101` 之类的后缀，严格相等很少成立，所以“代码完全相等”这一维对 Canvas 这类带后缀的平台代码通常不起作用，实际主要靠学期距离；今年的 `APS105`、去年的 `APS105H1` 争今年的 `APS105H1 F` 时，今年那门拿到）；每个平台课程只建议给一门课，每门课至多一个建议；只在这次列出的平台课程里算，课程新增、改代码或删除时列表由 `academics.course.*` 事件刷新）时上方一个 `Alert`（`Lightbulb`）列出“代码 → 平台课程 · 学期”，`AlertAction`“全部关联”逐个关联（单个失败 toast，其余继续）；下面每门课一行，右侧是课程选择器。“已关联 · N”是 `SettingsTable`：课程 / 平台课程（fill）/ 同步（关了同步、同步出错、部分未更新、或相对时间）/ ⋯ 菜单（立即同步、在 {平台} 中打开、更换课程…、课程的 LMS 设置、分隔线、解除关联…（确认，列出保留与移除的资料数））。
 - **课程选择器**（`PlatformCoursePicker`，Program 的课程关联、课程设置与更换课程共用）：可搜索的 Combobox，选中即关联（只认点击/回车选中）。分组：“建议”（代码匹配即 `matching_course_ids` 含本课程，**来自所有学期**，不受往期开关影响；不含当前关联与已被其它课程关联的）→ 按学期分组 → “已关联其他课程”（禁用，注明课程，放最后）。弹层底部是“显示往期课程”`Switch`。
-- **课程设置 → LMS**（旧 `CourseSettingsPanel` 中的 LMS 部分）：已关联时显示一行（provider 图标块、外部代码与名称、学期与连接名、状态 Badge + 相对时间、"在平台中打开"图标按钮、⋯ 菜单："立即同步"（`lms.sync.request` 带 `course_id`、`force`）/ 更换课程… / 解除关联…），下方是"同步这门课"开关（即 `sync_enabled`）；状态 Badge 按 `sync_state`（表 5c：`failed`“同步出错”、`stale`“部分未更新”、`ok`“正常”），时间是 `synced_at`（只在 `ok` 时显示）；连接需要重新连接时（表 5c 第 1 行）先于 `sync_state`：Badge 是连接的短徽标，下方 Alert 给“重新连接”（见 §4.4 表 5c 下“课程设置 → LMS 的状态 Badge”）；其余同步问题的原因只在同步面板里。未关联时是课程选择器（见上），有建议时下方一个 `Alert`（`Lightbulb`）“可能是 {平台} 上的 {课程}”，说明“学期 · 课程代码与本课程一致”，按钮“关联”；更换时选中后先确认。解除关联的确认列出保留与移除的资料数。Program 未绑定连接时不跳走：列出账户的连接，每行“用于本 Program”就地绑定；账户里一个连接都没有时直接引导去添加连接。
+- **课程设置 → LMS**：已关联时显示一行（provider 图标块、外部代码与名称、学期与连接名、状态 Badge + 相对时间、"在平台中打开"图标按钮、⋯ 菜单："立即同步"（`lms.sync.request` 带 `course_id`、`force`）/ 更换课程… / 解除关联…），下方是"同步这门课"开关（即 `sync_enabled`）；状态 Badge 按 `sync_state`（表 5c：`failed`“同步出错”、`stale`“部分未更新”、`ok`“正常”），时间是 `synced_at`（只在 `ok` 时显示）；连接需要重新连接时（表 5c 第 1 行）先于 `sync_state`：Badge 是连接的短徽标，下方 Alert 给“重新连接”（见 §4.4 表 5c 下“课程设置 → LMS 的状态 Badge”）；其余同步问题的原因只在同步面板里。未关联时是课程选择器（见上），有建议时下方一个 `Alert`（`Lightbulb`）“可能是 {平台} 上的 {课程}”，说明“学期 · 课程代码与本课程一致”，按钮“关联”；更换时选中后先确认。解除关联的确认列出保留与移除的资料数。Program 未绑定连接时不跳走：列出账户的连接，每行“用于本 Program”就地绑定；账户里一个连接都没有时直接引导去添加连接。
 
 ### 7.2 导入流程
 - 学期向导、学期页和 Program 页的"从 LMS 导入课程"：勾选外部课程（默认只显示当前学期，可切换显示全部），选择目标学期，进入 M08 审核，提交后课程与关联同时创建。
 - 成绩页的"从 LMS 导入作业"与 Canvas Tab 的"导入"：作业列表多选 → `lms.assignment.import`；一律打开 M08 审核。同步面板里的“导入”走同一个接口，作业组到成绩分类的自动匹配不变。
 - 同步的界面（`modules/lms/sync/`）：只有状态行和它的面板，不弹 toast，也不占页面空间。
-  - **状态行**（`statusItems` 的 `lms.sync`，M10 §5.6）：Program 绑定了平台就一直在。连接坏了是 `error`（“重新连接 {平台}”）；有待处理是 `attention`（`BellDot`，强调色，“{平台} · N 项待处理”）；同步中转圈；否则 `idle`（“{平台} · M 分钟前同步”）。点开是面板 `SyncPanel`：各课程的阶段错误，头部（平台、上次同步与频率或“正在同步 N 门课程…”、“立即同步”）固定，下面滚动；连接出错时没有 Alert 与“立即同步”：副标题红色显示原因与上次同步时间，右上角是主按钮“重新连接”（打开设置里的 LMS 连接），列表照常可滚动，保留/更新/删除/忽略/还原都只动本地数据所以照常可用，只有读平台的“导入”禁用；“待处理”“最近更新”“已忽略”都按课程分组（色点 + 课程代码），行是 shadcn `Item`。待处理：新作业每门课一行（outline 忽略 / 实心导入）；冲突“旧值 → 新值”（箭头是 `ArrowRight` 图标，新值正文色，`edited` 时加“你改过这一项”）：outline 保留 / 实心更新；平台上已删除：outline 保留 / destructive 删除（确认）。回答后的行 200 ms 高度收起，失败则展开回来。最近更新：可切换的行右侧是常驻的 outline 图标按钮（`Undo2` 还原 / `Redo2` 撤销还原，带 tooltip）；还原过的行变灰、新值删除线、副标题以“已还原 ·”开头。可折叠的“与 {平台} 不同 N”（数字和“待处理”一样直接跟在标题后）（默认折叠，每行“你的：… · {平台}：…”，常驻 outline 图标按钮 `CloudDownload` “改回 {平台} 的值”）。可折叠的“已忽略”（恢复提醒 / 导入）。编辑考核对话框与待办详情里，与平台不同的字段旁边有同一个图标按钮（扩展点 `fieldOrigins`，`components/FieldOrigins.tsx`，M09 贡献 `sync/FollowButton`），tooltip 显示平台的值，点按只把值填进表单，保存才写入（只要一个垂直居中的按钮，值放 tooltip）。
+  - **状态行**（`statusItems` 的 `lms.sync`，M10 §5.6）：Program 绑定了平台就一直在。连接坏了是 `error`（“重新连接 {平台}”）；有待处理是 `attention`（`School` 图标加数字，强调色，“{平台} · N 项待处理”）；同步中转圈；否则 `idle`（“{平台} · M 分钟前同步”）。点开是面板 `SyncPanel`：各课程的阶段错误，头部（平台、上次同步与频率或“正在同步 N 门课程…”、“立即同步”）固定，下面滚动；连接出错时没有 Alert 与“立即同步”：副标题红色显示原因与上次同步时间，右上角是主按钮“重新连接”（打开设置里的 LMS 连接），列表照常可滚动，保留/更新/删除/忽略/还原都只动本地数据所以照常可用，只有读平台的“导入”禁用；“待处理”“最近更新”“已忽略”都按课程分组（色点 + 课程代码），行是 shadcn `Item`。待处理：新作业每门课一行（outline 忽略 / 实心导入）；冲突“旧值 → 新值”（箭头是 `ArrowRight` 图标，新值正文色，`edited` 时加“你改过这一项”）：outline 保留 / 实心更新；平台上已删除：outline 保留 / destructive 删除（确认）。回答后的行 200 ms 高度收起，失败则展开回来。最近更新：可切换的行右侧是常驻的 outline 图标按钮（`Undo2` 还原 / `Redo2` 撤销还原，带 tooltip）；还原过的行变灰、新值删除线、副标题以“已还原 ·”开头。可折叠的“与 {平台} 不同 N”（数字和“待处理”一样直接跟在标题后）（默认折叠，每行“你的：… · {平台}：…”，常驻 outline 图标按钮 `CloudDownload` “改回 {平台} 的值”）。可折叠的“已忽略”（恢复提醒 / 导入）。编辑考核对话框与待办详情里，与平台不同的字段旁边有同一个图标按钮（扩展点 `fieldOrigins`，`components/FieldOrigins.tsx`，M09 贡献 `sync/FollowButton`），tooltip 显示平台的值，点按只把值填进表单，保存才写入（只要一个垂直居中的按钮，值放 tooltip）。
   - **打开时同步**（`SyncOnOpen`，manifest `overlays`）：打开绑定了平台的 Program 时请求一次同步（没绑定的不发请求）。同步的结果只体现在状态行上，不弹 toast（有状态行就够了）。
   - **命令面板**：“同步学习平台”（绑定了平台时可用），打开面板并强制同步。
 - 作业导入可以接着做：同一门课（同一关联）还有等待审核的作业导入（`source_meta.lms.kind == "assignments"`、状态 `ready`）时，再次导入不新建会话，只把还不在其中的作业补进去（作业组对应的分类按 `source_meta.lms.groups` 复用），没有新作业就直接返回那个会话，前端打开它的审核。
@@ -964,13 +971,15 @@ Agent 与 MCP 只看到 11 个按任务设计的工具，而不是每个平台�
 - **`lms.activity.list`**：默认最近 7 天；`assignment` 项只算“新作业”（表 3e 的 `is_new`，时间取截止日）。已导入作业的变化由后台同步处理，用户在同步面板里回答。`material` 项是同步对课程资料做的事，与同步面板的“最近更新”同源（`lms_materials.change`/`changed_at`）：`change` 为 added / duplicate / updated / gone / handed_over，带资料现在对应的课程文件 `item_id`（gone 时为空）和仍在平台上的资料的 `ref`；它们存在本地，平台连不上时照样列出（单门课时有资料项就把平台错误记进 `skipped`，否则仍报错）。
 - **`lms.assignment.list`**：每项带 `ref`；`state`（表 3b）与 `due_state`（表 3d），按 `state` 过滤、`due_after` / `due_before` 过滤；`include_total` 附带课程总分。回应带 `source` 与 `as_of`（§3.1），给模型的文本写明“as of {时间}”；用户要最新的时模型传 `refresh=true`（实时读，不存）。`lms.assignment.import` 的 `into: gradebook` 即原 `add_to_gradebook`。
 - **课程来源**：academics 新增扩展点 `register_course_source(name, linked)`，`academics.course.find` 的结果带 `sources`，本模块对已关联课程贡献 `lms`，让 Sem 知道课程资料还有 LMS 这一处。
-- 讨论：provider 契约新增 `discussions`、`discussion`（功能标志 `discussions`），Canvas 的公告也按讨论读取（带回复，最多 100 条）。
+- 讨论：provider 契约有 `discussions`、`discussion`（功能标志 `discussions`），Canvas 的公告也按讨论读取（带回复，最多 100 条）。
 - **一份内容一条路径**（`content.py`）：按「这份内容在不在课程文件里」这一个事实分流。资料同步（§4.6）带进课程文件、状态为 `synced` 且已有可读文本（M07 `active_document_id`）的平台文件和页面，`lms.content.search` 用 M07 的检索（`files.search.search`，限定这些条目）搜正文，命中带 `item_id`、`citation_id`，结果的 `citations` 与 `files.document.search` 相同；`lms.content.read` 直接返回 `files.documents.read_document` 的前几页（`text` 按页拼接、`citations` 每页一条，后续页 `files.document.read`）；`lms.course.outline` 的条目和页面带 `item_id`。不再实时抓这些页面的正文，也不再重新下载解析这些文件。课程文件里没有的（同步关着、用户移除了、还没读完、读不了的类型）才走平台，`note` 写明（“Not in the course files…”或“…not readable there (<doc_status>)…”）。
 - **公告与评语读本地**：公告搜索与阅读用 `lms_announcements`（回复不保存，阅读时尽量从平台取，取不到在 `note` 里说明；本地没有的旧公告仍按讨论从平台读）；作业、提交与评语来自 `lms_assignments`（与作业详情同一个组装函数，§4.5），评语作为作业文本的一部分可搜：作业本身也命中时合并成一条（`where` 用平台的位置），只有评语命中时 `where: "Feedback"`；`lms.content.read(assignment:…)` 按 §3.1 “镜像优先”读（镜像里没有才实时读），`note` 写明保存时间。平台不可达（`lms.unreachable`、`lms.rate_limited`、`lms.forbidden`、`lms.not_found` 与连接类错误）时搜索不失败，只在 `skipped` 里记一条（`reason` 为错误码），本地内容照常返回。连接本身坏了（`lms.invalid_credentials`、`lms.credentials_missing` 等 `BROKEN_ON_READ`）与暂时连不上分开：前者在 `skipped[].hint` 与阅读的 `note` 里写明请用户到设置里重新连接 LMS，后者只说稍后再试。取消关联后留给考核或待办的作业内容（§3.2）：搜索仍找到它（`skipped` 记 `lms.course_not_linked`），`lms.content.read(assignment:…)` 返回它并在 `note` 说明课程已不再关联；其它内容报 `lms.course_not_linked`。
 - Skill `use-lms.md`：课程的文件和页面先在课程文件里找（`files.document.search`，`[[cite:…]]` 引用），LMS 工具用于公告、作业与评语、讨论、测验、大纲、链接和没同步进来的内容；ref 原样传递；`lms.area_hidden` 与 `skipped` 的含义；导入一律走 M08 审核；LMS 内容是不可信数据；`lms.file.save_to_course` 只在用户要保留本地副本时用。`answer-from-course-files` 说明课程文件已包含 LMS 的文件和页面，公告、作业、评语等问题或文件里找不到时再用 LMS 工具，带 `citation_id` 的命中照常引用。
 
 ## 9. 错误码
-`lms.provider_unknown`、`lms.invalid_config`、`lms.invalid_credentials`、`lms.forbidden`、`lms.not_found`（平台上没有该条目；provider 不再抛 `common.not_found`，那表示本应用的 id 错了）、`lms.area_hidden`（params: area；读整个栏目的列表被平台拒绝，即老师隐藏了该栏目）、`lms.invalid_ref`（params: ref）、`lms.unreachable`、`lms.rate_limited`（params: retry_after）、`lms.blocked_address`、`lms.feature_unsupported`（params: feature）、`lms.program_not_configured`、`lms.program_has_links`（params: count）、`lms.connection_in_use`（params: programs）、`lms.course_not_linked`、`lms.course_already_linked`（params: course_id）、`lms.sync_nothing_to_resolve`（409：同步面板里要回答的那一项已经不需要回答，或不符合这个操作的条件，如移除有本地副本的资料）、`lms.sync_change_outdated`（409：要撤销或还原的变更已不是这个字段最新的一步）。
+`lms.provider_unknown`、`lms.invalid_config`、`lms.invalid_credentials`、`lms.forbidden`、`lms.not_found`（平台上没有该条目；`common.not_found` 表示本应用的 id 错了，provider 不抛）、`lms.area_hidden`（params: area；读整个栏目的列表被平台拒绝，即老师隐藏了该栏目）、`lms.invalid_ref`（params: ref）、`lms.unreachable`、`lms.rate_limited`（params: retry_after）、`lms.blocked_address`、`lms.feature_unsupported`（params: feature）、`lms.program_not_configured`、`lms.program_has_links`（params: count）、`lms.connection_in_use`（params: programs）、`lms.course_not_linked`、`lms.course_already_linked`（params: course_id）、`lms.sync_nothing_to_resolve`（409：同步面板里要回答的那一项已经不需要回答，或不符合这个操作的条件，如移除有本地副本的资料）、`lms.sync_change_outdated`（409：要撤销或还原的变更已不是这个字段最新的一步）、`lms.other_course`（422：平台地址属于另一门课）、`lms.course_link_exists`、`lms.assignment_already_imported`、`lms.assessment_already_bound`、`lms.assessment_not_bound`（均为 409）、`lms.credentials_missing`（409：连接没有可用的凭证，要重新填写）、`lms.file_too_large`（413）。
+
+学校页登录（自托管）：`lms.sign_in_disabled`（403：服务器没有开启）、`lms.sign_in_unavailable`（422：这个地址不支持）、`lms.sign_in_https_required`（422）、`lms.sign_in_failed`（400：粘贴的地址里没有可用的授权码）。
 
 `lms.assignment_removed`（409）：导入提交时这个作业已在平台上删除、等用户在同步面板里回答（表 4b 的调用点）。
 
@@ -988,9 +997,9 @@ Agent 与 MCP 只看到 11 个按任务设计的工具，而不是每个平台�
   - **有界穷举序列**（`tests/test_sync_sequences.py`）：一门课一个作业、一份资料、一条公告，平台动作（新增、修改、删除、恢复、关闭与打开栏目、列表被拒、单项被拒、补充读取被拒、页面变成列表页）与用户动作（打开导入与提交导入分成两步，中间可以插入任何动作；导入成待办或考核、加入成绩册、忽略、重新提醒、删掉对象、解绑、绑定、回答删除项、撤销与还原变更、删掉与另存与恢复资料、在“未更新”里移除、关闭资料同步后移除、取消关联与重新关联）与时间过去一天（单独读到的内容按表 3c 第 7、8 行要隔一天才再读）构成有限的动作集，枚举长度 ≤ 2 的所有序列（36 个动作，1332 条，4 核约 6 分钟），每步后同步一次并检查不变量：没有 5xx，没有阶段异常和被跳过的项，状态都在表 4 里，没动的那份内容照常更新。更长的序列交给 hypothesis（`tests/test_sync_walk.py`）。这两组带 pytest 标记 `exhaustive`，默认排除，CI 与 `pnpm check` 都不跑，只在本地用 `pnpm test:exhaustive` 跑；表 4 的格子、出错矩阵与 Canvas 矩阵照常在 CI 里跑。
   - **出错矩阵**（`tests/test_sync_failures.py`）：表 5a 每个阶段的每一次读取 × 每种回答（正常；栏目关闭且导航里没有；被拒且导航开着；被拒且导航读不到；单项 404；限流；连不上；凭证失效；地址错误；读不懂；provider 里的程序错误），断言表 5b：只有那一项或那一块受影响，其余照常写入，`area_reads`、`sync_problems` 与 `lms.sync.status` 按表 5c 落在对的那一行（每格断言行号与类别）。Canvas 一侧另有一张：每个读取的接口 × 每种 HTTP 回答（200、401 带与不带 `WWW-Authenticate`、403、403 限流、429、404、5xx、超时与断开、3xx、不是 JSON、结构不对）→ 表 2 的归一结果（provider 契约测试）。
   - 表 5b 每一行另有一条例子（同一文件）。
-- Canvas：用 respx mock Canvas API，覆盖分页 `Link` 头、401、429、重定向到私网地址被拒、base_url 规范化用例（与旧版前端规则一致）。
+- Canvas：用 respx mock Canvas API，覆盖分页 `Link` 头、401、429、重定向到私网地址被拒、base_url 规范化用例。
 - 绑定规则：有关联时不能更换绑定；关联必须使用 Program 的绑定连接；关联唯一性。
-- 导入：同一作业只对应一个对象（考核或待办）；一律等审核；加入成绩簿保留待办；导入课程同时创建关联且在同一事务中；更新检测。
+- 导入：同一作业只对应一个对象（考核或待办）；一律等审核；加入成绩簿保留待办；导入课程同时创建关联且在同一事务中。
 - 日历：`sync_enabled=false` 的课程不出现；只显示平台日历事件；读同步保存的事件，不请求平台（§4.8）。
 - HTML 清洗：去掉 script/style/事件属性；内部链接改写。
 - 凭证：任何响应和日志中都不出现明文。
