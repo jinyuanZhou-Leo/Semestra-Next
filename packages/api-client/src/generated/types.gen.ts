@@ -8646,7 +8646,7 @@ export type LmsSearchHit = {
     /**
      * Citation Id
      *
-     * Where the snippet is in the course files: cite it as [[cite:<citation_id>]]
+     * Where the snippet is in the course files, to cite it by
      */
     citation_id?: string | null;
     /**
@@ -30794,7 +30794,7 @@ export type TasksItemFindData = {
         /**
          * Program Id
          *
-         * Program; defaults to the scope's
+         * Defaults to the Program the user is in, else their only one
          */
         program_id: string | null;
     };

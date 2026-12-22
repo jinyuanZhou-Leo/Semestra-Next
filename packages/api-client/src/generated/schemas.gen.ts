@@ -15359,7 +15359,7 @@ export const LmsSearchHitSchema = {
                 }
             ],
             title: 'Citation Id',
-            description: 'Where the snippet is in the course files: cite it as [[cite:<citation_id>]]'
+            description: 'Where the snippet is in the course files, to cite it by'
         },
         where: {
             anyOf: [

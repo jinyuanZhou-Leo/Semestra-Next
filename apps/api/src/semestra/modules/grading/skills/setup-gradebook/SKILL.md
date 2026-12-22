@@ -1,6 +1,6 @@
 ---
 name: setup-gradebook
-description: Use when the user tells you a course's grading scheme in the chat ("2 midterms 25% each, final 40%") and wants the gradebook built from it. A scheme in a file or syllabus is imported instead.
+description: Use when the user tells you a course's grading scheme in their own words ("2 midterms 25% each, final 40%") and wants the gradebook built from it. A syllabus, as a file or pasted into the chat, is imported instead (import-from-documents).
 metadata:
   title: Set up a gradebook
   title-zh-CN: 设置成绩册
@@ -17,7 +17,8 @@ metadata:
 
 # Setting up a gradebook
 
-**A scheme in a file** (a syllabus PDF, a course page, an attachment) is imported so the user
+**A scheme in a document** (a syllabus PDF, a course page, an attachment, or the text of one
+pasted into the chat) is imported so the user
 reviews it first: load `import-from-documents` instead of this skill. LMS assignments are imported
 through `use-lms`.
 

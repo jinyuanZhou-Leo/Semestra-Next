@@ -1867,7 +1867,7 @@
           "academics"
         ],
         "summary": "Add one or more courses, each to one term or to several (year-long).",
-        "description": "Use when the user adds courses in the chat, one or several. Get term ids from\nacademics.term.list. For a year-long course whose second term does not exist yet, link the current\nterm only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a\ndocument or file (a timetable, a syllabus) go through imports.session.create instead.",
+        "description": "Use when the user adds courses in the chat, one or several. Get term ids from\nacademics.term.list. For a year-long course whose second term does not exist yet, link the current\nterm only and set `planned_terms` to 2; the term wizard offers to continue it later. Courses in a\ndocument (a timetable, a syllabus), pasted as text too, go through imports.session.create.",
         "operationId": "academicsCourseCreateMany",
         "security": [
           {
@@ -9452,7 +9452,7 @@
           "grading"
         ],
         "summary": "Add one or more assessments (quiz, exam, assignment...) to a course gradebook.",
-        "description": "Use when the user adds graded items in the chat, one or several. Give each\ndeadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a\nscore on an existing assessment; use grading.assessment.update. A grading scheme in a file goes\nthrough imports.session.create, and LMS assignments through lms.assignment.import.\nItems that carry `source_kind` and `source_ref` are skipped when the course\nalready has an assessment from the same source, so repeating an import creates no duplicates.",
+        "description": "Use when the user adds graded items in the chat, one or several. Give each\ndeadline as `due_date` (and `due_time` if known) in the Program's time zone. Do not use to record a\nscore on an existing assessment; use grading.assessment.update. A grading scheme in a document\n(a syllabus), pasted as text too, goes through imports.session.create, and LMS assignments\nthrough lms.assignment.import.\nItems that carry `source_kind` and `source_ref` are skipped when the course\nalready has an assessment from the same source, so repeating an import creates no duplicates.",
         "operationId": "gradingAssessmentCreateMany",
         "security": [
           {
@@ -11389,7 +11389,7 @@
           "imports"
         ],
         "summary": "Start an import from an ICS file, syllabi, a timetable screenshot or pasted text.",
-        "description": "Use when the user shares a syllabus, timetable, ICS file or other document to\nbring into the app (\"import this\", \"set up my courses from this syllabus\"). Creates a draft the user\nreviews before anything is written. Pass the files themselves where you can (course files in\n`file_item_ids`), otherwise `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
+        "description": "Use when the user shares a syllabus, timetable, ICS file or other document, or\npastes the text of one, to bring into the app (\"import this\", \"set up my courses from this\nsyllabus\"). Creates a draft the user reviews before anything is written. Pass the files themselves\nwhere you can (course files in `file_item_ids`), otherwise `text`.\nAn import never creates terms: the target term must exist (academics.term.create first). ICS is\nparsed at once (status ready); the other sources are extracted in the background (status\nextracting, or waiting_files while course files are still being processed, → ready): call\nimports.session.get with wait_seconds to wait for it. Never write a document's contents with\nthe modules' own create capabilities instead of importing it. The assistant gets `summary` and\nthe first 25 items; read the rest with imports.session.get.",
         "operationId": "importsSessionCreate",
         "security": [
           {
@@ -14178,7 +14178,7 @@
           "lms"
         ],
         "summary": "Search everything in a course on its LMS (Canvas): pages, announcements, assignments and feedback, quizzes, discussions, the syllabus, files and links, titles and full text.",
-        "description": "Use for what is not a course file (the course's posts, assignments and\nfeedback, quizzes, discussions, syllabus and links) and to find where something is in the\ncourse. Pages and files the course files have are searched there and come back as they would from\nfiles.document.search, with `item_id` and `citation_id` (cite them as [[cite:<citation_id>]]);\nthe rest are read from the LMS. Words are matched, not meanings: search in the course's\nlanguage and try other words before concluding it is not there. Each hit has a `ref` for\nlms.content.read and a snippet; `skipped` says what could not be searched (an area the\ninstructor hid, a limit, the LMS not reachable: what the app keeps is still found).",
+        "description": "Use for what is not a course file (the course's posts, assignments and\nfeedback, quizzes,\ndiscussions, syllabus and links) and to find where something is in the course. Pages and files the\ncourse files have are searched there and come back as they would from files.document.search, with\n`item_id` and `citation_id`; the rest are read from the LMS. Words are matched, not meanings:\nsearch in the course's language and try other words before concluding it is not there. Each hit\nhas a `ref` for lms.content.read and a snippet; `skipped` says what could not be searched (an area\nthe instructor hid, a limit, the LMS not reachable: what the app keeps is still found).",
         "operationId": "lmsContentSearch",
         "security": [
           {
@@ -21305,10 +21305,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Program; defaults to the scope's",
+              "description": "Defaults to the Program the user is in, else their only one",
               "title": "Program Id"
             },
-            "description": "Program; defaults to the scope's"
+            "description": "Defaults to the Program the user is in, else their only one"
           },
           {
             "name": "query",
@@ -36875,7 +36875,7 @@
               }
             ],
             "title": "Citation Id",
-            "description": "Where the snippet is in the course files: cite it as [[cite:<citation_id>]]"
+            "description": "Where the snippet is in the course files, to cite it by"
           },
           "where": {
             "anyOf": [
