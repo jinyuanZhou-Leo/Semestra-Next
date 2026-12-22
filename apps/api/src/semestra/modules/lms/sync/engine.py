@@ -92,6 +92,8 @@ async def _round(
     failed: dict[str, AppError] = {}
     ran: set[str] = set()
     off: set[str] = set()
+    # Parts the provider does not offer, of every stage (M09 table 2, row 15).
+    missing: set[str] = set()
     # What ended the round before its last stage (M09 table 5b, rows 1-2).
     ended: AppError | None = None
     for n, stage in enumerate(todo):
@@ -106,6 +108,10 @@ async def _round(
             if linked is None:
                 raise _Unlinked
             link, b, enabled = linked
+            for s in STAGES:
+                missing.update(s.unsupported(b))
+            for part in missing:
+                this_round.unsupported(part)
             if not enabled:
                 off.add(stage.name)
                 return
@@ -181,7 +187,8 @@ async def _round(
         # The parts read this round, then those of the stages that raised or that the round
         # never reached (the course could not be read, the account or the connection answered):
         # not read this round, for the reason that stopped them (M09 表 5c). A stage that is off
-        # for the course reads nothing and leaves its parts as they were.
+        # for the course reads nothing and leaves its parts as they were, and a part the provider
+        # does not offer stays `unsupported`.
         this_round.save(sys, link, [])
         if ended is not None:
             off.update(_off(sys, link, [s for s in todo if s.name not in ran | off]))
@@ -192,6 +199,8 @@ async def _round(
                 continue
             retry = exc.params.get("retry_after")
             for part in stage.part_names:
+                if part in missing:
+                    continue
                 reads[part] = rules.area_entry(
                     reads.get(part),
                     "unavailable",
@@ -283,7 +292,7 @@ def _linked(
     if link is None or not link.sync_enabled:
         return None
     b = calls.bound(ctx, calls.get_connection_row(ctx, link.connection_id))
-    return link, b, [s for s in stages if s.enabled is None or s.enabled(ctx, link, b)]
+    return link, b, [s for s in stages if s.on(ctx, link, b)]
 
 
 def _problem(
@@ -320,7 +329,7 @@ def _off(ctx: SyncCtx, link: LmsCourseLink, unreached: Sequence[SyncStage]) -> s
         b = calls.bound(ctx, calls.get_connection_row(ctx, link.connection_id))
     except AppError:
         return set()
-    return {s.name for s in unreached if s.enabled is not None and not s.enabled(ctx, link, b)}
+    return {s.name for s in unreached if not s.on(ctx, link, b)}
 
 
 def _name_items(ctx: SyncCtx, link: LmsCourseLink, problems: dict[str, dict[str, Any]]) -> None:

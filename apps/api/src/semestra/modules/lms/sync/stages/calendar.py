@@ -29,10 +29,6 @@ from semestra.modules.lms.sync.stage import (
 
 
 async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) -> StageResult:
-    if "calendar" not in b.provider.features:
-        this_round.unsupported(AREA)
-        await ctx.run(_unsupported, link, this_round)
-        return StageResult()
     ext = link.external_course_id
     read = await this_round.area(
         ctx,
@@ -45,11 +41,6 @@ async def stage(ctx: Ctx, link: LmsCourseLink, b: Bound, this_round: SyncRound) 
     found = [e for e in (read[0] if read is not None else []) if e.external_course_id == ext]
     html = await cleaned(b, found, ext, lambda e: e.html)
     return await ctx.run(_apply, link, this_round, found, html)
-
-
-def _unsupported(ctx: SyncCtx, link: LmsCourseLink, this_round: SyncRound) -> None:
-    hold(ctx, link)
-    this_round.save(ctx, link)
 
 
 def _apply(
@@ -118,9 +109,7 @@ def _write(
 
 
 def _reads(link: LmsCourseLink, b: Bound, this_round: SyncRound) -> list[Call]:
-    del this_round
-    if "calendar" not in b.provider.features:
-        return []
+    del b, this_round
     return [Call("calendar_events", ([link.external_course_id],))]
 
 
@@ -139,7 +128,7 @@ def _names(
 CALENDAR = SyncStage(
     "calendar",
     stage,
-    parts=(Part(AREA, after_term=True),),
+    parts=(Part(AREA, "calendar", after_term=True),),
     reads=_reads,
     names=_names,
     after_term=True,

@@ -191,11 +191,6 @@ async def _gone(
     return {e for (_, e), verdict in judged.verdicts.items() if verdict == "gone"}
 
 
-def _announces(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
-    del ctx, link
-    return "announcements" in b.provider.features
-
-
 def _since(sync_round: SyncRound, now: datetime) -> datetime:
     """The window the list reads, from when the round began (the same for `_reads`)."""
     return (sync_round.started or now) - LOOKBACK
@@ -222,8 +217,7 @@ def _names(
 ANNOUNCEMENTS = SyncStage(
     "announcements",
     stage,
-    parts=(Part(AREA, closable=True),),
-    enabled=_announces,
+    parts=(Part(AREA, "announcements", closable=True),),
     reads=_reads,
     names=_names,
 )

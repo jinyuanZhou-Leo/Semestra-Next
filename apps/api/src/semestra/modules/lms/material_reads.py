@@ -77,9 +77,9 @@ from semestra.modules.lms.settings import MaterialSettings
 from semestra.modules.lms.sync.round import Asked, SyncRound
 
 Key = tuple[str, str]
-# The areas a material may be listed in, by the provider feature that offers each (table 3c:
-# materials are judged by all of them; a page or a module may link a file of the files area).
-AREAS: dict[str, str] = {"files": "folders", "modules": "modules", "pages": "pages"}
+# The areas a material may be listed in (table 3c: materials are judged by all of them; a page
+# or a module may link a file of the files area).
+AREAS = ("files", "modules", "pages")
 # The syllabus is listed only in its own area, where nothing else is.
 SYLLABUS_AREA = "syllabus"
 SYLLABUS: tuple[str, str] = ("syllabus", SYLLABUS_ID)
@@ -288,9 +288,6 @@ async def read(
     found.reread = reread
     r = _Reader(ctx, link, b, sync_round, found)
     features = b.provider.features
-    for area, feature in {**AREAS, SYLLABUS_AREA: SYLLABUS_AREA}.items():
-        if feature not in features:
-            sync_round.unsupported(area)
     if "modules" in features:
         await _modules(r)
     if SYLLABUS_AREA in features:
@@ -337,7 +334,7 @@ async def judge(
     for wanted, areas in (
         (
             [a for a in asked if (a.kind, a.external_id) != SYLLABUS and not attached(a)],
-            tuple(AREAS),
+            AREAS,
         ),
         ([a for a in asked if (a.kind, a.external_id) == SYLLABUS], (SYLLABUS_AREA,)),
         (

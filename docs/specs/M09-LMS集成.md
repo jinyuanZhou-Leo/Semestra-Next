@@ -92,7 +92,7 @@ class LmsProvider(Protocol):
 | 用户的回答 | `assignment_answers.py`、`material_items.py`：在面板和页面上对作业、资料的回答，与同步共用状态转移（`assignment_refs.py`、`materials.py`）和写锁 |
 | 界面与 Sem 看到的组合 | `course_links.py`（关联连同同步状态与资料数）、`capabilities.py`、`routes.py` |
 
-加一个阶段：在 `sync/stages/` 写一个文件，声明一个 `SyncStage`（读哪些部分、并行预读哪些列表、怎样给项命名、课程结束后是否还跑），放进 `STAGES`。面板、`area_reads`、预读和“课程结束后只跑哪些”都从声明得出，不在别处另列。
+加一个阶段：在 `sync/stages/` 写一个文件，声明一个 `SyncStage`（读哪些部分、每部分靠 provider 的哪个功能、并行预读哪些列表、怎样给项命名、课程结束后是否还跑），放进 `STAGES`。面板、`area_reads`、预读和“课程结束后只跑哪些”都从声明得出，不在别处另列。
 
 要同时用到关联和同步状态的，写在 `course_links.py`，不写进 `connection/`。
 
@@ -263,7 +263,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | 12 | 任意 | 401 带 `WWW-Authenticate` | 凭证失效 | `unavailable`（`lms.invalid_credentials`，记到连接上） | 已核对 |
 | 13 | 任意 | 网络错误、超时、≥ 500 | 连不上 | `unavailable`（`lms.unreachable`） | 现状 |
 | 14 | 任意 | 3xx | 地址不是 Canvas API | `unavailable`（`lms.invalid_config`，记到连接上） | 现状 |
-| 15 | provider 没有这个功能 | — | — | 区域 `unsupported`，单项不读 | 现状 |
+| 15 | provider 没有这个功能 | — | — | 区域 `unsupported`，单项不读。由 `engine` 按各部分声明的功能（`Part.feature`）每轮统一记，与它的阶段是否运行无关；平台支持、只是这一轮没跑的部分仍是不知道 | 现状 |
 | 16 | 日历列表（`/calendar_events?type=event&all_events=true&context_codes[]=course_<id>`） | 200，最后一页 / 分页超过上限 | — | `whole` / `partial` | 现状 |
 | 17 | 日历列表 | 401 不带 `WWW-Authenticate`、403（非限流）、404 | 读不到这门课的日历（待确认 Canvas 对读不到的 `context_codes` 回哪一种） | `unavailable`（日历不在课程导航里，没有 `hidden`；不按第 7、8 行判断；`answers.OFF_NAV`） | 现状 |
 | 18 | 日历列表里的一项 | `context_code` 为 `course_section_<id>`（只给某个 Section 的事件），`effective_context_code` 为 `course_<id>` | 分节事件（待确认：学生查询课程 context 时 Canvas 是否返回本人所在 Section 的子事件，以及 `effective_context_code` 是否总有） | 属于 `effective_context_code` 的课程；没有 `effective_context_code` 时丢弃这一项 | 现状 |

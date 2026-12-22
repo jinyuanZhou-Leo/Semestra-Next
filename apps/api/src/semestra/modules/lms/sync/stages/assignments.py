@@ -423,11 +423,6 @@ async def _presences(
     return {e: verdict for (_, e), verdict in judged.verdicts.items()}
 
 
-def _enabled(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
-    del ctx, link
-    return "assignments" in b.provider.features
-
-
 def _reads(link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> list[Call]:
     """The lists `run` reads of every course (`facts.read_list`, `facts.read_side`; the quizzes
     only when an assignment is one)."""
@@ -467,10 +462,11 @@ ASSIGNMENTS = SyncStage(
     "assignments",
     run,
     parts=(
-        Part(AREA, closable=True),
-        *(Part(p, within=AREA, closable=p == "quizzes") for p in SIDE_PARTS),
+        Part(AREA, "assignments", closable=True),
+        Part("submissions", "submissions", within=AREA),
+        Part("quizzes", "quizzes", within=AREA, closable=True),
+        Part("total", "grades", within=AREA),
     ),
-    enabled=_enabled,
     reads=_reads,
     names=_names,
 )

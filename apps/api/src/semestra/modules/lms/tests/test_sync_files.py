@@ -2685,7 +2685,10 @@ def _attached(fake: FakeProvider, file_id: str = "305", name: str = "Notes 1.pdf
     ]
 
 
-@pytest.mark.parametrize("case", ["alone", "linked", "no-pages-feature"])
+@pytest.mark.parametrize(
+    "case",
+    ["alone", "linked", "no-pages", "no-assignments", "no-calendar", "no-modules", "no-folders"],
+)
 async def test_an_attachment_comes_in_and_leaves_with_its_announcement(
     api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch, case: str
 ):
@@ -2693,11 +2696,12 @@ async def test_an_attachment_comes_in_and_leaves_with_its_announcement(
     gave, opened by its address (no read of the file, which the hidden files area refuses).
     Deleted with its announcement, it leaves (M09 §4.6, "公告附件"), also when the
     announcement's own text links it ("see the attached notes"): that link goes with it. So too
-    on a platform without pages: there is no page list or front page to have missed it in."""
+    on a platform without one of the other ways in: nothing was missed there."""
     _ways_in(fake)
     _attached(fake)
-    if case == "no-pages-feature":
-        monkeypatch.setattr(type(fake), "features", fake.features - {"pages"})
+    if case.startswith("no-"):
+        feature = case.removeprefix("no-")
+        monkeypatch.setattr(type(fake), "features", fake.features - {feature})
     if case == "linked":
         [post] = fake.announcement_list or []
         post.html = '<p>See <a href="https://fake/courses/101/files/305">the notes</a></p>'
@@ -2770,6 +2774,39 @@ def _open_areas(fake: FakeProvider) -> None:
     """The files and pages of `_ways_in` can be listed, with nothing in the lists."""
     fake.files_hidden = fake.pages_hidden = False
     fake.page_list = []
+
+
+@pytest.mark.parametrize("missing", ["assignments", "announcements", None])
+async def test_a_way_in_the_platform_does_not_have_is_not_one_unread(
+    app: FastAPI,
+    api: Api,
+    fake: FakeProvider,
+    monkeypatch: pytest.MonkeyPatch,
+    missing: str | None,
+):
+    """A file taken off the files list leaves once every other way in was read. A platform
+    without assignments, or announcements, has none that could link it (M09 table 2, row 15). A
+    round of some stages only does not know what the others hold: the file is read on its own,
+    and stays as the platform still has it."""
+    _ways_in(fake)
+    _open_areas(fake)
+    fake.course_file_list = [_file("306", "Notes.pdf")]
+    if missing is not None:
+        monkeypatch.setattr(type(fake), "features", fake.features - {missing})
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    assert "Notes.pdf" in (await _files(api, course))[1]
+    fake.course_file_list = []
+    fake.calls.clear()
+    if missing is not None:
+        await api.sync(program_id)
+    else:
+        with direct_session(app) as db:
+            user_id = db.scalars(select(LmsMaterial.user_id)).first()
+        assert user_id is not None
+        await engine.sync_course(app.state, user_id, course, only=("course", "files"))
+    assert (("file", "306") in fake.calls) == (missing is None)
+    assert ("Notes.pdf" in (await _files(api, course))[1]) == (missing is None)
 
 
 @pytest.mark.usefixtures("poison")

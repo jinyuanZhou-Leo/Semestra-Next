@@ -509,8 +509,7 @@ def _gone(ctx: SyncCtx, w: _Batch, mat: LmsMaterial, row: FilesItem | None) -> N
 
 
 def _enabled(ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
-    if not {"modules", "pages", "folders", "syllabus"} & b.provider.features:
-        return False
+    del b
     return (material_settings(ctx, link.course_id)).sync
 
 
@@ -541,11 +540,11 @@ FILES = SyncStage(
     "files",
     run,
     parts=(
-        Part("files"),
-        Part("pages"),
-        Part("modules", closable=True),
-        Part(material_reads.SYLLABUS_AREA, closable=True),
-        Part("front_page", optional=True),
+        Part("files", "folders"),
+        Part("pages", "pages"),
+        Part("modules", "modules", closable=True),
+        Part(material_reads.SYLLABUS_AREA, "syllabus", closable=True),
+        Part("front_page", "pages", optional=True),
     ),
     enabled=_enabled,
     reads=_reads,

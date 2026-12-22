@@ -25,6 +25,7 @@ from semestra.modules.lms.models import (
     LmsCourseLink,
 )
 from semestra.modules.lms.providers import Call
+from semestra.modules.lms.schemas.dto import LmsFeature
 from semestra.modules.lms.sync.round import SyncRound
 
 log = structlog.get_logger()
@@ -270,7 +271,10 @@ class Part:
     """A part of the course a stage reads: an entry of `LmsCourseLink.area_reads` (M09 表 5c)."""
 
     name: str
-    # The part it only adds to: that one closed closes it as well.
+    # The provider's feature it is read by (None: every provider's). Without it the part is
+    # `unsupported` in every round, whether or not its stage runs (table 2, row 15).
+    feature: LmsFeature | None = None
+    # The part it only adds to: that one closed, or not offered, so is it.
     within: str | None = None
     # When the teacher closes it, the panel names it with the content kept of it (row 8). Not
     # so the files and the pages: their items are each read on their own, found from the front
@@ -296,7 +300,8 @@ class SyncStage:
     # What it reads, in the order the panel names it. A round in which the stage raises, or that
     # ends before it, records them unread (but the `optional`); the other stages still run (5b).
     parts: tuple[Part, ...]
-    # Skips the stage for a course (its settings, the provider's features), its parts with it.
+    # Skips the stage for a course by its settings, its parts left as they were. One whose
+    # provider offers none of its parts is skipped anyway (`on`).
     enabled: StageEnabled | None = None
     # The provider reads the stage makes of every course (its lists): once the course is read,
     # those of all the stages are made side by side, and each stage is given its answers as it
@@ -310,6 +315,18 @@ class SyncStage:
     @property
     def part_names(self) -> tuple[str, ...]:
         return tuple(p.name for p in self.parts if not p.optional)
+
+    def unsupported(self, b: Bound) -> set[str]:
+        """Its parts the provider does not offer."""
+        offered = {None, *b.provider.features}
+        missing = {p.name for p in self.parts if p.feature not in offered}
+        return missing | {p.name for p in self.parts if p.within in missing}
+
+    def on(self, ctx: SyncCtx, link: LmsCourseLink, b: Bound) -> bool:
+        """Whether it runs for the course."""
+        if len(self.unsupported(b)) == len(self.parts):
+            return False
+        return self.enabled is None or self.enabled(ctx, link, b)
 
 
 def hold(ctx: SyncCtx, link: LmsCourseLink, *also: object) -> None:
