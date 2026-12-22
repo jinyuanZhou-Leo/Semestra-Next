@@ -11,7 +11,7 @@ import { fileContentUrl } from './file-url'
 
 /**
  * Where a platform link in the platform's HTML (an announcement, an assignment's description)
- * opens, the same wherever the HTML is shown (M09 §4.3, §7.3): an assignment or a quiz in its
+ * opens, the same wherever the HTML is shown (M09 §4.7, §7.3): an assignment or a quiz in its
  * details; a file that is in the course's files in their preview, another file through the file
  * proxy in a new tab; an announcement on the course's announcements page; a page or a module
  * where a platform's plugin shows it (`lms.linkOpeners`). It answers false for what nothing

@@ -174,7 +174,7 @@ class EventPatchData(BaseModel):
 
 
 class AssessmentPatchData(BaseModel):
-    """A new deadline for an assessment of the course, read from an announcement (M09 §4.3)."""
+    """A new deadline for an assessment of the course, read from an announcement (M09 §4.7)."""
 
     assessment_id: Id = Field(description="The existing assessment")
     label: Annotated[str, Field(max_length=200)] = Field(description="Its name as it is now")
@@ -205,7 +205,7 @@ class ClassBefore(BaseModel):
 
 class ClassChangeData(BaseModel):
     """One class of a weekly class time cancelled or moved, read from an announcement
-    (M09 §4.3); written as a change of that day (M04)."""
+    (M09 §4.7); written as a change of that day (M04)."""
 
     meeting_id: Id = Field(description="The weekly class time")
     label: Annotated[str, Field(max_length=200)] = Field(

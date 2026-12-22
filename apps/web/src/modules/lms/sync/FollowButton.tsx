@@ -8,7 +8,7 @@ import { formatValue } from './labels'
 import { useProgramId, useSync } from './status'
 
 /**
- * Beside a field of an imported item whose saved value differs from the LMS's (M09 §4.1): puts
+ * Beside a field of an imported item whose saved value differs from the LMS's (M09 §4.4): puts
  * the LMS's value into the form, its value in the tooltip. Gone once used.
  */
 export default function FollowButton({ targetId, field, onApply, refuse }: FieldOriginProps) {

@@ -28,7 +28,7 @@ export function PanelActions({ actions }: { actions: RowAction[] }) {
 }
 
 /**
- * What waits for the user (M09 §4.1, rows from `pendingRows`): new assignments to import or
+ * What waits for the user (M09 §4.4, rows from `pendingRows`): new assignments to import or
  * ignore, assignments deleted on the platform to keep or delete (after a confirmation), and fields
  * both sides changed; an assignment's row opens its details (M09 §7.3). Above them, announcements
  * that mention changed dates (§4.7), to review (desktop only, as the review is): the review is

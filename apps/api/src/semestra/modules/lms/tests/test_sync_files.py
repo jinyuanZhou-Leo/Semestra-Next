@@ -1,4 +1,4 @@
-"""The course materials in the sync (M09 §4.2), with the fake provider: files, pages and links
+"""The course materials in the sync (M09 §4.6), with the fake provider: files, pages and links
 come into the course's files in the folders they are in on the platform without taking storage,
 follow the platform, and leave alone what the user moved, renamed or deleted."""
 

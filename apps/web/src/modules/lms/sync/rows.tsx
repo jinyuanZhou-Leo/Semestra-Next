@@ -16,7 +16,7 @@ import {
 import { m } from '@/paraglide/messages'
 import { formatValue } from './labels'
 
-/** The pieces the sync panel's rows share (M09 §4.1). */
+/** The pieces the sync panel's rows share (M09 §4.4). */
 
 /** Rows' course chip: its code and color. */
 export type CourseOf = (id: string, code: string) => { course: string; color?: string }

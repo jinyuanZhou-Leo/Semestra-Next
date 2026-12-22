@@ -1,4 +1,4 @@
-"""The materials sync under random steps (M09 §4.2, tables 2, 3c and 4a): the platform deletes
+"""The materials sync under random steps (M09 §4.6, tables 2, 3c and 4a): the platform deletes
 and brings back files, closes and opens its files area, hides single files, throttles reads,
 refuses its navigation, stops answering; the user deletes and moves files and switches how the
 course keeps them; time passes. The course syncs after each step. Each file is in the files

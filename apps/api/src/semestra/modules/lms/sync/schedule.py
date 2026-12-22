@@ -1,4 +1,4 @@
-"""When a course is synced (M09 §4.1, §4.4): the queue of `lms.course.sync` jobs, one per course.
+"""When a course is synced (M09 §4.4): the queue of `lms.course.sync` jobs, one per course.
 
 Jobs are queued by the scheduler (`lms.sync_due`, every few minutes: courses whose last sync is
 older than the account's interval, `lms.sync_every`), when the app opens a Program whose courses

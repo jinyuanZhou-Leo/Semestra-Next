@@ -21,7 +21,7 @@ import {
 type Recent = (SyncChange & { type: 'field' }) | (SyncMaterialChange & { type: 'material' })
 
 /**
- * What the sync changed lately (M09 §4.1), newest first: each assignment change can be put back
+ * What the sync changed lately (M09 §4.4), newest first: each assignment change can be put back
  * (and that undone) and opens the assignment's details (new feedback on the submission and
  * feedback), and course materials that came, changed or went open from here.
  */

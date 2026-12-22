@@ -69,7 +69,7 @@ def update_program(ctx: SyncCtx, inp: ProgramUpdateInput) -> Program:
         row.updated_at = ctx.now
         ctx.db.flush()
         data = {"program_id": row.id, "fields": changed}
-        # In the transaction too: what follows the Program's zone (LMS deadlines, M09 §4.1)
+        # In the transaction too: what follows the Program's zone (LMS deadlines, M09 §4.4)
         # moves with it.
         events.publish_in_transaction(ctx, "academics.program.updated", data)
         events.publish(ctx, "academics.program.updated", data)

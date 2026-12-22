@@ -1,4 +1,4 @@
-"""The background course sync (M09 §4.1) with the fake provider: imported assignments follow the
+"""The background course sync (M09 §4.4) with the fake provider: imported assignments follow the
 platform, what the user changed too is asked about, new and removed assignments wait for the
 user, and the scheduler syncs what is due."""
 

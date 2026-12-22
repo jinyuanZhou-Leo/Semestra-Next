@@ -434,7 +434,7 @@ SOURCE_REF_LIMIT = {"task": 200, "event": 500}
 
 
 # Sources that name a date only within their course: a syllabus, and an announcement of the
-# platform (M09 §4.3). Their refs get the course where they are written.
+# platform (M09 §4.7). Their refs get the course where they are written.
 COURSE_SCOPED = ("syllabus", "lms_announcement")
 
 

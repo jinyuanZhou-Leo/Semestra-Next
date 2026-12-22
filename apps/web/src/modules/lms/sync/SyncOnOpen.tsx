@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { syncSummaryOptions, useProgramId } from './status'
 
 /**
- * Opening a Program asks for a sync of its courses not synced in the last half hour (M09 §4.1),
+ * Opening a Program asks for a sync of its courses not synced in the last half hour (M09 §4.4),
  * rendered once for the signed-in app (`overlays`). What the sync finds shows on its status line,
  * not in a toast.
  */

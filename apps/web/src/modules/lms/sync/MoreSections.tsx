@@ -13,7 +13,7 @@ import { ignoredRows } from './pending-rows'
 import { UnreadableList } from './UnreadableList'
 
 /**
- * The folded lists at the panel's end (M09 §4.1): what the platform did not give (表 5c), fields
+ * The folded lists at the panel's end (M09 §4.4): what the platform did not give (表 5c), fields
  * set apart from the platform (each can take the platform's value again, unless it is out of
  * Semestra's range), materials the user removed and new items the user ignored (each can be
  * restored), with the ignored announcements whose changes could not be read (each can be read

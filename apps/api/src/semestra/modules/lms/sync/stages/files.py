@@ -1,4 +1,4 @@
-"""The `files` stage of the course sync (M09 §4.2): the course's files, pages and links on the
+"""The `files` stage of the course sync (M09 §4.6): the course's files, pages and links on the
 platform become items of the course's files (M07), in the folders they are in on the platform
 (`material_reads` reads them and tells what left).
 

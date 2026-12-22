@@ -1,4 +1,4 @@
-"""Inputs and outputs of the sync capabilities (M09 §4.1)."""
+"""Inputs and outputs of the sync capabilities (M09 §4.4)."""
 
 from datetime import datetime
 from typing import Any, Literal, Self
@@ -224,7 +224,7 @@ class SyncRound(BaseModel):
 
 class SyncAnnouncement(BaseModel):
     """A new announcement that changes dates of the course's deadlines, classes or events: its
-    import waits for review (M09 §4.3)."""
+    import waits for review (M09 §4.7)."""
 
     session_id: str = Field(description="The import of its changes (M08)")
     course_id: str
@@ -296,7 +296,7 @@ class SyncStatus(BaseModel):
 
 
 class SyncSummary(BaseModel):
-    """What the status line shows of the Program's sync (M09 §4.1): the panel reads the lists
+    """What the status line shows of the Program's sync (M09 §4.4): the panel reads the lists
     (`SyncStatus`) when it opens."""
 
     program_id: str

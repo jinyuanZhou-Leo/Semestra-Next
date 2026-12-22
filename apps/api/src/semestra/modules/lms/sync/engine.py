@@ -1,4 +1,4 @@
-"""Runs one course's sync, the job `lms.course.sync` (M09 §4.1).
+"""Runs one course's sync, the job `lms.course.sync` (M09 §4.4).
 
 It runs the stages (`stages.STAGES`) in order. Each reads the platform first and then writes in a
 transaction of its own, so a failing stage leaves what went wrong in
@@ -50,7 +50,7 @@ class _Unlinked(Exception):
     """The course was unlinked or paused since the job was queued."""
 
 
-# Not in the status bar's job list: the sync has its own status line (M09 §4.1).
+# Not in the status bar's job list: the sync has its own status line (M09 §4.4).
 @job_handler(JOB, stages=[("syncing", 1)], max_attempts=1, lane="background", listed=False)
 async def sync_job(ctx: JobCtx, payload: SyncPayload) -> SyncOutcome:
     async def progress(done: int, total: int) -> None:

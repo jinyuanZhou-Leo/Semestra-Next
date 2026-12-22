@@ -192,7 +192,7 @@ export function changeValue(field: string, value: unknown): string {
 }
 
 /**
- * What a change item changes (M09 §4.3), as the review's cell shows it: each field the user
+ * What a change item changes (M09 §4.7), as the review's cell shows it: each field the user
  * keeps, old → new; a class cancelled, or its new day, time and place.
  */
 export function itemChanges(item: ImportItem): Change[] {

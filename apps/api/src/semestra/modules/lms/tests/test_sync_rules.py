@@ -1,4 +1,4 @@
-"""The per-field sync decision (M09 §4.1), every state combination."""
+"""The per-field sync decision (M09 §4.4), every state combination."""
 
 from datetime import datetime, timedelta
 from typing import Any

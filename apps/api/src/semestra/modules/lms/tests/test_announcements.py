@@ -1,4 +1,4 @@
-"""Announcements kept by the course sync (M09 §4.3): stored, following the platform, read in the
+"""Announcements kept by the course sync (M09 §4.7): stored, following the platform, read in the
 app, their links and attachments opening what the app has."""
 
 from datetime import UTC, datetime, timedelta

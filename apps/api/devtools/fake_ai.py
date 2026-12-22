@@ -11,7 +11,7 @@ answers deterministically:
   (`value`, `quote`, `page`, `confidence`) are filled from the document text in the request: lines
   with a date or a percentage become the items, quoted verbatim with their `[page N]`; lines
   with a weekday and hours ("Office hours: Ada, Wed 15:00-16:00, BA 4120") become weekly meetings.
-  An announcement's changes (M09 §4.3) name the listed items by key: a sentence with an item's
+  An announcement's changes (M09 §4.7) name the listed items by key: a sentence with an item's
   title and a day, time or room changes it ("Lab 3 is extended to Monday 23:59").
 - Images (vision, OCR): a few lines of Markdown with LaTeX formulas.
 - Embeddings: hashed bag of words, so texts sharing words are close.
@@ -278,7 +278,7 @@ class Filler:
         return row.title if row else self.rows[0].title
 
 
-# --- what an announcement changes (M09 §4.3) ----------------------------------------------------
+# --- what an announcement changes (M09 §4.7) ----------------------------------------------------
 
 LISTED = re.compile(r"^- ([ATCEL]\d+): (.+?)(?: \((.*)\))?$", re.M)
 DAY_WORDS = r"(?:next |this )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday)"

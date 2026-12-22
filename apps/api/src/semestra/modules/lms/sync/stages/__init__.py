@@ -1,4 +1,4 @@
-"""The stages of a course's sync (M09 §4.1), in the order they run.
+"""The stages of a course's sync (M09 §4.4), in the order they run.
 
 The course first: when it can't be read, nothing else is (table 5b, row 1). The files last: they
 follow the links in the texts the assignments, announcements and calendar stages keep (table 4d)

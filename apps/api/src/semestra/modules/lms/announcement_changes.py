@@ -1,4 +1,4 @@
-"""What a new announcement changes (M09 §4.3): a deadline, a class, a calendar event.
+"""What a new announcement changes (M09 §4.7): a deadline, a class, a calendar event.
 
 Teachers often move a date only in an announcement ("Lab 3 is now due Monday", "no lecture this
 Thursday", "the midterm is in EX100"), not in the fields the sync reads. The tool
@@ -671,7 +671,7 @@ def waiting(ctx: SyncCtx, program_id: str) -> list[imports.ModuleSession]:
 
 def discard_waiting(ctx: SyncCtx, program_id: str) -> None:
     """When the Program is unbound from the platform: its imports of announcements' changes
-    still waiting for review go with the binding (M09 §4.3)."""
+    still waiting for review go with the binding (M09 §4.7)."""
     for session in waiting(ctx, program_id):
         imports.discard(ctx, session.id)
 

@@ -20,7 +20,7 @@ export type PickerSpec = {
 /**
  * What each kind of import is, one row per `source_kind` (the server's `sources.SOURCES`), so a
  * new kind cannot be missed: its name, whether discarding it throws away work done by AI (a
- * reading, or what Sem built; an announcement's changes are not read again at all, M09 §4.3),
+ * reading, or what Sem built; an announcement's changes are not read again at all, M09 §4.7),
  * which `useWorthKeeping` asks to confirm, and, for the kinds the dialog starts, what it asks for.
  */
 export type SourceSpec = {

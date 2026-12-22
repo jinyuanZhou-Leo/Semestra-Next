@@ -235,7 +235,7 @@ test("an announcement's changes wait in the panel until reviewed", async () => {
     sessionId: 's9',
   })
 
-  // Left as it is only in the review, after asking (M09 §4.3).
+  // Left as it is only in the review, after asking (M09 §4.7).
   expect(within(row as HTMLElement).queryByRole('button', { name: 'Ignore' })).toBeNull()
   spy.mockRestore()
 })

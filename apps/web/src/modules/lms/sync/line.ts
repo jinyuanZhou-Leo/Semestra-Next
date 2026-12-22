@@ -8,7 +8,7 @@ import { hasSyncLine, syncStatusOptions, syncedAgo, useProgramId, useSyncSummary
 const SyncPanel = preloadable<{ onClose: () => void }>(() => import('./SyncPanel'))
 
 /**
- * The status line of the Program's LMS sync (M09 §4.1): there whenever the Program is bound,
+ * The status line of the Program's LMS sync (M09 §4.4): there whenever the Program is bound,
  * so starting or ending a job only grows the bar from one line to two. It always reads as the
  * platform's name; the state is in the icon and at the line's end (when it last synced, how far
  * a "Sync now" is, how many items wait), and a reason in the tooltip. What waits for the user

@@ -1,4 +1,4 @@
-"""Announcements of linked courses (M09 §4.3).
+"""Announcements of linked courses (M09 §4.7).
 
 The course sync's announcements stage reads each course's announcements from the platform and
 keeps them in `lms_announcements`, following the platform's edits and deletions; the course and
@@ -421,7 +421,7 @@ def _flags(ctx: SyncCtx, course_ids: Iterable[str]) -> set[tuple[str, str]]:
 
 
 def set_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> CourseAnnouncement:
-    """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.3)."""
+    """Flags it, or takes the flag off: the app's own, the platform is not told (M09 §4.7)."""
     link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
     # One statement either way: the page and Sem flagging it at once both succeed.
     if inp.flagged:
@@ -453,7 +453,7 @@ def preview_flag(ctx: SyncCtx, inp: AnnouncementFlagInput) -> dict[str, Any]:
 
 
 def add_task(ctx: SyncCtx, inp: AnnouncementTaskInput) -> Task:
-    """A to-do in the announcement's course that links back to it (M09 §4.3). An announcement
+    """A to-do in the announcement's course that links back to it (M09 §4.7). An announcement
     has one: asked again, the one it has is given."""
     link, row = _linked_row(ctx, inp.course_id, inp.announcement_id)
     fields = TaskFields(

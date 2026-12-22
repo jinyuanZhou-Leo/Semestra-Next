@@ -308,7 +308,7 @@ class LmsAnnouncement(Base, OwnedMixin):
     cleaned (`html.clean`). The course's announcements page, the cards and Sem read these rows;
     nothing reads announcements from the platform on the way. Whether the user read it is the
     app's own (`read_at`); with writes allowed it is also sent to the platform and taken from
-    it (M09 §4.3)."""
+    it (M09 §4.7)."""
 
     __tablename__ = "lms_announcements"
     __table_args__ = (
@@ -335,7 +335,7 @@ class LmsAnnouncement(Base, OwnedMixin):
 
 
 class LmsAnnouncementFlag(Base, OwnedMixin):
-    """An announcement the user flagged to find again (M09 §4.3): the app's own, never the
+    """An announcement the user flagged to find again (M09 §4.7): the app's own, never the
     platform's. Kept by the announcement's id in its course, not on the stored announcement,
     so unlinking the course or linking it again leaves it alone (as a to-do made from an
     announcement is, `announcements.task_ref`); it goes when the platform deletes the

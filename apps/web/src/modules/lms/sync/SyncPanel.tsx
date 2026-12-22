@@ -30,7 +30,7 @@ import type { CourseOf } from './rows'
 import { syncHeadline, useProgramId, useSync, useSyncSummary } from './status'
 
 /**
- * The panel of the LMS status line (M09 §4.1). The header (platform, last sync, "Sync now")
+ * The panel of the LMS status line (M09 §4.4). The header (platform, last sync, "Sync now")
  * stays put while the rest scrolls: what waits for the user (new assignments, values both sides
  * changed, items deleted on the platform, announcements that mention changed dates), what the sync changed lately (each assignment change
  * can be put back, and that undone; course materials that came, changed or went open from here),

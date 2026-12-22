@@ -125,7 +125,7 @@ async def test_m06_calls(app: FastAPI, signed_in: str):
 
 
 async def test_announcement_changes_name_the_listed_items(app: FastAPI, signed_in: str):
-    """What `pnpm dev:demo` reads from a teacher's announcement (M09 §4.3): the real schema and
+    """What `pnpm dev:demo` reads from a teacher's announcement (M09 §4.7): the real schema and
     instructions, answered with the listed keys."""
     from semestra.modules.lms.announcement_changes import INSTRUCTIONS, AnnouncementChanges
 

@@ -20,7 +20,7 @@ import { markUpToDate, ownRequest } from '@/app/own-requests'
 const FOLD_MS = 200
 
 /**
- * The answers the sync panel sends (M09 §4.1). Each one returns the new sync status, which
+ * The answers the sync panel sends (M09 §4.4). Each one returns the new sync status, which
  * replaces the cached one. Rows answered this way leave their list: they fold first (`leaving`),
  * and come back if the answer fails. Nothing else is answered while one is on its way (`busy`).
  */

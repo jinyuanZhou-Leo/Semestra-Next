@@ -1,5 +1,5 @@
 """A course sync against a Canvas (respx) through the real provider: what a round asks of the
-platform (M09 §4.1, "一轮的读取"), and the connection's limit on requests in flight (`gate.py`)."""
+platform (M09 §4.4, "一轮的读取"), and the connection's limit on requests in flight (`gate.py`)."""
 
 import asyncio
 from collections import Counter

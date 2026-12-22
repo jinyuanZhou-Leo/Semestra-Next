@@ -3,7 +3,7 @@ import { isSameDay } from 'date-fns'
 import { formatDate, formatPercent, formatTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 
-/** The values the sync compares, in the forms the API gives them (M09 §4.1). */
+/** The values the sync compares, in the forms the API gives them (M09 §4.4). */
 type Due = { date: string; time: string | null }
 type Score = { points_earned?: number; points_possible?: number; score_percentage?: number }
 
@@ -41,7 +41,7 @@ export function formatValue(field: string, value: unknown): string {
 }
 
 /**
- * What waits for the user in the sync (M09 §4.1): the questions about assignments, and the
+ * What waits for the user in the sync (M09 §4.4): the questions about assignments, and the
  * announcements whose changes wait for review (§4.3).
  */
 export function waitingCount(status: {
