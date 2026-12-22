@@ -902,8 +902,9 @@ async def test_agent_find_and_field_selection(app: FastAPI, api: Api, user: User
             ctx, "tasks.item.query", {"program_id": pid, "fields": ["title"]}, "agent"
         )
         assert all(set(i) == {"id", "title"} for i in cast("dict[str, Any]", slim)["items"])
-        with pytest.raises(AppError):
-            await registry.invoke(ctx, "tasks.item.find", {"query": "x"}, "agent")
+        # Without a Program: the user's only one, as for the other lookups.
+        found = await registry.invoke(ctx, "tasks.item.find", {"query": "milk"}, "agent")
+        assert [c["title"] for c in cast("dict[str, Any]", found)["items"]] == ["Buy milk"]
         fuzzy = await ctx.run(service.find_tasks, TaskFindInput(query="milk", program_id=pid))
         assert fuzzy.items[0].title == "Buy milk"
         made = await registry.invoke(

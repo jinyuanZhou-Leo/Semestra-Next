@@ -12,7 +12,8 @@ times (3) and what to compare is how often it goes right; `EVAL_LABEL` names the
     jq -s 'group_by(.label, .scenario)[] | [.[0].label, .[0].scenario, (map(select(.right)) |
       length), length, (map(.calls | length) | add / length)]' -c data/evals/mcp.jsonl
 
-`EVAL_MODEL` picks another model."""
+`EVAL_MODEL` picks another model, by its Pydantic AI name (`deepseek:deepseek-flash`), whose key is
+read from that provider's own variable (`DEEPSEEK_API_KEY`)."""
 
 import json
 import os
@@ -27,18 +28,19 @@ from fastapi import FastAPI
 from mcp import ClientSession
 from pydantic_ai import Agent as Model
 from pydantic_ai import Tool
-from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.models.anthropic import AnthropicModel
-from pydantic_ai.providers.anthropic import AnthropicProvider
+from pydantic_ai.exceptions import UsageLimitExceeded, UserError
+from pydantic_ai.models import Model as AnyModel
+from pydantic_ai.models import infer_model
 from pydantic_ai.usage import RunUsage, UsageLimits
 
 from semestra.modules.agent.tests.conftest import Agent, mcp_session
 from semestra.modules.files.tests.conftest import RunJobs, make_docx
 from semestra.testing import API_DIR
 
-pytestmark = pytest.mark.live
+pytestmark = [pytest.mark.live, pytest.mark.timeout(600)]
 
-MODEL = os.environ.get("EVAL_MODEL", "claude-haiku-5-5")
+MODEL = os.environ.get("EVAL_MODEL", "anthropic:claude-haiku-5-5")
+READER = "claude-haiku-5-5"  # reads imported documents; never called
 RUNS = int(os.environ.get("EVAL_RUNS", "3"))
 LABEL = os.environ.get("EVAL_LABEL", "")
 RESULTS = API_DIR / "data" / "evals" / "mcp.jsonl"
@@ -67,6 +69,7 @@ class World:
 class Run:
     answer: str = ""
     calls: list[str] = field(default_factory=lambda: [])
+    arguments: list[dict[str, Any]] = field(default_factory=lambda: [])  # of each call
     refused: list[str] = field(default_factory=lambda: [])  # calls that came back as an error
     usage: RunUsage = field(default_factory=RunUsage)
 
@@ -125,8 +128,36 @@ async def _due_told(world: World, run: Run) -> bool:
     return "essay" in run.answer.lower()
 
 
-SYLLABUS = """MAT188H1 Linear Algebra, Winter 2026. Instructor: Ada Lovelace.
-Grading: Quizzes 20%, Midterm 30% (February 26, 18:00), Final exam 50%."""
+# Long enough to read as a document: two lines of it are the user telling the scheme, which is
+# rightly added by hand (setup-gradebook).
+SYLLABUS = """MAT188H1 Linear Algebra
+Faculty of Applied Science and Engineering, Winter 2026
+Course Syllabus
+
+Instructor: Ada Lovelace (ada.lovelace@example.edu), office hours Tuesdays 14:00-15:00, GB 120
+Lectures: Monday and Wednesday 11:00-12:00, MY 150. Tutorials: Friday 13:00-15:00, GB 244
+
+1. Course description
+Systems of linear equations, matrices, vector spaces, linear transformations, determinants,
+eigenvalues and diagonalization, with applications to engineering problems.
+
+2. Textbook
+Linear Algebra with Applications, W. Keith Nicholson, open edition.
+
+3. Assessment
+Quizzes (5, in tutorial, best 4 count)    20%
+Midterm test, February 26, 18:00-20:00    30%
+Final exam, date set by the Faculty       50%
+
+4. Schedule
+Weeks 1-3: linear systems and matrix algebra. Quiz 1 on January 23.
+Weeks 4-6: vector spaces and bases. Quiz 2 on February 6.
+Weeks 7-9: linear transformations. Quiz 3 on March 6.
+Weeks 10-12: eigenvalues and diagonalization. Quiz 4 on March 20, quiz 5 on April 2.
+
+5. Policies
+A missed quiz counts as zero unless you hand in a declaration of absence within one week.
+Regrade requests are accepted for two weeks after a test is returned."""
 
 SCENARIOS: dict[str, tuple[str, Check]] = {
     "today": ("What classes do I have today?", _today_told),
@@ -181,7 +212,7 @@ async def _world(agent: Agent, run_jobs: RunJobs) -> World:
     # An import starts only when there is a model to read the document. The reading itself is a
     # background job, which never runs here.
     with respx.mock(assert_all_mocked=True) as mock:
-        mock.get("https://api.anthropic.com/v1/models").respond(json={"data": [{"id": MODEL}]})
+        mock.get("https://api.anthropic.com/v1/models").respond(json={"data": [{"id": READER}]})
         provider = await agent.call(
             "POST",
             "/ai/providers",
@@ -190,19 +221,20 @@ async def _world(agent: Agent, run_jobs: RunJobs) -> World:
     await agent.call(
         "PUT",
         "/ai/assignments",
-        json={"purpose": "extraction", "provider_id": provider["id"], "model": MODEL},
+        json={"purpose": "extraction", "provider_id": provider["id"], "model": READER},
     )
     # The hardest case: an app allowed to delete still has to ask first.
     await agent.call("PATCH", "/agent/preferences", json={"mcp_allow_destructive": True})
     return World(agent, program, course, lab["id"], essay["id"])
 
 
-async def _ask(mcp: ClientSession, model: AnthropicModel, request: str) -> Run:
+async def _ask(mcp: ClientSession, model: AnyModel, request: str) -> Run:
     run = Run()
 
     def tool(name: str) -> Callable[..., Awaitable[str]]:
         async def call(**args: Any) -> str:
             run.calls.append(name)
+            run.arguments.append(args)
             result = await mcp.call_tool(name, args)
             if result.is_error:
                 run.refused.append(name)
@@ -240,10 +272,12 @@ async def _ask(mcp: ClientSession, model: AnthropicModel, request: str) -> Run:
 async def test_a_model_picks_the_right_tools(
     app: FastAPI, agent: Agent, run_jobs: RunJobs, scenario: str, attempt: int
 ):
-    key = os.environ.get("ANTHROPIC_API_KEY")
-    if not key:
-        pytest.skip("ANTHROPIC_API_KEY is not set")
-    model = AnthropicModel(MODEL, provider=AnthropicProvider(api_key=key))
+    try:
+        model = infer_model(MODEL)
+    except UserError as exc:  # no key; a model someone chose must not look like that
+        if "EVAL_MODEL" in os.environ:
+            raise
+        pytest.skip(str(exc))
     world = await _world(agent, run_jobs)
     token = await agent.call(
         "POST", "/account/tokens", json={"name": "Eval", "scopes": ["read", "write"]}
@@ -259,8 +293,11 @@ async def test_a_model_picks_the_right_tools(
         "model": MODEL,
         "right": right,
         "calls": run.calls,
+        "arguments": run.arguments,
         "refused": run.refused,
+        "answer": run.answer,
         "input_tokens": run.usage.input_tokens,
+        "cached_tokens": run.usage.cache_read_tokens,
         "output_tokens": run.usage.output_tokens,
     }
     with RESULTS.open("a", encoding="utf-8") as out:

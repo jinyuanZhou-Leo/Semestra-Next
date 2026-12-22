@@ -1218,7 +1218,7 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
 
 
 def find_tasks(ctx: SyncCtx, inp: TaskFindInput) -> TaskCandidates:
-    program_id = inp.program_id or (ctx.scope.program_id if ctx.scope else None)
+    program_id = inp.program_id or academics.default_program_id(ctx)
     if program_id is None:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["program_id"], "code": "missing"}]

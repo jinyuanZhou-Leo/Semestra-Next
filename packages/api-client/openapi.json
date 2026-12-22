@@ -14178,7 +14178,7 @@
           "lms"
         ],
         "summary": "Search everything in a course on its LMS (Canvas): pages, announcements, assignments and feedback, quizzes, discussions, the syllabus, files and links, titles and full text.",
-        "description": "Use for what is not a course file (the course's posts, assignments and\nfeedback, quizzes, discussions, syllabus and links) and to find where something is in the\ncourse. Pages and files the course files have are searched there and come back as they would from\nfiles.document.search, with `item_id` and `citation_id` (cite them as [[cite:<citation_id>]]);\nthe rest are read from the LMS. Words are matched, not meanings: search in the course's\nlanguage and try other words before concluding it is not there. Each hit has a `ref` for\nlms.content.read and a snippet; `skipped` says what could not be searched (an area the\ninstructor hid, a limit, the LMS not reachable: what the app keeps is still found).",
+        "description": "Use for what is not a course file (the course's posts, assignments and\nfeedback, quizzes,\ndiscussions, syllabus and links) and to find where something is in the course. Pages and files the\ncourse files have are searched there and come back as they would from files.document.search, with\n`item_id` and `citation_id`; the rest are read from the LMS. Words are matched, not meanings:\nsearch in the course's language and try other words before concluding it is not there. Each hit\nhas a `ref` for lms.content.read and a snippet; `skipped` says what could not be searched (an area\nthe instructor hid, a limit, the LMS not reachable: what the app keeps is still found).",
         "operationId": "lmsContentSearch",
         "security": [
           {
@@ -21305,10 +21305,10 @@
                   "type": "null"
                 }
               ],
-              "description": "Program; defaults to the scope's",
+              "description": "Defaults to the Program the user is in, else their only one",
               "title": "Program Id"
             },
-            "description": "Program; defaults to the scope's"
+            "description": "Defaults to the Program the user is in, else their only one"
           },
           {
             "name": "query",
@@ -36875,7 +36875,7 @@
               }
             ],
             "title": "Citation Id",
-            "description": "Where the snippet is in the course files: cite it as [[cite:<citation_id>]]"
+            "description": "Where the snippet is in the course files, to cite it by"
           },
           "where": {
             "anyOf": [

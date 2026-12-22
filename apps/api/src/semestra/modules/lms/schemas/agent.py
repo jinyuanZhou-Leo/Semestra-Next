@@ -137,7 +137,7 @@ class LmsSearchHit(BaseModel):
     item_id: str | None = Field(default=None, description=_IN_FILES)
     citation_id: str | None = Field(
         default=None,
-        description="Where the snippet is in the course files: cite it as [[cite:<citation_id>]]",
+        description="Where the snippet is in the course files, to cite it by",
     )
     where: str | None = Field(default=None, description="The module or area it is in")
     snippet: str = Field(description="The text around the match, as Markdown")

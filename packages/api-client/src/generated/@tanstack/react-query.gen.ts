@@ -5180,13 +5180,13 @@ export const lmsContentSearchQueryKey = (options: Options<LmsContentSearchData>)
  * Search everything in a course on its LMS (Canvas): pages, announcements, assignments and feedback, quizzes, discussions, the syllabus, files and links, titles and full text.
  *
  * Use for what is not a course file (the course's posts, assignments and
- * feedback, quizzes, discussions, syllabus and links) and to find where something is in the
- * course. Pages and files the course files have are searched there and come back as they would from
- * files.document.search, with `item_id` and `citation_id` (cite them as [[cite:<citation_id>]]);
- * the rest are read from the LMS. Words are matched, not meanings: search in the course's
- * language and try other words before concluding it is not there. Each hit has a `ref` for
- * lms.content.read and a snippet; `skipped` says what could not be searched (an area the
- * instructor hid, a limit, the LMS not reachable: what the app keeps is still found).
+ * feedback, quizzes,
+ * discussions, syllabus and links) and to find where something is in the course. Pages and files the
+ * course files have are searched there and come back as they would from files.document.search, with
+ * `item_id` and `citation_id`; the rest are read from the LMS. Words are matched, not meanings:
+ * search in the course's language and try other words before concluding it is not there. Each hit
+ * has a `ref` for lms.content.read and a snippet; `skipped` says what could not be searched (an area
+ * the instructor hid, a limit, the LMS not reachable: what the app keeps is still found).
  */
 export const lmsContentSearchOptions = (options: Options<LmsContentSearchData>) => queryOptions<LmsContentSearchResponse, LmsContentSearchError, LmsContentSearchResponse, ReturnType<typeof lmsContentSearchQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {

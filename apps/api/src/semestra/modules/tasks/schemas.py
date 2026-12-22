@@ -342,7 +342,10 @@ class TaskFindInput(BaseModel):
     query: Annotated[str, Field(min_length=1, max_length=100)] = Field(
         description="Words from the task's title, e.g. 'lab report'"
     )
-    program_id: Id | None = Field(default=None, description="Program; defaults to the scope's")
+    program_id: Id | None = Field(
+        default=None,
+        description="Defaults to the Program the user is in, else their only one",
+    )
     include_completed: bool = Field(default=False, description="Also search completed tasks")
     limit: Annotated[int, Field(ge=1, le=20)] = Field(default=5, description="Most candidates")
 
