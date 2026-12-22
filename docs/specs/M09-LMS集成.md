@@ -88,8 +88,11 @@ class LmsProvider(Protocol):
 | `providers/` | 平台的 API：provider 协议、注册、请求闸门。不认识连接、课程和同步 |
 | `connection/` | 经用户的连接调用平台：`calls.py`（凭证、续期、缓存、错误记录，所有平台调用经 `call`/`cached`）、`link_rows.py`（Program 用哪个连接、课程关联到哪门平台课程）、`connections.py`（连接的登录、检查、保存与删除）、`cache.py` |
 | 读与镜像 | 从平台读（`reads.py`、`assignment_facts.py`、`content.py` 等）和从镜像表读 |
-| 同步 | `sync*.py` 与各阶段；同步留下的状态由 `sync_state.py` 给出 |
+| 同步 `sync/` | `schedule.py`（何时同步、排任务）→ `engine.py`（跑一门课的一轮、记结果）→ `stages/`（五个阶段，按 `stages/__init__.py` 里 `STAGES` 的顺序）→ `stage.py`（阶段的声明 `SyncStage` 与写库的共用规则 `hold`、`one_item`、`mirror`）、`round.py`（一轮的读取结果与判断）；`state.py`、`status.py` 只读：上一轮留下了什么、面板显示什么 |
+| 用户的回答 | `assignment_answers.py`、`material_items.py`：在面板和页面上对作业、资料的回答，与同步共用状态转移（`assignment_refs.py`、`materials.py`）和写锁 |
 | 界面与 Sem 看到的组合 | `course_links.py`（关联连同同步状态与资料数）、`capabilities.py`、`routes.py` |
+
+加一个阶段：在 `sync/stages/` 写一个文件，声明一个 `SyncStage`（读哪些部分、并行预读哪些列表、怎样给项命名、课程结束后是否还跑），放进 `STAGES`。面板、`area_reads`、预读和“课程结束后只跑哪些”都从声明得出，不在别处另列。
 
 要同时用到关联和同步状态的，写在 `course_links.py`，不写进 `connection/`。
 
@@ -128,7 +131,7 @@ class LmsProvider(Protocol):
 
 规则：
 - **镜像优先**：存进镜像的数据，读取接口读镜像，不再“先问平台、问不到再用保存的”。镜像替不了平台的只有下面三种，这时实时读平台、不存：这门课关着同步（`sync_enabled=false`，镜像不再更新，§4.4）或还没读过这个区域（`area_reads` 里没有它）；单项在镜像里没有（上次同步之后才发布的作业，从单元或页面的链接打开）；调用方要求 `refresh=true`。两种来源进同一个组装函数，回应里写明来源 `source`（`mirror` / `live`）和镜像的保存时间 `as_of`（课程的 `area_reads.<区域>.read_at`；留给对象的行是它的 `seen_at`），界面、Sem、MCP 都据此说明内容有多新。只有实时读也说没有（`lms.not_found`）才算平台上没有这一项。
-- **刷新**：界面上的“刷新”对来源是镜像的数据是给这门课排一次指定阶段的同步（`sync.queue(course, stages=…)`），同步结束后照常从镜像读；对实时读的数据（含按“镜像优先”实时读到的作业：同步跳过关着同步的课程）是带 `refresh=true` 再读一次。只开放 HTTP 的同步请求之外，Sem、MCP 与个人令牌用读取接口的 `refresh=true` 拿平台现在的样子（实时读，不写镜像：读取不写库）。
+- **刷新**：界面上的“刷新”对来源是镜像的数据是给这门课排一次指定阶段的同步（`schedule.queue(course, stages=…)`），同步结束后照常从镜像读；对实时读的数据（含按“镜像优先”实时读到的作业：同步跳过关着同步的课程）是带 `refresh=true` 再读一次。只开放 HTTP 的同步请求之外，Sem、MCP 与个人令牌用读取接口的 `refresh=true` 拿平台现在的样子（实时读，不写镜像：读取不写库）。
 - **读取不写库**：GET 不写任何表。提交后完成待办（§4.5）在同步的 `assignments` 阶段里做（#427）。
 - **没同步过的课程**：作业按“镜像优先”实时读；公告不实时读（§4.7），镜像还空时返回空列表与 `not_read`（`waiting`/`ended`/`paused`），界面显示“还没读过”而不是“没有公告”。
 - **新的数据类**：先在表 1 加一行，写清楚存不存；存的就加镜像表、同步阶段和导出适配器。
@@ -395,7 +398,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
   | 5 再判定 | 读到的项再调一次 `presence`（只带这次的回应） | — |
   | 返回 | 每项的结果（在 / 已离开 / 不判断），以及这一轮读到的回应 | 资料用读到的回应记 `Found.given`（放掉副本），公告只取“已离开”的 |
 
-  改之前三处各写一遍（`material_reads.judge`、`sync_assignments._presences`、`announcements._gone`）。收成一处后有两处行为变化，没有迁移：
+  改之前三处各写一遍（`material_reads.judge`、`stages/assignments._presences`、`announcements._gone`）。收成一处后有两处行为变化，没有迁移：
   - **资料的名额按规则分**：原来先读文件、再读页面，各自按剩下的名额截断，名额紧时页面总排在文件后面，违反上面“单独读的名额”一条（按最近一次单独读取的时间，最旧的先读）；改为文件和页面一起排序后截断一次。
   - **作业与公告的名额先扣**：原来逐个读、读一个扣一个；改为和资料一样先按名额截断、扣掉这一批的名额再读。只有读到一半因限流、连不上或令牌失效停下时结果不同：这一批没读到的项也已经占了名额，这一轮后面的阶段可用的名额会少一些；下一轮照常重读。
   - 作业与公告原来在第 1 步没有交这一轮的单独读取；它们在判定之前不会被单独读，所以结果不变。
@@ -508,8 +511,8 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | `unlink` | 取消关联（`_remove_link`），对这门课有记录的每个作业 | 已忽略、已导入、平台上已删除 | 只遍历有记录的 |
 
 ### 4.4 同步
-- **任务**：每门课一个任务 `lms.course.sync`（去重键 `lms.course.sync:<course_id>`，`background` 任务道，`listed=False`，同步有自己的状态行）。按顺序跑注册的阶段（`sync.register_sync_stage(name, run, order, enabled, parts)`，`run(ctx, link, b, round)` 经这一轮的 `SyncRound` 读区域与单项）：`course`（0）、`assignments`（20，作业、提交与反馈、跟随、提交后完成待办）、`announcements`（40）、`calendar`（50）、`files`（60）。`sync.queue(course, stages=…)` 可以只跑指定阶段（刷新用，#427）。每个阶段先读平台（不拿写锁），再用 `sync.hold` 拿写锁、重读要比较的本地值、写库（`hold` 拿到锁后让会话里此前读到的行全部过期，之后用到时重新读，所以锁前读到的旧对象不会被拿去比较或写回，各阶段与用户回答不必各自重读）；每一部分的读取结果写进 `area_reads`（表 5c）。**一部分出错不让其余的同步停下**（owner 2026-11-23）：每个阶段读什么见表 5a，哪一部分出错时什么停下、什么照常、记在哪里见表 5b；只有课程本身读不到才结束这次同步。跑完推进 `synced_at`，发 `lms.course.synced`（`{course_id, program_id, manual, applied, notices, pending, errors}`）与 `lms.sync.updated {program_id}`。**平台上没变的一轮不写数据、不发数据事件**（2026-12-11）：课程阶段只在平台课程的代码、名称、学期或地址变了时才写关联、丢概览缓存、发 `lms.course.link_updated {course_id, program_id}`；其余阶段本来就只在镜像行变化时写入与发事件。每轮仍会写的只有记录本身：`synced_at`、各部分的 `area_reads`（作业详情的“截至”时间读它）和单项读取的时间。
-- **一轮的读取**（2026-11-26）：写入仍按阶段顺序、一次一个阶段；读取不必等前面阶段写完。`course` 阶段读到课程后，其余启用阶段在注册时声明的列表读取（`register_sync_stage(..., reads=)`，返回 `Call` 列表；provider 上标了 `round_shared` 的方法才会预取）一起经闸门并行读，回答或错误留在这一轮里，阶段跑到时取用，结果与它自己去读完全相同（错误照样按表 5b 处理）；预取本身出错不影响同步，阶段照常自己读。课程对象（含学期、大纲正文与分组权重）一轮只读一次，`get_course`、作业的权重与 `syllabus` 共用。
+- **任务**：每门课一个任务 `lms.course.sync`（去重键 `lms.course.sync:<course_id>`，`background` 任务道，`listed=False`，同步有自己的状态行）。按 `STAGES` 的顺序跑各阶段（每个是一个 `SyncStage` 声明，§2.5；`run(ctx, link, b, round)` 经这一轮的 `SyncRound` 读区域与单项）：`course`、`assignments`（作业、提交与反馈、跟随、提交后完成待办）、`announcements`、`calendar`、`files`（最后：它跟随前几个阶段保存的正文里的链接，并按它们这一轮读到的来判断）。`schedule.queue(course, stages=…)` 可以只跑指定阶段（刷新用，#427）。每个阶段先读平台（不拿写锁），再用 `stage.hold` 拿写锁、重读要比较的本地值、写库（`hold` 拿到锁后让会话里此前读到的行全部过期，之后用到时重新读，所以锁前读到的旧对象不会被拿去比较或写回，各阶段与用户回答不必各自重读）；每一部分的读取结果写进 `area_reads`（表 5c）。**一部分出错不让其余的同步停下**（owner 2026-11-23）：每个阶段读什么见表 5a，哪一部分出错时什么停下、什么照常、记在哪里见表 5b；只有课程本身读不到才结束这次同步。跑完推进 `synced_at`，发 `lms.course.synced`（`{course_id, program_id, manual, applied, notices, pending, errors}`）与 `lms.sync.updated {program_id}`。**平台上没变的一轮不写数据、不发数据事件**（2026-12-11）：课程阶段只在平台课程的代码、名称、学期或地址变了时才写关联、丢概览缓存、发 `lms.course.link_updated {course_id, program_id}`；其余阶段本来就只在镜像行变化时写入与发事件。每轮仍会写的只有记录本身：`synced_at`、各部分的 `area_reads`（作业详情的“截至”时间读它）和单项读取的时间。
+- **一轮的读取**（2026-11-26）：写入仍按阶段顺序、一次一个阶段；读取不必等前面阶段写完。`course` 阶段读到课程后，其余启用阶段声明的列表读取（`SyncStage.reads`，返回 `Call` 列表；provider 上标了 `round_shared` 的方法才会预取）一起经闸门并行读，回答或错误留在这一轮里，阶段跑到时取用，结果与它自己去读完全相同（错误照样按表 5b 处理）；预取本身出错不影响同步，阶段照常自己读。课程对象（含学期、大纲正文与分组权重）一轮只读一次，`get_course`、作业的权重与 `syllabus` 共用。
 **表 5a：每个阶段读平台的什么**（读取都经这一轮的 `SyncRound`：区域列表 `area`，单项 `judge`/`read_many`；补充读取见 §4.5）。任何一个读取遇到关于整个连接的回答（`STOPPING`：限流、凭证失效、地址错误、没有凭证、地址被拦，表 2 第 11、12、14 行）都按表 5b 第 2 行；连不上或读不懂（`lms.unreachable`，表 2 第 13、19 行）只关于这一次读取，按表 5b 第 3 行。
 
 | 阶段 | 读取 | 种类 | 结果记在 | 被拒（非 `STOPPING`）时 |
@@ -560,7 +563,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 
 两类都按课程分组。同一件事只在一类里说一次。没读到的东西不论是一整块（一个区域、一项补充读取）还是一项（只能单独读到的项），都有一行；没有静默停在旧样子的内容。
 
-输入只有四样，由 `sync_status.py` 的一个函数得出（面板、状态行、课程设置与作业详情共用），界面不另存状态：
+输入只有四样，由 `sync/status.py` 的一个函数得出（面板、状态行、课程设置与作业详情共用），界面不另存状态：
 - **`lms_course_links.area_reads`：每一部分最近一次的读取结果。**
   - 写法不变（`rules.area_entry`）。
   - “部分”在区域之外加三项：课程本身 `course`；补充读取 `submissions`（整门课本人的提交）与 `total`（课程总分）。测验列表记在区域 `quizzes`，老师关闭测验栏目时是 `hidden`（#436）。
@@ -687,7 +690,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **同一批课程的入队顺序**：先按上面的规则选出课程、截取名额，再把这批里从没同步过的课程排在前面（它们的页面在第一次同步前没有平台内容），其余保持原顺序，用 `enqueue_many` 一次入队。不改已排队任务的位置。
 - **频率**：`lms.sync_every` ∈ 15m / 30m / 1h / 6h（默认）/ 1d；`SEMESTRA_LMS_SYNC_MIN_INTERVAL`（默认 `15m`，托管版 `1h`）是下限。
 - **同步写入不经过 M08 导入会话**：自动跟随的字段直接写，留下可撤销的变更记录（`lms_sync_changes`）；冲突、平台上删除的项和新作业在状态行面板里逐项回答（`lms.sync.field.resolve`、`lms.sync.resolve`、`lms.sync.dismiss`、`lms.sync.change.revert` / `.reapply`，资料的 `lms.sync.material.restore` / `.restore_all` / `.remove` / `.remove_all`，都返回最新的 `SyncStatus`；撤销与还原只对同一字段最新、无待回答冲突、本地值仍是上一步留下的变更有效，否则 `lms.sync_change_outdated`）。用户改了已导入对象的这些字段或删除它时发 `lms.sync.updated`。
-- **状态**（`sync_status.py`，只读库）：`lms.sync.status` 返回连接错误、频率、课程数、最早的 `synced_at`、是否在同步、待处理（冲突、删除、新作业）、已忽略、最近 14 天的变更（最多 50 条）、与平台不同的字段、资料的变化与已移除的资料、Semestra 这一边的问题 `problems` 与“未更新”`unreadable`（表 5c），手动同步的一轮还有 `round {done, total}`。界面只有状态行 `lms.sync` 和它的面板，不弹 toast，不占页面空间。状态行（每个页面都在）与手机的同步行只读 `lms.sync.summary`：连接、同步进度、`waiting`（待回答的新作业与删除各 1、冲突按字段计、待审的公告变化）、有问题的课程名 `problem_courses`、有“未更新”内容的课程数 `stale_courses` 与日历两个计数；列表只在面板或手机抽屉打开时读 `lms.sync.status`（悬停状态行、手指按下时预取）。两者由同一组函数得出，后端测试每次读状态都核对两者一致。
+- **状态**（`sync/status.py`，只读库）：`lms.sync.status` 返回连接错误、频率、课程数、最早的 `synced_at`、是否在同步、待处理（冲突、删除、新作业）、已忽略、最近 14 天的变更（最多 50 条）、与平台不同的字段、资料的变化与已移除的资料、Semestra 这一边的问题 `problems` 与“未更新”`unreadable`（表 5c），手动同步的一轮还有 `round {done, total}`。界面只有状态行 `lms.sync` 和它的面板，不弹 toast，不占页面空间。状态行（每个页面都在）与手机的同步行只读 `lms.sync.summary`：连接、同步进度、`waiting`（待回答的新作业与删除各 1、冲突按字段计、待审的公告变化）、有问题的课程名 `problem_courses`、有“未更新”内容的课程数 `stale_courses` 与日历两个计数；列表只在面板或手机抽屉打开时读 `lms.sync.status`（悬停状态行、手指按下时预取）。两者由同一组函数得出，后端测试每次读状态都核对两者一致。
 - **通知**（M18）：`notifications/watch.py` 订阅 `lms.course.synced`：新成绩与变更用 `hidden_only`，新公告只在 `notifications.lms = all` 时发；只改了权重的不单独通知。第一次读一门课（公告的 `watched_at`、资料的 `materials_settled_at` 为空）时只记下现状，不报。
 - **`sync_enabled=false`**：这门课不做后台同步、不进日历、不完成待办；镜像里已有的保留但不再更新，作业的读取改为实时读平台（§3.1 “镜像优先”），Canvas 标签页照常可用。
 
@@ -770,7 +773,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 | 2 | 这一项来自哪个平台（显示用的名称） | 不存：`ItemOut.source_name` 由内容源在读取时给出（`register_content_source(kind, opener, names)`，`names(ctx, course_ids)` 按课程返回名称；LMS：课程关联的连接的 provider 名）；`source_kind` 为空时为空 | — | 文件列表、⋯ 菜单、预览提示里的平台名；`files.source_unreachable` 的 `source` 参数 |
 | 3 | 这一项对应平台上的哪份资料 | `lms_materials.item_id`（只在 `synced` 时指向跟随中的项；`absent` 时可以指向交给用户的文件，见表 4a）；唯一索引 `(item_id) WHERE state = 'synced'` 保证一个文件只对应一份资料 | `materials.enter`（含另存 `lms/files.py`） | M09 按 `item_id` 反查（唯一，取不到报 `lms.not_found`）：内容源打开字节、删除时记 `dismissed`、另存、整理移回 |
 | 4 | 跟随中的项在平台上的当前版本 | `files_items.source_version`（平台版本字符串的哈希）；链接也记（平台给的地址的哈希） | M07 `add_remote_file`、`update_remote_file`、`create_link`、`update_link`（来源把平台的版本字符串交给它们） | M07 判断副本是否过时、处理任务的版本；M09 判断平台上变没变：`sources.source_changed(row, version)` 比较哈希 |
-| 5 | 没有跟随项的资料上次读到的平台版本（`list` 的页面、`dismissed` 的页面） | `lms_materials.version` | `sync_files._seen`，只在资料不是 `synced` 时写 | 页面版本没变就不再读一遍正文（`material_reads._page_as_known`；`synced` 的页面比较第 4 行） |
+| 5 | 没有跟随项的资料上次读到的平台版本（`list` 的页面、`dismissed` 的页面） | `lms_materials.version` | `sync/stages/files.py` 的 `_seen`，只在资料不是 `synced` 时写 | 页面版本没变就不再读一遍正文（`material_reads._page_as_known`；`synced` 的页面比较第 4 行） |
 
 - **两边一致**（第 1 行与第 3 行）：`source_kind = "lms"` 的项与 `synced` 的资料一一对应——每个这样的项恰好是一份 `synced` 资料的 `item_id`，每份 `synced` 资料的 `item_id` 指向一个 `source_kind = "lms"` 的项。表 4a 里进出 `synced` 的每个转换与它对 M07 的写入在同一个事务里：
 
@@ -830,7 +833,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 
 - **第一次读**（只针对第 2 行“还没读过”的课程；落到第 1 或第 3 行后回到 §4.4 的规则，不再优先）。从没试过的课程按下面排；试过、只因限流或连不上没读到的，学期在范围内的交给 §4.4 的正常同步（它每轮都读日历），学期结束超过 30 天的距上次尝试超过同步频率下限（`SEMESTRA_LMS_SYNC_MIN_INTERVAL`）才再排一次，所以平台一直限流或连不上时不会每 5 分钟重排、也不占每轮的名额：
   - 学期在 §4.4 的范围内（进行中、未开始、结束不到 30 天）的课程：照常整次同步；`lms.sync_due` 把它们排在最前面，打开 Program 时不受 30 分钟门槛限制、立即排。
-  - 学期结束超过 30 天的课程：只排 `course` 与 `calendar` 两个阶段（`sync.queue(course, stages=["course", "calendar"])`，本 PR 加上 `stages` 参数），不跑作业、公告、资料，不改成绩、不下载资料；同样由 `lms.sync_due` 优先排、打开 Program 时立即排。
+  - 学期结束超过 30 天的课程：只排 `course` 与 `calendar` 两个阶段（`schedule.queue(course, stages=["course", "calendar"])`，本 PR 加上 `stages` 参数），不跑作业、公告、资料，不改成绩、不下载资料；同样由 `lms.sync_due` 优先排、打开 Program 时立即排。
   - 打开 Program 时一次最多排 `PER_TICK`（20）门这样的课程，其余由 `lms.sync_due` 在之后几轮里排，免得升级后第一次打开就一起请求平台、触发限流。
 - **界面说明**：`lms.sync.status` 带 `calendar_waiting` 与 `calendar_unreadable`（上表第 2、3 行的课程数）。日历筛选面板里平台那一行在它们大于 0 时各显示一行灰字（上表的文字）；同步状态行的面板只列“尚未同步”一句，读不到的按表 5c 逐门课列出；情况变了自动更新。
 - **升级时的过渡**：升级后所有课程都是第 2 行，日历里平台事件先不显示、“还没读过”的说明出现；用户打开 Program 即开始读，每门课读完即显示。不保留实时读取作为后备（一份数据只有一条读取路径）。

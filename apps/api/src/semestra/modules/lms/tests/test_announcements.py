@@ -10,10 +10,10 @@ from sqlalchemy import select
 
 from semestra.core.context import system_ctx
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import sync
 from semestra.modules.lms.announcements import UPDATED
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.schemas.dto import Announcement, Attachment, FileMeta
+from semestra.modules.lms.sync import engine
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.testing import Clock, collect_events
@@ -67,7 +67,7 @@ async def test_kept_and_following_the_platform(
         clock.advance(hours=1)
         with collect_events(app, user_id) as messages:
             await api.sync(program_id)
-        [synced] = [m["data"] for m in messages if m["type"] == sync.SYNCED]
+        [synced] = [m["data"] for m in messages if m["type"] == engine.SYNCED]
         return [n["title"] for n in synced["notices"]]
 
     # Not read from the platform yet: the next sync will, unless the course's sync is off.

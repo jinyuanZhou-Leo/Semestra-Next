@@ -42,7 +42,7 @@ from semestra.modules.imports.schemas import (
 from semestra.modules.lms import html
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAnnouncement, LmsCalendarEvent, LmsCourseLink
-from semestra.modules.lms.sync import hold
+from semestra.modules.lms.sync.stage import hold
 from semestra.modules.schedule.one_off import list_events
 from semestra.modules.schedule.schemas import EventListInput
 from semestra.modules.schedule.sections import list_sections

@@ -33,6 +33,7 @@ each in a transaction of its own: `_write`), takes what happened to each materia
 `materials.enter` its next state (table 4a).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -44,30 +45,32 @@ from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
 from semestra.modules.lms import material_reads
 from semestra.modules.lms.connection.calls import Bound
-from semestra.modules.lms.material_items import has_copy
 from semestra.modules.lms.material_reads import Found, Key, Material
-from semestra.modules.lms.materials import Impossible, enter, note
+from semestra.modules.lms.materials import Impossible, enter, has_copy, note
 from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.providers import Call
 from semestra.modules.lms.rules import Presence
 from semestra.modules.lms.settings import MaterialSettings
 from semestra.modules.lms.settings import materials as material_settings
-from semestra.modules.lms.sync import (
+from semestra.modules.lms.sync.round import SyncRound
+from semestra.modules.lms.sync.stage import (
     Notice,
+    Part,
     Shared,
     StageResult,
+    SyncStage,
     hold,
     one_item,
-    register_sync_stage,
 )
-from semestra.modules.lms.sync_round import SyncRound
 
 # New items written in one transaction: a run brings in all it found, a batch at a time, so the
 # write lock is let go between them.
 BATCH = 100
+
 # A file the platform failed to give is read again after this; a copy it refused to give (the
 # file unpublished, or not there) is asked for again after it too.
 RETRY_AFTER = timedelta(hours=1)
+
 REFUSED = frozenset(("lms.not_found", "lms.forbidden"))
 
 
@@ -223,7 +226,12 @@ class _Batch:
     """What one batch of `_write` works with, shared by its materials."""
 
     r: _Run
+    cfg: MaterialSettings
+    known: dict[Key, LmsMaterial]
     rows: dict[str, FilesItem]  # the followed items, by id
+    keys: dict[str | None, Key]  # which material each followed item is
+    # The followed items the platform itself gave this round: only theirs is a copy let go.
+    there: set[str | None]
     places: SourceFolders
     # The user's own files of the course, to tell a duplicate: worked out once, for the
     # materials that need them (table 5b, row 6).
@@ -232,6 +240,9 @@ class _Batch:
     now: datetime
     # The followed items to read again this round (`Found.reread`), checked again under the lock.
     reread: set[str]
+    # Items no longer followed: gone, or the page became a list.
+    left: set[str] = field(default_factory=lambda: set[str]())
+    more: bool = False  # new items are left for another batch
 
 
 def _write(ctx: SyncCtx, r: _Run) -> bool:
@@ -239,81 +250,72 @@ def _write(ctx: SyncCtx, r: _Run) -> bool:
     one is in) what left the platform and the local copies. Each material on its own
     (`one_item`): one that fails is left as it was and skipped for the rest of the run. True
     when items are left for another batch."""
-    batch = _bring(ctx, r)
-    if batch is None:
+    w = _batch(ctx, r)
+    if w is None:
         return False
-    more, w, cfg, known, keys, there, left = batch
-    if more:
+    _bring(ctx, w)
+    if w.more:
         return True
-    link, result, rows = r.link, r.result, w.rows
+    _leave(ctx, w)
+    _copies(ctx, w)
+    if not w.settled and not r.sync_round.out_of_budget:
+        r.link.materials_settled_at = w.now
+    ctx.db.flush()
+    return False
 
-    # Gone from the platform (table 3c): one saved in Semestra stays as the user's own file, one
-    # read online goes. Either comes in again if the platform shows it again.
-    for key, mat in known.items():
+
+def _leave(ctx: SyncCtx, w: _Batch) -> None:
+    """What left the platform (table 3c): one saved in Semestra stays as the user's own file, one
+    read online goes. Either comes in again if the platform shows it again."""
+    r = w.r
+    for key, mat in w.known.items():
         if r.verdicts.get(key) != "gone" or key in r.failed:
             continue
         restored_at = mat.state_at if mat.state == "absent" and mat.quiet else None
         if restored_at is not None and restored_at > (r.sync_round.started or w.now):
             continue  # restored after this run read: left to the run after it
-        row = rows.get(mat.item_id or "") if mat.state == "synced" else None
-        with one_item(ctx, link, result, mat.kind, mat.external_id, mat.title) as item:
+        row = w.rows.get(mat.item_id or "") if mat.state == "synced" else None
+        with one_item(ctx, r.link, r.result, mat.kind, mat.external_id, mat.title) as item:
             _gone(ctx, w, mat, row)
         _done(ctx, w, key, item.ok)
         if item.ok and row is not None:
-            left.add(row.id)
+            w.left.add(row.id)
 
-    # Files read again, local copies: each with its material.
-    store = cfg.store == "local"
+
+def _copies(ctx: SyncCtx, w: _Batch) -> None:
+    """Files read again, and local copies as the setting asks: each with its material."""
+    r = w.r
+    store = w.cfg.store == "local"
     room = sources.room(ctx)
     in_line: list[FilesItem] = []
-    for item_id, row in rows.items():
-        key = keys[item_id]
-        if item_id in left or key in r.failed:  # a failed one's objects went back expired
+    for item_id, row in w.rows.items():
+        key = w.keys[item_id]
+        if item_id in w.left or key in r.failed:  # a failed one's objects went back expired
             continue
         retry = _retry_due(row, w.now)
         copy = _copy_due(row, w.now)
-        if copy and sources.copy_in_line(row, store, release=row.id in there):
+        if copy and sources.copy_in_line(row, store, release=row.id in w.there):
             in_line.append(row)  # its queued copies are dropped with the others below
             copy = False
         if not retry and not copy:
             continue
         before = room.left
-        with one_item(ctx, link, result, *key, row.display_name) as item:
+        with one_item(ctx, r.link, r.result, *key, row.display_name) as item:
             if retry:
                 sources.retry_synced(ctx, row)
             if copy:
-                sources.apply_copies(ctx, [row], store, release=row.id in there, room=room)
+                sources.apply_copies(ctx, [row], store, release=row.id in w.there, room=room)
         if not item.ok:
             r.failed.add(key)
             room.left = before  # its copy went back: so does the room it took
     # The rest are in line with the setting: only copies queued before for them are dropped.
-    _settle(ctx, w, in_line, store)
-    return False
-
-
-def _settle(ctx: SyncCtx, w: _Batch, in_line: list[FilesItem], store: bool) -> None:
     sources.drop_queued_copies(ctx, in_line, store)
-    if not w.settled and not w.r.sync_round.out_of_budget:
-        w.r.link.materials_settled_at = w.now
-    ctx.db.flush()
 
 
-type _Brought = tuple[
-    bool,
-    _Batch,
-    MaterialSettings,
-    dict[Key, LmsMaterial],
-    dict[str | None, Key],
-    set[str | None],
-    set[str],
-]
-
-
-def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
-    """`_write`'s first part, under the write lock: up to `BATCH` new items (first: whether
-    new items are left for another batch), and what `_write` goes on with. None when the sync
-    was turned off meanwhile."""
-    link, b, found, result = r.link, r.b, r.found, r.result
+def _batch(ctx: SyncCtx, r: _Run) -> _Batch | None:
+    """Takes the write lock and reads what the batch works with. None when the sync was turned
+    off meanwhile."""
+    link, b, found = r.link, r.b, r.found
     hold(ctx, link, b.row)
     r.sync_round.save(ctx, link, material_reads.READABLE)
     # Under the lock: the user may have turned the sync off (and removed what it left) while the
@@ -330,11 +332,23 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
         )
     }
     course_id = link.course_id
-    w = _Batch(
+    keys = {mat.item_id: key for key, mat in known.items() if mat.state == "synced"}
+    return _Batch(
         r,
+        cfg,
+        known,
         rows,
-        SourceFolders(course_id, "lms", b.provider.display_name),
-        Shared(lambda c: sources.own_files(c, course_id)),
+        keys,
+        # A copy is let go only when the platform gave the item itself this round (table 3c,
+        # note): in a list of its own area, or read on its own. One only a module lists may be
+        # refused when read (its area closed), and its copy may be the only one left.
+        there={
+            item_id
+            for item_id, key in keys.items()
+            if key in found.given and key not in found.locked
+        },
+        places=SourceFolders(course_id, "lms", b.provider.display_name),
+        own=Shared(lambda c: sources.own_files(c, course_id)),
         # What came in before the course settled is not news.
         settled=link.materials_settled_at is not None,
         now=ctx.now,
@@ -343,32 +357,26 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
         ),
     )
 
-    # Which material each followed item is, and those the platform gave this round.
-    keys = {mat.item_id: key for key, mat in known.items() if mat.state == "synced"}
-    # A copy is let go only when the platform gave the item itself this round (table 3c, note):
-    # in a list of its own area, or read on its own. One only a module lists may be refused when
-    # read (its area closed), and its copy may be the only one left.
-    there = {
-        item_id for item_id, key in keys.items() if key in found.given and key not in found.locked
-    }
+
+def _bring(ctx: SyncCtx, w: _Batch) -> None:
+    """The materials the round found, up to `BATCH` new ones (`w.more`: some are left)."""
+    r, found = w.r, w.r.found
     # A locked file has no download address on the platform: nor here (it stays as it was).
     for key in found.locked:
-        if (mat := known.get(key)) is not None:
+        if (mat := w.known.get(key)) is not None:
             mat.download_url = None
 
     added = 0
-    more = False  # new items left for another batch
     brought: list[FilesItem] = []  # the items this batch brought in, told of together
-    left: set[str] = set()  # items no longer followed: gone, or the page became a list
     for key, m in found.materials.items():
         if key in r.applied or key in r.failed:
             continue
-        mat = known.get(key)
+        mat = w.known.get(key)
         new = not m.is_list and (mat is None or mat.state in ("list", "absent"))
         if new:
             # New, back on the platform, restored, or a list page that has become a page.
             if added == BATCH:
-                more = True
+                w.more = True
                 break
             added += 1
         if mat is not None and _unchanged(ctx, w, m, mat):
@@ -378,20 +386,19 @@ def _bring(ctx: SyncCtx, r: _Run) -> _Brought | None:
             _done(ctx, w, key, True)
             continue
         created = dropped = notice = None
-        with one_item(ctx, link, result, m.kind, m.external_id, m.title) as item:
+        with one_item(ctx, r.link, r.result, m.kind, m.external_id, m.title) as item:
             created, dropped, notice = _found(ctx, w, m, mat)
         _done(ctx, w, key, item.ok)
         if not item.ok:
             continue  # what it made went back with it, its notice too
         if created is not None:
-            rows[created.id], keys[created.id] = created, key
+            w.rows[created.id], w.keys[created.id] = created, key
             brought.append(created)
         if dropped is not None:
-            left.add(dropped.id)
+            w.left.add(dropped.id)
         if notice is not None:
-            result.notices.append(notice)
+            r.result.notices.append(notice)
     sources.added(ctx, brought)
-    return more, w, cfg, known, keys, there, left
 
 
 def _done(ctx: AnyCtx, w: _Batch, key: Key, ok: bool) -> None:
@@ -517,6 +524,30 @@ def _reads(link: LmsCourseLink, b: Bound, sync_round: SyncRound) -> list[Call]:
     return [Call(method, (ext,)) for feature, method in wanted.items() if feature in features]
 
 
-register_sync_stage(
-    "files", run, order=60, enabled=_enabled, parts=material_reads.PARTS, reads=_reads
+def _names(
+    ctx: SyncCtx, link: LmsCourseLink, kind: str, ids: Sequence[str]
+) -> dict[str, str | None]:
+    rows = ctx.db.scalars(
+        select(LmsMaterial).where(
+            LmsMaterial.link_id == link.id,
+            LmsMaterial.kind == kind,
+            LmsMaterial.external_id.in_(ids),
+        )
+    )
+    return {m.external_id: m.title or m.name for m in rows}
+
+
+FILES = SyncStage(
+    "files",
+    run,
+    parts=(
+        Part("files"),
+        Part("pages"),
+        Part("modules", closable=True),
+        Part(material_reads.SYLLABUS_AREA, closable=True),
+        Part("front_page", optional=True),
+    ),
+    enabled=_enabled,
+    reads=_reads,
+    names=_names,
 )

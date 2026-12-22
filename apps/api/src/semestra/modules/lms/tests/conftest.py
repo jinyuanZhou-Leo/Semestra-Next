@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
 from semestra.modules.files.tests.conftest import fake_ai  # noqa: F401 (a fixture)
-from semestra.modules.lms import rules, sync
+from semestra.modules.lms import rules
 from semestra.modules.lms.answers import AreaResult, Gone, Unavailable
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsAssignment
@@ -54,6 +54,7 @@ from semestra.modules.lms.schemas.dto import (
     SubmissionComment,
     SubmissionDetail,
 )
+from semestra.modules.lms.sync import schedule
 from semestra.testing import MakeUser, UserHandle, network_wait
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -757,7 +758,7 @@ async def api(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Api:
     # Tests sync again and again at the same moment; `test_sync.py` checks the cool-down.
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(0))
     await login_as(client, await make_user())
     return Api(client, run_jobs)
 

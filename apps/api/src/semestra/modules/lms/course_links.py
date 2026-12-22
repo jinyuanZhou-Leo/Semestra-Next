@@ -1,6 +1,6 @@
 """A Program's platform and its courses' links as the app shows and changes them (M09 §3, §7.1):
 the stored links (`connection/link_rows.py`) put together with what the last sync left behind
-(`sync_state.py`) and the materials in the course's files.
+(`sync/state.py`) and the materials in the course's files.
 """
 
 from typing import Literal
@@ -10,10 +10,11 @@ from sqlalchemy import func, select
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.events import events
 from semestra.modules.academics import service as academics
-from semestra.modules.lms import announcement_changes, material_items, reads, sync_state
+from semestra.modules.lms import announcement_changes, material_items, reads
 from semestra.modules.lms.connection import calls, connections, link_rows
 from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import lms_error
+from semestra.modules.lms.materials import has_copy
 from semestra.modules.lms.models import (
     LmsConnection,
     LmsCourseLink,
@@ -32,6 +33,7 @@ from semestra.modules.lms.schemas.io import (
     MaterialCounts,
     ProgramBinding,
 )
+from semestra.modules.lms.sync import state as sync_state
 
 
 def _program_link_count(ctx: SyncCtx, program_id: str) -> int:
@@ -107,7 +109,7 @@ def clear_binding(ctx: SyncCtx, program_id: str) -> ProgramBinding:
 def link_out(
     row: LmsCourseLink, provider: str, sync_state: Literal["ok", "stale", "failed"] = "ok"
 ) -> CourseLink:
-    """A link as the app shows it; `sync_state` from `sync_state.states`."""
+    """A link as the app shows it; `sync_state` from `sync.state.states`."""
     return CourseLink(
         id=row.id,
         course_id=row.course_id,
@@ -154,7 +156,7 @@ def link_state(ctx: SyncCtx, course_id: str) -> CourseLinkState:
         conn = calls.get_connection_row(ctx, link.connection_id)
         out = link_out(link, conn.provider, (sync_state.states(ctx, [link]))[link.id])
         rows = material_items.synced_items(ctx, link.id)
-        local = sum(1 for r in rows if material_items.has_copy(r))
+        local = sum(1 for r in rows if has_copy(r))
         counts = MaterialCounts(local=local, online=len(rows) - local)
     return CourseLinkState(
         course_id=course_id,

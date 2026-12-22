@@ -12,7 +12,7 @@ from httpx import AsyncClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from semestra.modules.lms import sync
+from semestra.modules.lms.sync import schedule
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
 from semestra.modules.lms.tests.sync_world import ACTIONS, World
 from semestra.testing import Clock, MakeUser
@@ -40,7 +40,7 @@ async def test_walk(
     fake: FakeProvider,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    monkeypatch.setattr(sync, "COOLDOWN", timedelta(0))
+    monkeypatch.setattr(schedule, "COOLDOWN", timedelta(0))
     fake.__init__()  # each example starts from the same platform
     user = await make_user(email=f"walk{next(_users)}@example.com")
     client.cookies.clear()  # each example signs in as a user of its own

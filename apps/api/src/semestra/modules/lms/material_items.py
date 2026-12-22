@@ -19,19 +19,20 @@ from semestra.modules.academics import service as academics
 from semestra.modules.files import register_content_source, sources
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.source_folders import SourceFolders
-from semestra.modules.lms import announcements, reads, rules, sync_state
+from semestra.modules.lms import announcements, reads, rules
 from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.html import with_math
-from semestra.modules.lms.materials import enter
+from semestra.modules.lms.materials import enter, has_copy
 from semestra.modules.lms.models import LmsConnection, LmsCourseLink, LmsMaterial
 from semestra.modules.lms.providers.base import get_provider
 from semestra.modules.lms.schemas.dto import FileMeta
 from semestra.modules.lms.schemas.io import HeldMaterials, MaterialsScope
 from semestra.modules.lms.settings import materials as material_settings
 from semestra.modules.lms.settings import materials_of
-from semestra.modules.lms.sync import UPDATED, hold
-from semestra.modules.lms.sync import queue as sync_queue
+from semestra.modules.lms.sync import state as sync_state
+from semestra.modules.lms.sync.schedule import queue as sync_queue
+from semestra.modules.lms.sync.stage import UPDATED, hold
 from semestra.modules.settings import service as settings_service
 
 
@@ -45,12 +46,6 @@ def synced_items(ctx: SyncCtx, link_id: str) -> list[FilesItem]:
         )
     )
     return list(sources.find_items(ctx, [i for i in ids if i]))
-
-
-def has_copy(row: FilesItem) -> bool:
-    """A material that would become the user's own file if it left the platform or the course
-    were unlinked: one with a local copy."""
-    return row.kind == "file" and bool(row.storage_key)
 
 
 def homes(ctx: SyncCtx, course_id: str) -> list[sources.Home]:
@@ -284,7 +279,7 @@ def restore_all(ctx: SyncCtx, program_id: str) -> None:
 
 def removable(ctx: SyncCtx, links: list[LmsCourseLink]) -> list[tuple[LmsMaterial, FilesItem]]:
     """The materials "Not syncing for now" offers to remove (M09 表 5c, row 9): followed, read
-    from the platform (no copy), refused or hidden by it (`sync_state.Item.removable`)."""
+    from the platform (no copy), refused or hidden by it (`sync.state.Item.removable`)."""
     syncs = sync_state.course_syncs(ctx, links)
     return [
         (i.material, i.file)

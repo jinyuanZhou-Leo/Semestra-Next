@@ -74,7 +74,7 @@ from semestra.modules.lms.schemas.dto import (
     RichText,
 )
 from semestra.modules.lms.settings import MaterialSettings
-from semestra.modules.lms.sync_round import Asked, SyncRound
+from semestra.modules.lms.sync.round import Asked, SyncRound
 
 Key = tuple[str, str]
 # The areas a material may be listed in, by the provider feature that offers each (table 3c:
@@ -83,8 +83,6 @@ AREAS: dict[str, str] = {"files": "folders", "modules": "modules", "pages": "pag
 # The syllabus is listed only in its own area, where nothing else is.
 SYLLABUS_AREA = "syllabus"
 SYLLABUS: tuple[str, str] = ("syllabus", SYLLABUS_ID)
-# The parts of the course the stage reads (M09 表 5c).
-PARTS = (*AREAS, SYLLABUS_AREA)
 # The texts kept by the stages before this one that are ways in (table 4d, rows 6-8), in the
 # order they place what only they link to, with the table holding each.
 ENTRIES = ("assignments", "announcements", "calendar")
@@ -775,7 +773,8 @@ def _saw_everything(r: _Reader, *, kept: bool = True) -> bool:
         parts.append("calendar")
     if any(result not in _READ_IN_FULL for result in r.round.results(parts, kept=kept)):
         return False
-    if "whole" not in r.round.results(["pages", "front_page"]):
+    pages, front_page = r.round.results(["pages", "front_page"])
+    if pages != "unsupported" and "whole" not in (pages, front_page):
         return False
     return not r.found.pages_short
 

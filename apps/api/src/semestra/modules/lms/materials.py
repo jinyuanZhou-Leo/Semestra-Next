@@ -3,7 +3,7 @@ the one function that changes a material's state (table 4a), and which pages onl
 things.
 
 The type of each material and its folder are M07's (`files.sorting`). The stage that brings
-them in is `sync_files.py` (reading the platform: `material_reads.py`); what the course files
+them in is `sync/stages/files.py` (reading the platform: `material_reads.py`); what the course files
 ask of them is `material_items.py`.
 """
 
@@ -13,6 +13,7 @@ from datetime import datetime
 from html.parser import HTMLParser
 from typing import Literal, cast
 
+from semestra.modules.files.models import FilesItem
 from semestra.modules.lms.models import LmsMaterial, MaterialChange, MaterialState
 from semestra.modules.lms.schemas.dto import FileMeta
 
@@ -200,3 +201,9 @@ def page_shape(html: str | None) -> PageShape:
     own = re.sub(r"\s+", " ", "".join(parser.own)).strip()
     is_list = not own or (bool(parser.links) and len(own) < LIST_TEXT_MAX)
     return PageShape(links=parser.links, is_list=is_list)
+
+
+def has_copy(row: FilesItem) -> bool:
+    """A material that would become the user's own file if it left the platform or the course
+    were unlinked: one with a local copy."""
+    return row.kind == "file" and bool(row.storage_key)

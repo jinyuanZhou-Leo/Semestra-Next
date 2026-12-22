@@ -4,12 +4,12 @@ instructor hid are not asked for (the course's navigation says which are open), 
 not be read is reported instead of failing the call.
 
 One piece of content has one way in. A platform file or page that the course's files have with
-readable text (the sync keeps them there, `sync_files.py`) is searched and read there (M07), and
-cited like any file; only what they don't have (the area's sync is off, the user removed it, it
-is not read yet or can't be) is read from the platform, and the result says so. Announcements
-and assignments with the teacher's feedback are the app's own copies (`announcements.py`, the
-assignments mirror, `assignment_facts.py`), so they are found and read when the platform can't
-be reached."""
+readable text (the sync keeps them there, `sync/stages/files.py`) is searched and read there (M07),
+and cited like any file; only what they don't have (the area's sync is off, the user removed it, it
+is not read yet or can't be) is read from the platform, and the result says so. Announcements and
+assignments with the teacher's feedback are the app's own copies (`announcements.py`, the
+assignments mirror, `assignment_facts.py`), so they are found and read when the platform can't be
+reached."""
 
 import re
 from collections.abc import Awaitable, Callable
@@ -27,19 +27,10 @@ from semestra.modules.files import documents, sources
 from semestra.modules.files import search as file_search
 from semestra.modules.files.models import FilesItem
 from semestra.modules.files.schemas import Citation, SearchInput
-from semestra.modules.lms import (
-    announcements,
-    assignment,
-    files,
-    pages,
-    reads,
-    refs,
-    rules,
-    sync_status,
-)
+from semestra.modules.lms import announcements, assignment, files, pages, reads, refs, rules
 from semestra.modules.lms import assignment_facts as facts
 from semestra.modules.lms import search as ranking
-from semestra.modules.lms.assignment_facts import Facts
+from semestra.modules.lms.assignment_facts import Facts, has_feedback
 from semestra.modules.lms.connection import link_rows
 from semestra.modules.lms.connection.calls import Bound
 from semestra.modules.lms.errors import BROKEN_ON_READ, lms_error
@@ -65,7 +56,7 @@ from semestra.modules.lms.schemas.agent import (
 )
 from semestra.modules.lms.schemas.dto import DiscussionDetail, Module, ModuleItem
 from semestra.modules.lms.schemas.io import CourseAnnouncement, CourseDetails
-from semestra.modules.lms.sync_assignments import has_feedback
+from semestra.modules.lms.sync import status as sync_status
 
 # Module items one outline call returns at most; the rest come with `next_cursor`.
 OUTLINE_ITEMS = 300

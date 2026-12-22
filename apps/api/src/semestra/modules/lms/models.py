@@ -79,10 +79,10 @@ class LmsCourseLink(Base, OwnedMixin, TimestampMixin):
     external_term: Mapped[str | None] = mapped_column(String, default=None)
     web_url: Mapped[str | None] = mapped_column(String, default=None)
     sync_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
-    # When the sync first had all of the course's materials in (`sync_files.py`): what comes in
-    # until then (linking a course, turning its materials on) is not marked new or told.
+    # When the sync first had all of the course's materials in (`sync/stages/files.py`): what comes
+    # in until then (linking a course, turning its materials on) is not marked new or told.
     materials_settled_at: Mapped[datetime | None] = mapped_column(default=None)
-    # When the course was last synced (`sync.py`): every stage ran, failed or not. The
+    # When the course was last synced (`sync/engine.py`): every stage ran, failed or not. The
     # scheduler compares it with the account's interval.
     synced_at: Mapped[datetime | None] = mapped_column(default=None)
     # What went wrong on Semestra's side of the last sync, by stage (M09 表 5c): `{code,
@@ -133,7 +133,8 @@ class LmsImportedRef(Base, OwnedMixin):
     # When the platform first showed the assignment handed in (its to-do was finished then, if
     # the account allows it): once per assignment, so a to-do opened again by hand stays open.
     submitted_at: Mapped[datetime | None] = mapped_column(default=None)
-    # Platform values the user changed too, by field: the user picks one (`sync.resolve`).
+    # Platform values the user changed too, by field: the user picks one
+    # (`assignment_answers.resolve`).
     conflicts: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     # When an imported item was first missing from the platform: the user keeps or deletes it.
     removed_at: Mapped[datetime | None] = mapped_column(default=None)
@@ -143,9 +144,9 @@ class LmsImportedRef(Base, OwnedMixin):
 
 class LmsAssignment(Base, OwnedMixin):
     """A platform assignment with the user's submission and the teacher's feedback, as the
-    assignments stage last read it (`sync_assignments.py`, M09 §3.2, §4.5): facts only, in the
-    provider's DTOs. Everything that shows an assignment (the details, the gradebook, the
-    Canvas tab, Sem) reads these rows, never the platform.
+    assignments stage last read it (`sync/stages/assignments.py`, M09 §3.2, §4.5): facts only, in
+    the provider's DTOs. Everything that shows an assignment (the details, the gradebook, the Canvas
+    tab, Sem) reads these rows, never the platform.
 
     A mirror row (`link_id`) is an assignment of a linked course: it follows the platform and
     leaves with it (table 3c). A held row (`held_for_*`) belongs to an assessment or to-do that
@@ -204,7 +205,7 @@ MaterialChange = Literal["added", "duplicate", "updated", "gone", "handed_over"]
 
 class LmsMaterial(Base, OwnedMixin):
     """A file, page or link of a linked course that the sync keeps in the course's files
-    (`sync_files.py`), one row per platform item, in one of these states:
+    (`sync/stages/files.py`), one row per platform item, in one of these states:
 
     - `synced`: the course's files have it (`item_id`) and it follows the platform;
     - `list`: a page that only lists other things, remembered (read again only when it changes)
@@ -215,7 +216,7 @@ class LmsMaterial(Base, OwnedMixin):
       own file, `item_id`, no longer followed), or the user restored it (`quiet`: it comes in as
       it did before, not marked new or told).
 
-    Only `sync_files.enter` changes the state, and checks the change (`sync_files.NEXT`). Items
+    Only `materials.enter` changes the state, and checks the change (`materials.NEXT`). Items
     never seen have no row."""
 
     __tablename__ = "lms_materials"
@@ -251,7 +252,7 @@ class LmsMaterial(Base, OwnedMixin):
     # The item's name as the sync last set it (written only where the sync names the item): a
     # different one, the user renamed it.
     name: Mapped[str | None] = mapped_column(String, default=None)
-    # Its place on the platform, as [id, name] pairs from the top (`sync_files._place`; None
+    # Its place on the platform, as [id, name] pairs from the top (`material_reads._place`; None
     # until a sync has seen it since places were kept), and the
     # folder the sync put its item in: while the item is still there, the user has not moved it.
     path: Mapped[list[list[str]] | None] = mapped_column(JSON, default=None)
@@ -302,7 +303,8 @@ class LmsItemCheck(Base, OwnedMixin):
 
 
 class LmsAnnouncement(Base, OwnedMixin):
-    """An announcement of a linked course as the sync last read it (`sync_stages.py`), its HTML
+    """An announcement of a linked course as the sync last read it (`sync/stages/announcements.py`),
+    its HTML
     cleaned (`html.clean`). The course's announcements page, the cards and Sem read these rows;
     nothing reads announcements from the platform on the way. Whether the user read it is the
     app's own (`read_at`); with writes allowed it is also sent to the platform and taken from

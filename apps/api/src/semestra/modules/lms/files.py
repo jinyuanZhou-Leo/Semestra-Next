@@ -27,8 +27,8 @@ from semestra.modules.lms.schemas.io import FilePreview, FileSaveInput, SavedFil
 
 async def save_to_course(ctx: Ctx, inp: FileSaveInput) -> SavedFile:
     """The file in the course's files with a local copy, following the platform like the
-    materials the sync brings in (`sync_files.py`). Once per file: one the course's files have
-    already keeps a local copy (stored by a job: `stored` false until it has run)."""
+    materials the sync brings in (`sync/stages/files.py`). Once per file: one the course's files
+    have already keeps a local copy (stored by a job: `stored` false until it has run)."""
     link, _ = linked = await ctx.run(link_rows.require_link, inp.course_id)
     mat = await ctx.run(_material, link.id, inp.file_id)
     if mat is not None and mat.state == "synced":

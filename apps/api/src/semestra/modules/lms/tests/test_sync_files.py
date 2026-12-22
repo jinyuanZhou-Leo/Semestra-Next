@@ -28,7 +28,7 @@ from semestra.modules.agent import view
 from semestra.modules.files import content, pipeline, sources
 from semestra.modules.files.models import FilesDocument, FilesDocumentPage, FilesItem
 from semestra.modules.files.tests.conftest import FakeAi, make_pdf
-from semestra.modules.lms import material_reads, older_backups, sync, sync_files
+from semestra.modules.lms import material_reads, older_backups
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import LmsMaterial
 from semestra.modules.lms.schemas.dto import (
@@ -41,7 +41,9 @@ from semestra.modules.lms.schemas.dto import (
     ModuleItem,
     PageSummary,
 )
-from semestra.modules.lms.sync_round import SyncRound
+from semestra.modules.lms.sync import engine
+from semestra.modules.lms.sync.round import SyncRound
+from semestra.modules.lms.sync.stages import files as files_stage
 from semestra.modules.lms.tests.conftest import POISON, Api, FakeProvider, SyncFailures, report
 from semestra.modules.lms.tests.test_lms import setup_program
 from semestra.testing import API_DIR, Clock, collect_events, direct_session
@@ -756,7 +758,7 @@ async def test_a_large_course_comes_in_whole_in_one_run(
 ):
     """More new items than one transaction writes come in together, a batch at a time, and
     the course settles: what the platform adds later is news."""
-    monkeypatch.setattr(sync_files, "BATCH", 3)
+    monkeypatch.setattr(files_stage, "BATCH", 3)
     fake.module_list = []
     fake.page_list = []
     fake.course_file_list = [_file(str(300 + n), f"Notes {n}.pdf") for n in range(8)]
@@ -2299,7 +2301,7 @@ async def test_one_budget_for_files_and_pages(
     await api.run_jobs()
     # Five a round: the way to the front page, the two the modules point at (the page read every
     # round: no list gives its version), and two of the hidden ones.
-    monkeypatch.setattr(sync, "SyncRound", partial(SyncRound, budget=5))
+    monkeypatch.setattr(engine, "SyncRound", partial(SyncRound, budget=5))
     fake.files_hidden = True
     fake.pages_hidden = True
     rounds: list[list[tuple[str, str]]] = []
@@ -2683,17 +2685,20 @@ def _attached(fake: FakeProvider, file_id: str = "305", name: str = "Notes 1.pdf
     ]
 
 
-@pytest.mark.parametrize("linked", [False, True])
+@pytest.mark.parametrize("case", ["alone", "linked", "no-pages-feature"])
 async def test_an_attachment_comes_in_and_leaves_with_its_announcement(
-    api: Api, fake: FakeProvider, linked: bool
+    api: Api, fake: FakeProvider, monkeypatch: pytest.MonkeyPatch, case: str
 ):
     """An announcement's attachment comes into the course's files from what the announcement
     gave, opened by its address (no read of the file, which the hidden files area refuses).
     Deleted with its announcement, it leaves (M09 §4.6, "公告附件"), also when the
-    announcement's own text links it ("see the attached notes"): that link goes with it."""
+    announcement's own text links it ("see the attached notes"): that link goes with it. So too
+    on a platform without pages: there is no page list or front page to have missed it in."""
     _ways_in(fake)
     _attached(fake)
-    if linked:
+    if case == "no-pages-feature":
+        monkeypatch.setattr(type(fake), "features", fake.features - {"pages"})
+    if case == "linked":
         [post] = fake.announcement_list or []
         post.html = '<p>See <a href="https://fake/courses/101/files/305">the notes</a></p>'
     fake.refused_files.add("305")

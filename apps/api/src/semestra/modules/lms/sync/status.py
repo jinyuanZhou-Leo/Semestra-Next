@@ -14,7 +14,9 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import sources
 from semestra.modules.files.models import FilesItem
-from semestra.modules.lms import announcement_changes, rules, sync, sync_assignments, sync_state
+from semestra.modules.lms import announcement_changes, rules
+from semestra.modules.lms.assignment_answers import toggleable
+from semestra.modules.lms.assignment_fields import FIELDS, differences, local_values
 from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.models import (
     LmsAssignment,
@@ -44,12 +46,10 @@ from semestra.modules.lms.schemas.sync import (
     SyncUnreadable,
 )
 from semestra.modules.lms.settings import account, materials_of
-from semestra.modules.lms.sync_assignments import (
-    FIELDS,
-    differences,
-    local_values,
-    toggleable,
-)
+from semestra.modules.lms.sync import schedule
+from semestra.modules.lms.sync import state as sync_state
+from semestra.modules.lms.sync.courses import syncable_links
+from semestra.modules.lms.sync.stages import assignments as assignments_stage
 
 # How long the panel lists what the sync changed (and the user can put it back).
 CHANGES_KEPT = timedelta(days=14)
@@ -66,7 +66,7 @@ class _Program:
 
     connection: LmsConnection
     error: str | None
-    # The links the sync visits (`sync.syncable_links`), and all of them by id.
+    # The links the sync visits (`courses.syncable_links`), and all of them by id.
     links: list[LmsCourseLink]
     by_link: dict[str, LmsCourseLink]
     courses: dict[str, AcademicsCourse]
@@ -98,14 +98,14 @@ def _program(ctx: SyncCtx, program_id: str) -> _Program | None:
     courses = {
         c.id: c for c in academics.courses_by_id(ctx, [li.course_id for li in by_link.values()])
     }
-    return _Program(connection, error, sync.syncable_links(ctx, program_id), by_link, courses)
+    return _Program(connection, error, syncable_links(ctx, program_id), by_link, courses)
 
 
 def _head(ctx: SyncCtx, p: _Program) -> dict[str, Any]:
     """What the status and its summary both tell: the connection, how far the sync is."""
     synced = [li.synced_at for li in p.links]
-    busy = sync.syncing_courses(ctx, [li.course_id for li in p.links])
-    round_ = sync.sync_round(ctx, [li.course_id for li in p.links])
+    busy = schedule.syncing_courses(ctx, [li.course_id for li in p.links])
+    round_ = schedule.sync_round(ctx, [li.course_id for li in p.links])
     return {
         "provider": p.connection.provider,
         "connection_error": p.error,
@@ -324,7 +324,7 @@ def status(ctx: SyncCtx, program_id: str) -> SyncStatus:
     recent = [
         SyncChange(
             id=change.id,
-            kind="feedback" if change.field == sync_assignments.FEEDBACK else "field",
+            kind="feedback" if change.field == assignments_stage.FEEDBACK else "field",
             course_id=by_link[ref.link_id].course_id,
             course=label(by_link[ref.link_id].course_id),
             title=str(ref.snapshot.get("title") or ""),
@@ -521,7 +521,7 @@ def _mirror(ctx: SyncCtx, link_ids: Sequence[str]) -> list[LmsAssignment]:
 def _not_updated(
     ctx: SyncCtx, links: list[LmsCourseLink], visited: set[str], label: Callable[[str], str]
 ) -> tuple[list[SyncUnreadable], list[SyncProblem]]:
-    """What the courses' last sync left not updated (M09 表 5c, `sync_state`): the platform's
+    """What the courses' last sync left not updated (M09 表 5c, `state.py`): the platform's
     side ("Not syncing for now", rows 5-9) and Semestra's own problems (rows 2-4), by course."""
     unreadable: list[SyncUnreadable] = []
     problems: list[SyncProblem] = []
