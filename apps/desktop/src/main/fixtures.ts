@@ -59,7 +59,9 @@ export class Releases {
     }
     const path = join(this.folder, `download/v${version}`, file)
     mkdirSync(dirname(path), { recursive: true })
-    await create({ file: path, cwd: from, zstd: true }, readdirSync(from))
+    // The same files give the same bytes, as in `packs.py`.
+    const mtime = new Date(0)
+    await create({ file: path, cwd: from, zstd: true, portable: true, mtime }, readdirSync(from))
     const body = readFileSync(path)
     return { file, bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') }
   }

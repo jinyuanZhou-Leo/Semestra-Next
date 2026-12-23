@@ -506,12 +506,11 @@ class _StagedFiles:
         stored = sum(self.sizes.values())
         self.sizes[final_key] = 0  # removed on failure even if the copy stops half-way
         try:
-            obj = await get_storage(self.ctx).put(
-                final_key,
-                self.reader.open_file(key),
-                content_type,
-                max_bytes=self.copy_limit - stored,
-            )
+            # Closed also when the copy stops half-way: Windows deletes no archive still open.
+            async with contextlib.aclosing(self.reader.open_file(key)) as body:
+                obj = await get_storage(self.ctx).put(
+                    final_key, body, content_type, max_bytes=self.copy_limit - stored
+                )
         except AppError as exc:
             if exc.code != "common.quota_exceeded":
                 raise

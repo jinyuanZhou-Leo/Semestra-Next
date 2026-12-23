@@ -91,9 +91,9 @@ function updateText(update: UpdateState): string {
         percent: formatPercent(update.progress, 0),
       })
     case 'ready':
-      return `${m.desktop_update_line({ version: update.version })} ${m.desktop_update_ready()}`
+      return m.desktop_update_ready_line({ version: update.version })
     case 'installer':
-      return `${m.desktop_update_line({ version: update.version })} ${m.desktop_update_installer()}`
+      return m.desktop_update_installer_line({ version: update.version })
     case 'failed':
       return m.desktop_update_failed()
   }
@@ -204,7 +204,7 @@ function localAiText(state: LocalAiState): string {
       return m.desktop_local_ai_ready()
     case 'off':
       return state.bytes
-        ? `${m.desktop_local_ai_description()} ${m.desktop_local_ai_size({ size: formatBytes(state.bytes) })}`
+        ? m.desktop_local_ai_offer({ size: formatBytes(state.bytes) })
         : m.desktop_local_ai_description()
     case 'on':
       return m.desktop_local_ai_description()

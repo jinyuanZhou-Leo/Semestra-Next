@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -42,6 +43,16 @@ async def test_put_open_delete(tmp_path: Path):
     with pytest.raises(AppError) as exc:
         await read(storage, key)
     assert exc.value.code == "common.not_found"
+
+
+async def test_a_file_being_read_is_deleted_once_it_is_not(tmp_path: Path):
+    # Windows refuses to delete an open file.
+    storage = LocalStorage(tmp_path)
+    await storage.put("users/u/m/read", chunks(b"hello"), "x")
+    with (tmp_path / "users/u/m/read").open("rb") as reader:
+        asyncio.get_running_loop().call_later(0.05, reader.close)
+        await storage.delete("users/u/m/read")
+    assert not await storage.exists("users/u/m/read")
 
 
 async def test_put_stops_at_the_limit_and_leaves_nothing(tmp_path: Path):

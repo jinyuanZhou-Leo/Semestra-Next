@@ -93,6 +93,8 @@ class Semestra {
   #web: string | null = null
   /** Where in Semestra the window was, to come back there. */
   #page = `${ORIGIN}/`
+  /** What the window was last told to show: what it does show changes only a moment later. */
+  #shown = ''
   #running: { version: string; localAi: boolean } | null = null
   #crashes: number[] = []
 
@@ -240,10 +242,11 @@ class Semestra {
   #showStart(state: StartState): void {
     this.#start = state
     this.#send(START.state, state)
-    if (this.#window?.webContents.getURL() !== START_PAGE) void this.#load(START_PAGE)
+    if (this.#shown !== START_PAGE) void this.#load(START_PAGE)
   }
 
   async #load(url: string): Promise<void> {
+    this.#shown = url
     // Rejects when another page is loaded meanwhile, which is then the one to show.
     await this.#window?.loadURL(url).catch(() => undefined)
   }
@@ -305,7 +308,7 @@ class Semestra {
   async #serve(layout: Layout, version: string): Promise<void> {
     // The page shows at once and waits for the server itself, unless there is more to wait for.
     // After a crash it is still there, with what the user was writing.
-    const there = this.#web === layout.web && isOwnPage(this.#window?.webContents.getURL() ?? '')
+    const there = this.#web === layout.web && isOwnPage(this.#shown)
     this.#web = layout.web
     let page = there ? undefined : this.#load(this.#page)
     let waited = false
@@ -526,7 +529,9 @@ function repositoryLayout(root: string): Layout {
 function failureOf(error: unknown): StartFailure {
   if (error instanceof BackendFailed) return error.failure
   if (error instanceof NeedsInstaller) return 'installer'
-  if ((error as NodeJS.ErrnoException)?.code === 'ENOSPC') return 'disk_full'
+  const code = (error as NodeJS.ErrnoException)?.code
+  if (code === 'ENOSPC') return 'disk_full'
+  if (code) return 'start_failed' // unpacking or the file system, not the network
   return 'offline'
 }
 

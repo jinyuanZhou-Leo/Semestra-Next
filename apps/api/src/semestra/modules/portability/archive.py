@@ -7,7 +7,7 @@ stored objects are only reachable as streams.
 import json
 import re
 import zipfile
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -129,7 +129,7 @@ class ArchiveReader:
             return False
         return True
 
-    async def open_file(self, key: str) -> AsyncIterator[bytes]:
+    async def open_file(self, key: str) -> AsyncGenerator[bytes]:
         with self.zip.open(f"files/{key}") as src:
             while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
                 yield chunk

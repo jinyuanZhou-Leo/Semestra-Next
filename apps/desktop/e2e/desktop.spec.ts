@@ -74,15 +74,27 @@ async function update(): Promise<void> {
   await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 60_000 })
 }
 
+/** Code that cannot start. */
+const breakIt = (api: string) => {
+  rmSync(join(api, 'src/semestra/__pycache__'), { recursive: true })
+  writeFileSync(join(api, 'src/semestra/desktop.py'), 'raise SystemExit("broken")\n')
+}
+
 test('from the first download to a failed update', async () => {
   const next = inc(feed.version, 'patch')!
   const broken = inc(next, 'patch')!
 
-  await test.step('the first start downloads Semestra and opens it, without signing in', async () => {
-    await feed.publish(feed.version)
+  await test.step('the first start says when it fails; then it opens, without signing in', async () => {
+    await feed.publish('0.0.1', breakIt)
     await launch()
-    await expect(page).toHaveURL(/\/onboarding/, { timeout: 180_000 })
+    await expect(page.getByText('Semestra couldn’t start')).toBeVisible({
+      timeout: 180_000,
+    })
     expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
+    await feed.publish(feed.version)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 90_000 })
+    expect(feed.asked.slice(2)).toEqual([`app-${feed.version}.tar.zst`])
   })
 
   let term = ''
@@ -154,10 +166,7 @@ test('from the first download to a failed update', async () => {
   })
 
   await test.step('a version that cannot start gives way to the one before', async () => {
-    await feed.publish(broken, (api) => {
-      rmSync(join(api, 'src/semestra/__pycache__'), { recursive: true })
-      writeFileSync(join(api, 'src/semestra/desktop.py'), 'raise SystemExit("broken")\n')
-    })
+    await feed.publish(broken, breakIt)
     await update()
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByText(`${broken} couldn’t start here`)).toBeVisible({ timeout: 90_000 })

@@ -35,7 +35,9 @@ function show() {
 test('the settings follow the app, which does what is asked', async () => {
   const { bridge, become } = installApp()
   show()
-  const atLogin = await screen.findByRole('switch', { name: 'Open at login' })
+  const atLogin = await screen.findByRole('switch', {
+    name: 'Open when you log in to this computer',
+  })
   expect(atLogin).not.toBeChecked()
   await userEvent.click(atLogin)
   expect(bridge.change).toHaveBeenCalledWith({ openAtLogin: true })

@@ -43,8 +43,8 @@ UNUSED = {
 }
 UNUSED_FILES = re.compile(
     r"^(_?tcl|tk|_tkinter|_test|_ctypes_test|itcl|tdbc|thread\d|libtcl|libtk|turtle|pkgconfig)"
-    # The program carries all of Python itself (on Windows it doesn't: python314.dll).
-    r"|^libpython|\.pdb$|\.a$"
+    # On Linux the program carries all of Python itself; elsewhere it needs its library.
+    r"|^libpython.*\.so|\.pdb$|\.a$"
 )
 
 
@@ -76,6 +76,7 @@ def python(target: str, into: Path, scratch: Path) -> None:
 
     shutil.copytree(scratch / name, into, symlinks=True, ignore=unused)
     if target.startswith("win32"):
+        (into / "python").unlink(missing_ok=True)  # uv's link for the machine this runs on
         return
     for program in (into / "bin").iterdir():
         if not re.fullmatch(r"python3(\.\d+)?", program.name):
@@ -129,6 +130,8 @@ def pack(folder: Path, archive: Path) -> None:
     def plain(entry: tarfile.TarInfo) -> tarfile.TarInfo:
         entry.uid = entry.gid = entry.mtime = 0
         entry.uname = entry.gname = ""
+        if entry.issym() and entry.linkname.startswith("/"):
+            sys.exit(f"{entry.name} links to this machine's {entry.linkname}")
         entry.mode = 0o755 if entry.isdir() or entry.mode & 0o100 else 0o644
         return entry
 

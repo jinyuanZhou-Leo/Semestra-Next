@@ -17,6 +17,7 @@ A user upload goes through the same three steps everywhere:
 import hashlib
 import re
 import shutil
+import sys
 import uuid
 from collections.abc import (
     AsyncGenerator,
@@ -31,12 +32,15 @@ from pathlib import Path
 from typing import Protocol
 
 import anyio
+import structlog
 from pydantic import BaseModel, Field
 
 from semestra.core.capability import Http, NoInput, capability
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, is_async
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
+
+log = structlog.get_logger()
 
 CHUNK_SIZE = 64 * 1024
 _KEY = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
@@ -152,7 +156,18 @@ class LocalStorage:
         return digest.hexdigest()
 
     async def delete(self, key: str) -> None:
-        await anyio.Path(self._path(key)).unlink(missing_ok=True)
+        path = anyio.Path(self._path(key))
+        for wait in (0.1, 0.4, 1.5, None):
+            try:
+                return await path.unlink(missing_ok=True)
+            except PermissionError:
+                # Windows deletes no file that is being read: a preview or a job may be at it.
+                if sys.platform != "win32":
+                    raise
+                if wait is None:
+                    log.warning("storage_file_in_use", key=key)
+                else:
+                    await anyio.sleep(wait)
 
     async def exists(self, key: str) -> bool:
         return await anyio.Path(self._path(key)).is_file()
