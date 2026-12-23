@@ -1,0 +1,107 @@
+/**
+ * What the desktop app gives the page in its window (M19 §4): everything the web app can ask of
+ * the computer it runs on goes through this one object, `window.semestraDesktop`. In a browser it
+ * is not there.
+ *
+ * The page and the app are updated separately (M19 §5): the page often, on its own; the app only
+ * when the user installs it again. So a page meets older and newer apps. Adding to this contract
+ * is fine as long as the page copes without the addition; anything else (removing, changing what
+ * a call means) needs a new `BRIDGE_PROTOCOL`, and an installed app then takes no more updates
+ * until the user installs the new one.
+ */
+export const BRIDGE_PROTOCOL = 1
+
+/** The new version of Semestra, as far as this app got with it. */
+export type UpdateState =
+  | { status: 'none' }
+  | { status: 'checking' }
+  /** `progress` from 0 to 1. */
+  | { status: 'downloading'; version: string; progress: number }
+  /** Applied by `restart()`, or the next time the app starts. */
+  | { status: 'ready'; version: string }
+  /** It needs a newer app: the user downloads and installs it from `url`. */
+  | { status: 'installer'; version: string; url: string }
+  /** The last check or download did not work (it is tried again later). */
+  | { status: 'failed' }
+
+/** The libraries for local OCR and local embedding, a download of their own. */
+export type LocalAiState =
+  /** Not to be had for this kind of computer. */
+  | { status: 'unavailable' }
+  /** `bytes`: the download's size, once known. */
+  | { status: 'off'; bytes: number | null }
+  | { status: 'downloading'; progress: number }
+  | { status: 'failed'; bytes: number | null }
+  /** Downloaded; in use after a restart. */
+  | { status: 'ready' }
+  | { status: 'on' }
+
+export interface DesktopSettings {
+  openAtLogin: boolean
+  /** Closing the window leaves Semestra running, so reminders and syncs go on. */
+  keepRunning: boolean
+}
+
+export interface DesktopState {
+  platform: 'darwin' | 'win32' | 'linux'
+  /** The version of Semestra running now. */
+  version: string
+  /** The version of the installed app itself. */
+  shellVersion: string
+  /** A newer app to install by hand: nothing depends on it, but it brings its own fixes. */
+  newShell: { version: string; url: string } | null
+  settings: DesktopSettings
+  update: UpdateState
+  /** An update that did not start; the app went back to the version before it. */
+  rolledBack: string | null
+  localAi: LocalAiState
+  backups: {
+    folder: string
+    /** Whether that is where backups go unless the user picks another folder. */
+    isDefault: boolean
+    /** When the newest one was made (ISO 8601). */
+    last: string | null
+    /** The last one did not work, because its disk is not connected, say. */
+    failed: boolean
+  }
+}
+
+export interface DesktopNotification {
+  title: string
+  body: string
+  /** A later one with the same tag replaces the earlier one. */
+  tag: string
+  /** The page a click opens, an address in the app. */
+  url: string
+  /** Only when the window is not in front of the user. */
+  hiddenOnly: boolean
+}
+
+export type DesktopFolder = 'data' | 'backups' | 'logs'
+
+export interface DesktopBridge {
+  protocol: number
+  state(): Promise<DesktopState>
+  /** Hears every change of the state; returns how to stop. */
+  onState(listener: (state: DesktopState) => void): () => void
+  change(settings: Partial<DesktopSettings>): Promise<void>
+  /** Asks for a folder and moves the backups there (new ones; existing ones stay). */
+  chooseBackupFolder(): Promise<void>
+  resetBackupFolder(): Promise<void>
+  openFolder(folder: DesktopFolder): Promise<void>
+  checkForUpdate(): Promise<void>
+  /** Restarts Semestra, which applies what was downloaded. The page is loaded again. */
+  restart(): Promise<void>
+  /** Downloads the local AI libraries, or removes them. */
+  setLocalAi(on: boolean): Promise<void>
+  /** False when the system refused to show it. */
+  notify(notification: DesktopNotification): Promise<boolean>
+  /** A page to open: a clicked notification, the Settings item in the menu. */
+  onNavigate(listener: (url: string) => void): () => void
+}
+
+declare global {
+  interface Window {
+    semestraDesktop?: DesktopBridge
+  }
+}

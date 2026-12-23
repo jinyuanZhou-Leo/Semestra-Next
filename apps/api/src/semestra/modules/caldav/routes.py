@@ -112,7 +112,7 @@ async def setup_profile(code: str, ctx: Annotated[Ctx, Depends(get_anonymous_ctx
         raise not_found()
     ctx.user = user
     program = await ctx.run(academics.get_program_row, row.program_id)
-    body = connections.profile(ctx, row, password, user.email, program.name)
+    body = connections.profile(ctx, row, password, auth.own_email(user), program.name)
     return Response(
         body,
         media_type="application/x-apple-aspen-config",
@@ -451,10 +451,10 @@ class _Handler:
                 tag(DAV, "resourcetype"): dav.elements(
                     tag(DAV, "collection"), tag(DAV, "principal")
                 ),
-                tag(DAV, "displayname"): self.user.display_name or self.user.email,
+                tag(DAV, "displayname"): self.user.display_name,
                 tag(CALDAV, "calendar-home-set"): dav.href_value(HOME),
                 tag(CALDAV, "calendar-user-address-set"): dav.href_value(
-                    f"mailto:{self.user.email}"
+                    f"mailto:{auth.own_email(self.user)}"
                 ),
             },
         )

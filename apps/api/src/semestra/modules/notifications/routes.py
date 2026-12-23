@@ -29,7 +29,7 @@ def _renew(ctx: SyncCtx, body: DeviceRenewal) -> None:
     row = ctx.db.scalar(
         select(NotificationsDevice).where(NotificationsDevice.endpoint == body.old_endpoint)
     )
-    if row is None or not hmac.compare_digest(row.auth, body.old_auth):
+    if row is None or row.auth is None or not hmac.compare_digest(row.auth, body.old_auth):
         raise not_found()
     service.replace_subscription(ctx, row, body)
 

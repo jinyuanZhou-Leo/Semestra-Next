@@ -16,5 +16,6 @@
   "account": { "en": "Account", "zh": "账户" },
   "data": { "en": "Data", "zh": "数据" },
   "api": { "en": "API & MCP", "zh": "API 与 MCP" },
+  "desktop": { "en": "Desktop app", "zh": "桌面应用" },
   "self-hosting": { "en": "Self-hosting", "zh": "自托管" }
 }

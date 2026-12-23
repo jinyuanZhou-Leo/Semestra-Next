@@ -2,8 +2,7 @@
 
 import io
 import itertools
-import os
-import signal
+import subprocess
 import sys
 from contextlib import aclosing
 from typing import Any
@@ -341,10 +340,10 @@ def hang(*_args: object) -> None:
 
 
 def die(*_args: object) -> None:
-    import os
-    import signal
+    """What a crash in C code does; the memory limit is no less sudden."""
+    import faulthandler
 
-    os.kill(os.getpid(), signal.SIGKILL)
+    faulthandler._read_null()  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def run_out_of_memory(conn: object, *_args: object) -> None:
@@ -510,11 +509,6 @@ async def test_the_first_page_read_gets_the_time_to_load_the_engine(
             assert [page.index async for page in pages] == [0]
 
 
-def _killed(conn: object) -> None:
-    del conn
-    os.kill(os.getpid(), signal.SIGKILL)  # what the memory limit or a crash in C code does
-
-
 def _exits(conn: object) -> None:
     del conn
     sys.exit(1)
@@ -529,7 +523,7 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
                 pass
 
     with pytest.raises(ParseError) as killed:
-        await run(_killed)
+        await run(die)
     assert killed.value.code == "files.too_complex"
     with pytest.raises(ParseError) as exited:
         await run(_exits)
@@ -538,3 +532,18 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
     with pytest.raises(ParseError) as late:  # the deadline holds even while pages arrive
         await isolated.render_isolated(data, pdf=True, pages=2, time_limit=0, memory_limit=2**31)
     assert late.value.code == "files.too_complex"
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS enforces no memory limit")
+def test_a_limited_process_cannot_take_more_memory():
+    code = """
+from semestra.modules.files.parse.memory_limit import limit_memory
+assert limit_memory(400_000_000)
+fits = bytearray(50_000_000)
+try:
+    bytearray(1_000_000_000)
+except MemoryError:
+    print("refused")
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
+    assert done.stdout.strip() == "refused", done.stderr

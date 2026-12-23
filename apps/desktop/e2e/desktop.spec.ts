@@ -1,0 +1,182 @@
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { inc } from 'semver'
+import { onboard } from '../../web/e2e/helpers.ts'
+import { Feed } from './feed.ts'
+
+/** The smallest PDF with a page. */
+const PDF = `%PDF-1.4
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 200]>>endobj
+trailer<</Root 1 0 R>>
+`
+
+const feed = new Feed()
+// Named the way people name things.
+const root = mkdtempSync(join(tmpdir(), 'semestra 课程 1%-'))
+const installed = process.env.SEMESTRA_E2E_APP
+
+let app: ElectronApplication
+let page: Page
+
+async function launch(): Promise<void> {
+  // Without a sandbox only where Linux has none to give: in a container, as root.
+  const args = [
+    ...(installed ? [] : [join(import.meta.dirname, '..')]),
+    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+  ]
+  app = await _electron.launch({
+    executablePath: installed,
+    args,
+    env: {
+      ...(process.env as Record<string, string>),
+      SEMESTRA_DESKTOP_DATA: root,
+      SEMESTRA_TEST_FEED: feed.url,
+      SEMESTRA_TEST_KEY: feed.publicKey,
+    },
+  })
+  page = await app.firstWindow()
+}
+
+test.beforeAll(() => feed.start())
+test.afterAll(async () => {
+  await app?.close()
+  feed.stop()
+  for (const folder of [root, feed.folder]) rmSync(folder, { recursive: true, maxRetries: 5 })
+})
+// oxlint-disable-next-line no-empty-pattern -- Playwright reads the pattern
+test.afterEach(async ({}, info) => {
+  if (info.status !== info.expectedStatus) {
+    await info.attach('window', { body: await page.screenshot(), contentType: 'image/png' })
+    // In the output, where CI shows them.
+    for (const name of ['app.log', 'server.log']) {
+      const log = join(root, 'logs', name)
+      if (existsSync(log)) console.log(`--- ${name}\n${readFileSync(log, 'utf8').slice(-6000)}`)
+    }
+    console.log(`--- the page\n${await page.locator('body').innerText()}`)
+  }
+})
+
+const settings = async (group: string) => {
+  await page.evaluate((to) => {
+    location.search = `?settings=account/${to}`
+  }, group)
+  return page.getByRole('dialog')
+}
+
+/** Updates to what was just published, from the settings. */
+async function update(): Promise<void> {
+  const dialog = await settings('desktop')
+  await dialog.getByRole('button', { name: 'Check for updates' }).click()
+  await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 60_000 })
+}
+
+/** Code that cannot start. */
+const breakIt = (api: string) => {
+  rmSync(join(api, 'src/semestra/__pycache__'), { recursive: true })
+  writeFileSync(join(api, 'src/semestra/desktop.py'), 'raise SystemExit("broken")\n')
+}
+
+test('from the first download to a failed update', async () => {
+  const next = inc(feed.version, 'patch')!
+  const broken = inc(next, 'patch')!
+
+  await test.step('the first start says when it fails; then it opens, without signing in', async () => {
+    await feed.publish('0.0.1', breakIt)
+    await launch()
+    await expect(page.getByText('Semestra couldn’t start')).toBeVisible({
+      timeout: 400_000,
+    })
+    expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
+    await feed.publish(feed.version)
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 90_000 })
+    expect(feed.asked.slice(2)).toEqual([`app-${feed.version}.tar.zst`])
+  })
+
+  let term = ''
+  await test.step('a term, a course and a file, also in a window of its own', async () => {
+    term = await onboard(page)
+    await page
+      .getByRole('link', { name: /APS105H1/ })
+      .first()
+      .click()
+    await expect(page).toHaveURL(/\/c\/[^/?]+/)
+    await page.goto(`${page.url().replace(/[?#].*/, '')}/files`)
+    await page
+      .locator('input[type=file]')
+      .first()
+      .setInputFiles({ name: '讲义 1%.pdf', mimeType: 'application/pdf', buffer: Buffer.from(PDF) })
+    await page.getByRole('button', { name: '讲义 1%.pdf', exact: true }).click()
+    const preview = page.getByRole('dialog')
+    await expect(preview.locator('canvas').first()).toBeVisible()
+    const [window] = await Promise.all([
+      app.waitForEvent('window'),
+      preview.getByRole('button', { name: 'Open in new tab' }).click(),
+    ])
+    await expect(window).toHaveURL(/^app:\/\/semestra\/files\/.+\/content/)
+    // Chromium's PDF viewer, an extension of its own in the page.
+    await expect.poll(() => window.frames().length).toBeGreaterThan(1)
+    expect(await window.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
+    await window.close()
+  })
+
+  await test.step('a backup is saved to a file', async () => {
+    const saved = join(root, 'backup.zip')
+    // Instead of the system's dialog.
+    await app.evaluate(({ session }, path) => {
+      session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
+    }, saved)
+    const dialog = await settings('data')
+    await dialog.getByRole('button', { name: 'Export', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Download' }).first().click({ timeout: 60_000 })
+    await expect.poll(() => existsSync(saved)).toBe(true)
+  })
+
+  await test.step('local AI is downloaded when it is turned on', async () => {
+    feed.asked.length = 0
+    const dialog = await settings('ai-models')
+    await dialog
+      .getByRole('switch', { name: 'Read scans and search files on this computer' })
+      .click()
+    await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 400_000 })
+    await expect(page.getByRole('dialog').getByText('Works offline')).toBeVisible({
+      timeout: 60_000,
+    })
+    expect(feed.asked.map((name) => name.slice(0, 8))).toEqual(['local-ai'])
+    const local = await page.evaluate(async () => {
+      const answer = await (await fetch('/ai/status')).json()
+      return (answer.local as { purpose: string }[]).map(({ purpose }) => purpose)
+    })
+    expect(local).toEqual(['ocr', 'embedding'])
+  })
+
+  await test.step('an update keeps the data and downloads only what changed', async () => {
+    await feed.publish(next)
+    feed.asked.length = 0
+    await update()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(new RegExp(`^${next} ·`))).toBeVisible({ timeout: 90_000 })
+    expect(feed.asked).toEqual([`app-${next}.tar.zst`])
+    await page.goto(`app://semestra${term}`)
+    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+  })
+
+  await test.step('a version that cannot start gives way to the one before', async () => {
+    await feed.publish(broken, breakIt)
+    await update()
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText(`${broken} couldn’t start here`)).toBeVisible({ timeout: 90_000 })
+    await expect(dialog.getByText(new RegExp(`^${next} ·`))).toBeVisible()
+  })
+
+  await test.step('it comes back where it was after closing', async () => {
+    await app.close()
+    await launch()
+    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+    expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+  })
+})

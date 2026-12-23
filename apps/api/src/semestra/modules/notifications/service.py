@@ -60,6 +60,10 @@ CATEGORY: dict[str, str] = {
 }
 
 
+# The live message a desktop app's window shows as a system notification.
+APP_MESSAGE = "notifications.message"
+
+
 def settings_of(ctx: SyncCtx) -> NotificationsSettings:
     resolved = settings_service.get_values(ctx, "notifications", "account", None)
     return NotificationsSettings.model_validate(resolved.values)
@@ -130,6 +134,7 @@ def register_device(ctx: SyncCtx, inp: DeviceIn) -> bool:
     values = {
         "user_id": ctx.user_id,
         "session_id": _session_id(ctx),
+        "kind": "push",
         "endpoint": inp.endpoint,
         "p256dh": inp.p256dh,
         "auth": inp.auth,
@@ -151,6 +156,43 @@ def unregister_device(ctx: SyncCtx, inp: DeviceRef) -> None:
             NotificationsDevice.endpoint == inp.endpoint,
         )
     )
+
+
+def _app_endpoint(ctx: AnyCtx) -> str:
+    if ctx.auth is None or ctx.auth.kind != "app":
+        raise AppError("notifications.app_only", 403)
+    return f"app:{ctx.auth.session_id}"
+
+
+def app_device_on(ctx: SyncCtx) -> bool:
+    """Whether the desktop app this request comes from gets notifications."""
+    if ctx.auth is None or ctx.auth.kind != "app":
+        return False
+    query = select(NotificationsDevice.id).where(NotificationsDevice.endpoint == _app_endpoint(ctx))
+    return ctx.db.scalar(query) is not None
+
+
+def set_app_device(ctx: SyncCtx, on: bool) -> bool:
+    """Turns the desktop app's notifications on or off. True when it became the account's first
+    device."""
+    endpoint = _app_endpoint(ctx)
+    if not on:
+        ctx.db.execute(delete(NotificationsDevice).where(NotificationsDevice.endpoint == endpoint))
+        return False
+    first = not has_devices(ctx)
+    ctx.db.execute(
+        sqlite_insert(NotificationsDevice)
+        .values(
+            user_id=ctx.user_id,
+            session_id=_session_id(ctx),
+            kind="app",
+            endpoint=endpoint,
+            created_at=ctx.now,
+            last_seen_at=ctx.now,
+        )
+        .on_conflict_do_nothing(index_elements=["endpoint"])
+    )
+    return first
 
 
 def _live_devices(
@@ -221,8 +263,9 @@ def allowed(ctx: SyncCtx, message: Message, cfg: NotificationsSettings | None = 
 
 
 async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = None) -> int:
-    """Pushes to every live device of the ctx user now; returns how many accepted it. Devices
-    the push service no longer knows are deleted (the caller commits)."""
+    """Sends to every live device of the ctx user now; returns how many accepted it. Devices the
+    push service no longer knows are deleted (the caller commits). The desktop app's window
+    listens on the live connection (`core/realtime.py`), so its message goes there."""
     devices = await ctx.run(_live_devices, ctx.user_id, exclude_session)
     if not devices:
         return 0
@@ -235,18 +278,20 @@ async def deliver(ctx: Ctx, message: Message, *, exclude_session: str | None = N
         "tag": message.tag or message.kind,
         "hidden_only": message.hidden_only,
     }
-    outcomes = await asyncio.gather(
-        *(
-            webpush.send(
-                ctx.settings,
-                webpush.Subscription(d.endpoint, d.p256dh, d.auth),
-                payload,
-                now=ctx.now,
-                urgency=message.urgency,
-            )
-            for d in devices
+
+    async def send(d: NotificationsDevice) -> str:
+        if d.p256dh is None or d.auth is None:
+            ctx.state.realtime.send(ctx.user_id, {"type": APP_MESSAGE, "data": payload})
+            return "sent"
+        return await webpush.send(
+            ctx.settings,
+            webpush.Subscription(d.endpoint, d.p256dh, d.auth),
+            payload,
+            now=ctx.now,
+            urgency=message.urgency,
         )
-    )
+
+    outcomes = await asyncio.gather(*(send(d) for d in devices))
     gone = [d.id for d, outcome in zip(devices, outcomes, strict=True) if outcome == "gone"]
     if gone:
         await ctx.run(_forget, gone)

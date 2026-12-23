@@ -1,0 +1,9 @@
+{
+  "name": "@semestra/desktop-bridge",
+  "version": "2.19.2",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  }
+}

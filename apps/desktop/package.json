@@ -1,0 +1,35 @@
+{
+  "name": "@semestra/desktop",
+  "version": "2.19.2",
+  "private": true,
+  "description": "Semestra for macOS, Windows and Linux",
+  "homepage": "https://github.com/jinyuanZhou-Leo/Semestra-Next",
+  "author": "Semestra",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node dev.mjs",
+    "lint": "oxlint src pack e2e build.mjs dev.mjs && oxfmt --check src pack e2e build.mjs dev.mjs",
+    "format": "oxfmt src pack e2e build.mjs dev.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run src pack",
+    "e2e": "node build.mjs --test && playwright test -c e2e",
+    "installer": "node build.mjs && electron-builder --publish never"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "@semestra/desktop-bridge": "workspace:*",
+    "@semestra/web": "workspace:*",
+    "@types/node": "26.6.11",
+    "@types/semver": "7.8.0",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "semver": "7.8.6",
+    "tar": "8.1.12",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

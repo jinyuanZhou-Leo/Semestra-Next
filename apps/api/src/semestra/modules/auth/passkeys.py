@@ -298,7 +298,7 @@ def register_options(ctx: SyncCtx) -> WebAuthnOptions:
         rp_id=_rp_id(ctx),
         rp_name="Semestra",
         user_id=user.id.encode(),
-        user_name=user.email,
+        user_name=service.own_email(user),
         user_display_name=user.display_name,
         challenge=_new_challenge(ctx, "register", session_id),
         timeout=int(TTL["register"].total_seconds() * 1000),

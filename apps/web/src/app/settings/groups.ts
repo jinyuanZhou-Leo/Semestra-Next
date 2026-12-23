@@ -24,6 +24,7 @@ const GROUP_ORDER: readonly SettingsGroup[] = [
   'lms',
   'plugins',
   'data',
+  'desktop',
   'about',
 ]
 
@@ -43,6 +44,7 @@ const GROUP_TITLES: Record<SettingsGroup, Message> = {
   lms: m.settings_group_lms,
   plugins: m.settings_group_plugins,
   data: m.settings_group_data,
+  desktop: m.settings_group_desktop,
   about: m.settings_group_about,
 }
 
@@ -152,6 +154,7 @@ const ACCOUNT_CLUSTERS: Partial<Record<SettingsGroup, NavCluster>> = {
   lms: 'features',
   plugins: 'features',
   data: 'system',
+  desktop: 'system',
   about: 'system',
 }
 

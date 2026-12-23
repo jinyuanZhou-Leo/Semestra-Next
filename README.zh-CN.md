@@ -169,6 +169,10 @@ pnpm dev        # API http://localhost:8000，Web http://localhost:5173
 | `pnpm gen:api` | 导出 OpenAPI 并重新生成 `packages/api-client` |
 | `pnpm --filter @semestra/web e2e` | Playwright 冒烟测试（第一次先运行 `pnpm --filter @semestra/web exec playwright install chromium`） |
 
+## 桌面应用
+
+Semestra 也可以作为应用装在自己的电脑上（Apple 芯片的 macOS、Windows、Linux），不用注册，也不用搭服务器。[下载，以及第一次怎么打开](apps/docs/content/docs/desktop.zh.mdx)。
+
 ## 自部署
 
 一个容器同时提供 API 和网页：
@@ -189,11 +193,13 @@ apps/
   web/                 React SPA：src/{routes, app, modules/*, ui, components, lib}
   docs/                文档站（Fumadocs，静态导出）：自部署、AI、MCP、LMS、API
   site/                官网（Astro）
+  desktop/             桌面应用（Electron）：窗口、后端进程、下载与更新
 packages/
   api-client/          由 OpenAPI 生成的 TypeScript 客户端（不要手改 src/generated）
+  desktop-bridge/      网页能向桌面应用要的东西
 deploy/                Dockerfile、自部署 compose 与 Caddyfile
 docs/
-  specs/               每个模块一份设计规格，M00 到 M18
+  specs/               每个模块一份设计规格，M00 到 M19
 ```
 
 大多数功能在前后端各是一个模块：`academics`、`grading`、`schedule`、`tasks`、`files`、`imports`、`lms`、`ai`、`plugins`、`settings`、`portability` 等（助手在后端叫 `agent`，在前端叫 `assistant`）。后端模块声明 **capability**，一份定义默认同时生成 REST 路由、助手工具和 MCP 工具；前端模块通过 `defineModule` 注册自己的页面、卡片和设置。

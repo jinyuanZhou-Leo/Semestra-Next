@@ -177,6 +177,8 @@ const UNCHANGED: Record<string, { data: Record<string, unknown>; cached: [QueryK
         ],
       ],
     },
+    // Shown by the desktop app (nothing in a browser); it writes to no query.
+    'notifications.message': { data: {}, cached: [] },
   }
 
 /**

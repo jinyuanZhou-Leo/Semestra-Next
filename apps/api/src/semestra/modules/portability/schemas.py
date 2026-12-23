@@ -113,7 +113,7 @@ class ImportJobResult(BaseModel):
 
 
 class AccountDeleteJobInput(BaseModel):
-    email: str
+    email: str | None
     locale: str
 
 

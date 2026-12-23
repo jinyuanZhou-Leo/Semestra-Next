@@ -1,0 +1,118 @@
+import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { http, HttpResponse } from 'msw'
+import { afterEach, beforeEach, expect, test } from 'vitest'
+import { SettingsSections } from '@/app/settings/SettingsSections'
+import { ModuleRegistry, useAllSettingsSections } from '@/app/registry'
+import { AuthContext } from '@/modules/auth/useAuth'
+import notifications from '@/modules/notifications/manifest'
+import { enableDevice, syncDevice, useDeviceState } from '@/modules/notifications/push'
+import { API, renderWithRouter, server, user } from '@/test-utils'
+import desktop from './manifest'
+import { installApp, removeApp } from './test-app'
+
+beforeEach(() => {
+  server.use(http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [] })))
+})
+afterEach(removeApp)
+
+const auth = (change: Partial<typeof user> = {}) => ({
+  user: { ...user, ...change },
+  isLoading: false,
+  signOut: async () => undefined,
+})
+
+function show() {
+  renderWithRouter(
+    <AuthContext value={auth()}>
+      <ModuleRegistry value={[desktop]}>
+        <SettingsSections level="account" />
+      </ModuleRegistry>
+    </AuthContext>,
+  )
+}
+
+test('the settings follow the app, which does what is asked', async () => {
+  const { bridge, become } = installApp()
+  show()
+  const atLogin = await screen.findByRole('switch', {
+    name: 'Open when you log in to this computer',
+  })
+  expect(atLogin).not.toBeChecked()
+  await userEvent.click(atLogin)
+  expect(bridge.change).toHaveBeenCalledWith({ openAtLogin: true })
+  await waitFor(() => expect(atLogin).toBeChecked())
+
+  await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }))
+  expect(bridge.checkForUpdate).toHaveBeenCalled()
+  act(() => become({ update: { status: 'ready', version: '2.21.0' } }))
+  const updates = screen.getByRole('region', { name: 'Updates' })
+  expect(within(updates).getByText(/2\.21\.0 is available/)).toBeVisible()
+  await userEvent.click(within(updates).getByRole('button', { name: 'Restart' }))
+  await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
+})
+
+test('an update that did not start is explained', async () => {
+  installApp({ rolledBack: '2.21.0' })
+  show()
+  expect(await screen.findByText(/2\.21\.0 couldn’t start here/)).toBeVisible()
+})
+
+test('a backup that failed is said where the backups are set', async () => {
+  const { become } = installApp()
+  show()
+  await screen.findByText('Backup folder')
+  expect(screen.queryByText(/last backup didn’t work/)).not.toBeInTheDocument()
+  const backups = { folder: '/Volumes/USB', isDefault: false, last: null, failed: true }
+  act(() => become({ backups }))
+  expect(screen.getByText(/last backup didn’t work/)).toBeVisible()
+})
+
+test('in a browser there is nothing of the desktop app', () => {
+  show()
+  expect(screen.queryByRole('switch')).not.toBeInTheDocument()
+  expect(screen.queryByText('Updates')).not.toBeInTheDocument()
+})
+
+test('an account without sign-in, out of reach, has no settings for either', async () => {
+  const groups = (change: Partial<typeof user>) =>
+    renderHook(() => useAllSettingsSections().map((section) => section.id), {
+      wrapper: ({ children }) => <AuthContext value={auth(change)}>{children}</AuthContext>,
+    }).result.current
+  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-connections', 'assistant-mcp']
+  expect(groups({})).toEqual(expect.arrayContaining(others))
+  const own = groups({ signs_in: false, reachable: false })
+  expect(own.filter((id) => others.includes(id))).toEqual([])
+  expect(own).toContain('profile')
+})
+
+test('notifications are shown by the app, once turned on', async () => {
+  const { bridge } = installApp()
+  let on = false
+  server.use(
+    http.get(`${API}/me/notifications/config`, () =>
+      HttpResponse.json({ public_key: 'k', app_on: on }),
+    ),
+    http.put(`${API}/me/notifications/app`, async ({ request }) => {
+      on = ((await request.json()) as { on: boolean }).on
+      return HttpResponse.json({ on })
+    }),
+  )
+  const { result } = renderHook(() => useDeviceState())
+  await act(() => syncDevice())
+  expect(result.current).toBe('off')
+  await act(() => enableDevice())
+  expect(result.current).toBe('on')
+  // The first one makes the system ask for permission.
+  expect(bridge.notify).toHaveBeenCalledTimes(1)
+
+  const event = { title: 'Quiz', body: 'In 1 hour', url: '/p/1', tag: 't', hidden_only: true }
+  notifications.realtimeUpdates['notifications.message'](event)
+  expect(bridge.notify).toHaveBeenLastCalledWith({
+    title: 'Quiz',
+    body: 'In 1 hour',
+    url: '/p/1',
+    tag: 't',
+    hiddenOnly: true,
+  })
+})

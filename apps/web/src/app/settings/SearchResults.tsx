@@ -10,7 +10,7 @@ import {
   SidebarMenuItem,
 } from '@/ui/sidebar'
 import type { PinyinInitials } from '../commands/pinyin'
-import { useModules } from '../registry'
+import { useAllSettingsSections } from '../registry'
 import {
   type SearchData,
   type SearchEntry,
@@ -61,8 +61,7 @@ type Props = {
  * Esc empties the search.
  */
 export function SearchResults({ data, program, term, course, ...props }: Props) {
-  const modules = useModules()
-  const sections = modules.flatMap((module) => module.settingsSections ?? [])
+  const sections = useAllSettingsSections()
   // Built here, apart from the query, so typing only matches it (M11 §5.2).
   const index = data && buildIndex(searchRuns(sections, { program, term, course }), data)
   return <Results index={index} {...props} />

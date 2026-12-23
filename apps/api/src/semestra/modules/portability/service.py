@@ -506,12 +506,11 @@ class _StagedFiles:
         stored = sum(self.sizes.values())
         self.sizes[final_key] = 0  # removed on failure even if the copy stops half-way
         try:
-            obj = await get_storage(self.ctx).put(
-                final_key,
-                self.reader.open_file(key),
-                content_type,
-                max_bytes=self.copy_limit - stored,
-            )
+            # Closed also when the copy stops half-way: Windows deletes no archive still open.
+            async with contextlib.aclosing(self.reader.open_file(key)) as body:
+                obj = await get_storage(self.ctx).put(
+                    final_key, body, content_type, max_bytes=self.copy_limit - stored
+                )
         except AppError as exc:
             if exc.code != "common.quota_exceeded":
                 raise
@@ -714,7 +713,7 @@ def delete_account(ctx: SyncCtx, inp: AccountDeleteInput) -> JobOut:
     email = user.email
     user.deleted_at = ctx.now
     # Free the address at once: signing up again must not wait for (or collide with) the job.
-    user.email = f"deleted+{user.id}@invalid"
+    user.email = None
     auth.revoke_all_for_user(ctx.db, user.id, ctx.now)
     job = enqueue(
         ctx,
@@ -757,7 +756,9 @@ def _delete_user(db: Session, user_id: str) -> None:
     db.commit()
 
 
-async def send_deleted_email(state: State, email: str, locale: str) -> None:
+async def send_deleted_email(state: State, email: str | None, locale: str) -> None:
+    if email is None:
+        return
     from semestra.core.i18n import render_email
 
     message = OutgoingEmail(

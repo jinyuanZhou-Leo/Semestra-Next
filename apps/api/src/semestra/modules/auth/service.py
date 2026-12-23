@@ -119,7 +119,9 @@ def user_by_email(db: Session, email: str) -> AuthUser | None:
     ).scalar_one_or_none()
 
 
-def user_out(db: Session, user: AuthUser) -> UserOut:
+def user_out(ctx: SyncCtx, user: AuthUser) -> UserOut:
+    db = ctx.db
+    in_app = ctx.auth is not None and ctx.auth.kind == "app"
     identities = (
         (
             db.execute(
@@ -143,8 +145,16 @@ def user_out(db: Session, user: AuthUser) -> UserOut:
             IdentityOut(provider="google", email=i.email, created_at=i.created_at)
             for i in identities
         ],
+        signs_in=not in_app,
+        reachable=not in_app,
         created_at=user.created_at,
     )
+
+
+def own_email(user: AuthUser) -> str:
+    if user.email is None:
+        raise AppError("auth.no_email", 409)
+    return user.email
 
 
 def _check_new_user(ctx: SyncCtx, email: str, password: str | None) -> None:
@@ -182,13 +192,16 @@ def _insert_user(
 
 def _send_later(
     ctx: SyncCtx,
-    to: str,
+    to: str | None,
     template: str,
     locale: str,
     params: dict[str, object],
     challenge_id: str | None = None,
 ) -> None:
-    """Queues an email to go out once the request's transaction has committed."""
+    """Queues an email to go out once the request's transaction has committed; an account
+    without an address gets none."""
+    if to is None:
+        return
     runtime: AuthRuntime = ctx.state.auth_runtime
     category = "auth_verification" if template.startswith("verification_code") else "auth_notice"
     message = OutgoingEmail(
@@ -741,7 +754,8 @@ def login_with_google(
 
 
 def logout(ctx: SyncCtx) -> None:
-    if ctx.auth and ctx.auth.session_id:
+    # The desktop app's session is not signed in to, so there is nothing to sign out of.
+    if ctx.auth and ctx.auth.session_id and ctx.auth.kind != "app":
         ctx.db.execute(
             update(AuthSession)
             .where(AuthSession.id == ctx.auth.session_id, AuthSession.revoked_at.is_(None))
@@ -803,13 +817,16 @@ def reauth_email_start(ctx: SyncCtx) -> EmailStartResult:
     user = require_user(ctx)
     current_session_id(ctx)
     meta = RequestMeta(ip=None, user_agent=None)
-    return start_challenge(ctx, email=user.email, purpose="reauth", meta=meta, user_id=user.id)
+    email = own_email(user)
+    return start_challenge(ctx, email=email, purpose="reauth", meta=meta, user_id=user.id)
 
 
 def reauth_email_verify(ctx: SyncCtx, code: str) -> None:
     user = require_user(ctx)
     session_id = current_session_id(ctx)
-    challenge = _check_code(ctx, email=user.email, purpose="reauth", code=code, user_id=user.id)
+    challenge = _check_code(
+        ctx, email=own_email(user), purpose="reauth", code=code, user_id=user.id
+    )
     challenge.verified_at = challenge.consumed_at = ctx.now
     mark_verified(ctx, session_id)
 
@@ -855,7 +872,7 @@ def _replace_avatar(ctx: SyncCtx, user: AuthUser, new_url: str) -> UserOut:
     avatar.discard_after_commit(ctx, user.avatar_url)
     user.avatar_url = new_url
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 async def upload_avatar(ctx: Ctx, raw: bytes) -> UserOut:
@@ -874,7 +891,7 @@ def update_profile(
         avatar.discard_after_commit(ctx, user.avatar_url)
         user.avatar_url = avatar_url
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 def set_locale_cache(ctx: AnyCtx, locale: str | None) -> None:
@@ -905,7 +922,7 @@ def _password_changed(ctx: SyncCtx, user: AuthUser) -> UserOut:
     revoke_tokens(ctx.db, user.id, ctx.now)
     _after_password_change(ctx, user)
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 async def change_password(ctx: Ctx, current_password: str | None, new_password: str) -> UserOut:
@@ -978,7 +995,7 @@ def change_email_confirm(ctx: SyncCtx, code: str) -> UserOut:
         {"name": user.display_name, "new_email": user.email},
     )
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 def link_google(ctx: SyncCtx, claims: GoogleClaims) -> UserOut:
@@ -1007,7 +1024,7 @@ def link_google(ctx: SyncCtx, claims: GoogleClaims) -> UserOut:
     if user.avatar_url is None and claims.picture:
         user.avatar_url = claims.picture
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 def unlink_google(ctx: SyncCtx) -> UserOut:
@@ -1027,7 +1044,7 @@ def unlink_google(ctx: SyncCtx) -> UserOut:
     for identity in identities:
         ctx.db.delete(identity)
     ctx.db.flush()
-    return user_out(ctx.db, user)
+    return user_out(ctx, user)
 
 
 def list_sessions(ctx: SyncCtx) -> list[SessionOut]:
@@ -1038,6 +1055,7 @@ def list_sessions(ctx: SyncCtx) -> list[SessionOut]:
                 select(AuthSession)
                 .where(
                     AuthSession.user_id == user.id,
+                    AuthSession.kind != "app",
                     AuthSession.revoked_at.is_(None),
                     AuthSession.expires_at > ctx.now,
                 )

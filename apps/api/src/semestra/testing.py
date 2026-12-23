@@ -215,7 +215,7 @@ _counted: set[str] = set()
 def _writer() -> str:
     """Where a write came from: the innermost frame of the app's own code."""
     for frame in reversed(traceback.extract_stack()):
-        name = frame.filename
+        name = frame.filename.replace("\\", "/")
         if "/semestra/" in name and "/tests/" not in name and not name.endswith("testing.py"):
             return f"{name.split('/semestra/')[-1]}:{frame.lineno} {frame.name}"
     return ""
@@ -565,7 +565,7 @@ def make_user(app: FastAPI, clock: Clock, client: AsyncClient) -> MakeUser:
                 db.commit()
 
         await db_thread(app.state, insert)
-        return UserHandle(user.id, user.email, password)
+        return UserHandle(user.id, email.lower(), password)
 
     return _make
 

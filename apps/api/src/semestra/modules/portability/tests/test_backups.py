@@ -1215,7 +1215,7 @@ async def test_account_deletion(
     with direct_session(app) as db:  # the address is free to sign up again
         locked = db.get(AuthUser, user.id)
         assert locked is not None
-        assert locked.email == f"deleted+{user.id}@invalid"
+        assert locked.email is None
 
     await run_jobs()
     for table in _user_tables():

@@ -6,6 +6,7 @@ import {
   createContext,
   createElement,
   type ReactNode,
+  use,
   useContext,
   useMemo,
 } from 'react'
@@ -16,6 +17,8 @@ import academics from '@/modules/academics/manifest'
 import ai from '@/modules/ai/manifest'
 import assistant from '@/modules/assistant/manifest'
 import auth from '@/modules/auth/manifest'
+import { AuthContext } from '@/modules/auth/useAuth'
+import desktop from '@/modules/desktop/manifest'
 import files from '@/modules/files/manifest'
 import grading from '@/modules/grading/manifest'
 import imports from '@/modules/imports/manifest'
@@ -69,6 +72,7 @@ export const builtInModules: readonly ModuleManifest[] = [
   tasks,
   lms,
   portability,
+  desktop,
   habitStreak,
   pomodoro,
   stickyNote,
@@ -386,9 +390,16 @@ export function useCalendarSources(): CalendarSourceContribution[] {
   return useModules().flatMap((m) => m.calendarSources ?? [])
 }
 
-export function useSettingsSections(level: SettingsLevel): SettingsSectionContribution[] {
+/** The settings sections of every level that are there for this account (`shown`). */
+export function useAllSettingsSections(): SettingsSectionContribution[] {
+  const user = use(AuthContext)?.user
   return useModules()
     .flatMap((m) => m.settingsSections ?? [])
+    .filter((s) => !s.shown || (user !== undefined && s.shown(user)))
+}
+
+export function useSettingsSections(level: SettingsLevel): SettingsSectionContribution[] {
+  return useAllSettingsSections()
     .filter((s) => s.level === level)
     .sort(byOrder)
 }

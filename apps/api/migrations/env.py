@@ -33,7 +33,7 @@ def include_object(
 # Tests pass their own database through `Config.attributes`.
 database_url = config.attributes.get("database_url") or get_settings().database_url
 ensure_sqlite_dir(database_url)
-config.set_main_option("sqlalchemy.url", database_url)
+config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))  # a folder may have one
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

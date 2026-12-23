@@ -79,10 +79,12 @@ export function MoreDrawer({
                 </button>
               </li>
             </MobileList>
-            <Button variant="destructive" className="h-11" onClick={() => setSigningOut(true)}>
-              <LogOut aria-hidden />
-              {m.home_sign_out()}
-            </Button>
+            {user?.signs_in === false ? null : (
+              <Button variant="destructive" className="h-11" onClick={() => setSigningOut(true)}>
+                <LogOut aria-hidden />
+                {m.home_sign_out()}
+              </Button>
+            )}
             <p className="px-1 text-center text-xs text-muted-foreground">
               {m.mobile_more_desktop_note()}
             </p>

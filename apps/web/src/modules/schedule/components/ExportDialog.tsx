@@ -11,6 +11,7 @@ import { downloadFile, saveFile } from '@/lib/api-extras'
 import { toastError } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -611,6 +612,7 @@ function IcsPanel({
   onDone,
   onUseFeed,
 }: PanelProps & { onUseFeed: () => void }) {
+  const { reachable } = useUser()
   const [range, setRange] = useState<Range>('term')
   const weekRange = useWeekRange(weeks, currentWeekStart)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set(defaultSources))
@@ -660,10 +662,14 @@ function IcsPanel({
         <SourceGroup sources={sources} picked={picked} setPicked={setPicked} />
       </div>
       <DialogFooter className="sm:justify-between">
-        <Button variant="link" className="px-0" onClick={onUseFeed}>
-          <Link2 aria-hidden />
-          {m.schedule_export_ics_use_feed()}
-        </Button>
+        {reachable ? (
+          <Button variant="link" className="px-0" onClick={onUseFeed}>
+            <Link2 aria-hidden />
+            {m.schedule_export_ics_use_feed()}
+          </Button>
+        ) : (
+          <span />
+        )}
         <Button disabled={busy || wanted.length === 0} onClick={() => void run()}>
           {busy ? m.schedule_exporting() : m.schedule_export_ics_download()}
         </Button>

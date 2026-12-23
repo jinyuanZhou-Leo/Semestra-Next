@@ -12,7 +12,8 @@ from sqlalchemy import text
 
 from semestra import __version__
 from semestra.core import events, jobs, openapi_models, storage
-from semestra.core.backup import backup_loop
+from semestra.core.app_channel import AppChannel, AppChannelOnly
+from semestra.core.backup import Backups
 from semestra.core.capability import mount_http
 from semestra.core.config import Settings, get_settings
 from semestra.core.context import DbThreads, own_session
@@ -43,7 +44,8 @@ class Ready(BaseModel):
     worker: Literal["ok", "off"]
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, *, channel: AppChannel | None = None) -> FastAPI:
+    """The API. With `channel`, it only answers the desktop app that made it (M19 §3)."""
     settings = settings or get_settings()
     # Before the database threads start, so they share the capped arenas.
     limit_malloc_arenas()
@@ -67,13 +69,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.jobs = runner
         if settings.jobs_autostart:
             runner.start()
-        backup_task = asyncio.create_task(backup_loop(settings)) if settings.backup_dir else None
+        app.state.backups.start()
         warm_up = None
         if settings.ai_warm_up:
             warm_up = asyncio.create_task(warm_up_sdks(app.state))
         yield
-        if backup_task:
-            backup_task.cancel()
+        app.state.backups.stop()
         if warm_up:
             await asyncio.gather(warm_up, return_exceptions=True)
         await runner.stop()
@@ -95,6 +96,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.now = utcnow  # tests replace this clock
     app.state.realtime = Broadcaster()
+    app.state.backups = Backups(settings)
     app.state.storage = storage.LocalStorage(settings.storage_local_root)
 
     app.add_middleware(UploadBodyLimit)  # the limits modules declare with `limit_upload`
@@ -107,7 +109,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         max_age=7200,  # the most Chrome keeps a preflight answer; fewer repeats for the hosted app
     )
 
-    app.add_middleware(RequestId)  # outermost: the upload limits use its id
+    app.add_middleware(RequestId)  # outside the upload limits, which use its id
+    if channel is not None:
+        app.add_middleware(AppChannelOnly, channel=channel)  # outermost: nothing gets past it
 
     install_error_handlers(app)
 

@@ -34,3 +34,7 @@ apps/web/.shots/
 # Playwright: the data directory E2E_BUILT=1 runs create
 apps/web/e2e/.data/
 .calibration/
+
+# desktop app: installers, and the private key of keygen.mjs
+apps/desktop/out/
+release-key.pem

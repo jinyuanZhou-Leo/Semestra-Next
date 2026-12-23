@@ -26,6 +26,7 @@ jobs:
       contract: ${{ steps.filter.outputs.contract }}
       docs: ${{ steps.filter.outputs.docs }}
       site: ${{ steps.filter.outputs.site }}
+      desktop: ${{ steps.filter.outputs.desktop }}
     steps:
       - uses: actions/checkout@v6
       - uses: dorny/paths-filter@v3
@@ -73,6 +74,14 @@ jobs:
               - *ci
               - apps/site/**
               - pnpm-lock.yaml
+            # The rest of the desktop app's checks are in desktop.yml.
+            desktop:
+              - *ci
+              - apps/desktop/**
+              - apps/web/e2e/helpers.ts
+              - packages/desktop-bridge/**
+              - pnpm-lock.yaml
+              - pnpm-workspace.yaml
 
   # Every PR that touches an app or package carries a changeset (`pnpm changeset`, or
   # `pnpm changeset --empty` for internal changes) with an English and a Chinese note.
@@ -210,6 +219,22 @@ jobs:
       - run: pnpm lint
       - run: pnpm check
       - run: pnpm build
+
+  # The desktop app's own code (apps/desktop): lint, types and unit tests.
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v6
+        with: { node-version: 26, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "@semestra/desktop..."
+      - run: pnpm --filter @semestra/desktop lint
+      - run: pnpm --filter @semestra/desktop typecheck
+      - run: pnpm --filter @semestra/desktop test
 
   contract:
     needs: changes

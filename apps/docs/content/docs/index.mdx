@@ -8,18 +8,22 @@ Semestra keeps your whole semester in one place: programs, terms and courses, gr
 timetable and calendar, tasks, course files, LMS sync, and Sem, an AI assistant that can look things
 up and make changes for you.
 
-Each page under “Using Semestra” covers one feature: what it does for you and how to use it. To run
-Semestra on your own server, see “Running your own”. To use the API or write a plugin, see “Developers”.
+Each page under “Using Semestra” covers one feature: what it does for you and how to use it. To use
+Semestra on your own computer, see [Desktop app](/docs/desktop); to run it on your own server, see
+“Running your own”. To use the API or write a plugin, see “Developers”.
 
-## Two ways to use it
+## Three ways to use it
 
-|                           | Hosted                       | Self-hosted                                                 |
-| ------------------------- | ---------------------------- | ----------------------------------------------------------- |
-| Who runs it               | The Semestra project         | You, with Docker Compose                                    |
-| AI                        | Your own API keys            | Your own API keys, or a provider shared by the whole instance |
-| Reaching private networks | Not allowed                  | Allowed by default (for example a LAN Ollama or an on-premises Canvas) |
+|                           | Hosted                     | [Desktop app](/docs/desktop)                | [Self-hosted](/docs/self-hosting)                           |
+| ------------------------- | -------------------------- | ------------------------------------------- | ----------------------------------------------------------- |
+| Who runs it               | The Semestra project       | Your computer; download it and open it      | You, with Docker Compose                                    |
+| Account                   | Sign up with your email    | None needed                                 | Sign up with your email                                     |
+| Where you can use it      | In a browser on any device | On that computer only                       | On devices that can reach your server                       |
+| AI                        | Your own API keys          | Your own API keys, or models on the computer | Your own API keys, or a provider shared by the whole instance |
+| Reaching private networks | Not allowed                | Allowed                                     | Allowed by default (for example a LAN Ollama or an on-premises Canvas) |
 
-Everything else works the same in both, including the API and MCP.
+Almost everything else is the same. The API, MCP and calendar subscription links need other programs
+to reach Semestra, so the desktop app doesn't have them.
 
 ## Search and jump
 

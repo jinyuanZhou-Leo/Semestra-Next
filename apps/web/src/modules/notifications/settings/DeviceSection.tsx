@@ -4,6 +4,7 @@ import { Send, Smartphone, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
+import { desktopApp } from '@/lib/desktop'
 import { deviceLabel } from '@/lib/device'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -54,13 +55,18 @@ export default function DeviceSection() {
     )
   }
   const on = state === 'on'
+  const inApp = desktopApp() !== undefined
   const settling = pending !== null || state === 'checking'
   return (
     <SettingsGroup>
       <SettingRow
         searchId="receive"
         label={m.notifications_device_receive()}
-        description={deviceLabel(navigator.userAgent) ?? m.notifications_this_device()}
+        description={
+          inApp
+            ? m.notifications_app_hint()
+            : (deviceLabel(navigator.userAgent) ?? m.notifications_this_device())
+        }
       >
         {(labelId) => (
           <div className="flex items-center gap-3">

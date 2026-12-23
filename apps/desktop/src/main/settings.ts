@@ -1,0 +1,30 @@
+import { readJson, writeJson } from './files.ts'
+
+/** What the user chose for the app on this computer, in `settings.json`. */
+export interface Settings {
+  keepRunning: boolean
+  localAi: boolean
+  /** null: the folder beside the data. */
+  backupFolder: string | null
+}
+
+const DEFAULTS: Settings = { keepRunning: true, localAi: false, backupFolder: null }
+
+export class SettingsFile {
+  readonly #path: string
+  #values: Settings
+
+  constructor(path: string) {
+    this.#path = path
+    this.#values = { ...DEFAULTS, ...(readJson(path) as Partial<Settings> | null) }
+  }
+
+  get values(): Readonly<Settings> {
+    return this.#values
+  }
+
+  change(change: Partial<Settings>): void {
+    this.#values = { ...this.#values, ...change }
+    writeJson(this.#path, this.#values)
+  }
+}

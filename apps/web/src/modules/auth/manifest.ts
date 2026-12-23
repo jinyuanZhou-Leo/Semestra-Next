@@ -1,3 +1,4 @@
+import type { UserOut } from '@semestra/api-client'
 import {
   accountPasskeyListOptions,
   accountReauthStatusOptions,
@@ -10,6 +11,9 @@ import { m } from '@/paraglide/messages'
 
 /** The rows settings search finds in the sections, loaded when the search box is focused. */
 const searchRows = () => import('./settings/search')
+
+/** The desktop app's account has no way in but the app (M19 §4): nothing to sign in with or out of. */
+const signsIn = (user: UserOut) => user.signs_in
 
 /** M01 认证与账户: its sections live in the "Account" group of the settings pages (M11). */
 export default defineModule({
@@ -47,6 +51,7 @@ export default defineModule({
       description: m.auth_account_signin_desc,
       icon: ShieldCheck,
       order: 20,
+      shown: signsIn,
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.SignInMethodsSettings })),
       ),
@@ -61,6 +66,7 @@ export default defineModule({
       description: m.auth_passkeys_desc,
       icon: KeyRound,
       order: 25,
+      shown: signsIn,
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.PasskeysSettings })),
       ),
@@ -81,6 +87,7 @@ export default defineModule({
       description: m.auth_account_sessions_desc,
       icon: MonitorSmartphone,
       order: 30,
+      shown: signsIn,
       component: preloadable(() =>
         import('./settings/sections').then((s) => ({ default: s.SessionsSettings })),
       ),

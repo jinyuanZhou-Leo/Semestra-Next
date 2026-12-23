@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { DangerZone, SettingRow } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { useAuth } from '@/modules/auth/useAuth'
+import { useAuth, useUser } from '@/modules/auth/useAuth'
 import { ReauthGate, needsReauth, useReauthRequired } from '@/modules/auth/components/ReauthGate'
 import { errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
@@ -38,12 +38,14 @@ export function DeleteAccountSection() {
 function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
   const id = useId()
   const { signOut } = useAuth()
+  const { signs_in: signsIn } = useUser()
   const [phrase, setPhrase] = useState('')
   const [acknowledged, setAcknowledged] = useState(false)
   const remove = useMutation({
     ...accountDeleteMutation(),
-    // The server has signed this account out everywhere; forget the session here too.
-    onSuccess: () => signOut({ to: '/account-deleted', flush: false }),
+    // The server has signed this account out everywhere; forget the session here too. The desktop
+    // app has nowhere to sign in: it starts over with a new account.
+    onSuccess: () => signOut({ to: signsIn ? '/account-deleted' : '/', flush: false }),
   })
   const error = remove.error
   const reauth = useReauthRequired(error)
@@ -58,7 +60,9 @@ function DeleteAccountDialog({ onClose }: { onClose: () => void }) {
         if (!next) onClose()
       }}
       title={m.portability_delete_dialog_title()}
-      description={m.portability_delete_dialog_desc()}
+      description={
+        signsIn ? m.portability_delete_dialog_desc() : m.portability_delete_dialog_desc_app()
+      }
       confirmLabel={m.portability_delete_title()}
       pending={remove.isPending}
       confirmDisabled={!matches || !acknowledged || reauth}

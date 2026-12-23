@@ -7,9 +7,10 @@ from fastapi import Request, Response
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from semestra.core.app_channel import AppChannel
 from semestra.core.auth_schemes import SESSION_COOKIE
 from semestra.core.config import Settings
-from semestra.core.context import AuthInfo, Identity
+from semestra.core.context import AuthInfo, Identity, pick_locale
 from semestra.core.errors import AppError
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthPersonalAccessToken, AuthSession, AuthUser
@@ -20,6 +21,8 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 
 _RENEW_AFTER = timedelta(days=1)
 _PAT_TOUCH_AFTER = timedelta(minutes=5)
+# The app's session has no end; this is only a date the column needs.
+_APP_SESSION_TTL = timedelta(days=100 * 365)
 
 
 def set_session_cookies(
@@ -147,6 +150,77 @@ def _from_cookie(
     )
 
 
+def _app_account(db: Session) -> AuthUser | None:
+    """The app's account is the first one: normally the only one."""
+    return db.scalar(
+        select(AuthUser)
+        .where(AuthUser.deleted_at.is_(None))
+        .order_by(AuthUser.created_at, AuthUser.id)
+        .limit(1)
+    )
+
+
+def _app_session(db: Session) -> tuple[AuthSession, AuthUser] | None:
+    user = _app_account(db)
+    if user is None:
+        return None
+    session = db.scalar(
+        select(AuthSession)
+        .where(
+            AuthSession.user_id == user.id,
+            AuthSession.kind == "app",
+            AuthSession.revoked_at.is_(None),
+        )
+        .limit(1)
+    )
+    return None if session is None else (session, user)
+
+
+def _from_app(channel: AppChannel, request: Request, db: Session, now: datetime) -> Identity:
+    """The desktop app's window (M19 §3): being let in by its channel is being signed in, as the
+    app's one account, which is made here when there is none (the first start, or after the
+    account was deleted)."""
+    found = _app_session(db)
+    if found is None:
+        # The page's first requests arrive together; one of them makes the account.
+        with channel.account_lock:
+            found = _app_session(db) or _new_app_session(channel, request, db, now)
+            db.commit()
+    session, user = found
+    if now - session.last_used_at >= _RENEW_AFTER:
+        session.last_used_at = now
+    # Verified now: there is no password, code or passkey to confirm with, and whoever is at the
+    # app's window can already open its files.
+    return Identity(user, AuthInfo(kind="app", session_id=session.id, verified_at=now))
+
+
+def _new_app_session(
+    channel: AppChannel, request: Request, db: Session, now: datetime
+) -> tuple[AuthSession, AuthUser]:
+    user = _app_account(db)
+    if user is None:
+        user = AuthUser(
+            display_name=channel.user_name,
+            locale=pick_locale(request.headers.get("accept-language")),
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(user)
+        db.flush()
+    session = AuthSession(
+        user_id=user.id,
+        kind="app",
+        refresh_token_hash=crypto.hash_token(crypto.new_token(crypto.SESSION_PREFIX)),
+        created_at=now,
+        verified_at=now,
+        last_used_at=now,
+        expires_at=now + _APP_SESSION_TTL,
+    )
+    db.add(session)
+    db.flush()
+    return session, user
+
+
 def authenticate(
     request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
@@ -163,6 +237,9 @@ def _authenticate(
     request: Request, response: Response, db: Session, now: datetime
 ) -> Identity | None:
     settings: Settings = request.app.state.settings
+    channel: AppChannel | None = getattr(request.state, "app_channel", None)
+    if channel is not None:
+        return _from_app(channel, request, db, now)
     authorization = request.headers.get("authorization", "")
     scheme, _, bearer = authorization.partition(" ")
     if scheme.lower() == "bearer" and bearer:

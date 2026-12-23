@@ -7,7 +7,7 @@ stored objects are only reachable as streams.
 import json
 import re
 import zipfile
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -86,6 +86,16 @@ class ArchiveReader:
             raise legacy_or_invalid(path)
         try:
             self.zip = zipfile.ZipFile(path)
+        except ValueError, zipfile.BadZipFile:
+            raise invalid() from None
+        try:
+            self.manifest = self._manifest()
+        except BaseException:
+            self.zip.close()  # Windows deletes no file still open
+            raise
+
+    def _manifest(self) -> Manifest:
+        try:
             raw = json.loads(self._read(MANIFEST))
         except KeyError, ValueError, zipfile.BadZipFile:
             raise invalid() from None
@@ -98,7 +108,7 @@ class ArchiveReader:
                 version=str(raw.get("version")),  # pyright: ignore[reportUnknownMemberType]
             )
         try:
-            self.manifest = Manifest.model_validate(raw)
+            return Manifest.model_validate(raw)
         except ValidationError:
             raise invalid() from None
 
@@ -129,7 +139,7 @@ class ArchiveReader:
             return False
         return True
 
-    async def open_file(self, key: str) -> AsyncIterator[bytes]:
+    async def open_file(self, key: str) -> AsyncGenerator[bytes]:
         with self.zip.open(f"files/{key}") as src:
             while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
                 yield chunk

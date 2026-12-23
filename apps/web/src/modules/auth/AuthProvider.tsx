@@ -12,7 +12,6 @@ import { isKeptCopy } from '@/app/kept-queries'
 import { setSignedIn } from '@/app/session-expiry'
 import { flushUiPrefs, resetUiPrefs } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
-import { forgetDevice } from '@/modules/notifications/push'
 import { dropCompletions, flushCompletions } from '@/modules/tasks/completion'
 import { SessionExpiredDialog } from './components/SessionExpiredDialog'
 import { claimAccount, signedOut } from './sign-in'
@@ -94,7 +93,11 @@ async function leave(
   to: string,
 ): Promise<void> {
   setSignedIn(false)
-  void forgetDevice()
+  // Loaded with the signed-in app; the sign-in page has no use for it.
+  void import('@/modules/notifications/push').then(
+    (push) => push.forgetDevice(),
+    () => undefined,
+  )
   signedOut(queryClient)
   clearCollapsedMirror()
   queryClient.clear()

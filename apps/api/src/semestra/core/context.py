@@ -62,7 +62,8 @@ class ScopeRef:
 class AuthInfo:
     """How the request was authenticated. `pat` requests are restricted (see capability.py)."""
 
-    kind: Literal["cookie", "jwt", "pat"]
+    # `app`: the desktop app's own window, through its private channel (`core/app_channel.py`).
+    kind: Literal["cookie", "jwt", "pat", "app"]
     session_id: str | None = None
     token_id: str | None = None
     scopes: tuple[str, ...] = ()

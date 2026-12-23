@@ -8,6 +8,7 @@ import asyncio
 import shutil
 import sqlite3
 import time
+from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,12 +21,13 @@ from semestra.core.config import Settings
 log = structlog.get_logger()
 
 BACKUP_INTERVAL_SECONDS = 24 * 3600
+RETRY_SECONDS = 3600
 _DB_SUBDIR = "db"
 _STORAGE_SUBDIR = "storage"
 _REMOVED_SUBDIR = "storage-removed"
 
 
-def _snapshot(src: Path, dest: Path) -> None:
+def snapshot(src: Path, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".partial")
     with closing(sqlite3.connect(src)) as source, closing(sqlite3.connect(tmp)) as target:
         source.backup(target)
@@ -87,7 +89,7 @@ def run_backup(
     created: list[Path] = []
     for name, src in _sqlite_sources(settings).items():
         target = db_dir / f"{name}-{stamp}.sqlite"
-        _snapshot(src, target)
+        snapshot(src, target)
         created.append(target)
         for old in sorted(db_dir.glob(f"{name}-*.sqlite"))[: -max(settings.backup_keep, 1)]:
             old.unlink()
@@ -111,14 +113,40 @@ def seconds_until_due(settings: Settings, now: float | None = None) -> float:
     return max(0.0, newest + BACKUP_INTERVAL_SECONDS - (now if now is not None else time.time()))
 
 
-async def backup_loop(settings: Settings) -> None:
-    while True:
-        await asyncio.sleep(seconds_until_due(settings))
-        try:
-            created = await asyncio.to_thread(run_backup, settings)
-            log.info("backup.done", files=[p.name for p in created])
-        except Exception:
-            log.exception("backup.failed")
-            await asyncio.sleep(3600)  # retry in an hour instead of hot-looping
-        else:
-            await asyncio.sleep(1)  # snapshot mtimes now say "just done"
+class Backups:
+    """The daily backup of a running server, whose directory can change meanwhile."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._task: asyncio.Task[None] | None = None
+        self.on_done: Callable[[bool], None] = lambda _: None
+        """Hears after each backup whether it worked."""
+
+    def start(self) -> None:
+        self.stop()
+        if self._settings.backup_dir:
+            self._task = asyncio.create_task(self._run())
+
+    def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def move_to(self, directory: str) -> None:
+        """Backs up into `directory` from now on (empty = no more backups)."""
+        self._settings.backup_dir = directory
+        self.start()
+
+    async def _run(self) -> None:
+        while True:
+            try:
+                await asyncio.sleep(seconds_until_due(self._settings))
+                created = await asyncio.to_thread(run_backup, self._settings)
+            except Exception:  # the disk it goes to may be gone, and come back
+                log.exception("backup.failed")
+                self.on_done(False)
+                await asyncio.sleep(RETRY_SECONDS)
+            else:
+                log.info("backup.done", files=[p.name for p in created])
+                self.on_done(True)
+                await asyncio.sleep(1)  # snapshot mtimes now say "just done"

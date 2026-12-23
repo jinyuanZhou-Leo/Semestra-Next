@@ -100,12 +100,12 @@ def _common_passwords() -> frozenset[str]:
     return frozenset(line for line in lines if line and not line.startswith("#"))
 
 
-def validate_password(password: str, email: str) -> None:
+def validate_password(password: str, email: str | None) -> None:
     """§4.6: at least 8 characters, not the email, not one of the 10k most common passwords."""
     reasons: list[str] = []
     if len(password) < MIN_PASSWORD_LENGTH:
         reasons.append("too_short")
-    if password.lower() == email.lower() or password.lower() == email.lower().split("@")[0]:
+    if email is not None and password.lower() in (email.lower(), email.lower().split("@")[0]):
         reasons.append("same_as_email")
     if password.lower() in _common_passwords():
         reasons.append("too_common")

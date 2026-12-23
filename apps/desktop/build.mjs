@@ -1,0 +1,75 @@
+/**
+ * Builds the app's own code into `dist/`: `node build.mjs [--test | --dev]`.
+ *
+ * - nothing: what is released; updates come from the project's releases.
+ * - `--test`: the same code, with the place and key of its updates taken from the environment
+ *   when it runs (`e2e/`).
+ * - `--dev`: runs the server and the web build of this repository (`dev.mjs`).
+ */
+import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { build } from 'esbuild'
+
+const here = import.meta.dirname
+const dist = join(here, 'dist')
+const mode = process.argv[2]
+
+const RELEASES = 'https://github.com/jinyuanZhou-Leo/Semestra-Next/releases'
+
+async function constants() {
+  const repository = JSON.stringify(mode === '--dev' ? resolve(here, '../..') : null)
+  if (mode === '--test') {
+    return {
+      FEED: 'process.env.SEMESTRA_TEST_FEED',
+      PUBLIC_KEY: 'process.env.SEMESTRA_TEST_KEY',
+      REPOSITORY: repository,
+    }
+  }
+  const key = mode === '--dev' ? '' : await readFile(join(here, 'release-key.pub'), 'utf8')
+  return {
+    FEED: JSON.stringify(RELEASES),
+    PUBLIC_KEY: JSON.stringify(key),
+    REPOSITORY: repository,
+  }
+}
+
+const shared = { bundle: true, sourcemap: 'linked', legalComments: 'none', logLevel: 'warning' }
+
+await rm(dist, { recursive: true, force: true })
+await mkdir(join(dist, 'start'), { recursive: true })
+await Promise.all([
+  build({
+    ...shared,
+    entryPoints: [join(here, 'src/main/main.ts')],
+    outfile: join(dist, 'main.js'),
+    platform: 'node',
+    format: 'esm',
+    target: 'node24',
+    external: ['electron'],
+    // Some packages are CommonJS and ask for Node's own modules with `require`.
+    banner: {
+      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+    },
+    define: await constants(),
+  }),
+  build({
+    ...shared,
+    entryPoints: [join(here, 'src/preload.ts')],
+    outfile: join(dist, 'preload.cjs'),
+    platform: 'browser',
+    format: 'cjs',
+    external: ['electron'],
+  }),
+  build({
+    ...shared,
+    entryPoints: [join(here, 'src/start/start.ts')],
+    outfile: join(dist, 'start/start.js'),
+    format: 'esm',
+  }),
+  ...['index.html', 'start.css'].map((name) =>
+    copyFile(join(here, 'src/start', name), join(dist, 'start', name)),
+  ),
+  copyFile(join(here, '../web/public/icons/icon.svg'), join(dist, 'start/icon.svg')),
+  copyFile(join(here, 'assets/tray.png'), join(dist, 'tray.png')),
+  copyFile(join(here, 'assets/tray@2x.png'), join(dist, 'tray@2x.png')),
+])
