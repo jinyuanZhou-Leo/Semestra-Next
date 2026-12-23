@@ -21,8 +21,8 @@ from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass
 from multiprocessing.connection import Connection
-from multiprocessing.context import ForkServerContext, SpawnContext
 from multiprocessing.process import BaseProcess
+from typing import TYPE_CHECKING
 
 import anyio
 import anyio.lowlevel
@@ -33,6 +33,9 @@ from semestra.modules.files.parse.detect import Detected
 from semestra.modules.files.parse.memory_limit import limit_memory, was_killed
 from semestra.modules.files.parse.readers import ParsedDocument, ParseError, parse
 from semestra.modules.files.parse.render import OcrLine, OcrPart, PageImage, PageRenderer
+
+if TYPE_CHECKING:  # Windows has no ForkServerContext to import
+    from multiprocessing.context import ForkServerContext, SpawnContext
 
 _POLL_SECONDS = 0.25
 MAX_CHILDREN = 3

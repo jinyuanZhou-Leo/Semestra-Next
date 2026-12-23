@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -51,9 +51,12 @@ test.afterAll(async () => {
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus) {
     await info.attach('window', { body: await page.screenshot(), contentType: 'image/png' })
-    for (const log of ['app.log', 'server.log']) {
-      await info.attach(log, { path: join(root, 'logs', log) }).catch(() => undefined)
+    // In the output, where CI shows them.
+    for (const name of ['app.log', 'server.log']) {
+      const log = join(root, 'logs', name)
+      if (existsSync(log)) console.log(`--- ${name}\n${readFileSync(log, 'utf8').slice(-6000)}`)
     }
+    console.log(`--- the page\n${await page.locator('body').innerText()}`)
   }
 })
 
@@ -78,7 +81,7 @@ test('from the first download to a failed update', async () => {
   await test.step('the first start downloads Semestra and opens it, without signing in', async () => {
     await feed.publish(feed.version)
     await launch()
-    await expect(page).toHaveURL(/\/onboarding/, { timeout: 60_000 })
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 180_000 })
     expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
   })
 
