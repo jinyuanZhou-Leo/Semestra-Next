@@ -88,6 +88,7 @@ export const settingsMessages = {
   settings_group_api_mcp: m.settings_group_api_mcp,
   settings_group_calendar: m.settings_group_calendar,
   settings_group_data: m.settings_group_data,
+  settings_group_desktop: m.settings_group_desktop,
   settings_group_files: m.settings_group_files,
   settings_group_general: m.settings_group_general,
   settings_group_grades: m.settings_group_grades,

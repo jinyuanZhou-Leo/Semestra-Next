@@ -16,6 +16,7 @@ export const signInErrorMessages = {
   error_auth_identity_mismatch: m.error_auth_identity_mismatch,
   error_auth_invalid_code: m.error_auth_invalid_code,
   error_auth_invalid_credentials: m.error_auth_invalid_credentials,
+  error_auth_no_email: m.error_auth_no_email,
   error_auth_passkey_exists: m.error_auth_passkey_exists,
   error_auth_passkey_expired: m.error_auth_passkey_expired,
   error_auth_passkey_failed: m.error_auth_passkey_failed,

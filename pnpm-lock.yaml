@@ -389,6 +389,9 @@ importers:
       '@semestra/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
+      '@semestra/desktop-bridge':
+        specifier: workspace:*
+        version: link:../../packages/desktop-bridge
       '@sentry/react':
         specifier: 11.23.0
         version: 11.23.0(react@19.3.1)

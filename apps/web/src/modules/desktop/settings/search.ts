@@ -1,0 +1,28 @@
+import type { SettingsSearchRow } from '@/app/extensions'
+import { m } from '@/paraglide/messages'
+
+// The rows settings search finds in this module's sections (M11 §5.2); each is the `searchId` of
+// the row with the same name in the section.
+
+export const running: readonly SettingsSearchRow[] = [
+  { id: 'open-at-login', label: m.desktop_open_at_login, keywords: ['startup', '自启动'] },
+  {
+    id: 'keep-running',
+    label: m.desktop_keep_running,
+    description: m.desktop_keep_running_description,
+    keywords: ['background', 'tray', '托盘'],
+  },
+]
+
+export const update: readonly SettingsSearchRow[] = [
+  { id: 'version', label: m.desktop_version, keywords: ['update', '更新', '升级'] },
+]
+
+export const backups: readonly SettingsSearchRow[] = [
+  { id: 'folder', label: m.desktop_backups_folder },
+  { id: 'data', label: m.desktop_data_folder },
+]
+
+export const localAi: readonly SettingsSearchRow[] = [
+  { id: 'use', label: m.desktop_local_ai_use, description: m.desktop_local_ai_description },
+]

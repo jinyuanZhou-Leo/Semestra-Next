@@ -227,23 +227,28 @@ export function Onboarding() {
             </li>
           ))}
         </ol>
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="sm" className="shrink-0" />}
-            data-testid="signed-in-as"
-            aria-label={m.home_signed_in_as({ name: user?.display_name ?? '' })}
-          >
-            {user?.display_name}
-            <ChevronDown aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem variant="destructive" onClick={() => setSigningOut(true)}>
-              <LogOut aria-hidden />
-              {m.home_sign_out()}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <SignOutDialog open={signingOut} onOpenChange={setSigningOut} />
+        {/* The desktop app's only account: nobody to sign out as. */}
+        {user?.signs_in === false ? null : (
+          <>
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={<Button variant="ghost" size="sm" className="shrink-0" />}
+                data-testid="signed-in-as"
+                aria-label={m.home_signed_in_as({ name: user?.display_name ?? '' })}
+              >
+                {user?.display_name}
+                <ChevronDown aria-hidden />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem variant="destructive" onClick={() => setSigningOut(true)}>
+                  <LogOut aria-hidden />
+                  {m.home_sign_out()}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <SignOutDialog open={signingOut} onOpenChange={setSigningOut} />
+          </>
+        )}
       </header>
       <MotionConfig reducedMotion={motionPreference}>
         <AnimatePresence mode="wait" initial={false} custom={direction}>

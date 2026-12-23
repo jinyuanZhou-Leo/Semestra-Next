@@ -361,7 +361,7 @@ function ReauthChoice({
           ) : (
             <p className="text-xs text-muted-foreground">
               {way === 'email'
-                ? m.auth_reauth_code_to({ email: user.email })
+                ? m.auth_reauth_code_to({ email: user.email ?? '' })
                 : m.auth_reauth_window()}
             </p>
           )}

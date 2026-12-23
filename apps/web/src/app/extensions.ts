@@ -1,4 +1,4 @@
-import type { JobOut, Occurrence } from '@semestra/api-client'
+import type { JobOut, Occurrence, UserOut } from '@semestra/api-client'
 import type * as sdk from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import { lazyRouteComponent } from '@tanstack/react-router'
@@ -391,6 +391,7 @@ export type SettingsGroup =
   | 'lms'
   | 'plugins'
   | 'data'
+  | 'desktop'
   | 'about'
 
 export type FieldControl = 'switch' | 'select' | 'segmented' | 'number' | 'text' | 'time'
@@ -427,6 +428,12 @@ type SettingsSectionBase = {
   untitled?: boolean
   /** Marks a plugin's section: shown on its plugin page (M10), not in the settings navigation. */
   pluginId?: string
+  /**
+   * Whether the section is there for this account: how it is reached decides what makes sense
+   * (`signs_in`, `reachable`, M19 §4). Left out: always. A section without it has no entry in the
+   * navigation or in search, and its group goes with its last section.
+   */
+  shown?: (user: UserOut) => boolean
 }
 
 /**

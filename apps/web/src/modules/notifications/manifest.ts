@@ -10,7 +10,7 @@ import {
   hiddenExcept,
 } from './categories'
 import { NotificationsSync } from './NotificationsSync'
-import { canOffer } from './push'
+import { canOffer, showMessage } from './push'
 
 const onboardingSteps: readonly OnboardingStep[] = [
   {
@@ -85,4 +85,6 @@ export default defineModule({
   ],
   extensions: { [ONBOARDING_STEPS]: onboardingSteps },
   overlays: [NotificationsSync],
+  // For the desktop app's window; a browser gets them through Web Push.
+  realtimeUpdates: { 'notifications.message': showMessage },
 })

@@ -16,6 +16,7 @@ import { gradebook, gradingScale } from '@/modules/grading/test-data'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { setLocale } from '@/paraglide/runtime'
 import { SHORT_WAIT_MS } from '@/lib/short-wait'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 
@@ -699,7 +700,7 @@ function boundToAPlatform(schemas: readonly SettingsSchemaOut[]) {
  * The other state, showing what the first does not: Google sign-in, another signed-in device, an
  * AI provider, a pass/fail course, a Program not bound to the platform it could be, materials
  * left from an earlier sync, a backup waiting to be restored, a CalDAV server, a browser that can
- * get notifications (`withNotifications`), every switch off.
+ * get notifications (`withNotifications`), the desktop app around the page, every switch off.
  */
 function theOtherState() {
   const session = (id: string, here: boolean) => ({
@@ -775,6 +776,9 @@ function theOtherState() {
     http.get(`${API}/me/lms/materials/held`, () =>
       HttpResponse.json({ courses: 1, local: 2, online: 0 }),
     ),
+    http.get(`${API}/me/notifications/config`, () =>
+      HttpResponse.json({ public_key: 'k', app_on: false }),
+    ),
     ...gradingHandlers('pass_fail'),
     caldav(true),
     http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [lmsConnection([])] })),
@@ -847,7 +851,9 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
   )
   const router = mount('/onboarding?settings=account/account')
   await screen.findByRole('navigation', { name: 'Settings' })
-  const contributions = builtInModules.flatMap((module) => module.settingsSections ?? [])
+  const contributions = builtInModules
+    .flatMap((module) => module.settingsSections ?? [])
+    .filter((section) => section.shown?.(user) ?? true)
   const queryClient = newQueryClient()
   const data = await loadSearchData(contributions, scopes, queryClient)
   const offered = new Set<string>()
@@ -932,12 +938,18 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
 test('in two states between them showing every row, the index offers exactly what the pane shows', async () => {
   const schemas = schemasFromTexts(await sectionNamespaces())
   const first = await compareIndexWithPane(boundToAPlatform(schemas))
+  installApp()
   const second = await withNotifications(() => compareIndexWithPane(theOtherState()))
+  removeApp()
   expect(first.problems).toEqual([])
   expect(second.problems).toEqual([])
   // Every section and row that shows only in some states shows in one of the two, so each
   // `available` above was checked against the pane at least once.
-  const everything = { ...first.data, hidden: new Set<string>() }
+  const everything = {
+    ...first.data,
+    rows: new Map([...first.data.rows, ...second.data.rows]),
+    hidden: new Set<string>(),
+  }
   const all = builtInModules
     .flatMap((module) => module.settingsSections ?? [])
     .filter(isNavigable)

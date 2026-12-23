@@ -195,7 +195,7 @@ function AccountMenu() {
           <UserAvatar name={user.display_name} src={user.avatar_url} />
           <div className="grid flex-1 text-left text-sm leading-tight">
             <span className="truncate font-medium">{user.display_name}</span>
-            <span className="truncate text-xs">{user.email}</span>
+            {user.email ? <span className="truncate text-xs">{user.email}</span> : null}
           </div>
           <ChevronsUpDown aria-hidden className="ml-auto" />
         </DropdownMenuTrigger>
@@ -203,16 +203,22 @@ function AccountMenu() {
           <DropdownMenuGroup>
             <DropdownMenuLabel className="grid text-sm leading-tight font-normal">
               <span className="truncate font-medium text-foreground">{user.display_name}</span>
-              <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+              {user.email ? (
+                <span className="truncate text-xs text-muted-foreground">{user.email}</span>
+              ) : null}
             </DropdownMenuLabel>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
           <ThemeMenuGroup />
-          <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={() => setSigningOut(true)}>
-            <LogOut aria-hidden />
-            {m.home_sign_out()}
-          </DropdownMenuItem>
+          {user.signs_in ? (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={() => setSigningOut(true)}>
+                <LogOut aria-hidden />
+                {m.home_sign_out()}
+              </DropdownMenuItem>
+            </>
+          ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
       <SignOutDialog open={signingOut} onOpenChange={setSigningOut} />

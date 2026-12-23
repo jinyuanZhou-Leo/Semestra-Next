@@ -9,7 +9,7 @@ import { isPhone } from '@/app/device'
 import { OnDemand } from '@/components/OnDemand'
 import { useHostAction } from '../commands'
 import { type Scope, type SettingsLevel, preload, preloadable } from '../extensions'
-import { useModules } from '../registry'
+import { useAllSettingsSections, useModules } from '../registry'
 import { buildNavigation, resolveGroup } from './groups'
 import { loadSections } from './prefetch'
 import type { Params } from './SettingsBody'
@@ -64,9 +64,9 @@ export function SettingsDialog() {
   // opening shows its forms at once instead of an empty pane that then fills in. A phone opens
   // settings only at the account level (M17: "More" and the sync section), so only that one.
   const modules = useModules()
+  const sections = useAllSettingsSections()
   const preloadSettings = useEffectEvent(() => {
     void preload(SettingsBody)
-    const sections = modules.flatMap((module) => module.settingsSections ?? [])
     for (const level of isPhone() ? (['account'] as const) : LEVELS) {
       for (const section of buildNavigation(sections, level)[0]?.sections ?? []) {
         void preload(section.component)
@@ -81,14 +81,13 @@ export function SettingsDialog() {
   useEffect(
     () =>
       setSettingsPrefetcher((next) => {
-        const sections = modules.flatMap((module) => module.settingsSections ?? [])
         const groups = buildNavigation(sections, next.level)
         const group = resolveGroup(groups, next.group, next.section)
         const scope = scopeOf(next, params)
         if (!group || (next.level !== 'account' && !scope)) return
         void loadSections(group.sections, scope, queryClient, modules)
       }),
-    [modules, params, queryClient],
+    [modules, sections, params, queryClient],
   )
 
   return (

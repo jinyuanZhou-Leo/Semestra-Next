@@ -468,6 +468,13 @@
       "default_board": {}
     },
     {
+      "id": "desktop",
+      "kind": "core",
+      "pages": [],
+      "cards": [],
+      "default_board": {}
+    },
+    {
       "id": "habit-streak",
       "kind": "plugin",
       "pages": [],

@@ -10,6 +10,7 @@ import {
   FolderOpen,
   GraduationCap,
   Info,
+  Laptop,
   ListChecks,
   type LucideIcon,
   Palette,
@@ -56,6 +57,7 @@ const GROUP_ICONS: Record<SettingsGroup, LucideIcon> = {
   lms: School,
   plugins: Puzzle,
   data: Database,
+  desktop: Laptop,
   about: Info,
 }
 

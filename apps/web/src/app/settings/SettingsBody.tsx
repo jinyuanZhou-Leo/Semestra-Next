@@ -20,7 +20,7 @@ import { ScrollArea } from '@/ui/scroll-area'
 import { Sidebar, SidebarContent, SidebarHeader, SidebarProvider } from '@/ui/sidebar'
 import { usePinyinQuery } from '../commands/pinyin'
 import { type Scope, type SettingsGroup, type SettingsLevel, preload } from '../extensions'
-import { useModules } from '../registry'
+import { useAllSettingsSections, useModules } from '../registry'
 import {
   CLUSTER_TITLES,
   type NavGroup,
@@ -95,7 +95,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const scopes = levelScopes(path)
   const queryClient = useQueryClient()
   const modules = useModules()
-  const contributions = modules.flatMap((module) => module.settingsSections ?? [])
+  const contributions = useAllSettingsSections()
   // Every level the sidebar lists. Until the path is known, only the account settings show: the
   // Program, term and course ones would be those of the wrong one.
   const listedAt = (l: SettingsLevel) =>

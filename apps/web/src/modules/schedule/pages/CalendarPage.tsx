@@ -21,6 +21,7 @@ import { firstDayOfWeek, intl } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { useCourses, useProgramTimezone, useTerms } from '@/modules/academics/queries'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { Button } from '@/ui/button'
@@ -181,6 +182,7 @@ function TermCalendar({
   const eventEdit = useDialogTarget<{ event?: OneOffEvent; slot?: EventSlot }>()
   const drag = useDialogTarget<DragState>()
   const share = useDialogTarget<ShareKind>()
+  const { reachable } = useUser()
   // Only the timetable and the export show sections; the other views show occurrences, and
   // editing one fetches its section or event when asked.
   const termSections = useTermSections(term.id, view === 'timetable' || share.target === 'image')
@@ -522,7 +524,7 @@ function TermCalendar({
                 }
               />
               <DropdownMenuContent align="end" className="w-72">
-                {SHARE_KINDS.map((item) => (
+                {SHARE_KINDS.filter(({ kind }) => kind !== 'feed' || reachable).map((item) => (
                   <DropdownMenuItem key={item.kind} onClick={() => share.show(item.kind)}>
                     <item.icon aria-hidden />
                     <span className="min-w-0">
