@@ -1,0 +1,127 @@
+---
+title: Desktop app
+description: Download it, open it and start. Your data stays on your computer, and there's no sign-up.
+icon: Monitor
+---
+
+The desktop app puts all of Semestra on your computer. There's no account to create and no signing
+in, and all your data is stored on this computer and isn't uploaded anywhere. Only the services you
+connect yourself use the network, such as your AI provider and Canvas.
+
+## Download
+
+| System                             | Download                                                                                                                               |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 14 or later, Apple silicon   | [Semestra-mac-arm64.dmg](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-mac-arm64.dmg)             |
+| Windows 10 or later, 64-bit        | [Semestra-win-x64.exe](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-win-x64.exe)                 |
+| Ubuntu or Debian, 64-bit           | [Semestra-linux-amd64.deb](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-linux-amd64.deb)         |
+| Other Linux, 64-bit                | [Semestra-linux-x86_64.AppImage](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-linux-x86_64.AppImage) |
+
+The first time you open it, the app downloads the rest of what it needs (about 160 MB). After that
+it opens without a network. If the download is interrupted, it continues the next time you open the
+app.
+
+## When your system blocks it
+
+Semestra doesn't pay for Apple's and Microsoft's developer signatures, so your system stops it the
+first time you open it. Allow it once and it won't ask again. Only download it from the links above.
+
+<Tabs items={['macOS', 'Windows', 'Linux']}>
+<Tab value="macOS">
+
+1. Open the `.dmg`, drag Semestra to Applications and open it. When macOS says it can't verify the
+   app, click **Done**. Don't move it to the Trash.
+2. Open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to the
+   message about Semestra, and confirm with your password.
+
+</Tab>
+<Tab value="Windows">
+
+1. Run the `.exe` you downloaded. When you see "Windows protected your PC", click **More info**.
+2. Click **Run anyway**.
+
+If **Smart App Control** is on, Windows doesn't offer "Run anyway" and the desktop app can't be
+installed. Use Semestra on the web instead.
+
+</Tab>
+<Tab value="Linux">
+
+The `.deb` installs as usual. An `.AppImage` has to be made executable first:
+
+```bash
+chmod +x Semestra-linux-x86_64.AppImage
+```
+
+</Tab>
+</Tabs>
+
+## Running in the background
+
+Semestra keeps running after you close its window, so reminders and LMS sync carry on. Click its
+icon in the menu bar or taskbar to open the window again or to quit. In Settings → **Desktop app**
+you can have it quit with its window instead, or open when you log in to your computer.
+
+Turn on notifications in Settings → **Notifications** and reminders appear as system notifications.
+If you don't see them, check that your system settings allow notifications from Semestra.
+
+## Updates
+
+New versions download in the background. When one is ready, the sidebar tells you; click **Restart**
+to update, or it happens the next time you open the app. Your data is backed up first, and if a
+new version can't start on your computer, the app goes back to the one before with your data
+unchanged.
+
+Now and then the app itself needs a new installer. Settings → **Desktop app** tells you when;
+install it over the old one and your data stays.
+
+## AI on this computer
+
+Turn on **Read scans and search files on this computer** in Settings → **Models** to read
+the text in scans and search files by meaning on your own computer, without an AI provider or a
+network. It's a separate download, and turning it off removes it.
+
+Sem and the other AI features still need [an AI provider](/docs/ai), which can also be
+[Ollama](/docs/ai/ollama) on this computer.
+
+## Data and backups
+
+Semestra backs up your data every day. In Settings → **Storage and backup** you can open the backup
+folder or choose another one, for example on another drive or in a synced folder.
+
+<Callout type="warn">
+  Your data is only on this computer. A backup on the same drive is lost with it, so choose a
+  backup folder somewhere else.
+</Callout>
+
+To go back to an automatic backup:
+
+1. Quit Semestra completely.
+2. In the **data folder**, replace `semestra.db` with the copy you want from the backup's `db`
+   folder, and delete `semestra.db-wal` and `semestra.db-shm` if they are there.
+3. Copy the backup's `storage` folder into the data folder and open Semestra.
+
+On a different computer you'll need to enter your provider API keys and LMS access tokens again.
+
+Uninstalling the app keeps your data. To remove that too, delete this folder:
+
+- macOS: `~/Library/Application Support/Semestra`
+- Windows: `%LOCALAPPDATA%\Semestra`
+- Linux: `~/.config/Semestra`
+
+## Moving to another computer, the web or Docker
+
+You can move between the desktop app, the hosted version and your own server, always the same way:
+
+1. In the Semestra you're leaving, open Settings → **Storage and backup** and use **Export all
+   data** to get a `.zip`. Turn on **Include files**.
+2. In the new one, drop it on **Restore from backup**. On the hosted version or your own server,
+   sign up there first.
+
+After that the two are separate and don't sync. The new one can't be an older version than the one
+you're leaving. See [Back up, restore and delete your account](/docs/data) for the details.
+
+## What's different
+
+Only you, on this computer, can use the desktop app; other devices and programs can't connect to
+it. So it has no phone access, API tokens, MCP, calendar subscription link or Apple Reminders sync.
+If you need those, use the hosted version or [run your own](/docs/self-hosting).

@@ -1,0 +1,101 @@
+---
+title: 桌面应用
+description: 下载、打开就能用，数据只在这台电脑上，不需要注册。
+icon: Monitor
+---
+
+桌面应用把整个 Semestra 装在你的电脑上。没有注册和登录，打开就能用；所有数据都存在这台电脑上，不会上传到别处。只有你自己连接的服务会用到网络，例如模型服务商和 Canvas。
+
+## 下载
+
+| 系统                               | 下载                                                                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| macOS 14 或更高版本，Apple 芯片    | [Semestra-mac-arm64.dmg](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-mac-arm64.dmg)             |
+| Windows 10 或更高版本，64 位       | [Semestra-win-x64.exe](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-win-x64.exe)                 |
+| Ubuntu、Debian，64 位              | [Semestra-linux-amd64.deb](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-linux-amd64.deb)         |
+| 其他 Linux，64 位                  | [Semestra-linux-x86_64.AppImage](https://github.com/jinyuanZhou-Leo/Semestra-Next/releases/latest/download/Semestra-linux-x86_64.AppImage) |
+
+第一次打开时，应用会再下载运行需要的部分（约 160 MB），之后不联网也能打开。下载中断了，再次打开会接着下载。
+
+## 第一次打开时被系统拦住
+
+Semestra 没有购买 Apple 和 Microsoft 的开发者签名，所以第一次打开时系统会拦一下，允许一次之后就不会再问。请只从上面的链接下载。
+
+<Tabs items={['macOS', 'Windows', 'Linux']}>
+<Tab value="macOS">
+
+1. 打开 `.dmg`，把 Semestra 拖进“应用程序”，再打开它。系统提示无法验证时，点**完成**，不要移到废纸篓。
+2. 打开**系统设置 → 隐私与安全性**，向下滚动，在关于 Semestra 的提示旁点**仍要打开**，然后输入密码确认。
+
+</Tab>
+<Tab value="Windows">
+
+1. 运行下载的 `.exe`。出现“Windows 已保护你的电脑”时，点**更多信息**。
+2. 点**仍要运行**。
+
+如果电脑开着**智能应用控制**，系统不会给出“仍要运行”，这时无法安装桌面应用，可以改用网页版。
+
+</Tab>
+<Tab value="Linux">
+
+`.deb` 直接安装即可。`.AppImage` 要先允许执行：
+
+```bash
+chmod +x Semestra-linux-x86_64.AppImage
+```
+
+</Tab>
+</Tabs>
+
+## 在后台运行
+
+关闭窗口后，Semestra 默认继续运行，这样提醒和 LMS 同步不会停。点菜单栏或任务栏里的 Semestra 图标可以重新打开窗口，或完全退出。在设置 → **桌面应用**里可以改成关闭窗口就退出，也可以设为登录电脑时自动打开。
+
+在设置 → **通知**里打开通知后，提醒会以系统通知显示。没有看到时，检查系统设置里是否允许了 Semestra 的通知。
+
+## 更新
+
+新版本会在后台下载，下载好后侧边栏会提示，点**重启**即可更新；不点的话，下次打开时更新。更新前会先备份数据，如果新版本在你的电脑上无法启动，会自动退回之前的版本，数据不变。
+
+应用外壳偶尔也有更新，需要重新下载安装包。设置 → **桌面应用**里会提示，直接覆盖安装，数据会保留。
+
+## 本机 AI
+
+在设置 → **模型**里打开**在本机识别扫描件、搜索文件内容**后，扫描件的文字识别和按含义搜索文件都在你的电脑上完成，不需要模型服务商，也不需要联网。这部分要另外下载，关掉后会从电脑上删除。
+
+Sem 和其他 AI 功能仍需要[添加模型服务商](/docs/ai)，也可以连接这台电脑上的 [Ollama](/docs/ai/ollama)。
+
+## 数据与备份
+
+Semestra 每天自动备份一次。在设置 → **存储与备份**里可以打开备份文件夹，或把它改到别处，例如另一块硬盘或网盘的同步文件夹。
+
+<Callout type="warn">
+  数据只在这台电脑上。备份如果也在同一块硬盘上，硬盘坏了会一起丢失，建议把备份位置改到别处。
+</Callout>
+
+需要用自动备份恢复时：
+
+1. 完全退出 Semestra。
+2. 在**数据文件夹**里，用备份的 `db` 文件夹中想恢复的那一份替换 `semestra.db`，并删除 `semestra.db-wal` 和 `semestra.db-shm`（如果有）。
+3. 把备份的 `storage` 文件夹复制进数据文件夹，再打开 Semestra。
+
+换了电脑的话，模型服务商的密钥和 LMS 的访问令牌需要重新填写。
+
+卸载应用不会删除数据。想彻底删除，再删掉这个文件夹：
+
+- macOS：`~/Library/Application Support/Semestra`
+- Windows：`%LOCALAPPDATA%\Semestra`
+- Linux：`~/.config/Semestra`
+
+## 换到另一台电脑，或搬到网页版、Docker
+
+桌面应用、托管版和自部署之间可以互相搬动，方法都一样：
+
+1. 在原来的 Semestra 里，打开设置 → **存储与备份**，用**导出全部数据**得到一个 `.zip`，记得打开**包含文件**。
+2. 在新的 Semestra 里，把它拖到**从备份恢复**。搬到托管版或自部署时，先在那里注册账户。
+
+搬过去之后两边各自独立，不会同步。新的一边的版本不能比原来的旧。详细步骤见[备份、恢复与删除账户](/docs/data)。
+
+## 与其他方式的不同
+
+桌面应用只有这台电脑上的你能用，其他设备和程序连不上它，所以没有手机访问、API 令牌、MCP、日历订阅链接和 Apple 提醒事项同步。需要这些时，请用托管版或[自部署](/docs/self-hosting)。

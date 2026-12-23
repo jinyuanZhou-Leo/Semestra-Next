@@ -169,6 +169,10 @@ To chat with Sem, open **Settings → AI → Providers** and add an API key, or 
 | `pnpm gen:api` | Export the OpenAPI schema and regenerate `packages/api-client` |
 | `pnpm --filter @semestra/web e2e` | Playwright smoke tests (run `pnpm --filter @semestra/web exec playwright install chromium` once first) |
 
+## Desktop app
+
+Semestra also runs as an app on your own computer (macOS on Apple silicon, Windows, Linux), with no account and no server to set up. [Download it and see how to open it the first time](apps/docs/content/docs/desktop.mdx).
+
 ## Self-hosting
 
 A single container serves both the API and the web app:
@@ -189,11 +193,13 @@ apps/
   web/                 React SPA: src/{routes, app, modules/*, ui, components, lib}
   docs/                Documentation site (Fumadocs, static): self-hosting, AI, MCP, LMS, API
   site/                Landing page (Astro)
+  desktop/             Desktop app (Electron): window, server process, downloads and updates
 packages/
   api-client/          TypeScript client generated from OpenAPI (don't edit src/generated)
+  desktop-bridge/      What the web app can ask of the desktop app
 deploy/                Dockerfile, self-host compose and Caddyfile
 docs/
-  specs/               One design spec per module, M00 to M18
+  specs/               One design spec per module, M00 to M19
 ```
 
 Most features are a module on both sides: `academics`, `grading`, `schedule`, `tasks`, `files`, `imports`, `lms`, `ai`, `plugins`, `settings`, `portability` and more (the assistant is `agent` in the API and `assistant` in the web app). A backend module declares **capabilities**, and by default each one becomes a REST route, an assistant tool and an MCP tool from a single definition. A frontend module registers its pages, cards and settings with `defineModule`.
