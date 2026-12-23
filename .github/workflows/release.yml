@@ -86,8 +86,15 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,scope=${{ matrix.target }},mode=max,ignore-error=true
 
+  # What the desktop app downloads, and its installers.
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      release: true
+
   github-release:
-    needs: images
+    needs: [images, desktop]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -95,8 +102,23 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { ref: "refs/tags/${{ env.TAG }}" }
+      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
-        with: { node-version: 26 }
+        with: { node-version: 26, cache: pnpm }
+      - uses: actions/download-artifact@v5
+        with: { pattern: desktop-*, path: files, merge-multiple: true }
+      # The app only takes what this key signed, so the release names every file with its hash.
+      # Compared with the last release, it also says whether the installers changed.
+      - name: Sign the desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DESKTOP_RELEASE_KEY: ${{ secrets.DESKTOP_RELEASE_KEY }}
+        run: |
+          pnpm install --frozen-lockfile --filter "@semestra/desktop..."
+          pnpm --filter @semestra/desktop build
+          gh release download --pattern desktop.json --output last.json || rm -f last.json
+          last=(); if [[ -f last.json ]]; then last=("$PWD/last.json"); fi
+          node apps/desktop/pack/manifest.ts files "${TAG#v}" "${last[@]}"
       # The notes come from release-notes/<version>.json; tags without one (hand-made) fall back
       # to GitHub's generated list of PRs.
       - name: Create the release
@@ -111,4 +133,5 @@ jobs:
             flags+=(--generate-notes)
           fi
           if [[ "$TAG" == *-* ]]; then flags+=(--prerelease); fi
-          gh release create "$TAG" "${flags[@]}"
+          # A draft until every file is there, so nobody finds half a release.
+          gh release create "$TAG" files/* "${flags[@]}"

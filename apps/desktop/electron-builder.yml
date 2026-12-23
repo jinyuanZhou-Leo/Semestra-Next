@@ -7,6 +7,9 @@ directories: { output: out }
 artifactName: Semestra-${os}-${arch}.${ext}
 files: [dist/**, "!dist/**/*.map", "!node_modules/**"]
 npmRebuild: false
+publish: null
+# The languages Semestra has; Chromium's own few texts are English in the others.
+electronLanguages: [en, en-US, zh-CN, zh_CN]
 
 # Off: everything that would let another program use the app to run its own code.
 electronFuses:

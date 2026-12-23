@@ -21,6 +21,7 @@
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "@semestra/desktop-bridge": "workspace:*",
+    "@semestra/web": "workspace:*",
     "@types/node": "26.6.11",
     "@types/semver": "7.8.0",
     "electron": "45.8.2",

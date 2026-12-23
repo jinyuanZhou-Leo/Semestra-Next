@@ -192,6 +192,9 @@ importers:
       '@semestra/desktop-bridge':
         specifier: workspace:*
         version: link:../../packages/desktop-bridge
+      '@semestra/web':
+        specifier: workspace:*
+        version: link:../web
       '@types/node':
         specifier: 26.6.11
         version: 26.6.11

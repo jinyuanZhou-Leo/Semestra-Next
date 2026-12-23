@@ -133,8 +133,8 @@ test('from the first download to a failed update', async () => {
     })
     expect(feed.asked.map((name) => name.slice(0, 8))).toEqual(['local-ai'])
     const local = await page.evaluate(async () => {
-      const { local } = await (await fetch('/ai/assignments')).json()
-      return (local as { purpose: string }[]).map(({ purpose }) => purpose)
+      const answer = await (await fetch('/ai/status')).json()
+      return (answer.local as { purpose: string }[]).map(({ purpose }) => purpose)
     })
     expect(local).toEqual(['ocr', 'embedding'])
   })
