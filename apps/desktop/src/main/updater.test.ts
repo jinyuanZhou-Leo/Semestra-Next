@@ -49,6 +49,7 @@ test('the first start downloads and unpacks the latest version', async () => {
   ).toBe('1.0.0')
   expect(components.complete(release)).toBe(true)
   expect(components.has('localAi', release.localAi)).toBe(false)
+  expect(shares).toEqual(shares.toSorted((a, b) => a - b))
   expect(shares.at(-1)).toBe(1)
 })
 

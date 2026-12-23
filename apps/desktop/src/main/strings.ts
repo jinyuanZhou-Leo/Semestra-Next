@@ -31,7 +31,7 @@ const en = {
   chooseBackupFolder: 'Choose a folder for backups',
   choose: 'Choose',
 
-  downloading: 'Downloading Semestra',
+  downloading: 'Downloading and installing Semestra',
   preparing: 'Setting up Semestra',
   firstTimeHint: 'Only needed the first time.',
   starting: 'Starting…',
@@ -89,7 +89,7 @@ const zh: Strings = {
   chooseBackupFolder: '选择存放备份的文件夹',
   choose: '选择',
 
-  downloading: '正在下载 Semestra',
+  downloading: '正在下载并安装 Semestra',
   preparing: '正在准备 Semestra',
   firstTimeHint: '只有第一次打开时需要。',
   starting: '正在启动…',

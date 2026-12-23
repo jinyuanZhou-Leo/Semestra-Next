@@ -69,16 +69,19 @@ export class Components {
     signal?: AbortSignal,
   ): Promise<void> {
     const missing = parts.filter(([kind, pack]) => !this.has(kind, pack))
-    const total = missing.reduce((sum, [, pack]) => sum + pack.bytes, 0)
+    // Half of the way is the download, the other half unpacking it.
+    const total = missing.reduce((sum, [, pack]) => sum + 2 * pack.bytes, 0)
     await mkdir(this.#root, { recursive: true })
     let done = 0
     for (const [kind, pack] of missing) {
       const archive = join(this.#root, pack.sha256.slice(0, 12) + '.download')
       const report = (bytes: number) => onProgress((done + bytes) / total)
       await download(fetch, url(pack), pack, archive, report, signal)
-      await unpack(archive, this.directory(kind, pack))
+      const started = Date.now()
+      await unpack(archive, this.directory(kind, pack), (bytes) => report(pack.bytes + bytes))
+      console.error(`unpacked ${pack.file} in ${Date.now() - started} ms`)
       await rm(archive, { force: true })
-      done += pack.bytes
+      done += 2 * pack.bytes
     }
   }
 

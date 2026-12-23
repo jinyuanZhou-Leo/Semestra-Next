@@ -113,15 +113,26 @@ def install(packages: Iterable[str], target: str, into: Path, scratch: Path) -> 
         shutil.rmtree(tests)
 
 
-def compile_all(folder: Path) -> None:
-    """Bytecode that is never checked against its source, nor written again when it is used."""
+def compile_all(folder: Path, *, beside: bool = False) -> None:
+    """Bytecode that is never checked against its source, nor written again when it is used;
+    `beside` puts it where Python finds it without the source."""
     compileall.compile_dir(
         folder,
         quiet=2,
         stripdir=str(folder),
         workers=os.cpu_count() or 1,
+        legacy=beside,
         invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
     )
+
+
+def without_source(folder: Path) -> None:
+    """Only the bytecode of the libraries: half as many files, and unpacking them is most of the
+    wait when the app is opened for the first time."""
+    compile_all(folder, beside=True)
+    for source in folder.rglob("*.py"):
+        if source.with_suffix(".pyc").exists():
+            source.unlink()
 
 
 def pack(folder: Path, archive: Path) -> None:
@@ -184,6 +195,7 @@ def platform_packs(target: str, out: Path) -> None:
         library = runtime / ("Lib" if target.startswith("win32") else "lib/python3.14")
         install(base.values(), target, library / "site-packages", scratch)
         install(local_ai, target, scratch / "local-ai", scratch)
+        without_source(library / "site-packages")
         for folder in (runtime, scratch / "local-ai"):
             compile_all(folder)
             pack(folder, out / f"{folder.name}-{target}.tar.zst")

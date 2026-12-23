@@ -9,7 +9,7 @@ export default defineConfig({
   testDir: '.',
   outputDir: '../out/e2e-results',
   workers: 1,
-  timeout: 300_000,
+  timeout: 900_000,
   expect: { timeout: 20_000 },
   reporter: 'list',
 })

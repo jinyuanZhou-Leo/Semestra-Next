@@ -68,12 +68,28 @@ export async function download(
   }
 }
 
-/** Unpacks a `.tar.zst` into `directory`, which appears only once it is complete. */
-export async function unpack(archive: string, directory: string): Promise<void> {
+async function* counted(path: string, onBytes: (bytes: number) => void) {
+  let read = 0
+  for await (const chunk of createReadStream(path)) {
+    yield chunk as Buffer
+    onBytes((read += (chunk as Buffer).length))
+  }
+}
+
+/**
+ * Unpacks a `.tar.zst` into `directory`, which appears only once it is complete. `onBytes` hears
+ * how much of the archive is done: with a virus scanner this takes longer than the download.
+ */
+export async function unpack(
+  archive: string,
+  directory: string,
+  onBytes: (bytes: number) => void,
+): Promise<void> {
   const partial = `${directory}.partial`
   await rm(partial, { recursive: true, force: true })
   await mkdir(partial, { recursive: true })
-  await extract({ file: archive, cwd: partial, strict: true })
+  const input = counted(archive, onBytes)
+  await extract({ input, file: archive, cwd: partial, strict: true, noMtime: true })
   await renameWhenFree(partial, directory)
 }
 

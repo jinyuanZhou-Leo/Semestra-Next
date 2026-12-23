@@ -2,8 +2,6 @@
 
 import io
 import itertools
-import os
-import signal
 import subprocess
 import sys
 from contextlib import aclosing
@@ -342,13 +340,10 @@ def hang(*_args: object) -> None:
 
 
 def die(*_args: object) -> None:
-    """What the memory limit or a crash in C code does."""
+    """What a crash in C code does; the memory limit is no less sudden."""
     import faulthandler
 
-    if sys.platform == "win32":
-        faulthandler._sigsegv()  # pyright: ignore[reportAttributeAccessIssue]
-    else:
-        os.kill(os.getpid(), signal.SIGKILL)
+    faulthandler._read_null()  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def run_out_of_memory(conn: object, *_args: object) -> None:

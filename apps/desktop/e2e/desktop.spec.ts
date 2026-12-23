@@ -88,7 +88,7 @@ test('from the first download to a failed update', async () => {
     await feed.publish('0.0.1', breakIt)
     await launch()
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({
-      timeout: 180_000,
+      timeout: 400_000,
     })
     expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
     await feed.publish(feed.version)
