@@ -342,9 +342,8 @@ def hang(*_args: object) -> None:
 
 
 def die(*_args: object) -> None:
+    """What the memory limit or a crash in C code does."""
     import faulthandler
-    import os
-    import signal
 
     if sys.platform == "win32":
         faulthandler._sigsegv()  # pyright: ignore[reportAttributeAccessIssue]
@@ -515,11 +514,6 @@ async def test_the_first_page_read_gets_the_time_to_load_the_engine(
             assert [page.index async for page in pages] == [0]
 
 
-def _killed(conn: object) -> None:
-    del conn
-    os.kill(os.getpid(), signal.SIGKILL)  # what the memory limit or a crash in C code does
-
-
 def _exits(conn: object) -> None:
     del conn
     sys.exit(1)
@@ -534,7 +528,7 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
                 pass
 
     with pytest.raises(ParseError) as killed:
-        await run(_killed)
+        await run(die)
     assert killed.value.code == "files.too_complex"
     with pytest.raises(ParseError) as exited:
         await run(_exits)

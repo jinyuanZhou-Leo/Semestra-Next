@@ -86,6 +86,16 @@ class ArchiveReader:
             raise legacy_or_invalid(path)
         try:
             self.zip = zipfile.ZipFile(path)
+        except ValueError, zipfile.BadZipFile:
+            raise invalid() from None
+        try:
+            self.manifest = self._manifest()
+        except BaseException:
+            self.zip.close()  # Windows deletes no file still open
+            raise
+
+    def _manifest(self) -> Manifest:
+        try:
             raw = json.loads(self._read(MANIFEST))
         except KeyError, ValueError, zipfile.BadZipFile:
             raise invalid() from None
@@ -98,7 +108,7 @@ class ArchiveReader:
                 version=str(raw.get("version")),  # pyright: ignore[reportUnknownMemberType]
             )
         try:
-            self.manifest = Manifest.model_validate(raw)
+            return Manifest.model_validate(raw)
         except ValidationError:
             raise invalid() from None
 

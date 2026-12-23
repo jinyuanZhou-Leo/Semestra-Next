@@ -17,7 +17,6 @@ import getpass
 import json
 import os
 import socket
-import sys
 import threading
 import traceback
 from dataclasses import dataclass
@@ -45,12 +44,17 @@ class Start:
 
 
 class _Pipe:
-    """This process's side of the conversation, kept apart from what anyone prints."""
+    """This process's side of the conversation, on descriptors of its own: what anyone prints
+    goes to stderr, and stdin is empty. A thread waits on the pipe all the time, and on Windows
+    every library that looks at stdin when it is loaded would wait with it."""
 
     def __init__(self) -> None:
-        self._in: TextIO = sys.stdin
-        self._out: TextIO = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8")
-        os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+        self._in: TextIO = os.fdopen(os.dup(0), encoding="utf-8")
+        nothing = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(nothing, 0)
+        os.close(nothing)
+        self._out: TextIO = os.fdopen(os.dup(1), "w", encoding="utf-8")
+        os.dup2(2, 1)
 
     def say(self, **message: Any) -> None:
         self._out.write(json.dumps(message) + "\n")

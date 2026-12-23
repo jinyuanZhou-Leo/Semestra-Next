@@ -464,7 +464,8 @@ def test_settings_read_generated_secrets_file(tmp_path: Path) -> None:
     (tmp_path / "secrets.env").write_text(
         f"SEMESTRA_SECRET_KEY=from-file\nSEMESTRA_ENCRYPTION_KEY={_FERNET_KEY}\n"
     )
-    env = {"PATH": os.environ["PATH"], "SEMESTRA_ENV": "prod", "SEMESTRA_DATA_DIR": str(tmp_path)}
+    env = {k: v for k, v in os.environ.items() if not k.startswith("SEMESTRA_")}
+    env |= {"SEMESTRA_ENV": "prod", "SEMESTRA_DATA_DIR": str(tmp_path)}
     code = (
         "from semestra.core.config import Settings; s = Settings();"
         "print(s.secret_key, s.encryption_key)"

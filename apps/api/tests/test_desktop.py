@@ -272,7 +272,8 @@ def test_the_process_answers_until_its_app_goes_away(old_db: Path, tmp_path: Pat
         ]
         base = f"http://127.0.0.1:{said[-1]['port']}"
         assert httpx.get(f"{base}/healthz", trust_env=False).status_code == 403
-        me = httpx.get(f"{base}/account/me", headers={HEADER: KEY}, trust_env=False).json()
+        client = httpx.Client(headers={HEADER: KEY}, trust_env=False, timeout=30)
+        me = client.get(f"{base}/account/me").json()
         assert me["email"] == "a@example.com"  # the account the data had
         process.stdin.close()
         assert process.wait(20) == 0
