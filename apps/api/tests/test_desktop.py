@@ -208,6 +208,14 @@ def test_a_failed_upgrade_puts_the_data_back(
     assert _rows(old_db, "SELECT id FROM auth_sessions") == [("s1",)]
 
 
+def test_the_app_may_be_in_any_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = tmp_path / "课程 1%-a"
+    shutil.copytree(upgrade.API_ROOT / "migrations", root / "migrations")
+    monkeypatch.setattr(upgrade, "API_ROOT", root)
+    upgrade.upgrade(tmp_path / "semestra.db", tmp_path / "copies")
+    assert _rows(tmp_path / "semestra.db", "SELECT count(*) FROM auth_users") == [(0,)]
+
+
 def test_a_failed_first_start_leaves_nothing_to_trip_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

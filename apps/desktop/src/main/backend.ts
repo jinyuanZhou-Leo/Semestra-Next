@@ -14,7 +14,7 @@ import type { Readable, Writable } from 'node:stream'
 export interface Layout {
   /** The unpacked Python. */
   runtime: string
-  /** The server's code: `src/`, `migrations/` and `alembic.ini`. */
+  /** The server's code: `src/` and `migrations/`. */
   api: string
   /** The built web app. */
   web: string

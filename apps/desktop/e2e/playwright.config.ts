@@ -1,0 +1,15 @@
+import { defineConfig } from '@playwright/test'
+
+/**
+ * The app as it is installed, from its first download to a failed update (M19 §7). Needs the packs
+ * of this computer (`pack/packs.py --quick out/packs <target>`) and `node build.mjs --test`.
+ * `SEMESTRA_E2E_APP` is the packaged program; without it Electron runs `dist/` as it is.
+ */
+export default defineConfig({
+  testDir: '.',
+  outputDir: '../out/e2e-results',
+  workers: 1,
+  timeout: 300_000,
+  expect: { timeout: 20_000 },
+  reporter: 'list',
+})

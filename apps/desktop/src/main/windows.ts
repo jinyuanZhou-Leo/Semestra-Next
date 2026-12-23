@@ -104,8 +104,12 @@ export function lockSession(): void {
   )
   own.setPermissionCheckHandler((_contents, permission) => ALLOWED.has(permission))
   own.setDevicePermissionHandler(() => false)
-  // Elsewhere Chromium would download dictionaries from Google; macOS has its own.
-  own.setSpellCheckerEnabled(process.platform === 'darwin')
+  // Elsewhere Chromium downloads dictionaries from Google, even with the checker off; macOS has
+  // its own.
+  if (process.platform !== 'darwin') {
+    own.setSpellCheckerEnabled(false)
+    own.setSpellCheckerDictionaryDownloadURL('app://none/')
+  }
   // A file opened in a window of its own that turns out to be a download leaves it empty.
   own.on('will-download', (_event, _item, contents) => {
     if (contents && !contents.getURL()) BrowserWindow.fromWebContents(contents)?.close()

@@ -15,7 +15,7 @@ from alembic.script import ScriptDirectory
 
 from semestra.core.backup import snapshot
 
-# `apps/api`: where `alembic.ini` and the migrations are, in the repository and in a release.
+# `apps/api`: where the migrations are, in the repository and in a release.
 API_ROOT = Path(__file__).resolve().parents[3]
 KEEP_COPIES = 3
 
@@ -25,10 +25,12 @@ class DataTooNew(Exception):
 
 
 def alembic_config(database_url: str | None = None) -> Config:
-    attributes: dict[str, object] = {"configure_logger": False}
-    if database_url is not None:
-        attributes["database_url"] = database_url
-    return Config(str(API_ROOT / "alembic.ini"), attributes=attributes)
+    attributes = {} if database_url is None else {"database_url": database_url}
+    # Not from `alembic.ini`: it cannot be read in a folder with a `%` in its name.
+    config = Config(attributes=attributes)
+    config.set_main_option("path_separator", "os")
+    config.set_main_option("script_location", str(API_ROOT / "migrations").replace("%", "%%"))
+    return config
 
 
 def _revisions(db: Path) -> set[str]:
@@ -47,7 +49,7 @@ def upgrade(
     """Upgrades `db` to the newest schema. Existing data is first copied into `copies` (the last
     `KEEP_COPIES` are kept) and put back if a migration fails; the failure is raised either way.
     `on_step` hears `preparing` for a new database, `backing_up` and `upgrading` for an old one
-    as they start, nothing when `db` is up to date. Returns the copy, if there was anything to copy."""
+    as they start, nothing when `db` is up to date. Returns the copy, if it made one."""
     config = alembic_config(f"sqlite:///{db.as_posix()}")
     script = ScriptDirectory.from_config(config)
     current = _revisions(db)

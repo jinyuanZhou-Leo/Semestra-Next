@@ -1,0 +1,49 @@
+# The installers (M19 §6): Electron and this package's `dist/`. The server, the web app and Python
+# are not in them; the app downloads those on its first start (`pack/`).
+appId: cc.jyleo.semestra
+productName: Semestra
+copyright: Semestra
+directories: { output: out }
+artifactName: Semestra-${os}-${arch}.${ext}
+files: [dist/**, "!dist/**/*.map", "!node_modules/**"]
+npmRebuild: false
+
+# Off: everything that would let another program use the app to run its own code.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  grantFileProtocolExtraPrivileges: false
+
+mac:
+  icon: assets/icon-mac.png
+  category: public.app-category.education
+  minimumSystemVersion: "14.0"
+  # No Apple account: an ad-hoc signature, which Apple Silicon needs to run anything at all.
+  identity: "-"
+  hardenedRuntime: true
+  notarize: false
+  target: [{ target: dmg, arch: arm64 }]
+
+win:
+  icon: assets/icon.png
+  target: [{ target: nsis, arch: x64 }]
+nsis:
+  # For the person who installs it only, without asking for an administrator.
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+
+linux:
+  icon: assets/icon.png
+  category: Education
+  synopsis: Courses, grades, schedule and tasks for students
+  maintainer: Semestra
+  executableName: semestra
+  desktop:
+    entry: { StartupWMClass: Semestra }
+  target:
+    - { target: AppImage, arch: x64 }
+    - { target: deb, arch: x64 }

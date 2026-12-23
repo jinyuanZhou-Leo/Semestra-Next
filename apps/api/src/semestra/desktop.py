@@ -5,9 +5,9 @@ The app starts this process and talks to it over the pipes it gave it, one JSON 
 - stdin, first line: `Start` (the channel's key and where things are). Later lines are commands
   (`{"backup_dir": …}`). The end of stdin means the app is gone or wants it to stop, so a crashed
   app never leaves a server behind.
-- stdout: what it is doing (`{"status": "starting" | "preparing" | "backing_up" | "upgrading"}`), then either
-  `{"port": …}` once it answers or `{"failed": "data_too_new" | "upgrade_failed"}`. Anything a
-  library prints goes to stderr, which the app keeps as the log.
+- stdout: what it is doing (`{"status": "starting" | "preparing" | "backing_up" |
+  "upgrading"}`), then either `{"port": …}` once it answers or `{"failed": "data_too_new" |
+  "upgrade_failed"}`. Anything a library prints goes to stderr, which the app keeps as the log.
 
 Settings are read from the environment when `semestra.core.config` is first imported, so this
 module imports nothing of the application at its top."""
