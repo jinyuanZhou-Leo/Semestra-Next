@@ -565,7 +565,7 @@ def make_user(app: FastAPI, clock: Clock, client: AsyncClient) -> MakeUser:
                 db.commit()
 
         await db_thread(app.state, insert)
-        return UserHandle(user.id, user.email, password)
+        return UserHandle(user.id, email.lower(), password)
 
     return _make
 

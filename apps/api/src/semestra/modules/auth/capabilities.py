@@ -52,7 +52,7 @@ Do not use to read academic data; use the academics, grading or schedule capabil
 )
 def me_get(ctx: SyncCtx, inp: NoInput) -> UserOut:
     assert ctx.user is not None
-    return service.user_out(ctx.db, ctx.user)
+    return service.user_out(ctx, ctx.user)
 
 
 class ProfileUpdateInput(BaseModel):

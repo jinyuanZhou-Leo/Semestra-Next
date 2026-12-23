@@ -17,6 +17,7 @@ from semestra.core.events import events
 from semestra.core.jobs import periodic
 from semestra.core.security import decrypt, encrypt, seal_for, unseal_within
 from semestra.modules.academics import service as academics
+from semestra.modules.auth import service as auth
 from semestra.modules.caldav import digest
 from semestra.modules.caldav.models import CaldavConnection
 from semestra.modules.caldav.schemas import (
@@ -74,7 +75,7 @@ def list_connections(ctx: SyncCtx, program_id: str) -> CaldavConnections:
     return CaldavConnections(
         available=ctx.settings.caldav,
         server_url=server_url(ctx),
-        username=ctx.user.email,
+        username=ctx.user.email or "",
         items=[_out(r) for r in rows] if ctx.settings.caldav else [],
         task_notifications=reminders and notifications.has_devices(ctx),
     )
@@ -112,9 +113,9 @@ def _set_password(ctx: SyncCtx, row: CaldavConnection, token: str) -> None:
     """The device signs in as the account's email (what setup shows it) with `token`."""
     assert ctx.user is not None
     row.token_hash = _hash(token)
-    row.username = ctx.user.email
+    row.username = username = auth.own_email(ctx.user)
     # Encrypted: HA1 is all Digest needs to sign in, so the database alone must not hold it.
-    row.digest_ha1 = encrypt(ctx.settings, digest.ha1(ctx.user.email, token))
+    row.digest_ha1 = encrypt(ctx.settings, digest.ha1(username, token))
     row.created_at = ctx.now
 
 

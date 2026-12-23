@@ -1222,6 +1222,21 @@ export const AnnouncementTasksSchema = {
     title: 'AnnouncementTasks'
 } as const;
 
+export const AppDeviceInBodySchema = {
+    properties: {
+        on: {
+            type: 'boolean',
+            title: 'On',
+            description: 'Whether the desktop app gets notifications'
+        }
+    },
+    type: 'object',
+    required: [
+        'on'
+    ],
+    title: 'AppDeviceInBody'
+} as const;
+
 export const AppTargetSchema = {
     properties: {
         kind: {
@@ -20753,11 +20768,17 @@ export const PushConfigSchema = {
             type: 'string',
             title: 'Public Key',
             description: 'VAPID public key for PushManager.subscribe'
+        },
+        app_on: {
+            type: 'boolean',
+            title: 'App On',
+            description: 'Whether the desktop app has notifications on (false in a browser)'
         }
     },
     type: 'object',
     required: [
-        'public_key'
+        'public_key',
+        'app_on'
     ],
     title: 'PushConfig'
 } as const;
@@ -30042,8 +30063,16 @@ export const UserOutSchema = {
             title: 'Id'
         },
         email: {
-            type: 'string',
-            title: 'Email'
+            anyOf: [
+                {
+                    type: 'string'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Email',
+            description: 'None for the desktop app\'s account until one is set'
         },
         display_name: {
             type: 'string',
@@ -30087,6 +30116,16 @@ export const UserOutSchema = {
             type: 'array',
             title: 'Identities'
         },
+        signs_in: {
+            type: 'boolean',
+            title: 'Signs In',
+            description: 'Whether the user got here by signing in. False in the desktop app, where there is nothing to sign in to or out of'
+        },
+        reachable: {
+            type: 'boolean',
+            title: 'Reachable',
+            description: 'Whether other programs can reach this server: AI apps over MCP, API tokens, calendar subscriptions. False in the desktop app'
+        },
         created_at: {
             type: 'string',
             format: 'date-time',
@@ -30103,6 +30142,8 @@ export const UserOutSchema = {
         'has_password',
         'has_passkey',
         'identities',
+        'signs_in',
+        'reachable',
         'created_at'
     ],
     title: 'UserOut'

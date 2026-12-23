@@ -17096,13 +17096,63 @@
         }
       }
     },
+    "/me/notifications/app": {
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Turn notifications in the desktop app on or off.",
+        "description": "Only for the desktop app's own window. Not for agents.",
+        "operationId": "notificationsAppSet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AppDeviceInBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRegistered"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Default Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ]
+      }
+    },
     "/me/notifications/config": {
       "get": {
         "tags": [
           "notifications"
         ],
-        "summary": "The server's Web Push key.",
-        "description": "The VAPID public key a browser subscribes with. Not for agents.",
+        "summary": "What a device needs to turn notifications on.",
+        "description": "The VAPID public key a browser subscribes with, and whether the desktop app has notifications on. Not for agents.",
         "operationId": "notificationsConfigGet",
         "responses": {
           "200": {
@@ -22949,6 +22999,20 @@
           "items"
         ],
         "title": "AnnouncementTasks"
+      },
+      "AppDeviceInBody": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "Whether the desktop app gets notifications"
+          }
+        },
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "AppDeviceInBody"
       },
       "AppTarget": {
         "properties": {
@@ -42180,11 +42244,17 @@
             "type": "string",
             "title": "Public Key",
             "description": "VAPID public key for PushManager.subscribe"
+          },
+          "app_on": {
+            "type": "boolean",
+            "title": "App On",
+            "description": "Whether the desktop app has notifications on (false in a browser)"
           }
         },
         "type": "object",
         "required": [
-          "public_key"
+          "public_key",
+          "app_on"
         ],
         "title": "PushConfig"
       },
@@ -51299,8 +51369,16 @@
             "title": "Id"
           },
           "email": {
-            "type": "string",
-            "title": "Email"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "None for the desktop app's account until one is set"
           },
           "display_name": {
             "type": "string",
@@ -51344,6 +51422,16 @@
             "type": "array",
             "title": "Identities"
           },
+          "signs_in": {
+            "type": "boolean",
+            "title": "Signs In",
+            "description": "Whether the user got here by signing in. False in the desktop app, where there is nothing to sign in to or out of"
+          },
+          "reachable": {
+            "type": "boolean",
+            "title": "Reachable",
+            "description": "Whether other programs can reach this server: AI apps over MCP, API tokens, calendar subscriptions. False in the desktop app"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -51360,6 +51448,8 @@
           "has_password",
           "has_passkey",
           "identities",
+          "signs_in",
+          "reachable",
           "created_at"
         ],
         "title": "UserOut"

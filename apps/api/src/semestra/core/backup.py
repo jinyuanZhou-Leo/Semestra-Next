@@ -25,7 +25,7 @@ _STORAGE_SUBDIR = "storage"
 _REMOVED_SUBDIR = "storage-removed"
 
 
-def _snapshot(src: Path, dest: Path) -> None:
+def snapshot(src: Path, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".partial")
     with closing(sqlite3.connect(src)) as source, closing(sqlite3.connect(tmp)) as target:
         source.backup(target)
@@ -87,7 +87,7 @@ def run_backup(
     created: list[Path] = []
     for name, src in _sqlite_sources(settings).items():
         target = db_dir / f"{name}-{stamp}.sqlite"
-        _snapshot(src, target)
+        snapshot(src, target)
         created.append(target)
         for old in sorted(db_dir.glob(f"{name}-*.sqlite"))[: -max(settings.backup_keep, 1)]:
             old.unlink()
@@ -109,6 +109,29 @@ def seconds_until_due(settings: Settings, now: float | None = None) -> float:
         return 0
     newest = max(p.stat().st_mtime for p in snapshots)
     return max(0.0, newest + BACKUP_INTERVAL_SECONDS - (now if now is not None else time.time()))
+
+
+class Backups:
+    """The daily backup of a running server, whose directory can change meanwhile."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._task: asyncio.Task[None] | None = None
+
+    def start(self) -> None:
+        self.stop()
+        if self._settings.backup_dir:
+            self._task = asyncio.create_task(backup_loop(self._settings))
+
+    def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    def move_to(self, directory: str) -> None:
+        """Backs up into `directory` from now on (empty = no more backups)."""
+        self._settings.backup_dir = directory
+        self.start()
 
 
 async def backup_loop(settings: Settings) -> None:

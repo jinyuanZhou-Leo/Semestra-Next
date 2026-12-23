@@ -714,7 +714,7 @@ def delete_account(ctx: SyncCtx, inp: AccountDeleteInput) -> JobOut:
     email = user.email
     user.deleted_at = ctx.now
     # Free the address at once: signing up again must not wait for (or collide with) the job.
-    user.email = f"deleted+{user.id}@invalid"
+    user.email = None
     auth.revoke_all_for_user(ctx.db, user.id, ctx.now)
     job = enqueue(
         ctx,
@@ -757,7 +757,9 @@ def _delete_user(db: Session, user_id: str) -> None:
     db.commit()
 
 
-async def send_deleted_email(state: State, email: str, locale: str) -> None:
+async def send_deleted_email(state: State, email: str | None, locale: str) -> None:
+    if email is None:
+        return
     from semestra.core.i18n import render_email
 
     message = OutgoingEmail(

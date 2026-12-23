@@ -8,8 +8,10 @@ from semestra.core.db import Base, OwnedMixin, new_id
 
 
 class NotificationsDevice(Base, OwnedMixin):
-    """A browser's Web Push subscription (M18 §3). It belongs to the sign-in session it was made
-    in: signing out or revoking the session stops the pushes, and the row goes with the session."""
+    """Where notifications go (M18 §3): a browser's Web Push subscription, or the desktop app
+    (`app`), whose window shows what the live connection brings it. It belongs to the sign-in
+    session it was made in: signing out or revoking the session stops the notifications, and the
+    row goes with the session."""
 
     __tablename__ = "notifications_devices"
 
@@ -17,10 +19,12 @@ class NotificationsDevice(Base, OwnedMixin):
     session_id: Mapped[str] = mapped_column(
         String, ForeignKey("auth_sessions.id", ondelete="CASCADE"), index=True
     )
-    # The push service URL the browser gave; one row per browser profile.
+    kind: Mapped[str] = mapped_column(String, default="push")  # 'push' | 'app'
+    # The push service URL the browser gave, one row per browser profile; `app:<session>`.
     endpoint: Mapped[str] = mapped_column(String, unique=True)
-    p256dh: Mapped[str] = mapped_column(String)
-    auth: Mapped[str] = mapped_column(String)
+    # The subscription's keys (`push` only).
+    p256dh: Mapped[str | None] = mapped_column(String, default=None)
+    auth: Mapped[str | None] = mapped_column(String, default=None)
     created_at: Mapped[datetime]
     last_seen_at: Mapped[datetime]
 

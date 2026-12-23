@@ -37,13 +37,21 @@ class IdentityOut(BaseModel):
 
 class UserOut(BaseModel):
     id: str
-    email: str
+    email: str | None = Field(description="None for the desktop app's account until one is set")
     display_name: str
     avatar_url: str | None
     locale: str | None
     has_password: bool
     has_passkey: bool = Field(description="Whether the user registered at least one passkey")
     identities: list[IdentityOut]
+    signs_in: bool = Field(
+        description="Whether the user got here by signing in. False in the desktop app, where "
+        "there is nothing to sign in to or out of"
+    )
+    reachable: bool = Field(
+        description="Whether other programs can reach this server: AI apps over MCP, API tokens, "
+        "calendar subscriptions. False in the desktop app"
+    )
     created_at: datetime
 
 

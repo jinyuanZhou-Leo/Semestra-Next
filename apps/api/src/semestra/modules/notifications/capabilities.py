@@ -4,6 +4,7 @@ from semestra.core.capability import Http, NoInput, capability
 from semestra.core.context import Ctx, SyncCtx
 from semestra.modules.notifications import reminders, service, webpush
 from semestra.modules.notifications.schemas import (
+    AppDeviceIn,
     DeviceIn,
     DeviceRef,
     DeviceRegistered,
@@ -18,15 +19,18 @@ TAGS = ("notifications",)
 
 @capability(
     name="notifications.config.get",
-    summary="The server's Web Push key.",
-    description="The VAPID public key a browser subscribes with. Not for agents.",
+    summary="What a device needs to turn notifications on.",
+    description="The VAPID public key a browser subscribes with, and whether the desktop app has "
+    "notifications on. Not for agents.",
     effect="read",
     http=Http("GET", "/me/notifications/config"),
     expose=HTTP_ONLY,
     tags=TAGS,
 )
 def config_get(ctx: SyncCtx, inp: NoInput) -> PushConfig:
-    return PushConfig(public_key=webpush.public_key(ctx.settings))
+    return PushConfig(
+        public_key=webpush.public_key(ctx.settings), app_on=service.app_device_on(ctx)
+    )
 
 
 @capability(
@@ -58,6 +62,22 @@ async def device_register(ctx: Ctx, inp: DeviceIn) -> DeviceRegistered:
 )
 def device_unregister(ctx: SyncCtx, inp: DeviceRef) -> DeviceRegistered:
     service.unregister_device(ctx, inp)
+    return DeviceRegistered()
+
+
+@capability(
+    name="notifications.app.set",
+    summary="Turn notifications in the desktop app on or off.",
+    description="Only for the desktop app's own window. Not for agents.",
+    effect="write",
+    http=Http("PUT", "/me/notifications/app"),
+    expose=HTTP_ONLY,
+    tags=TAGS,
+)
+async def app_set(ctx: Ctx, inp: AppDeviceIn) -> DeviceRegistered:
+    if await ctx.run(service.set_app_device, inp.on):
+        await ctx.commit()  # saved first, like `device_register`
+        await reminders.plan(ctx)
     return DeviceRegistered()
 
 

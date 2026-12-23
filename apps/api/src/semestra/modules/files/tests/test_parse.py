@@ -4,6 +4,7 @@ import io
 import itertools
 import os
 import signal
+import subprocess
 import sys
 from contextlib import aclosing
 from typing import Any
@@ -341,10 +342,14 @@ def hang(*_args: object) -> None:
 
 
 def die(*_args: object) -> None:
+    import faulthandler
     import os
     import signal
 
-    os.kill(os.getpid(), signal.SIGKILL)
+    if sys.platform == "win32":
+        faulthandler._sigsegv()  # pyright: ignore[reportAttributeAccessIssue]
+    else:
+        os.kill(os.getpid(), signal.SIGKILL)
 
 
 def run_out_of_memory(conn: object, *_args: object) -> None:
@@ -538,3 +543,18 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
     with pytest.raises(ParseError) as late:  # the deadline holds even while pages arrive
         await isolated.render_isolated(data, pdf=True, pages=2, time_limit=0, memory_limit=2**31)
     assert late.value.code == "files.too_complex"
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS enforces no memory limit")
+def test_a_limited_process_cannot_take_more_memory():
+    code = """
+from semestra.modules.files.parse.memory_limit import limit_memory
+assert limit_memory(400_000_000)
+fits = bytearray(50_000_000)
+try:
+    bytearray(1_000_000_000)
+except MemoryError:
+    print("refused")
+"""
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert done.stdout.strip() == "refused", done.stderr

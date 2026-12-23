@@ -18,6 +18,8 @@ def main(argv: list[str] | None = None) -> None:
     serve.add_argument("--host", default="0.0.0.0")  # noqa: S104
     serve.add_argument("--port", type=int, default=8000)
 
+    sub.add_parser("desktop", help="run the API for the desktop app, which starts it (M19)")
+
     backup = sub.add_parser("backup", help="back up the databases and stored files once")
     backup.add_argument("dest", nargs="?", help="target directory (default SEMESTRA_BACKUP_DIR)")
     backup.add_argument("--db-only", action="store_true", help="skip the stored-files mirror")
@@ -48,13 +50,11 @@ def main(argv: list[str] | None = None) -> None:
             if not args.no_migrate:
                 # Pulling new commits adds migrations; an unmigrated dev DB otherwise fails with
                 # "no such table" in the job worker. Run once here, not in the reloading child.
-                from pathlib import Path
-
                 from alembic import command
-                from alembic.config import Config
 
-                ini = Path(__file__).resolve().parents[2] / "alembic.ini"
-                command.upgrade(Config(str(ini), attributes={"configure_logger": False}), "head")
+                from semestra.core.upgrade import alembic_config
+
+                command.upgrade(alembic_config(), "head")
             uvicorn.run(
                 "semestra.main:create_app",
                 factory=True,
@@ -74,6 +74,10 @@ def main(argv: list[str] | None = None) -> None:
                 port=args.port,
                 proxy_headers=False,
             )
+        case "desktop":
+            from semestra.desktop import run
+
+            sys.exit(run())
         case "backup":
             from pathlib import Path
 

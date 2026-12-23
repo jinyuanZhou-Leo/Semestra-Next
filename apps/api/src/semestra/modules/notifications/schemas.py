@@ -13,8 +13,15 @@ class DeviceRef(BaseModel):
     endpoint: str = Field(max_length=2048, description="Push service URL of the device")
 
 
+class AppDeviceIn(BaseModel):
+    on: bool = Field(description="Whether the desktop app gets notifications")
+
+
 class PushConfig(BaseModel):
     public_key: str = Field(description="VAPID public key for PushManager.subscribe")
+    app_on: bool = Field(
+        description="Whether the desktop app has notifications on (false in a browser)"
+    )
 
 
 class DeviceRegistered(BaseModel):

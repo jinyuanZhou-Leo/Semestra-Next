@@ -69,6 +69,7 @@
     "lms.course.unlinked",
     "lms.program.bound",
     "lms.sync.updated",
+    "notifications.message",
     "plugins.installed",
     "plugins.uninstalled",
     "schedule.event.created",

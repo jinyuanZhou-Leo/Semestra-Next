@@ -1,9 +1,9 @@
 """Parsing and page previews in a child process (M07 §3.1).
 
 The readers and pdf.js-like renderers run third-party C code over untrusted bytes. In a child
-process they get an address-space limit and a deadline, and a stuck or exploding file is killed
-instead of tying up a job worker or the API's memory. macOS does not enforce the address-space
-limit: there only the deadline applies.
+process they get a memory limit (`memory_limit.py`) and a deadline, and a stuck or exploding file
+is killed instead of tying up a job worker or the API's memory. macOS enforces no memory limit:
+there only the deadline applies.
 
 At most `MAX_CHILDREN` children run at once (per event loop). Background jobs together use at
 most one of them, leaving room for uploads, imports and chat attachments. Callers close the
@@ -30,6 +30,7 @@ import anyio.to_thread
 
 from semestra.core import jobs
 from semestra.modules.files.parse.detect import Detected
+from semestra.modules.files.parse.memory_limit import limit_memory, was_killed
 from semestra.modules.files.parse.readers import ParsedDocument, ParseError, parse
 from semestra.modules.files.parse.render import OcrLine, OcrPart, PageImage, PageRenderer
 
@@ -127,17 +128,6 @@ def _context() -> ForkServerContext | SpawnContext:
     return multiprocessing.get_context("spawn")
 
 
-def _limit_memory(limit: int) -> None:
-    if limit <= 0:
-        return
-    try:
-        import resource
-
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-    except ImportError, ValueError, OSError:  # not enforceable on this platform
-        pass
-
-
 def _child(
     conn: Connection,
     data: bytes,
@@ -146,7 +136,7 @@ def _child(
     thumbnail_pages: int,
     memory_limit: int,
 ) -> None:
-    _limit_memory(memory_limit)
+    limit_memory(memory_limit)
     try:
         document = parse(data, detected, max_pages=max_pages)
         conn.send(Parsed(document))
@@ -178,7 +168,7 @@ def _render_child(
     memory_limit: int,
 ) -> None:
     """Page images for a vision model: the given pages that exist, or the first `pages`."""
-    _limit_memory(memory_limit)
+    limit_memory(memory_limit)
     try:
         renderer = PageRenderer(data, pdf=pdf, split_tall=split_tall)
         count = renderer.page_count
@@ -308,7 +298,7 @@ class OcrSession:
                 message = await anyio.to_thread.run_sync(self._conn.recv)
             except EOFError, OSError:  # the child died
                 await anyio.to_thread.run_sync(self._process.join, 5)
-                code = "files.too_complex" if (self._process.exitcode or 0) < 0 else None
+                code = "files.too_complex" if was_killed(self._process.exitcode) else None
                 raise ParseError(code or "files.parse_failed") from None
             if message is None:
                 return
@@ -489,7 +479,7 @@ async def _run(
                 # Killed without a word: the memory limit, or a crash in C code.
                 await anyio.to_thread.run_sync(process.join, 5)
                 raise ParseError(
-                    "files.too_complex" if (process.exitcode or 0) < 0 else "files.parse_failed"
+                    "files.too_complex" if was_killed(process.exitcode) else "files.parse_failed"
                 ) from None
             if message is None:
                 return

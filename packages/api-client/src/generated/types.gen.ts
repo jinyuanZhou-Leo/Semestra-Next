@@ -726,6 +726,18 @@ export type AnnouncementTasks = {
 };
 
 /**
+ * AppDeviceInBody
+ */
+export type AppDeviceInBody = {
+    /**
+     * On
+     *
+     * Whether the desktop app gets notifications
+     */
+    on: boolean;
+};
+
+/**
  * AppTarget
  *
  * What a platform item is in the app: a course file (a synced file or page), or what an
@@ -11674,6 +11686,12 @@ export type PushConfig = {
      * VAPID public key for PushManager.subscribe
      */
     public_key: string;
+    /**
+     * App On
+     *
+     * Whether the desktop app has notifications on (false in a browser)
+     */
+    app_on: boolean;
 };
 
 /**
@@ -17074,8 +17092,10 @@ export type UserOut = {
     id: string;
     /**
      * Email
+     *
+     * None for the desktop app's account until one is set
      */
-    email: string;
+    email: string | null;
     /**
      * Display Name
      */
@@ -17102,6 +17122,18 @@ export type UserOut = {
      * Identities
      */
     identities: Array<IdentityOut>;
+    /**
+     * Signs In
+     *
+     * Whether the user got here by signing in. False in the desktop app, where there is nothing to sign in to or out of
+     */
+    signs_in: boolean;
+    /**
+     * Reachable
+     *
+     * Whether other programs can reach this server: AI apps over MCP, API tokens, calendar subscriptions. False in the desktop app
+     */
+    reachable: boolean;
     /**
      * Created At
      */
@@ -28657,6 +28689,31 @@ export type LmsTermAnnouncementListResponses = {
 };
 
 export type LmsTermAnnouncementListResponse = LmsTermAnnouncementListResponses[keyof LmsTermAnnouncementListResponses];
+
+export type NotificationsAppSetData = {
+    body: AppDeviceInBody;
+    path?: never;
+    query?: never;
+    url: '/me/notifications/app';
+};
+
+export type NotificationsAppSetErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type NotificationsAppSetError = NotificationsAppSetErrors[keyof NotificationsAppSetErrors];
+
+export type NotificationsAppSetResponses = {
+    /**
+     * Successful Response
+     */
+    200: DeviceRegistered;
+};
+
+export type NotificationsAppSetResponse = NotificationsAppSetResponses[keyof NotificationsAppSetResponses];
 
 export type NotificationsConfigGetData = {
     body?: never;

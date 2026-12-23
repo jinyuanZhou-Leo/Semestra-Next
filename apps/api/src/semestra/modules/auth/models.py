@@ -13,7 +13,9 @@ class AuthUser(Base, TimestampMixin):
     __tablename__ = "auth_users"
 
     id: Mapped[str] = mapped_column(String, primary_key=True, default=new_id)
-    email: Mapped[str] = mapped_column(String, unique=True)  # stored lower-case
+    # Stored lower-case. None: the desktop app's own account, which nobody signs in to, or an
+    # account being deleted.
+    email: Mapped[str | None] = mapped_column(String, unique=True, default=None)
     email_verified_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
     display_name: Mapped[str] = mapped_column(String)
     avatar_url: Mapped[str | None] = mapped_column(String, default=None)
@@ -40,7 +42,8 @@ class AuthIdentity(Base):
 
 
 class AuthSession(Base):
-    """Browser sessions and native refresh tokens share this table."""
+    """Browser sessions and native refresh tokens share this table, with the desktop app's one
+    session (`app`), which has no credential: the app is its way in (M19 §3)."""
 
     __tablename__ = "auth_sessions"
 
@@ -48,8 +51,8 @@ class AuthSession(Base):
     user_id: Mapped[str] = mapped_column(
         String, ForeignKey("auth_users.id", ondelete="CASCADE"), index=True
     )
-    kind: Mapped[str] = mapped_column(String)  # 'web' | 'native'
-    # Hash of the cookie value (web) or of the current refresh token (native).
+    kind: Mapped[str] = mapped_column(String)  # 'web' | 'native' | 'app'
+    # Hash of the cookie value (web) or of the current refresh token (native); random for `app`.
     refresh_token_hash: Mapped[str] = mapped_column(String, unique=True)
     # Hash of the refresh token rotated out last; presenting it again means it was stolen.
     previous_refresh_token_hash: Mapped[str | None] = mapped_column(String, index=True)
