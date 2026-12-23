@@ -268,3 +268,23 @@ def test_the_process_answers_until_its_app_goes_away(old_db: Path, tmp_path: Pat
         assert me["email"] == "a@example.com"  # the account the data had
         process.stdin.close()
         assert process.wait(20) == 0
+
+
+def test_an_upgraded_version_that_cannot_answer_puts_the_data_back(old_db: Path) -> None:
+    broken = (
+        "import semestra.main, semestra.desktop\n"
+        "semestra.main.create_app = lambda **_: 1 / 0\n"
+        "raise SystemExit(semestra.desktop.run())"
+    )
+    start = {"key": KEY, "data_dir": str(old_db.parent), "web_dir": ""}
+    done = subprocess.run(  # noqa: S603
+        [sys.executable, "-c", broken],
+        input=json.dumps(start) + "\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=60,
+    )
+    assert done.returncode == 1
+    assert json.loads(done.stdout.splitlines()[-1]) == {"failed": "upgrade_failed"}
+    assert _rows(old_db, "SELECT version_num FROM alembic_version") == [("0122",)]

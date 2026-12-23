@@ -41,20 +41,22 @@ def _revisions(db: Path) -> set[str]:
             return set()
 
 
-def upgrade(db: Path, copies: Path, *, on_step: Callable[[str], None] = lambda _: None) -> None:
+def upgrade(
+    db: Path, copies: Path, *, on_step: Callable[[str], None] = lambda _: None
+) -> Path | None:
     """Upgrades `db` to the newest schema. Existing data is first copied into `copies` (the last
     `KEEP_COPIES` are kept) and put back if a migration fails; the failure is raised either way.
-    `on_step` hears `backing_up` and `upgrading` as they start, neither when `db` is up to
-    date."""
+    `on_step` hears `preparing` for a new database, `backing_up` and `upgrading` for an old one
+    as they start, nothing when `db` is up to date. Returns the copy, if there was anything to copy."""
     config = alembic_config(f"sqlite:///{db.as_posix()}")
     script = ScriptDirectory.from_config(config)
     current = _revisions(db)
     if current == set(script.get_heads()):
-        return
+        return None
     if current - {s.revision for s in script.walk_revisions()}:
         raise DataTooNew
     if not current:
-        on_step("upgrading")
+        on_step("preparing")
         db.parent.mkdir(parents=True, exist_ok=True)
         try:
             command.upgrade(config, "head")
@@ -63,7 +65,7 @@ def upgrade(db: Path, copies: Path, *, on_step: Callable[[str], None] = lambda _
             for suffix in ("", "-wal", "-shm", "-journal"):
                 db.with_name(db.name + suffix).unlink(missing_ok=True)
             raise
-        return
+        return None
     on_step("backing_up")
     copies.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -73,14 +75,15 @@ def upgrade(db: Path, copies: Path, *, on_step: Callable[[str], None] = lambda _
     try:
         command.upgrade(config, "head")
     except BaseException:
-        _restore(copy, db)
+        restore(copy, db)
         raise
     for old in sorted(copies.glob("semestra-*.sqlite"))[:-KEEP_COPIES]:
         with contextlib.suppress(OSError):
             old.unlink()
+    return copy
 
 
-def _restore(copy: Path, db: Path) -> None:
+def restore(copy: Path, db: Path) -> None:
     """Puts the copy's content back through SQLite, page by page into the same file: replacing
     the file could pair it with a write-ahead log of the failed upgrade."""
     with closing(sqlite3.connect(copy)) as source, closing(sqlite3.connect(db)) as target:

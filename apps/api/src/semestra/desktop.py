@@ -5,7 +5,7 @@ The app starts this process and talks to it over the pipes it gave it, one JSON 
 - stdin, first line: `Start` (the channel's key and where things are). Later lines are commands
   (`{"backup_dir": …}`). The end of stdin means the app is gone or wants it to stop, so a crashed
   app never leaves a server behind.
-- stdout: what it is doing (`{"status": "backing_up" | "upgrading" | "starting"}`), then either
+- stdout: what it is doing (`{"status": "starting" | "preparing" | "backing_up" | "upgrading"}`), then either
   `{"port": …}` once it answers or `{"failed": "data_too_new" | "upgrade_failed"}`. Anything a
   library prints goes to stderr, which the app keeps as the log.
 
@@ -19,6 +19,7 @@ import os
 import socket
 import sys
 import threading
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
@@ -115,14 +116,15 @@ def run() -> int:
 
 def _serve(pipe: _Pipe, start: Start) -> int:
     from semestra.core import secrets_file
-    from semestra.core.upgrade import DataTooNew, upgrade
+    from semestra.core.upgrade import DataTooNew, restore, upgrade
 
     data = Path(start.data_dir)
     pipe.say(status="starting")
     secrets_file.ensure(data / "secrets.env")
+    db = data / "semestra.db"
     try:
-        upgrade(
-            data / "semestra.db",
+        copy = upgrade(
+            db,
             data / "before-upgrade",
             on_step=lambda step: pipe.say(status=step),
         )
@@ -130,13 +132,24 @@ def _serve(pipe: _Pipe, start: Start) -> int:
         pipe.say(failed="data_too_new")
         return 1
     except Exception:
-        import traceback
-
         traceback.print_exc()
         pipe.say(failed="upgrade_failed")
         return 1
     pipe.say(status="starting")
+    try:
+        started = _answer(pipe, start)
+    except Exception:
+        traceback.print_exc()
+        started = False
+    if not started and copy is not None:
+        # The app goes back to the version before this one, which cannot read upgraded data.
+        restore(copy, db)
+        pipe.say(failed="upgrade_failed")
+    return 0 if started else 1
 
+
+def _answer(pipe: _Pipe, start: Start) -> bool:
+    """Serves until the app is gone; false when it never came to answering."""
     import uvicorn
 
     from semestra.core.app_channel import AppChannel
@@ -164,7 +177,7 @@ def _serve(pipe: _Pipe, start: Start) -> int:
         )
     )
     server.run(sockets=[listener])
-    return 0 if server.started else 1
+    return server.started
 
 
 def _follow(

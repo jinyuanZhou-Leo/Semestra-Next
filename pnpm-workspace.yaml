@@ -6,6 +6,8 @@ allowBuilds:
   # esbuild (via fumadocs-mdx) ships prebuilt binaries as optional dependencies; its
   # postinstall only verifies them.
   esbuild: false
+  # Only for Squirrel installers, which we do not build.
+  electron-winstaller: false
 skills:
   dirs:
     - .claude/skills

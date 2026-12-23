@@ -556,5 +556,5 @@ try:
 except MemoryError:
     print("refused")
 """
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)  # noqa: S603
     assert done.stdout.strip() == "refused", done.stderr
