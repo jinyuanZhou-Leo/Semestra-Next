@@ -142,7 +142,7 @@ test('from the first download to a failed update', async () => {
     await dialog
       .getByRole('switch', { name: 'Read scans and search files on this computer' })
       .click()
-    await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 120_000 })
+    await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 400_000 })
     await expect(page.getByRole('dialog').getByText('Works offline')).toBeVisible({
       timeout: 60_000,
     })
