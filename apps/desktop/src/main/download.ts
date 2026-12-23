@@ -68,9 +68,14 @@ export async function download(
   }
 }
 
-async function* counted(path: string, onBytes: (bytes: number) => void) {
+async function* counted(
+  path: string,
+  onBytes: (bytes: number) => void,
+  signal: AbortSignal | undefined,
+) {
   let read = 0
   for await (const chunk of createReadStream(path)) {
+    if (signal?.aborted) throw new Error('called off')
     yield chunk as Buffer
     onBytes((read += (chunk as Buffer).length))
   }
@@ -84,12 +89,18 @@ export async function unpack(
   archive: string,
   directory: string,
   onBytes: (bytes: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   const partial = `${directory}.partial`
   await rm(partial, { recursive: true, force: true })
   await mkdir(partial, { recursive: true })
-  const input = counted(archive, onBytes)
-  await extract({ input, file: archive, cwd: partial, strict: true, noMtime: true })
+  const input = counted(archive, onBytes, signal)
+  try {
+    await extract({ input, file: archive, cwd: partial, strict: true, noMtime: true })
+  } catch (error) {
+    signal?.throwIfAborted()
+    throw error
+  }
   await rm(directory, { recursive: true, force: true })
   await renameWhenFree(partial, directory)
 }

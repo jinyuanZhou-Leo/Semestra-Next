@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { UpdateState } from '@semestra/desktop-bridge'
@@ -415,6 +416,18 @@ test('local AI that cannot be downloaded is off again and says so', async () => 
   await runner.check()
   expect(runner.localAi).toMatchObject({ status: 'failed' })
   expect(preferences.localAi).toBe(false)
+
+  // Not even that can be saved.
+  const save = vi.spyOn(preferences, 'setLocalAi').mockImplementation((on) => {
+    preferences.localAi = on
+    if (!on) throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+  })
+  await releases.publish('1.1.0')
+  await runner.setLocalAi(true)
+  await runner.check()
+  expect(save).toHaveBeenCalledWith(false)
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+  expect(runner.localAi).toMatchObject({ status: 'failed' })
 })
 
 // --- what is downloaded -----------------------------------------------------------------------
@@ -446,4 +459,35 @@ test('an interrupted download goes on where it stopped', async () => {
   await download(fetch, url, pack, path, () => undefined)
   expect(releases.asked).toEqual(['/download/v1.0.0/app.tar.zst from 50'])
   expect(readFileSync(path)).toEqual(whole)
+})
+
+test('unpacking can be called off, and is done from the start the next time', async () => {
+  const large = { 'large.bin': randomBytes(500_000).toString('base64') }
+  const pack = await releases.pack('1.0.0', 'app.tar.zst', large)
+  const components = new Components(root)
+  const install = (onProgress: (share: number) => void, signal?: AbortSignal) => {
+    const url = () => `${releases.url}/download/v1.0.0/app.tar.zst`
+    return components.install([['app', pack]], fetch, url, onProgress, { signal })
+  }
+  const calledOff = new AbortController()
+  const inHalf = (share: number) => share > 0.5 && calledOff.abort()
+  await expect(install(inHalf, calledOff.signal)).rejects.toMatchObject({ name: 'AbortError' })
+  expect(components.has('app', pack)).toBe(false)
+  releases.asked.length = 0
+  await install(() => undefined)
+  expect(components.has('app', pack)).toBe(true)
+  expect(releases.asked).toEqual([]) // the archive was still here
+})
+
+test('a download that fails keeps what it has, for the next try to go on with', async () => {
+  const runner = await running('1.0.0')
+  await releases.publish('1.1.0')
+  const archive = join(releases.folder, 'download/v1.1.0/app.tar.zst')
+  const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex')
+  const half = join(root, `${sha256.slice(0, 12)}.download`)
+  writeFileSync(half, readFileSync(archive).subarray(0, 50))
+  rmSync(archive)
+  await runner.check()
+  expect(runner.update).toEqual({ status: 'failed' })
+  expect(existsSync(half)).toBe(true)
 })

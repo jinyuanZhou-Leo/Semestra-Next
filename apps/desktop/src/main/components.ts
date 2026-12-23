@@ -82,7 +82,8 @@ export class Components {
       const report = (bytes: number) => onProgress((done + bytes) / total)
       await download(fetch, url(pack), pack, archive, report, signal)
       const started = Date.now()
-      await unpack(archive, this.directory(kind, pack), (bytes) => report(pack.bytes + bytes))
+      const unpacked = (bytes: number) => report(pack.bytes + bytes)
+      await unpack(archive, this.directory(kind, pack), unpacked, signal)
       console.error(`unpacked ${pack.file} in ${Date.now() - started} ms`)
       await rm(archive, { force: true })
       done += 2 * pack.bytes

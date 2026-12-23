@@ -10,7 +10,6 @@ on:
       - apps/desktop/**
       - packages/desktop-bridge/**
       - .github/workflows/desktop.yml
-  push: { branches: [claude/project-thread-9w9k5h] } # TEMPORARY
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -91,18 +90,6 @@ jobs:
         with: { name: desktop-pack-app, path: apps/desktop/out/packs }
       - uses: actions/download-artifact@v5
         with: { name: "desktop-pack-${{ matrix.target }}", path: apps/desktop/out/packs }
-      - if: runner.os == 'Windows' # TEMPORARY
-        continue-on-error: true
-        run: |
-          cat >bench.ts <<'EOF'
-          import { unpack } from './src/main/download.ts'
-          const start = Date.now()
-          await unpack('out/packs/runtime-win32-x64.tar.zst', process.argv[2]!, () => undefined)
-          console.log('BENCH', process.env.UV_THREADPOOL_SIZE, process.argv[2], Date.now() - start)
-          EOF
-          for n in 4 16 64 4 16; do UV_THREADPOOL_SIZE=$n node bench.ts "$(cygpath -w "$(mktemp -d)")\\out"; done
-          UV_THREADPOOL_SIZE=16 node bench.ts out/bench
-          rm bench.ts
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c e2e
         env:
           SEMESTRA_E2E_APP: ${{ github.workspace }}/apps/desktop/out/${{ matrix.app }}

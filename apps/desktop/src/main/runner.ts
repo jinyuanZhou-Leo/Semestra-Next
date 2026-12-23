@@ -301,7 +301,7 @@ export class Runner {
     this.#save(() => at.started(release))
   }
 
-  /** It runs, whatever becomes of the note about it: that is written again the next time. */
+  /** Notes something for the next time. Without the note (a full disk, say) this time goes on. */
   #save(write: () => void): void {
     try {
       write()
@@ -402,8 +402,8 @@ export class Runner {
         throw error
       }
       console.error('local AI', error)
-      this.#preferences.setLocalAi(false)
       say({ status: 'failed', bytes: release.localAi.bytes })
+      this.#save(() => this.#preferences.setLocalAi(false))
     }
   }
 
