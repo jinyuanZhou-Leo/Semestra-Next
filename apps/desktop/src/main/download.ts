@@ -90,6 +90,7 @@ export async function unpack(
   await mkdir(partial, { recursive: true })
   const input = counted(archive, onBytes)
   await extract({ input, file: archive, cwd: partial, strict: true, noMtime: true })
+  await rm(directory, { recursive: true, force: true })
   await renameWhenFree(partial, directory)
 }
 

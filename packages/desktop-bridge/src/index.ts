@@ -61,6 +61,8 @@ export interface DesktopState {
     isDefault: boolean
     /** When the newest one was made (ISO 8601). */
     last: string | null
+    /** The last one did not work, because its disk is not connected, say. */
+    failed: boolean
   }
 }
 

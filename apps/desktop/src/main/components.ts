@@ -55,20 +55,24 @@ export class Components {
     return pack !== null && existsSync(this.directory(kind, pack))
   }
 
-  /** Whether the release can start. The local AI libraries are not needed for that. */
+  /** Whether all of the release is here. It starts without the local AI libraries. */
   complete(release: Release): boolean {
     return this.has('app', release.app) && this.has('runtime', release.runtime)
   }
 
-  /** Downloads the parts that are missing. `onProgress` hears the share done, from 0 to 1. */
+  /**
+   * Downloads the parts that are missing; with `again`, all of them, in case what is here was
+   * damaged. `onProgress` hears the share done, from 0 to 1. Not while another install or
+   * `clean` runs: they work on the same files.
+   */
   async install(
     parts: readonly (readonly [Kind, Pack])[],
     fetch: Fetch,
     url: (pack: Pack) => string,
     onProgress: (share: number) => void,
-    signal?: AbortSignal,
+    { signal, again = false }: { signal?: AbortSignal; again?: boolean } = {},
   ): Promise<void> {
-    const missing = parts.filter(([kind, pack]) => !this.has(kind, pack))
+    const missing = parts.filter(([kind, pack]) => again || !this.has(kind, pack))
     // Half of the way is the download, the other half unpacking it.
     const total = missing.reduce((sum, [, pack]) => sum + 2 * pack.bytes, 0)
     await mkdir(this.#root, { recursive: true })
@@ -90,7 +94,7 @@ export class Components {
     writeJson(this.#statePath, this.#state)
   }
 
-  planNext(release: Release): void {
+  planNext(release: Release | null): void {
     this.#save({ next: release })
   }
 
@@ -106,7 +110,10 @@ export class Components {
     this.#save({ next: null, refused: version })
   }
 
-  /** Deletes the directories no release here needs, and downloads given up on. */
+  /**
+   * Deletes what no release here needs. What cannot go yet (on Windows, a library a process
+   * still has open) goes the next time.
+   */
   async clean(keepLocalAi: boolean): Promise<void> {
     const keep = new Set<string>()
     for (const release of [this.current, this.next]) {
@@ -117,8 +124,10 @@ export class Components {
     }
     for (const name of await readdir(this.#root).catch(() => [])) {
       const path = join(this.#root, name)
-      if (/^(app|runtime|localai)-/.test(name) && !keep.has(path)) {
-        await rm(path, { recursive: true, force: true })
+      if ((/^(app|runtime|localai)-/.test(name) && !keep.has(path)) || name.endsWith('.download')) {
+        await rm(path, { recursive: true, force: true }).catch((error: unknown) =>
+          console.error('still in use', error),
+        )
       }
     }
   }

@@ -31,7 +31,62 @@ env:
   TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with: { fetch-depth: 0, ref: "refs/tags/${{ env.TAG }}" }
+      - name: Tag must look like vMAJOR.MINOR.PATCH[-pre] and be on main
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
+          git fetch origin main
+          git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main
+
+  # What the desktop app downloads, and its installers.
+  desktop:
+    needs: tag
+    uses: ./.github/workflows/desktop.yml
+    with:
+      ref: refs/tags/${{ inputs.tag || github.ref_name }}
+      release: true
+
+  # The app only takes what this key signed. The job that has the key installs nothing, so no
+  # package's code runs beside it; the images wait for it, so a release that cannot be signed
+  # publishes nothing.
+  sign:
+    needs: desktop
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: "refs/tags/${{ env.TAG }}", persist-credentials: false }
+      - uses: actions/setup-node@v6
+        with: { node-version: 26, package-manager-cache: false }
+      - uses: actions/download-artifact@v5
+        with: { pattern: desktop-pack-*, path: files, merge-multiple: true }
+      - uses: actions/download-artifact@v5
+        with: { name: shell-hash }
+      # Compared with it, the manifest says whether the installers changed.
+      - name: Get the last release's manifest, if it has one
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets="$(gh release view --json assets --jq '.assets[].name')"
+          if grep -qx desktop.json <<<"$assets"; then
+            gh release download --pattern desktop.json --output last.json
+          fi
+      - name: Sign
+        env:
+          DESKTOP_RELEASE_KEY: ${{ secrets.DESKTOP_RELEASE_KEY }}
+        run: |
+          last=(); if [[ -f last.json ]]; then last=(last.json); fi
+          node apps/desktop/pack/manifest.ts files "${TAG#v}" "$(<shell-hash)" "${last[@]}"
+      - uses: actions/upload-artifact@v4
+        with: { name: desktop-manifest, path: files/desktop.json*, if-no-files-found: error }
+
   images:
+    needs: sign
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -48,12 +103,7 @@ jobs:
           - { image: semestra-allinone, target: allinone-local, suffix: "-local", platforms: "linux/amd64,linux/arm64" }
     steps:
       - uses: actions/checkout@v6
-        with: { fetch-depth: 0, ref: "refs/tags/${{ env.TAG }}" }
-      - name: Tag must look like vMAJOR.MINOR.PATCH[-pre] and be on main
-        run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]
-          git fetch origin main
-          git merge-base --is-ancestor "$(git rev-parse HEAD)" origin/main
+        with: { ref: "refs/tags/${{ env.TAG }}" }
       - id: meta
         run: |
           owner="${GITHUB_REPOSITORY_OWNER,,}"
@@ -86,15 +136,8 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.target }}
           cache-to: type=gha,scope=${{ matrix.target }},mode=max,ignore-error=true
 
-  # What the desktop app downloads, and its installers.
-  desktop:
-    uses: ./.github/workflows/desktop.yml
-    with:
-      ref: refs/tags/${{ inputs.tag || github.ref_name }}
-      release: true
-
   github-release:
-    needs: [images, desktop]
+    needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -102,23 +145,10 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with: { ref: "refs/tags/${{ env.TAG }}" }
-      - uses: pnpm/action-setup@v5
       - uses: actions/setup-node@v6
-        with: { node-version: 26, cache: pnpm }
+        with: { node-version: 26 }
       - uses: actions/download-artifact@v5
         with: { pattern: desktop-*, path: files, merge-multiple: true }
-      # The app only takes what this key signed, so the release names every file with its hash.
-      # Compared with the last release, it also says whether the installers changed.
-      - name: Sign the desktop release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          DESKTOP_RELEASE_KEY: ${{ secrets.DESKTOP_RELEASE_KEY }}
-        run: |
-          pnpm install --frozen-lockfile --filter "@semestra/desktop..."
-          pnpm --filter @semestra/desktop build
-          gh release download --pattern desktop.json --output last.json || rm -f last.json
-          last=(); if [[ -f last.json ]]; then last=("$PWD/last.json"); fi
-          node apps/desktop/pack/manifest.ts files "${TAG#v}" "${last[@]}"
       # The notes come from release-notes/<version>.json; tags without one (hand-made) fall back
       # to GitHub's generated list of PRs.
       - name: Create the release

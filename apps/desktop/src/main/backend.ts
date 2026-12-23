@@ -29,7 +29,7 @@ export interface Start {
   logPath: string
 }
 
-export type Failure = 'data_too_new' | 'upgrade_failed' | 'start_failed'
+export type Failure = 'data_too_new' | 'upgrade_failed' | 'disk_full' | 'in_use' | 'start_failed'
 export type Step = 'starting' | 'preparing' | 'backing_up' | 'upgrading'
 
 export class BackendFailed extends Error {
@@ -48,6 +48,8 @@ export interface Channel {
 
 /** Longer than the server gives itself (`desktop.py`, GIVE_UP_SECONDS). */
 const STOP_MS = 14_000
+/** A first start behind a virus scanner takes a minute; an upgrade of much data, a few. */
+const STALL_MS = 15 * 60_000
 const LOG_BYTES = 5_000_000
 
 export function pythonIn(runtime: string, platform = process.platform): string {
@@ -57,7 +59,10 @@ export function pythonIn(runtime: string, platform = process.platform): string {
 /** This app's environment without what would change how the server or Python runs. */
 export function serverEnv(env: NodeJS.ProcessEnv, layout: Layout): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(
-    ([name]) => !/^(PYTHON|SEMESTRA_|ELECTRON_|VIRTUAL_ENV$|CONDA_|LD_LIBRARY_PATH$|FORCE_COLOR$)/i.test(name),
+    ([name]) =>
+      !/^(PYTHON|SEMESTRA_|ELECTRON_|VIRTUAL_ENV$|CONDA_|LD_LIBRARY_PATH$|FORCE_COLOR$)/i.test(
+        name,
+      ),
   )
   const path = [join(layout.api, 'src'), ...(layout.localAi ? [layout.localAi] : [])]
   return {
@@ -84,8 +89,14 @@ function openLog(path: string): number {
   return openSync(path, 'a')
 }
 
+export interface Listener {
+  onStep(step: Step): void
+  /** After each backup, whether it worked. */
+  onBackup(worked: boolean): void
+}
+
 export class Backend {
-  #process: ChildProcess | null = null
+  readonly #process: ChildProcess
   readonly channel: Channel
   /** Settles when the process has ended, however it did. */
   readonly ended: Promise<void>
@@ -94,13 +105,17 @@ export class Backend {
     this.#process = process
     this.channel = channel
     this.ended = ended
-    void ended.then(() => (this.#process = null))
   }
 
-  /** Resolves once the server answers; rejects with `BackendFailed` when it does not start. */
+  /**
+   * Resolves once the server answers. Rejects when it does not start (`BackendFailed`), says
+   * nothing for `stallMs`, or `signal` calls it off; the process is gone by then.
+   */
   static async start(
     { layout, dataDir, backupDir, logPath }: Start,
-    onStep: (step: Step) => void,
+    { onStep, onBackup }: Listener,
+    signal?: AbortSignal,
+    stallMs = STALL_MS,
   ): Promise<Backend> {
     const key = randomBytes(32).toString('hex')
     const log = openLog(logPath)
@@ -112,7 +127,7 @@ export class Backend {
     }) as ChildProcessByStdio<Writable, Readable, null>
     closeSync(log)
     const ended = new Promise<void>((resolve) => {
-      child.once('exit', () => resolve())
+      child.once('close', () => resolve())
       child.once('error', () => resolve()) // it could not be started at all
     })
     child.stdin.on('error', () => undefined) // it is gone; `ended` says so
@@ -125,29 +140,51 @@ export class Backend {
         local_ai: layout.localAi !== null,
       })}\n`,
     )
-    const port = await new Promise<number>((resolve, reject) => {
-      let failure: Failure = 'start_failed'
-      createInterface(child.stdout).on('line', (line) => {
-        const said = JSON.parse(line) as { status?: Step; port?: number; failed?: Failure }
-        if (said.status) onStep(said.status)
-        if (said.failed) failure = said.failed
-        if (said.port) resolve(said.port)
-      })
-      void ended.then(() => reject(new BackendFailed(failure)))
+    let failure: Failure = 'start_failed'
+    const port = Promise.withResolvers<number | null>()
+    const giveUp = () => child.kill('SIGKILL')
+    const stalled = setTimeout(giveUp, stallMs)
+    createInterface(child.stdout).on('line', (line) => {
+      const said = JSON.parse(line) as {
+        status?: Step
+        port?: number
+        failed?: Failure
+        backup?: 'done' | 'failed'
+      }
+      stalled.refresh()
+      if (said.status) onStep(said.status)
+      if (said.failed) failure = said.failed
+      if (said.port) port.resolve(said.port)
+      if (said.backup) onBackup(said.backup === 'done')
     })
-    return new Backend(child, { port, key }, ended)
+    void ended.then(() => port.resolve(null))
+    const callOff = () => void end(child, ended)
+    signal?.addEventListener('abort', callOff)
+    if (signal?.aborted) callOff()
+    const at = await port.promise
+    clearTimeout(stalled)
+    signal?.removeEventListener('abort', callOff)
+    if (signal?.aborted) {
+      await end(child, ended)
+      throw signal.reason
+    }
+    if (at === null) throw new BackendFailed(failure)
+    return new Backend(child, { port: at, key }, ended)
   }
 
   moveBackups(folder: string): void {
-    this.#process?.stdin?.write(`${JSON.stringify({ backup_dir: folder })}\n`)
+    this.#process.stdin?.write(`${JSON.stringify({ backup_dir: folder })}\n`)
   }
 
-  async stop(): Promise<void> {
-    const child = this.#process
-    if (!child) return
-    child.stdin?.end()
-    const timer = setTimeout(() => child.kill('SIGKILL'), STOP_MS)
-    await this.ended
-    clearTimeout(timer)
+  stop(): Promise<void> {
+    return end(this.#process, this.ended)
   }
+}
+
+/** Asks the process to end, and sees to it. */
+async function end(child: ChildProcess, ended: Promise<void>): Promise<void> {
+  child.stdin?.end()
+  const timer = setTimeout(() => child.kill('SIGKILL'), STOP_MS)
+  await ended
+  clearTimeout(timer)
 }

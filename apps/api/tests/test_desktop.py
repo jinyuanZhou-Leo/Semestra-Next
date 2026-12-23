@@ -18,7 +18,7 @@ from alembic import command
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from semestra.core import secrets_file, upgrade
+from semestra.core import backup, secrets_file, upgrade
 from semestra.core.app_channel import HEADER, AppChannel
 from semestra.core.config import Settings
 from semestra.main import create_app
@@ -118,7 +118,7 @@ async def test_the_app_gets_its_notifications_over_the_live_connection(
 
 
 async def test_backups_follow_the_chosen_directory(
-    app: FastAPI, window: AsyncClient, tmp_path: Path
+    app: FastAPI, window: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def backed_up(directory: Path) -> bool:
         for _ in range(200):
@@ -131,6 +131,17 @@ async def test_backups_follow_the_chosen_directory(
     assert await backed_up(tmp_path / "one")
     app.state.backups.move_to(str(tmp_path / "two"))
     assert await backed_up(tmp_path / "two")
+
+    # A disk that was taken out: the user hears of it, and backups go on when it is back.
+    told = asyncio.Queue[bool]()
+    app.state.backups.on_done = told.put_nowait
+    monkeypatch.setattr(backup, "RETRY_SECONDS", 0.01)
+    (tmp_path / "gone").write_text("")
+    app.state.backups.move_to(str(tmp_path / "gone"))
+    async with asyncio.timeout(10):
+        assert not await told.get()
+    (tmp_path / "gone").unlink()
+    assert await backed_up(tmp_path / "gone")
 
 
 # --- upgrading the data ---------------------------------------------------------------------
@@ -175,6 +186,7 @@ def test_old_data_is_copied_then_upgraded_once(old_db: Path, tmp_path: Path) -> 
         ("u1", "push", "p")
     ]
     assert _rows(old_db, "PRAGMA foreign_key_check") == []
+    upgrade.confirm(old_db)
     [copy] = copies.iterdir()
     assert _rows(copy, "SELECT version_num FROM alembic_version") == [("0122",)]
 
@@ -193,18 +205,53 @@ def test_data_of_a_newer_version_is_left_alone(old_db: Path, tmp_path: Path) -> 
     assert old_db.read_bytes() == before
 
 
-def test_a_failed_upgrade_puts_the_data_back(
+def test_an_upgrade_nobody_confirmed_is_undone_by_the_next_start(
     old_db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """However the process ended: nothing after the migration runs here."""
+    real = command.upgrade
+
     def half_way(*_: Any) -> None:
         with closing(sqlite3.connect(old_db)) as conn:
-            conn.executescript("DROP TABLE auth_sessions; UPDATE alembic_version SET version_num=1")
-        raise RuntimeError("disk full")
+            conn.executescript("DROP TABLE auth_sessions; CREATE TABLE _alembic_tmp_x (id INT)")
 
     monkeypatch.setattr(command, "upgrade", half_way)
-    with pytest.raises(RuntimeError, match="disk full"):
-        upgrade.upgrade(old_db, tmp_path / "copies")
+    upgrade.upgrade(old_db, tmp_path / "copies")
+    monkeypatch.setattr(command, "upgrade", real)
+    upgrade.upgrade(old_db, tmp_path / "copies")
+    assert _rows(old_db, "SELECT id FROM auth_sessions") == [("s1",)]
+    assert _rows(old_db, "SELECT name FROM sqlite_master WHERE name LIKE '%tmp%'") == []
+
+    # Finished, but the new version never answered: the version before finds its own data.
+    assert upgrade.undo(old_db)
     assert _rows(old_db, "SELECT version_num FROM alembic_version") == [("0122",)]
+
+
+def test_a_confirmed_upgrade_stays(old_db: Path, tmp_path: Path) -> None:
+    upgrade.upgrade(old_db, tmp_path / "copies")
+    after = _rows(old_db, "SELECT version_num FROM alembic_version")
+    upgrade.confirm(old_db)
+    assert not upgrade.undo(old_db)
+    assert _rows(old_db, "SELECT version_num FROM alembic_version") == after != [("0122",)]
+
+
+def test_a_missing_copy_is_not_put_back(old_db: Path, tmp_path: Path) -> None:
+    upgrade.upgrade(old_db, tmp_path / "copies")
+    shutil.rmtree(tmp_path / "copies")
+    with pytest.raises(FileNotFoundError):
+        upgrade.upgrade(old_db, tmp_path / "copies")
+    assert _rows(old_db, "SELECT id FROM auth_sessions") == [("s1",)]
+
+
+def test_data_that_cannot_be_read_is_not_taken_for_a_new_database(
+    old_db: Path, tmp_path: Path
+) -> None:
+    with closing(sqlite3.connect(old_db)) as conn:
+        conn.executescript("PRAGMA journal_mode=DELETE; PRAGMA locking_mode=EXCLUSIVE;")
+        conn.execute("BEGIN EXCLUSIVE")
+        with pytest.raises(sqlite3.OperationalError, match="locked"):
+            upgrade.upgrade(old_db, tmp_path / "copies")
+    assert not upgrade.undo(old_db)
     assert _rows(old_db, "SELECT id FROM auth_sessions") == [("s1",)]
 
 
@@ -220,14 +267,9 @@ def test_a_failed_first_start_leaves_nothing_to_trip_over(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db = tmp_path / "data" / "semestra.db"
-
-    def half_way(*_: Any) -> None:
-        db.write_bytes(b"half")
-        raise RuntimeError("disk full")
-
-    monkeypatch.setattr(command, "upgrade", half_way)
-    with pytest.raises(RuntimeError, match="disk full"):
-        upgrade.upgrade(db, tmp_path / "copies")
+    monkeypatch.setattr(command, "upgrade", lambda *_: db.write_bytes(b"half"))
+    upgrade.upgrade(db, tmp_path / "copies")
+    assert not upgrade.undo(db)
     assert not db.exists()
 
 
@@ -242,58 +284,122 @@ def test_generated_keys_are_never_replaced(tmp_path: Path) -> None:
 # --- the process ----------------------------------------------------------------------------
 
 
-def test_the_process_answers_until_its_app_goes_away(old_db: Path, tmp_path: Path) -> None:
-    web = tmp_path / "web"
-    web.mkdir()
+def _start(data: Path, *, code: str = "") -> subprocess.Popen[str]:
+    """The process as the app starts it, with `code` run before anything else."""
+    web = data.parent / "web"
+    web.mkdir(exist_ok=True)
     (web / "index.html").write_text("<!doctype html><title>spa</title>")
-    process = subprocess.Popen(
-        [sys.executable, "-m", "semestra.cli", "desktop"],
+    process = subprocess.Popen(  # noqa: S603
+        [
+            sys.executable,
+            "-c",
+            f"import semestra.desktop\n{code}\nraise SystemExit(semestra.desktop.run())",
+        ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         text=True,
         encoding="utf-8",
     )
-    with process:
-        assert process.stdin is not None
-        assert process.stdout is not None
-        start = {"key": KEY, "data_dir": str(old_db.parent), "web_dir": str(web)}
-        process.stdin.write(json.dumps(start) + "\n")
-        process.stdin.flush()
-        said = []
-        for line in process.stdout:
-            said.append(json.loads(line))
-            if "port" in said[-1] or "failed" in said[-1]:
-                break
-        assert [m.get("status") for m in said[:-1]] == [
-            "starting",
-            "backing_up",
-            "upgrading",
-            "starting",
-        ]
-        base = f"http://127.0.0.1:{said[-1]['port']}"
+    assert process.stdin is not None
+    process.stdin.write(json.dumps({"key": KEY, "data_dir": str(data), "web_dir": str(web)}) + "\n")
+    process.stdin.flush()
+    return process
+
+
+def _hear(process: subprocess.Popen[str], *until: str) -> list[str]:
+    """What it says it does, up to the first line that has one of the keys `until`."""
+    assert process.stdout is not None
+    steps: list[str] = []
+    for line in process.stdout:
+        said = json.loads(line)
+        for key in until:
+            if key in said:
+                return [*steps, f"{key}: {said[key]}"]
+        steps.append(said["status"])
+    return steps
+
+
+def test_the_process_answers_until_its_app_goes_away(old_db: Path) -> None:
+    with _start(old_db.parent) as process:
+        *steps, port = _hear(process, "port", "failed")
+        assert steps == ["starting", "backing_up", "upgrading", "starting"]
+        base = f"http://127.0.0.1:{port.removeprefix('port: ')}"
         assert httpx.get(f"{base}/healthz", trust_env=False).status_code == 403
         client = httpx.Client(headers={HEADER: KEY}, trust_env=False, timeout=30)
         me = client.get(f"{base}/account/me").json()
         assert me["email"] == "a@example.com"  # the account the data had
+        assert process.stdin is not None
         process.stdin.close()
         assert process.wait(20) == 0
+    # It answered, so there is nothing to undo.
+    assert not upgrade.undo(old_db)
 
 
-def test_an_upgraded_version_that_cannot_answer_puts_the_data_back(old_db: Path) -> None:
-    broken = (
-        "import semestra.main, semestra.desktop\n"
-        "semestra.main.create_app = lambda **_: 1 / 0\n"
-        "raise SystemExit(semestra.desktop.run())"
-    )
-    start = {"key": KEY, "data_dir": str(old_db.parent), "web_dir": ""}
-    done = subprocess.run(  # noqa: S603
-        [sys.executable, "-c", broken],
-        input=json.dumps(start) + "\n",
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=60,
-    )
-    assert done.returncode == 1
-    assert json.loads(done.stdout.splitlines()[-1]) == {"failed": "upgrade_failed"}
+CRASH = "lambda *_, **__: os._exit(139)"
+
+
+@pytest.mark.parametrize(
+    ("code", "says"),
+    [
+        ("import semestra.main; semestra.main.create_app = lambda **_: 1 / 0", "upgrade_failed"),
+        (f"import os, semestra.main; semestra.main.create_app = {CRASH}", None),
+        (f"import os, alembic.ddl.impl as i; i.DefaultImpl.drop_table = {CRASH}", None),
+    ],
+    ids=["does not answer", "dies after the upgrade", "dies in the upgrade"],
+)
+def test_a_version_that_does_not_come_up_leaves_the_data_as_it_was(
+    old_db: Path, code: str, says: str | None
+) -> None:
+    with _start(old_db.parent, code=code) as process:
+        steps = _hear(process, "failed")
+        assert process.wait(60) != 0
+    assert steps[-1] == (f"failed: {says}" if says else steps[-1])
+    # What the next start does first, of whichever version.
+    upgrade.undo(old_db)
     assert _rows(old_db, "SELECT version_num FROM alembic_version") == [("0122",)]
+    assert _rows(old_db, "SELECT id FROM auth_sessions") == [("s1",)]
+
+
+def test_the_process_ends_with_its_app_while_it_is_still_starting(old_db: Path) -> None:
+    slow = "import time, alembic.command; alembic.command.upgrade = lambda *_: time.sleep(60)"
+    with _start(old_db.parent, code=slow) as process:
+        _hear_step(process, "upgrading")
+        assert process.stdin is not None
+        process.stdin.close()
+        assert process.wait(10) == 0
+
+
+def test_two_processes_never_open_the_data_together(old_db: Path) -> None:
+    slow = "import time, alembic.command; alembic.command.upgrade = lambda *_: time.sleep(60)"
+    before = _rows(old_db, "SELECT count(*) FROM sqlite_master")
+    with _start(old_db.parent, code=slow) as first:
+        _hear_step(first, "upgrading")
+        with _start(old_db.parent, code="semestra.desktop.WAIT_SECONDS = 0") as second:
+            assert _hear(second, "failed", "port") == ["starting", "failed: in_use"]
+        first.kill()
+    assert _rows(old_db, "SELECT count(*) FROM sqlite_master") == before
+    # The system let go of the data with the first one.
+    with _start(old_db.parent) as third:
+        assert _hear(third, "failed", "port")[-1].startswith("port")
+        third.kill()
+
+
+def test_a_full_disk_is_not_the_versions_fault(old_db: Path) -> None:
+    full = (
+        "import errno, alembic.command\n"
+        "def full(*_):\n"
+        "    raise RuntimeError from OSError(errno.ENOSPC, 'full')\n"
+        "alembic.command.upgrade = full"
+    )
+    with _start(old_db.parent, code=full) as process:
+        assert _hear(process, "failed")[-1] == "failed: disk_full"
+    assert not upgrade.undo(old_db)
+    assert _rows(old_db, "SELECT version_num FROM alembic_version") == [("0122",)]
+
+
+def _hear_step(process: subprocess.Popen[str], step: str) -> None:
+    assert process.stdout is not None
+    for line in process.stdout:
+        if json.loads(line).get("status") == step:
+            return
+    raise AssertionError(step)

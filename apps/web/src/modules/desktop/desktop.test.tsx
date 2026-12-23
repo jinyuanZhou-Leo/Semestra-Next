@@ -58,6 +58,16 @@ test('an update that did not start is explained', async () => {
   expect(await screen.findByText(/2\.21\.0 couldn’t start here/)).toBeVisible()
 })
 
+test('a backup that failed is said where the backups are set', async () => {
+  const { become } = installApp()
+  show()
+  await screen.findByText('Backup folder')
+  expect(screen.queryByText(/last backup didn’t work/)).not.toBeInTheDocument()
+  const backups = { folder: '/Volumes/USB', isDefault: false, last: null, failed: true }
+  act(() => become({ backups }))
+  expect(screen.getByText(/last backup didn’t work/)).toBeVisible()
+})
+
 test('in a browser there is nothing of the desktop app', () => {
   show()
   expect(screen.queryByRole('switch')).not.toBeInTheDocument()

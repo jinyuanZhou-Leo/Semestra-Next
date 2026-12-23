@@ -67,10 +67,14 @@ export class Releases {
   }
 
   /** Publishes the version as the latest. */
-  async publish(version: string, change: Record<string, unknown> = {}): Promise<void> {
+  async publish(
+    version: string,
+    change: Record<string, unknown> = {},
+    { localAi: libraries = 'onnx' } = {},
+  ): Promise<void> {
     const app = await this.pack(version, 'app.tar.zst', { 'web/index.html': version })
     const runtime = await this.pack(version, 'runtime.tar.zst', { 'bin/python3': 'python' })
-    const localAi = await this.pack(version, 'local-ai.tar.zst', { 'onnx.py': 'onnx' })
+    const localAi = await this.pack(version, 'local-ai.tar.zst', { 'onnx.py': libraries })
     const targets = { test: { runtime, localAi } }
     const manifest = { version, shell: '1.0.0', protocol: BRIDGE_PROTOCOL, app, targets, ...change }
     const { raw, signature } = signed(manifest)

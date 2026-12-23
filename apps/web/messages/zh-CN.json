@@ -4244,6 +4244,7 @@
   "desktop_backups_description": "每天自动备份全部数据。",
   "desktop_backups_folder": "备份位置",
   "desktop_backups_last": "上次备份：{when}",
+  "desktop_backups_failed": "上次备份失败。请检查备份文件夹是否还在、磁盘是否已满。",
   "desktop_backups_reset": "恢复默认",
   "desktop_open": "打开",
   "desktop_change": "更改…",

@@ -4244,6 +4244,7 @@
   "desktop_backups_description": "Semestra backs up your data every day.",
   "desktop_backups_folder": "Backup folder",
   "desktop_backups_last": "Last backup {when}",
+  "desktop_backups_failed": "The last backup didn’t work. Check that the folder is still there and the disk isn’t full.",
   "desktop_backups_reset": "Use default",
   "desktop_open": "Open",
   "desktop_change": "Change…",

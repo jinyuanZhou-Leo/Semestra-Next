@@ -147,48 +147,51 @@ export function UpdateSection() {
 export function BackupsSection() {
   const state = useDesktopState()
   if (!state) return null
-  const { folder, isDefault, last } = state.backups
+  const { folder, isDefault, last, failed } = state.backups
   return (
-    <SettingsGroup>
-      <SettingRow
-        searchId="folder"
-        label={m.desktop_backups_folder()}
-        description={<span className="break-all">{folder}</span>}
-        note={last ? m.desktop_backups_last({ when: formatTimeAgo(last) }) : undefined}
-      >
-        <div className="flex gap-2">
-          {isDefault ? null : (
+    <>
+      <SettingsGroup>
+        <SettingRow
+          searchId="folder"
+          label={m.desktop_backups_folder()}
+          description={<span className="break-all">{folder}</span>}
+          note={last ? m.desktop_backups_last({ when: formatTimeAgo(last) }) : undefined}
+        >
+          <div className="flex gap-2">
+            {isDefault ? null : (
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void desktopApp()?.resetBackupFolder()}
+              >
+                {m.desktop_backups_reset()}
+              </Button>
+            )}
             <Button
               size="sm"
-              variant="ghost"
-              onClick={() => void desktopApp()?.resetBackupFolder()}
+              variant="outline"
+              onClick={() => void desktopApp()?.openFolder('backups')}
             >
-              {m.desktop_backups_reset()}
+              {m.desktop_open()}
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void desktopApp()?.openFolder('backups')}
-          >
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => void desktopApp()?.chooseBackupFolder()}
+            >
+              {m.desktop_change()}
+            </Button>
+          </div>
+        </SettingRow>
+        <SettingRow searchId="data" label={m.desktop_data_folder()}>
+          <Button size="sm" variant="outline" onClick={() => void desktopApp()?.openFolder('data')}>
+            <FolderOpen aria-hidden />
             {m.desktop_open()}
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void desktopApp()?.chooseBackupFolder()}
-          >
-            {m.desktop_change()}
-          </Button>
-        </div>
-      </SettingRow>
-      <SettingRow searchId="data" label={m.desktop_data_folder()}>
-        <Button size="sm" variant="outline" onClick={() => void desktopApp()?.openFolder('data')}>
-          <FolderOpen aria-hidden />
-          {m.desktop_open()}
-        </Button>
-      </SettingRow>
-    </SettingsGroup>
+        </SettingRow>
+      </SettingsGroup>
+      {failed ? <SettingsNote>{m.desktop_backups_failed()}</SettingsNote> : null}
+    </>
   )
 }
 

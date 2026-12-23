@@ -121,6 +121,12 @@ jobs:
           path: apps/desktop/out/Semestra-*
           compression-level: 0
           if-no-files-found: error
+      # For the release's manifest, which says whether the installers changed.
+      - if: runner.os == 'Linux'
+        run: node apps/desktop/pack/shell-hash.ts >shell-hash
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v4
+        with: { name: shell-hash, path: shell-hash, if-no-files-found: error }
 
   # The API's tests on Windows, in the encoding the desktop app runs it in.
   windows-api:

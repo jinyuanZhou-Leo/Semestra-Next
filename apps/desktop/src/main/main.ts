@@ -7,8 +7,6 @@ import type {
   DesktopNotification,
   DesktopSettings,
   DesktopState,
-  LocalAiState,
-  UpdateState,
 } from '@semestra/desktop-bridge'
 import {
   app,
@@ -22,22 +20,23 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron'
 import { PAGE, START, type StartFailure, type StartState } from '../ipc.ts'
-import { Backend, BackendFailed, type Channel, type Layout, type Step } from './backend.ts'
+import { Backend, type Layout, type Step } from './backend.ts'
 import { Components } from './components.ts'
+import { Feed } from './feed.ts'
 import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
 import { createTray, setMenu } from './menu.ts'
 import { notify } from './notify.ts'
-import { isNewer, type Release } from './release.ts'
+import { isNewer } from './release.ts'
+import { Runner } from './runner.ts'
 import { SettingsFile } from './settings.ts'
 import { stringsFor, type Strings } from './strings.ts'
-import { NeedsInstaller, Updater } from './updater.ts'
 import { createMainWindow, guard, isOwnPage, lockSession } from './windows.ts'
 
 /**
- * Semestra as an app on this computer (M19). It opens a window, runs the server of Semestra as a
- * child process and carries the window's requests to it; it keeps Semestra up to date. It knows
- * nothing about courses, grades or anything else the server and the page are for.
+ * Semestra as an app on this computer (M19): the window and what the page in it may ask of the
+ * computer. `Runner` runs the server the window's requests go to and keeps it up to date. Nothing
+ * here knows about courses, grades or anything else the server and the page are for.
  */
 
 // Set by `build.mjs`.
@@ -49,8 +48,6 @@ declare const REPOSITORY: string | null
 const APP_ID = 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-/** A server that ends by itself is started again, but not over and over. */
-const CRASHES = { most: 3, withinMs: 5 * 60 * 1000 }
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -82,25 +79,19 @@ class Semestra {
   readonly #data: string
   readonly #logs: string
   readonly #settings: SettingsFile
-  readonly #components: Components
   readonly #strings: Strings = stringsFor(app.getPreferredSystemLanguages()[0] ?? '')
-  readonly #updater: Updater
+  readonly #feed: Feed
+  readonly #runner: Runner
   #window: BrowserWindow | null = null
 
-  #backend: Backend | null = null
-  /** The running (or starting) server; requests from the window wait for it. */
-  #channel = Promise.withResolvers<Channel>()
+  /** The folder of the web app the window shows. */
   #web: string | null = null
   /** Where in Semestra the window was, to come back there. */
   #page = `${ORIGIN}/`
   /** What the window was last told to show: what it does show changes only a moment later. */
-  #shown = ''
-  #running: { version: string; localAi: boolean } | null = null
-  #crashes: number[] = []
+  #shown: 'start' | 'semestra' | null = null
 
   #start: StartState = this.#step('starting')
-  #update: UpdateState = { status: 'none' }
-  #localAi: LocalAiState | null = null // while downloading, or after it failed
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -108,16 +99,42 @@ class Semestra {
     this.#data = join(root, 'data')
     this.#logs = join(root, 'logs')
     this.#settings = new SettingsFile(join(root, 'settings.json'))
-    this.#components = new Components(join(root, 'components'))
     this.#logToFile()
-    const target = `${process.platform}-${process.arch}`
-    const feed = { url: FEED, publicKey: PUBLIC_KEY }
     // Chromium's network, which follows the system's proxy settings.
     const fetch = (url: string, init?: RequestInit) => net.fetch(url, init)
-    this.#updater = new Updater(feed, this.#components, fetch, target, (state) => {
-      this.#update = state
-      this.#announce()
-    })
+    this.#feed = new Feed(FEED, PUBLIC_KEY, fetch, `${process.platform}-${process.arch}`)
+    const settings = this.#settings
+    this.#runner = new Runner(
+      new Components(join(root, 'components')),
+      this.#feed,
+      {
+        get localAi() {
+          return settings.values.localAi
+        },
+        setLocalAi: (localAi) => settings.change({ localAi }),
+      },
+      (layout, listener, signal) =>
+        Backend.start(
+          {
+            layout,
+            dataDir: this.#data,
+            backupDir: this.#backupFolder(),
+            logPath: join(this.#logs, 'server.log'),
+          },
+          listener,
+          signal,
+        ),
+      {
+        page: (web, anew) => this.#showPage(web, anew),
+        progress: (step, share) => this.#showStep(step, share),
+        failed: (failure) => this.#showStart(this.#failure(failure)),
+        ready: () => {
+          if (this.#shown === 'start') void this.#load('semestra')
+        },
+        changed: () => this.#announce(),
+      },
+      REPOSITORY ? repositoryLayout(REPOSITORY) : null,
+    )
   }
 
   #logToFile(): void {
@@ -144,8 +161,8 @@ class Semestra {
       else app.quit()
     })
     createTray(this.#strings, () => this.show())
-    void this.launch()
-    if (!REPOSITORY) setInterval(() => void this.#check(), CHECK_EVERY_MS)
+    void this.#runner.launch()
+    setInterval(() => void this.#runner.check(), CHECK_EVERY_MS)
   }
 
   show(): void {
@@ -178,7 +195,7 @@ class Semestra {
     const file = request.method === 'GET' && this.#web ? this.#file(this.#web, pathname) : null
     if (file) return file
     try {
-      return await forward(request, await this.#channel.promise)
+      return await forward(request, await this.#runner.channel)
     } catch {
       return new Response(null, { status: 502 }) // the server is gone, or never came
     }
@@ -225,7 +242,8 @@ class Semestra {
       offline: [retry],
       disk_full: [retry],
       installer: [installer],
-      data_too_new: [installer],
+      data_too_new: [{ call: 'retry', label: s.getInstaller } as const],
+      in_use: [retry],
       upgrade_failed: [retry, logs],
       start_failed: [retry, logs],
     }
@@ -242,122 +260,28 @@ class Semestra {
   #showStart(state: StartState): void {
     this.#start = state
     this.#send(START.state, state)
-    if (this.#shown !== START_PAGE) void this.#load(START_PAGE)
+    if (this.#shown !== 'start') void this.#load('start')
   }
 
-  async #load(url: string): Promise<void> {
-    this.#shown = url
+  async #load(page: 'start' | 'semestra'): Promise<void> {
+    this.#shown = page
+    const left = this.#window?.webContents.getURL() ?? ''
+    if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
+    const url = page === 'start' ? START_PAGE : this.#page
     await this.#window?.loadURL(url).catch(() => undefined)
   }
 
-  /** Brings Semestra up: what was downloaded, or the first download, then its server. */
-  async launch(): Promise<void> {
-    this.#channel = Promise.withResolvers()
-    this.#channel.promise.catch(() => undefined) // requests hear of it, if there are any
-    try {
-      if (REPOSITORY) {
-        await this.#serve(repositoryLayout(REPOSITORY), 'dev')
-        return
-      }
-      const { current, next } = this.#components
-      if (next && this.#components.complete(next)) {
-        try {
-          return await this.#run(next)
-        } catch (error) {
-          // The data is as it was (`desktop.py`): the version before still reads it.
-          if (!current || !this.#components.complete(current)) throw error
-          console.error('going back to', current.version, error)
-          this.#components.refuse(next.version)
-          return await this.#run(current)
-        }
-      }
-      await this.#run(current && this.#components.complete(current) ? current : await this.#fetch())
-    } catch (error) {
-      console.error('launch', error)
-      this.#channel.reject(error)
-      this.#showStart(this.#failure(failureOf(error)))
-    }
-  }
-
-  async #fetch(): Promise<Release> {
-    const report = (progress: number | null) => this.#showStart(this.#step('downloading', progress))
-    report(null)
-    return await this.#updater.first(this.#settings.values.localAi, report)
-  }
-
-  async #run(release: Release): Promise<void> {
-    await this.#serve(this.#layoutOf(release), release.version)
-    this.#components.started(release)
-    await this.#components.clean(this.#settings.values.localAi)
-    void this.#check()
-  }
-
-  #layoutOf(release: Release): Layout {
-    const at = this.#components
-    const code = at.directory('app', release.app)
-    const localAi = this.#settings.values.localAi && at.has('localAi', release.localAi)
-    return {
-      runtime: at.directory('runtime', release.runtime),
-      api: join(code, 'api'),
-      web: join(code, 'web'),
-      localAi: localAi ? at.directory('localAi', release.localAi!) : null,
-    }
-  }
-
-  async #serve(layout: Layout, version: string): Promise<void> {
-    // The page shows at once and waits for the server itself, unless there is more to wait for.
+  /** The page shows at once and waits for the server itself, unless there is more to wait for. */
+  #showPage(web: string, anew: boolean): void {
+    this.#web = web
     // After a crash it is still there, with what the user was writing.
-    const there = this.#web === layout.web && isOwnPage(this.#shown)
-    this.#web = layout.web
-    let page = there ? undefined : this.#load(this.#page)
-    let waited = false
-    const backend = await Backend.start(
-      {
-        layout,
-        dataDir: this.#data,
-        backupDir: this.#backupFolder(),
-        logPath: join(this.#logs, 'server.log'),
-      },
-      (step) => {
-        if (step !== 'starting') waited = true
-        if (waited) this.#showStart(this.#step(step))
-      },
-    )
-    this.#backend = backend
-    this.#running = { version, localAi: layout.localAi !== null }
-    this.#channel.resolve(backend.channel)
-    void backend.ended.then(() => this.#ended(backend))
-    if (waited) page = this.#load(this.#page)
-    await page
+    if (anew || this.#shown !== 'semestra') void this.#load('semestra')
   }
 
-  /** The server ended. If nobody asked it to, it starts again; the page finds it by itself. */
-  #ended(backend: Backend): void {
-    if (this.#backend !== backend) return
-    this.#backend = null
-    console.error('the server ended by itself')
-    const now = Date.now()
-    this.#crashes = [...this.#crashes.filter((at) => now - at < CRASHES.withinMs), now]
-    if (this.#crashes.length <= CRASHES.most) void this.launch()
-    else this.#showStart(this.#failure('start_failed'))
-  }
-
-  async #stopServer(): Promise<void> {
-    const backend = this.#backend
-    this.#backend = null
-    await backend?.stop()
-  }
-
-  async #restart(): Promise<void> {
-    const url = this.#window?.webContents.getURL() ?? ''
-    if (isOwnPage(url)) this.#page = url
-    this.#web = null // load the page again: it may be another version
-    this.#channel = Promise.withResolvers()
-    this.#localAi = null
-    await this.#stopServer()
-    this.#update = { status: 'none' }
-    await this.launch()
+  #showStep(step: Step | 'downloading', share: number | null): void {
+    if (step === 'starting' && this.#shown !== 'start') return
+    this.#showStart(this.#step(step, share))
   }
 
   /** Stops the server before the app goes; `false` while that is still going on. */
@@ -366,7 +290,7 @@ class Semestra {
     if (this.#quitting === 'no') {
       this.#quitting = 'stopping'
       this.#window?.hide()
-      void this.#stopServer().finally(() => {
+      void this.#runner.close().finally(() => {
         this.#quitting = 'now'
         app.quit()
       })
@@ -382,72 +306,30 @@ class Semestra {
 
   #state(): DesktopState {
     const { keepRunning, backupFolder } = this.#settings.values
-    const { shell: changed } = this.#updater
-    const { refused } = this.#components
+    const { shell: changed } = this.#runner
     return {
       platform: process.platform as DesktopState['platform'],
-      version: this.#running?.version ?? '',
+      version: this.#runner.version,
       shellVersion: app.getVersion(),
       newShell:
         changed && isNewer(changed, app.getVersion())
-          ? { version: changed, url: `${FEED}/latest` }
+          ? { version: changed, url: this.#feed.installerUrl }
           : null,
       settings: { openAtLogin: opensAtLogin(), keepRunning },
-      update: this.#update,
-      rolledBack:
-        refused && this.#running && isNewer(refused, this.#running.version) ? refused : null,
-      localAi: this.#localAiState(),
+      update: this.#runner.update,
+      rolledBack: this.#runner.rolledBack,
+      localAi: this.#runner.localAi,
       backups: {
         folder: this.#backupFolder(),
         isDefault: backupFolder === null,
         last: newestBackup(this.#backupFolder()),
+        failed: this.#runner.backupFailed,
       },
     }
   }
 
-  #localAiState(): LocalAiState {
-    const pack = this.#components.current?.localAi
-    if (!pack) return { status: 'unavailable' }
-    if (this.#localAi) return this.#localAi
-    if (this.#running?.localAi) return { status: 'on' }
-    if (this.#settings.values.localAi && this.#components.has('localAi', pack)) {
-      return { status: 'ready' }
-    }
-    return { status: 'off', bytes: pack.bytes }
-  }
-
   #announce(): void {
     this.#send(PAGE.state, this.#state())
-  }
-
-  async #check(): Promise<void> {
-    if (REPOSITORY || !this.#running) return
-    await this.#updater.check(this.#settings.values.localAi, `${FEED}/latest`)
-  }
-
-  async #setLocalAi(on: boolean): Promise<void> {
-    const release = this.#components.current
-    if (!release?.localAi || this.#localAi?.status === 'downloading') return
-    this.#settings.change({ localAi: on })
-    if (!on) {
-      if (this.#running?.localAi) await this.#restart() // in use; then `clean` deletes them
-      else await this.#components.clean(false)
-      return this.#announce()
-    }
-    const report = (progress: number) => {
-      this.#localAi = { status: 'downloading', progress }
-      this.#announce()
-    }
-    report(0)
-    try {
-      await this.#updater.download(release, true, report)
-      this.#localAi = null
-    } catch (error) {
-      console.error('local AI', error)
-      this.#settings.change({ localAi: false })
-      this.#localAi = { status: 'failed', bytes: release.localAi.bytes }
-    }
-    this.#announce()
   }
 
   async #chooseBackupFolder(): Promise<void> {
@@ -463,7 +345,7 @@ class Semestra {
 
   #moveBackups(folder: string | null): void {
     this.#settings.change({ backupFolder: folder })
-    this.#backend?.moveBackups(this.#backupFolder())
+    this.#runner.moveBackups(this.#backupFolder())
     this.#announce()
   }
 
@@ -502,18 +384,15 @@ class Semestra {
     page(PAGE.chooseBackupFolder, () => this.#chooseBackupFolder())
     page(PAGE.resetBackupFolder, () => this.#moveBackups(null))
     page(PAGE.openFolder, (folder: DesktopFolder) => this.#openFolder(folder))
-    page(PAGE.check, () => this.#check())
-    page(PAGE.restart, () => void this.#restart()) // its page goes before the answer would come
-    page(PAGE.localAi, (on: boolean) => this.#setLocalAi(on))
+    page(PAGE.check, () => this.#runner.check())
+    // Their page goes before an answer would come.
+    page(PAGE.restart, () => void this.#runner.restart())
+    page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
     handle('start', START.state, () => this.#start)
-    handle('start', START.retry, () => {
-      this.#crashes = []
-      this.#start = this.#step('starting')
-      void this.launch()
-    })
+    handle('start', START.retry, () => void this.#runner.launch())
     handle('start', START.openLogs, () => this.#openFolder('logs'))
-    handle('start', START.getInstaller, () => shell.openExternal(`${FEED}/latest`))
+    handle('start', START.getInstaller, () => shell.openExternal(this.#feed.installerUrl))
   }
 }
 
@@ -524,15 +403,6 @@ function repositoryLayout(root: string): Layout {
     web: join(root, 'apps/web/dist'),
     localAi: null,
   }
-}
-
-function failureOf(error: unknown): StartFailure {
-  if (error instanceof BackendFailed) return error.failure
-  if (error instanceof NeedsInstaller) return 'installer'
-  const code = (error as NodeJS.ErrnoException)?.code
-  if (code === 'ENOSPC') return 'disk_full'
-  if (code) return 'start_failed' // unpacking or the file system, not the network
-  return 'offline'
 }
 
 function newestBackup(folder: string): string | null {

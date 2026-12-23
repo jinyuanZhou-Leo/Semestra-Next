@@ -88,7 +88,9 @@ export function ProfileSection({ user }: { user: UserOut }) {
           </ItemMedia>
           <ItemContent className="min-w-0 basis-48">
             <ItemTitle className="truncate">{user.display_name}</ItemTitle>
-            <ItemDescription className="truncate">{user.email}</ItemDescription>
+            {user.email ? (
+              <ItemDescription className="truncate">{user.email}</ItemDescription>
+            ) : null}
           </ItemContent>
           <ItemActions>
             <input

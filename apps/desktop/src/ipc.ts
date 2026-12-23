@@ -27,6 +27,7 @@ export type StartFailure =
   | 'installer'
   | 'data_too_new'
   | 'upgrade_failed'
+  | 'in_use'
   | 'start_failed'
 
 /** What the start page shows: a step with an optional share done, or what went wrong. */

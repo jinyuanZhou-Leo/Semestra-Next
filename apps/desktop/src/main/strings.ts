@@ -49,7 +49,9 @@ const en = {
   installerHint: 'Download and install the new one. Your data stays.',
   data_too_new: 'Your data is from a newer version',
   data_too_newHint:
-    'It was last used with a newer version of Semestra. Install that version or a newer one. Nothing was changed.',
+    'It was last used with a newer version of Semestra. Get that version or a newer one. Nothing was changed.',
+  in_use: 'Semestra is still closing',
+  in_useHint: 'Wait a moment and try again. If that does not help, restart the computer.',
   upgrade_failed: 'Couldn’t update your data',
   upgrade_failedHint: 'Your data was put back as it was. The log says what went wrong.',
   start_failed: 'Semestra couldn’t start',
@@ -107,7 +109,9 @@ const zh: Strings = {
   installerHint: '请下载并安装新版本，数据会保留。',
   data_too_new: '数据来自更新的版本',
   data_too_newHint:
-    '这份数据上次由更新版本的 Semestra 使用。请安装那个版本或更新的版本。数据没有被改动。',
+    '这份数据上次由更新版本的 Semestra 使用。请下载那个版本或更新的版本。数据没有被改动。',
+  in_use: 'Semestra 还没有完全退出',
+  in_useHint: '请稍等一会儿再试。如果还是不行，请重新启动电脑。',
   upgrade_failed: '无法更新数据',
   upgrade_failedHint: '数据已恢复到更新之前的样子。出错的原因在日志里。',
   start_failed: 'Semestra 无法启动',

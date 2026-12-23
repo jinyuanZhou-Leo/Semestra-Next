@@ -11,7 +11,7 @@ const initial: DesktopState = {
   update: { status: 'none' },
   rolledBack: null,
   localAi: { status: 'off', bytes: 140_000_000 },
-  backups: { folder: '/Users/ada/备份', isDefault: true, last: null },
+  backups: { folder: '/Users/ada/备份', isDefault: true, last: null, failed: false },
 }
 
 /** For tests: the page runs in an app that does what it is asked and says so, like the real one. */

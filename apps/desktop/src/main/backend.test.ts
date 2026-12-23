@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 import { Backend, pythonIn, serverEnv, type Start } from './backend.ts'
 import { newFolder } from './fixtures.ts'
 
@@ -21,6 +21,8 @@ function start(script: string): Start {
   return { layout, dataDir: join(root, 'data'), backupDir: 'b', logPath: join(root, 'logs/s.log') }
 }
 
+const LISTENER = { onStep: () => undefined, onBackup: () => undefined }
+
 const PRELUDE = `
 const say = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
 const lines = require('node:readline').createInterface({ input: process.stdin })
@@ -34,7 +36,10 @@ describe.skipIf(process.platform === 'win32')('talking to the server', () => {
     lines.on('close', () => { console.error('closed'); process.exit() })
   `)
     const steps: string[] = []
-    const backend = await Backend.start(setup, (step) => steps.push(step))
+    const backend = await Backend.start(setup, {
+      ...LISTENER,
+      onStep: (step) => steps.push(step),
+    })
     expect(backend.channel.port).toBe(4242)
     expect(steps).toEqual(['upgrading'])
     backend.moveBackups('/elsewhere')
@@ -53,20 +58,51 @@ describe.skipIf(process.platform === 'win32')('talking to the server', () => {
 
   test('a server that does not start says why, or just ends', async () => {
     const tooNew = start(`say({ failed: 'data_too_new' }); process.exitCode = 1; lines.close()`)
-    await expect(Backend.start(tooNew, () => undefined)).rejects.toMatchObject({
+    await expect(Backend.start(tooNew, LISTENER)).rejects.toMatchObject({
       failure: 'data_too_new',
     })
     const silent = start('process.exit(1)')
-    await expect(Backend.start(silent, () => undefined)).rejects.toMatchObject({
+    await expect(Backend.start(silent, LISTENER)).rejects.toMatchObject({
       failure: 'start_failed',
     })
+  })
+
+  test('a server that says nothing is given up, one called off ends before the next', async () => {
+    const silent = start('')
+    await expect(Backend.start(silent, LISTENER, undefined, 100)).rejects.toMatchObject({
+      failure: 'start_failed',
+    })
+    const slow = start(`
+    say({ status: 'upgrading' })
+    lines.on('close', () => setTimeout(() => { console.error('closed'); process.exit() }, 50))
+  `)
+    const calledOff = new AbortController()
+    const onStep = () => calledOff.abort()
+    await expect(
+      Backend.start(slow, { ...LISTENER, onStep }, calledOff.signal),
+    ).rejects.toMatchObject({ name: 'AbortError' })
+    expect(readFileSync(slow.logPath, 'utf8')).toBe('closed\n')
+  })
+
+  test('it says whether its backups work', async () => {
+    const setup = start(`
+    say({ port: 1 }); say({ backup: 'failed' }); say({ backup: 'done' })
+    lines.on('close', () => process.exit())
+  `)
+    const heard: boolean[] = []
+    const backend = await Backend.start(setup, {
+      ...LISTENER,
+      onBackup: (worked) => heard.push(worked),
+    })
+    await vi.waitFor(() => expect(heard).toEqual([false, true]))
+    await backend.stop()
   })
 })
 
 test('a missing Python is a failed start', async () => {
   const setup = start('')
   setup.layout.runtime = join(setup.layout.runtime, 'gone')
-  await expect(Backend.start(setup, () => undefined)).rejects.toMatchObject({
+  await expect(Backend.start(setup, LISTENER)).rejects.toMatchObject({
     failure: 'start_failed',
   })
 })

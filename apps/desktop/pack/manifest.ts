@@ -1,34 +1,21 @@
 /**
  * Writes and signs `desktop.json`, which names everything a release is made of (M19 §5):
  *
- *     DESKTOP_RELEASE_KEY=… node pack/manifest.ts <folder> <version> [<the last desktop.json>]
+ *     DESKTOP_RELEASE_KEY=… node pack/manifest.ts <folder> <version> <shell hash> [<last desktop.json>]
  *
- * `folder` holds what `packs.py` wrote; `node build.mjs` comes first.
+ * `folder` holds what `packs.py` wrote, the shell hash is what `shell-hash.ts` printed. Imports
+ * nothing that has to be installed: no package's code runs where the key is.
  */
 import { createHash, createPublicKey, sign } from 'node:crypto'
 import { globSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BRIDGE_PROTOCOL } from '../../../packages/desktop-bridge/src/index.ts'
 
-const here = join(import.meta.dirname, '..')
-
 const sha256 = (data: Buffer | string) => createHash('sha256').update(data).digest('hex')
 
 function pack(folder: string, file: string) {
   const data = readFileSync(join(folder, file))
   return { file, sha256: sha256(data), bytes: data.length }
-}
-
-/** Changes when the installers have to be downloaded again: this package's code, or Electron. */
-export function shellHash(): string {
-  const { electron, 'electron-builder': builder } = JSON.parse(
-    readFileSync(join(here, 'package.json'), 'utf8'),
-  ).devDependencies as Record<string, string>
-  const files = globSync(['dist/**/*.*', 'assets/*', 'electron-builder.yml'], { cwd: here })
-    .filter((file) => !file.endsWith('.map'))
-    .toSorted()
-    .map((file) => `${file.replaceAll('\\', '/')} ${sha256(readFileSync(join(here, file)))}`)
-  return sha256([`electron ${electron}`, `builder ${builder}`, ...files].join('\n'))
 }
 
 interface Shell {
@@ -69,15 +56,16 @@ export function writeSigned(folder: string, content: unknown, privateKey: string
 }
 
 if (import.meta.main) {
-  const [folder, version, last] = process.argv.slice(2)
+  const [folder, version, hash, last] = process.argv.slice(2)
   const key = process.env.DESKTOP_RELEASE_KEY
-  if (!folder || !version || !key) throw new Error('see the top of this file')
+  if (!folder || !version || !hash || !key) throw new Error('see the top of this file')
   const own = createPublicKey(key).export({ type: 'spki', format: 'pem' }).toString()
-  if (own.trim() !== readFileSync(join(here, 'release-key.pub'), 'utf8').trim()) {
+  const trusted = readFileSync(join(import.meta.dirname, '../release-key.pub'), 'utf8')
+  if (own.trim() !== trusted.trim()) {
     throw new Error('DESKTOP_RELEASE_KEY is not the key the app trusts (release-key.pub)')
   }
   const previous = last ? (JSON.parse(readFileSync(last, 'utf8')) as Shell) : null
-  const content = manifest(folder, version, shellHash(), previous)
+  const content = manifest(folder, version, hash, previous)
   writeSigned(folder, content, key)
   console.log(`Semestra ${version}; the app itself last changed in ${content.shell}`)
 }
