@@ -57,7 +57,7 @@ export function pythonIn(runtime: string, platform = process.platform): string {
 /** This app's environment without what would change how the server or Python runs. */
 export function serverEnv(env: NodeJS.ProcessEnv, layout: Layout): NodeJS.ProcessEnv {
   const kept = Object.entries(env).filter(
-    ([name]) => !/^(PYTHON|SEMESTRA_|ELECTRON_|VIRTUAL_ENV$|CONDA_|LD_LIBRARY_PATH$)/i.test(name),
+    ([name]) => !/^(PYTHON|SEMESTRA_|ELECTRON_|VIRTUAL_ENV$|CONDA_|LD_LIBRARY_PATH$|FORCE_COLOR$)/i.test(name),
   )
   const path = [join(layout.api, 'src'), ...(layout.localAi ? [layout.localAi] : [])]
   return {
@@ -68,6 +68,8 @@ export function serverEnv(env: NodeJS.ProcessEnv, layout: Layout): NodeJS.Proces
     PYTHONNOUSERSITE: '1',
     PYTHONDONTWRITEBYTECODE: '1',
     PYTHONUNBUFFERED: '1',
+    // What it prints goes to a file; made to use colors, it does not even start on Windows.
+    NO_COLOR: '1',
   }
 }
 

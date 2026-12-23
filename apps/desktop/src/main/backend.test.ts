@@ -74,7 +74,14 @@ test('a missing Python is a failed start', async () => {
 test("the user's own Python and Semestra settings do not reach the server", () => {
   const layout = { runtime: 'r', api: 'api', web: 'w', localAi: 'ai' }
   const env = serverEnv(
-    { PATH: '/bin', HTTPS_PROXY: 'p', PYTHONHOME: '/x', SEMESTRA_ENV: 'dev', VIRTUAL_ENV: '/v' },
+    {
+      PATH: '/bin',
+      HTTPS_PROXY: 'p',
+      PYTHONHOME: '/x',
+      SEMESTRA_ENV: 'dev',
+      VIRTUAL_ENV: '/v',
+      FORCE_COLOR: '1',
+    },
     layout,
   )
   expect(env).toMatchObject({ PATH: '/bin', HTTPS_PROXY: 'p', PYTHONUTF8: '1' })
@@ -82,4 +89,6 @@ test("the user's own Python and Semestra settings do not reach the server", () =
   expect(Object.keys(env)).not.toContain('PYTHONHOME')
   expect(Object.keys(env)).not.toContain('SEMESTRA_ENV')
   expect(Object.keys(env)).not.toContain('VIRTUAL_ENV')
+  expect(env).toMatchObject({ NO_COLOR: '1' })
+  expect(Object.keys(env)).not.toContain('FORCE_COLOR')
 })
