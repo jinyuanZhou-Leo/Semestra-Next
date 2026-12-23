@@ -10,6 +10,7 @@ on:
       - apps/desktop/**
       - packages/desktop-bridge/**
       - .github/workflows/desktop.yml
+  push: { branches: [claude/project-thread-9w9k5h] } # TEMPORARY
   workflow_dispatch:
   workflow_call:
     inputs:
