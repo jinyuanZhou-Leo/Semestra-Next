@@ -7,7 +7,7 @@ import { createOwnWindow, hide, isOwnPage, reloadAfterCrash, saved } from './win
 /** How far a window opens from the one before it. */
 const STEP = 24
 
-function ownPage(url: string): URL | null {
+export function ownPage(url: string): URL | null {
   const to = URL.parse(url, `${ORIGIN}/`)
   return to && isOwnPage(to.href) && to.pathname.startsWith(OWN_WINDOW) ? to : null
 }

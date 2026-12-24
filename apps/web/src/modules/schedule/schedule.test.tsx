@@ -1198,6 +1198,55 @@ test('on a phone the week strip opens another day, and "Today" comes back', asyn
   expect(slides()).toBeLessThanOrEqual(5)
 })
 
+test('on a phone a day of another week is not called empty before its tasks are read', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === PHONE_QUERY,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  }))
+  let finish = () => {}
+  const read = new Promise<void>((resolve) => (finish = resolve))
+  server.use(
+    http.get(`${API}/programs/:id/today`, () =>
+      HttpResponse.json({
+        day: '2026-01-12',
+        timezone: 'America/Toronto',
+        week: null,
+        items: [],
+        upcoming: [],
+        tasks: [],
+      }),
+    ),
+    http.get(`${API}/programs/:id/task-lists`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/programs/:id/tasks`, async ({ request }) => {
+      const from = new URL(request.url).searchParams.get('due_from')
+      const other = from !== null && from > '2026-01-14'
+      if (other) await read
+      return HttpResponse.json({
+        items: other ? [{ ...labReport, due_date: '2026-01-21' }] : [],
+        next_cursor: null,
+        total: other ? 1 : 0,
+      })
+    }),
+  )
+  const { router } = mount('/p/p1/today?date=2026-01-14', [
+    auth,
+    settings,
+    academics,
+    schedule,
+    tasks,
+  ])
+  expect(await screen.findByText('Nothing on this day')).toBeInTheDocument()
+  await act(() => router.navigate({ href: '/p/p1/today?date=2026-01-21' }))
+  expect(await screen.findByRole('heading', { name: 'January 21' })).toBeInTheDocument()
+  // The week's calendar is there (the subtitle comes from it); its tasks are not.
+  expect(await screen.findByText(/^Wednesday/)).toBeInTheDocument()
+  expect(screen.queryByText('Nothing on this day')).not.toBeInTheDocument()
+  finish()
+  expect(await screen.findByRole('checkbox', { name: 'Complete Lab report' })).toBeInTheDocument()
+})
+
 describe('a new one-off event (M00 §4.7: refetches are started, not waited for)', () => {
   const created: OneOffEvent = {
     id: 'e9',

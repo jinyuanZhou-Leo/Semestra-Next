@@ -167,15 +167,20 @@ export function useTodayTasks(programId: string, termId?: string) {
   return useQuery(todayTasksOptions(programId, termId))
 }
 
-/** The unfinished tasks due between two dates, both included (the phone's Today, M17). */
-export function useTasksDueBetween(programId: string, from: string, to: string) {
-  return useQuery({
+/** The unfinished tasks due between two dates, both included. */
+export function tasksDueBetweenOptions(programId: string, from: string, to: string) {
+  return {
     ...tasksItemQueryOptions({
       path: { program_id: programId },
       query: { view: 'scheduled', due_from: from, due_to: to, sort: 'due', limit: 100 },
     }),
     staleTime: STALE,
-  })
+  }
+}
+
+/** Those of the phone's Today (M17): nothing until the asked-for days are read. */
+export function useTasksDueBetween(programId: string, from: string, to: string) {
+  return useQuery(tasksDueBetweenOptions(programId, from, to))
 }
 
 /** A course's to-dos, done ones included: one request for every row of a course's table. */

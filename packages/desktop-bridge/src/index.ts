@@ -40,6 +40,8 @@ export interface DesktopSettings {
   openAtLogin: boolean
   /** Closing the window leaves Semestra running, so reminders and syncs go on. */
   keepRunning: boolean
+  /** Its icon in macOS's menu bar, or the tray of Windows and Linux. An older app has no choice. */
+  trayIcon?: boolean
 }
 
 export interface DesktopState {
@@ -51,6 +53,11 @@ export interface DesktopState {
   /** A newer app to install by hand: nothing depends on it, but it brings its own fixes. */
   newShell: { version: string; url: string } | null
   settings: DesktopSettings
+  /**
+   * What the icon opens (`DesktopTray`): a panel beside it, or the system's menu where the system
+   * has no place for a panel (Linux). An older app shows nothing of the page there.
+   */
+  tray?: 'panel' | 'menu'
   update: UpdateState
   /** An update that did not start; the app went back to the version before it. */
   rolledBack: string | null
@@ -101,6 +108,20 @@ export interface DesktopMenu {
   view: DesktopMenuItem[][]
   go: DesktopMenuItem[][]
   help: DesktopMenuItem[][]
+}
+
+/** What the page shows at the app's icon in the menu bar or tray. */
+export interface DesktopTray {
+  /** The address, below `OWN_WINDOW`, of the page in the panel. */
+  panel: string
+  /** For the system's menu, in groups; the app adds its own (Open, Quit). */
+  menu: DesktopTrayItem[][]
+}
+
+export interface DesktopTrayItem {
+  label: string
+  /** The page it opens in the main window; a line without one is only read. */
+  url?: string
 }
 
 /** The user's choices the app's own parts follow: its menus, its windows, the window buttons. */
@@ -185,8 +206,12 @@ export interface DesktopBridge {
   /** False when the system refused to show it. */
   notify(notification: DesktopNotification): Promise<boolean>
   openWindow(window: DesktopWindow): Promise<void>
-  /** From a window of its own: the page to open in the main one, which comes forward. */
-  openInMain(url: string): Promise<void>
+  /**
+   * From a window of its own: the page to open in the main one, which comes forward. Without one
+   * it stays where it is; only the panel (`setTray`) asks for that, so an app without it never sees
+   * it.
+   */
+  openInMain(url?: string): Promise<void>
   /** A page to open: a clicked notification's, one from another window. */
   onNavigate(listener: (url: string) => void): () => void
   setAppearance(appearance: DesktopAppearance): Promise<void>
@@ -194,6 +219,10 @@ export interface DesktopBridge {
   setMenu(menu: DesktopMenu | null): Promise<void>
   /** Opens the menus as one, at a place in the page: on Windows and Linux they have no bar. */
   showMenu(at: { x: number; y: number }): Promise<void>
+  /** What is at the icon; null when the page has nothing for it, and it opens the main window. */
+  setTray?(tray: DesktopTray | null): Promise<void>
+  /** From the page in the panel: how high it is, which the panel then is. */
+  fitPanel?(height: number): Promise<void>
   /** A command chosen in the menus (`DesktopMenuItem.id`), or one of those below. */
   onCommand(listener: (id: string) => void): () => void
   /** Before the page goes (its window closes, the app restarts or quits): `save` what is not yet. */

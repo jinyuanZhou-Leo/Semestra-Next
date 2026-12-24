@@ -48,17 +48,24 @@ let timer: number | undefined
 /**
  * One interval for every reader of the clock (the day, the tasks' `TaskDueWatcher`), running
  * while any is mounted. Each tick reads the wall clock afresh, so after the computer slept the
- * first tick sees the time it woke to.
+ * first tick sees the time it woke to. Coming to the page is a tick too: it may not have shown
+ * for hours, like the desktop app's panel.
  */
+const notifyWatchers = () => {
+  for (const notify of watchers) notify()
+}
+
 export function onClockTick(onChange: () => void): () => void {
   watchers.add(onChange)
-  timer ??= window.setInterval(() => {
-    for (const notify of watchers) notify()
-  }, CLOCK_TICK_MS)
+  if (timer === undefined) {
+    timer = window.setInterval(notifyWatchers, CLOCK_TICK_MS)
+    window.addEventListener('focus', notifyWatchers)
+  }
   return () => {
     watchers.delete(onChange)
     if (watchers.size === 0) {
       window.clearInterval(timer)
+      window.removeEventListener('focus', notifyWatchers)
       timer = undefined
     }
   }

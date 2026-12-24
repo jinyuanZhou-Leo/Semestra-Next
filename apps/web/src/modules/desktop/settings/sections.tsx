@@ -10,6 +10,7 @@ import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
 import { useDesktopState } from '../state'
 import { RestartButton } from './RestartButton'
+import { trayIconDescription, trayIconLabel } from './tray-icon'
 
 // What the desktop app does on this computer (M19 §4). The dialog waits for the app's state
 // before it shows a group (`prefetch`), so the sections start complete.
@@ -17,7 +18,7 @@ import { RestartButton } from './RestartButton'
 export function RunningSection() {
   const state = useDesktopState()
   if (!state) return null
-  const { openAtLogin, keepRunning } = state.settings
+  const { openAtLogin, keepRunning, trayIcon } = state.settings
   return (
     <SettingsGroup>
       <SettingRow searchId="open-at-login" label={m.desktop_open_at_login()}>
@@ -42,6 +43,21 @@ export function RunningSection() {
           />
         )}
       </SettingRow>
+      {trayIcon === undefined ? null : (
+        <SettingRow
+          searchId="tray-icon"
+          label={trayIconLabel()}
+          description={trayIconDescription()}
+        >
+          {(labelId) => (
+            <Switch
+              aria-labelledby={labelId}
+              checked={trayIcon}
+              onCheckedChange={(on) => void desktopApp()?.change({ trayIcon: on })}
+            />
+          )}
+        </SettingRow>
+      )}
     </SettingsGroup>
   )
 }

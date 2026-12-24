@@ -26,6 +26,7 @@ import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { inDialog } from './in-dialog'
 import { OpenedFiles, useOpenedWait } from './OpenedFiles'
+import { DesktopTray } from './today/DesktopTray'
 
 /** A command, and what choosing it does; one without is not to be chosen now. */
 type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & {
@@ -54,6 +55,7 @@ export function DesktopMenu() {
     <>
       <ProgramMenu programId={programId} />
       <OpenedFiles programId={programId} />
+      <DesktopTray programId={programId} />
     </>
   )
 }

@@ -84,6 +84,7 @@ await Promise.all([
     copyFile(join(here, `src/${page}/index.html`), join(dist, page, 'index.html')),
     copyFile(join(here, '../web/public/icons/icon.svg'), join(dist, page, 'icon.svg')),
   ]),
-  copyFile(join(here, 'assets/tray.png'), join(dist, 'tray.png')),
-  copyFile(join(here, 'assets/tray@2x.png'), join(dist, 'tray@2x.png')),
+  ...['tray.png', 'tray@2x.png', 'trayTemplate.png', 'trayTemplate@2x.png'].map((icon) =>
+    copyFile(join(here, 'assets', icon), join(dist, icon)),
+  ),
 ])
