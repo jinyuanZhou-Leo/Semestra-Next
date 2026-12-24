@@ -76,6 +76,8 @@ export type TermWizardContext = {
   endDate?: string
   /** "Add course" on a term that exists: imports use its real weeks (breaks skipped). */
   termId?: string
+  /** Files opened with the desktop app: the import starts with them picked. `into` names the term. */
+  opened?: { files: File[]; into: string }
 }
 
 /** `onCoursesCreated` gets the ids the wizard created, keyed by draft index. */

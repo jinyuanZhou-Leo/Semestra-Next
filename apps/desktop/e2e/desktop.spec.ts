@@ -1,3 +1,4 @@
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
   existsSync,
@@ -11,7 +12,7 @@ import {
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import {
   _electron,
   expect,
@@ -41,23 +42,25 @@ const installed = process.env.SEMESTRA_E2E_APP
 let app: ElectronApplication
 let page: Page
 
+// Without a sandbox only where Linux has none to give: in a container, as root.
+const args = [
+  ...(installed ? [] : [join(import.meta.dirname, '..')]),
+  ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
+]
+const env = () => ({
+  ...(process.env as Record<string, string>),
+  SEMESTRA_DESKTOP_DATA: root,
+  SEMESTRA_TEST_FEED: feed.url,
+  SEMESTRA_TEST_KEY: feed.publicKey,
+})
+
 async function launch(): Promise<void> {
-  // Without a sandbox only where Linux has none to give: in a container, as root.
-  const args = [
-    ...(installed ? [] : [join(import.meta.dirname, '..')]),
-    ...(process.platform === 'linux' ? ['--no-sandbox'] : []),
-  ]
   app = await _electron.launch({
     executablePath: installed,
     args,
     // The theme the app chose, instead of a light one.
     colorScheme: null,
-    env: {
-      ...(process.env as Record<string, string>),
-      SEMESTRA_DESKTOP_DATA: root,
-      SEMESTRA_TEST_FEED: feed.url,
-      SEMESTRA_TEST_KEY: feed.publicKey,
-    },
+    env: env(),
   })
   page = await app.firstWindow()
 }
@@ -244,9 +247,10 @@ test('from the first download to a failed update', async () => {
     // The page it was opened from stays, and takes any other page.
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await look('file')
+    await preview.getByRole('button', { name: 'Open in…' }).click()
     const [window] = await Promise.all([
       app.waitForEvent('window'),
-      preview.getByRole('button', { name: 'Open in new tab' }).click(),
+      preview.getByRole('menuitem', { name: 'Open in new tab' }).click(),
     ])
     await expect(window).toHaveURL(/^app:\/\/semestra\/files\/.+\/content/)
     // Chromium's PDF viewer, an extension of its own in the page.
@@ -341,6 +345,91 @@ test('from the first download to a failed update', async () => {
     await closed
     server.closeAllConnections()
     server.close()
+  })
+
+  await test.step('files go to other apps, and come from them', async () => {
+    const row = page.getByRole('row', { name: /讲义/ })
+    // What the system would do with them, kept to look at.
+    await app.evaluate(({ BrowserWindow, shell }) => {
+      const kept = globalThis as { given?: string[] }
+      shell.openPath = async (path) => {
+        kept.given = [path]
+        return ''
+      }
+      BrowserWindow.getAllWindows()[0]!.webContents.startDrag = ({ files, icon }) => {
+        if (typeof icon === 'string' || icon.isEmpty()) throw new Error('macOS needs an icon')
+        kept.given = files
+      }
+    })
+    const given = async () => {
+      const take = () =>
+        app.evaluate(() => {
+          const kept = globalThis as { given?: string[] }
+          const files = kept.given
+          delete kept.given
+          return files ?? null
+        })
+      let files: string[] | null = null
+      await expect.poll(async () => (files = await take())).not.toBeNull()
+      expect(files!.map((path) => basename(path))).toEqual(['讲义 1%.pdf'])
+      expect(readFileSync(files![0]!, 'utf8')).toBe(PDF)
+      return files![0]!
+    }
+    await row.getByRole('button', { name: /Actions/ }).click()
+    await page.getByRole('menuitem', { name: 'Open in default app' }).click()
+    await given()
+
+    const { x, y } = (await row
+      .getByRole('button', { name: '讲义 1%.pdf', exact: true })
+      .boundingBox())!
+    await page.mouse.move(x + 5, y + 5)
+    await page.mouse.down()
+    await page.mouse.move(x + 30, y + 30, { steps: 3 })
+    await page.mouse.move(0, y + 30, { steps: 5 })
+    const copy = await given()
+    await page.mouse.up()
+    // The page tells its own copies from other files.
+    await page.evaluate(() => {
+      const input = Object.assign(document.createElement('input'), { type: 'file', id: 'dropped' })
+      document.body.append(input)
+    })
+    const isCopy = async (path: string) => {
+      await page.locator('#dropped').setInputFiles(path)
+      // Without a UTF-8 locale Chromium leaves out a name like these.
+      const names = () =>
+        page.evaluate(() =>
+          [...document.querySelector<HTMLInputElement>('#dropped')!.files!].map((f) => f.name),
+        )
+      await expect.poll(names).toEqual([basename(path)])
+      return page.evaluate(() => {
+        const { files } = document.querySelector<HTMLInputElement>('#dropped')!
+        return window.semestraDesktop!.files!.areCopies([...files!])
+      })
+    }
+    expect(await isCopy(copy)).toBe(true)
+    // Marked like a browser's downloads.
+    if (process.platform === 'darwin')
+      expect(
+        execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', copy], { encoding: 'utf8' }),
+      ).toMatch(/^0081;/)
+    if (process.platform === 'win32')
+      expect(readFileSync(`${copy}:Zone.Identifier`, 'utf8')).toContain('ZoneId=3')
+    const calendar = join(root, '课表 1%.ics')
+    writeFileSync(calendar, 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
+    expect(await isCopy(calendar)).toBe(false)
+    await page.evaluate(() => document.querySelector('#dropped')!.remove())
+
+    // Opened with Semestra while it runs: Windows and Linux start it again for that.
+    // Not `app.process()`: on Windows that is the shell Playwright starts it in.
+    const program = await app.evaluate(({ app }) => app.getPath('exe'))
+    const again = spawn(program, [...args, calendar], { env: env() })
+    const ended = once(again, 'exit', { signal: AbortSignal.timeout(60_000) })
+    expect(await ended).toEqual([0, null])
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.getByText('课表 1%.ics')).toBeVisible()
+    await expect(dialog.getByText(/^Import into APS105H1/)).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
   })
 
   await test.step('the page leaves room for the window buttons and has its commands in the menus', async () => {
@@ -448,8 +537,9 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
     // It downloads a fresh copy, which takes Windows a while to unpack.
     await page.getByRole('button', { name: 'Try again' }).click()
+    // As long as the first download: unpacking is slow on Windows.
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
-      timeout: 90_000,
+      timeout: 400_000,
     })
   })
 

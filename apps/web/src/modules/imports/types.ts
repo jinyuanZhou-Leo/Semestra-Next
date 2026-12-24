@@ -64,6 +64,8 @@ export type ImportRequest = {
       sourceMeta?: SourceOptions
       /** Files already in hand (dropped on a page): the picker starts with them, not reading yet. */
       files?: File[]
+      /** What they go into, said when they did not come from its page (opened with the app). */
+      into?: string
     }
   | { source: 'picker'; picker: ImportPicker }
   /**

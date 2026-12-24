@@ -2207,7 +2207,7 @@
   "files_delete_folder_description": "将删除这个空文件夹。",
   "files_delete_folder_with_files_description": "文件夹及其中的 {count} 个文件将被删除，无法撤销。",
   "files_download": "下载",
-  "files_drop_here": "松开即可上传到 {folder}",
+  "files_drop_here": "松开即可放到 {folder}",
   "files_duplicate_title": "部分文件已存在",
   "files_duplicate_description": "这门课程中已有：{names}。仍然上传吗？",
   "files_duplicate_skip": "跳过这些",
@@ -4304,5 +4304,18 @@
   "lms_canvas_window_moved": "这个 Canvas 的地址是 {address}，已填好，请再登录一次。",
   "lms_connection_connected": "已连接",
   "lms_connection_expired_stopped": "登录已过期，同步已停止",
-  "lms_connection_last_checked": "{state}，上次验证 {ago}"
+  "lms_connection_last_checked": "{state}，上次验证 {ago}",
+  "files_drag_not_ready": "文件还没准备好，请再拖一次",
+  "files_drag_failed": "无法复制文件",
+  "files_drag_missing": "有 {count} 个文件无法复制：{names}",
+  "desktop_open_default": "用默认应用打开",
+  "desktop_open_failed": "无法用其他应用打开此文件",
+  "desktop_opened_in_dialog": "请先关闭当前对话框，再重新打开文件",
+  "desktop_opened_in_setup": "请先完成设置，之后会打开导入",
+  "desktop_opened_not_loaded": "无法读取学期和课程，读取成功后会打开导入",
+  "desktop_opened_no_term": "请先新建学期，再重新打开文件",
+  "desktop_opened_unreadable": "无法读取 {name}",
+  "desktop_opened_rest": "每次只能导入一个日历文件或若干 PDF，其余文件请稍后重新打开",
+  "desktop_opened_waiting": "请先完成或放弃这次导入，再重新打开文件",
+  "imports_into": "导入到 {target}。{hint}"
 }

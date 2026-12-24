@@ -302,13 +302,13 @@ test('files dropped anywhere on the page are uploaded to the course', async () =
   const dataTransfer = { types: ['Files'], files: [file] }
 
   fireEvent.dragEnter(window, { dataTransfer })
-  expect(await screen.findByText('Drop files to upload to All files')).toBeInTheDocument()
+  expect(await screen.findByText('Drop files into All files')).toBeInTheDocument()
   fireEvent.drop(window, { dataTransfer })
 
   await waitFor(() => expect(uploads).toHaveLength(1))
   // jsdom's XMLHttpRequest does not encode FormData, so the panel row stands for the body.
   expect(screen.getByText('notes.txt')).toBeInTheDocument()
-  expect(screen.queryByText('Drop files to upload to All files')).not.toBeInTheDocument()
+  expect(screen.queryByText('Drop files into All files')).not.toBeInTheDocument()
   expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
 })
 
@@ -731,7 +731,7 @@ test('files dropped on a folder go into it, once', async () => {
 
   fireEvent.dragEnter(window, { dataTransfer })
   fireEvent.dragOver(folder, { dataTransfer })
-  expect(await screen.findByText('Drop files to upload to Week 1')).toBeInTheDocument()
+  expect(await screen.findByText('Drop files into Week 1')).toBeInTheDocument()
   fireEvent.drop(folder, { dataTransfer })
 
   await waitFor(() => expect(uploads).toHaveLength(1))

@@ -1,7 +1,7 @@
 import type { DesktopBridge } from '@semestra/desktop-bridge'
 import { BRIDGE_PROTOCOL } from '@semestra/desktop-bridge'
-import { contextBridge, ipcRenderer } from 'electron'
-import { ABOUT, PAGE, START, type AboutBridge, type StartBridge } from './ipc.ts'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { ABOUT, OPENS, PAGE, START, type AboutBridge, type StartBridge } from './ipc.ts'
 
 /** Runs before the page, sandboxed, and gives it the calls it may make: nothing else crosses. */
 
@@ -42,6 +42,20 @@ if (location.host === 'semestra') {
     onCommand: (listener) => listen(PAGE.command, listener),
     onSave: (listener) => {
       save = listener
+    },
+    files: {
+      prepareDrag: (files) => ipcRenderer.invoke(PAGE.prepareDrag, files),
+      drag: (prepared) => ipcRenderer.invoke(PAGE.drag, prepared),
+      areCopies: (files) =>
+        ipcRenderer.invoke(
+          PAGE.areCopies,
+          files.map((file) => webUtils.getPathForFile(file)),
+        ),
+      opens: OPENS,
+      open: (url) => ipcRenderer.invoke(PAGE.openFile, url),
+      hasOpened: () => ipcRenderer.invoke(PAGE.hasOpened),
+      takeOpened: () => ipcRenderer.invoke(PAGE.takeOpened),
+      onOpened: (listener) => listen(PAGE.opened, listener),
     },
   }
   contextBridge.exposeInMainWorld('semestraDesktop', bridge)
