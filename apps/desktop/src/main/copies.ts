@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import {
   chmodSync,
@@ -9,10 +10,11 @@ import {
   statSync,
 } from 'node:fs'
 import { chmod, writeFile } from 'node:fs/promises'
-import { extname, join, sep } from 'node:path'
+import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
-import type { DesktopFile } from '@semestra/desktop-bridge'
+import { promisify } from 'node:util'
+import type { DesktopCopies, DesktopFile } from '@semestra/desktop-bridge'
 import { OPENS } from '../ipc.ts'
 import { ORIGIN } from './forward.ts'
 
@@ -30,6 +32,7 @@ export class Copies {
   readonly #get: (url: string) => Promise<Response>
   /** The files and folders at the top of what was prepared, by its name. */
   readonly #prepared = new Map<string, string[]>()
+  #dragged: string[] = []
 
   constructor(folder: string, get: (url: string) => Promise<Response>) {
     this.#folder = folder
@@ -37,38 +40,46 @@ export class Copies {
     this.#clean()
   }
 
-  /** Makes copies to drag; the name `toDrag` knows them by. */
-  async prepare(files: readonly DesktopFile[]): Promise<string> {
+  /** Makes copies to drag, of the files it can get: `toDrag` knows them by the `id`. */
+  async prepare(files: readonly DesktopFile[]): Promise<DesktopCopies> {
     const name = randomUUID()
     const into = this.#new(name)
     const taken = new Map<string, Set<string>>()
-    const waiting = [...files]
+    const waiting = [...files.entries()]
+    const missing: number[] = []
     const work = async () => {
-      for (let file = waiting.shift(); file; file = waiting.shift())
-        await this.#copy(file.url, join(into, ...(file.folders ?? []).map(safeName)), taken)
+      for (let next = waiting.shift(); next; next = waiting.shift()) {
+        const [place, { url, folders = [] }] = next
+        try {
+          await this.#copy(url, join(into, ...folders.map(safeName)), taken)
+        } catch (error) {
+          console.error('no copy of a file', error)
+          missing.push(place)
+        }
+      }
     }
-    const done = await Promise.allSettled(Array.from({ length: AT_ONCE }, work))
-    const failed = done.find((one) => one.status === 'rejected')
-    if (failed) {
+    await Promise.all(Array.from({ length: AT_ONCE }, work))
+    if (missing.length === files.length) {
       rmSync(into, { recursive: true, force: true })
-      throw failed.reason
+      throw new Error('none of the files could be copied')
     }
     this.#prepared.set(
       name,
       readdirSync(into).map((entry) => join(into, entry)),
     )
-    return name
+    return { id: name, missing: missing.toSorted((a, b) => a - b) }
   }
 
   /** What to drag. Empty when some are gone: cleaned up, or moved to where they were dropped. */
   toDrag(name: string): string[] {
     const paths = this.#prepared.get(name) ?? []
-    return paths.every((path) => existsSync(path)) ? paths : []
+    this.#dragged = paths.every((path) => existsSync(path)) ? paths : []
+    return this.#dragged
   }
 
-  /** Whether the path is one of the copies. */
-  has(path: string): boolean {
-    return path.startsWith(this.#folder + sep)
+  /** Whether these are what was dragged last: a copy opened in another app is not. */
+  wereDragged(paths: readonly string[]): boolean {
+    return paths.length > 0 && paths.every((path) => this.#dragged.includes(path))
   }
 
   /** Copies a file to open in another app; null for a kind that is not to be opened. */
@@ -100,15 +111,16 @@ export class Copies {
     taken.set(folder, names)
     const path = join(folder, unlike(safeName(nameOf(response)), names))
     mkdirSync(folder, { recursive: true })
-    await pipeline(
-      Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
-      createWriteStream(path),
-    )
-    // As browsers mark what they download, so that Office opens it protected.
-    if (process.platform === 'win32')
-      await writeFile(`${path}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n').catch(
-        () => undefined, // on a disk that keeps no such marks
+    try {
+      await pipeline(
+        Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]),
+        createWriteStream(path),
       )
+    } catch (error) {
+      rmSync(path, { force: true }) // half of it
+      throw error
+    }
+    await markDownloaded(path)
     return path
   }
 
@@ -126,6 +138,24 @@ export class Copies {
         console.error('a copy stays', error) // open in another app, on Windows
       }
     }
+  }
+}
+
+/**
+ * As browsers mark what they download, for the system to check a program before it first runs and
+ * for Office to open a document protected.
+ */
+async function markDownloaded(path: string): Promise<void> {
+  try {
+    if (process.platform === 'win32')
+      await writeFile(`${path}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n')
+    if (process.platform === 'darwin') {
+      // Downloaded, and not looked at by the user yet; when; by whom.
+      const mark = `0081;${Math.floor(Date.now() / 1000).toString(16)};Semestra;`
+      await promisify(execFile)('/usr/bin/xattr', ['-w', 'com.apple.quarantine', mark, path])
+    }
+  } catch (error) {
+    console.error('a copy without its mark', error) // a disk that keeps none
   }
 }
 

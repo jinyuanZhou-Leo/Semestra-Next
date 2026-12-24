@@ -123,6 +123,25 @@ test('without a term there is nothing to import into', async () => {
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
 })
 
+test('files that have to wait say so, and are not lost', async () => {
+  server.use(http.get(`${API}/programs/p1/terms`, () => new HttpResponse(null, { status: 500 })))
+  const { bridge, openFiles } = installApp()
+  openFiles('Outline.pdf')
+  await mount('/p/p1/terms')
+  expect(await screen.findByText(/Couldn’t load your terms and courses/)).toBeInTheDocument()
+  expect(await bridge.files.hasOpened()).toBe(true)
+})
+
+test('while setting up, a file waits for the end of it', async () => {
+  serve({ ...defaultWorld(), programs: [], terms: [], courses: [] })
+  const { bridge, openFiles } = installApp()
+  await mount('/onboarding')
+  await screen.findByRole('heading')
+  await act(async () => openFiles('Outline.pdf'))
+  expect(await screen.findByText(/Finish setting up first/)).toBeInTheDocument()
+  expect(await bridge.files.hasOpened()).toBe(true)
+})
+
 test('a file opens in the default app where that is offered', async () => {
   const item = (change: Partial<ItemOut>) =>
     ({ id: 'i1', kind: 'file', mime_type: null, ...change }) as ItemOut

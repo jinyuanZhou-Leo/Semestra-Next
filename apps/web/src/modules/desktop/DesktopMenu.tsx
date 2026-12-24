@@ -25,7 +25,7 @@ import { newTaskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { inDialog } from './in-dialog'
-import { OpenedFiles } from './OpenedFiles'
+import { OpenedFiles, useOpenedWait } from './OpenedFiles'
 
 /** A command, and what choosing it does; one without is not to be chosen now. */
 type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & {
@@ -47,6 +47,8 @@ const toItem = ({ run, items, beside: _beside, ...item }: Command): DesktopMenuI
  */
 export function DesktopMenu() {
   const { programId } = useCommandContext()
+  const setup = useLocation({ select: ({ pathname }) => pathname.startsWith('/onboarding') })
+  useOpenedWait(setup ? m.desktop_opened_in_setup() : null)
   if (!programId) return <MenuBar file={[]} view={[]} go={[]} />
   return (
     <>

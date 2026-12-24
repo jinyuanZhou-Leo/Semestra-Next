@@ -20,6 +20,7 @@ export const PAGE = {
   drag: 'page:drag',
   areCopies: 'page:are-copies',
   openFile: 'page:open-file',
+  hasOpened: 'page:has-opened',
   takeOpened: 'page:take-opened',
   // From the app to the page.
   opened: 'page:opened',

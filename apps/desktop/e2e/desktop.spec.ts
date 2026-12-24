@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
   existsSync,
@@ -274,6 +274,13 @@ test('from the first download to a failed update', async () => {
       })
     }
     expect(await isCopy(copy)).toBe(true)
+    // Marked like a browser's downloads.
+    if (process.platform === 'darwin')
+      expect(
+        execFileSync('/usr/bin/xattr', ['-p', 'com.apple.quarantine', copy], { encoding: 'utf8' }),
+      ).toMatch(/^0081;/)
+    if (process.platform === 'win32')
+      expect(readFileSync(`${copy}:Zone.Identifier`, 'utf8')).toContain('ZoneId=3')
     const calendar = join(root, '课表 1%.ics')
     writeFileSync(calendar, 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n')
     expect(await isCopy(calendar)).toBe(false)

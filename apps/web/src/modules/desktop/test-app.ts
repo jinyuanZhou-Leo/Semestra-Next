@@ -61,11 +61,15 @@ export function installApp(start: Partial<DesktopState> = {}) {
       saves = listener
     },
     files: {
-      prepareDrag: vi.fn<DesktopFiles['prepareDrag']>(async () => 'copies'),
+      prepareDrag: vi.fn<DesktopFiles['prepareDrag']>(async () => ({
+        id: 'copies',
+        missing: [],
+      })),
       drag: vi.fn<DesktopFiles['drag']>(async () => true),
       areCopies: vi.fn<DesktopFiles['areCopies']>(async () => false),
       opens: ['pdf', 'docx'],
       open: vi.fn<DesktopFiles['open']>(async () => true),
+      hasOpened: async () => opened.length > 0,
       takeOpened: async () => opened.splice(0),
       onOpened: (listener) => {
         hearOpened = listener

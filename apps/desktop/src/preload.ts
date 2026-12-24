@@ -51,6 +51,7 @@ if (location.host === 'semestra') {
         ),
       opens: OPENS,
       open: (url) => ipcRenderer.invoke(PAGE.openFile, url),
+      hasOpened: () => ipcRenderer.invoke(PAGE.hasOpened),
       takeOpened: () => ipcRenderer.invoke(PAGE.takeOpened),
       onOpened: (listener) => listen(PAGE.opened, listener),
     },

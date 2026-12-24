@@ -635,11 +635,9 @@ class Semestra {
     page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
     page(PAGE.prepareDrag, (files: DesktopFile[]) => this.#copies.prepare(files))
     page(PAGE.drag, (name: string, window) => this.#drag(name, window))
-    page(
-      PAGE.areCopies,
-      (paths: string[]) => paths.length > 0 && paths.every((path) => this.#copies.has(path)),
-    )
+    page(PAGE.areCopies, (paths: string[]) => this.#copies.wereDragged(paths))
     page(PAGE.openFile, (url: string) => this.#openFile(url))
+    main(PAGE.hasOpened, () => this.#opened.any)
     main(PAGE.takeOpened, () => this.#opened.take())
     page(PAGE.openInMain, (url: string) => this.#navigate(url))
     main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))

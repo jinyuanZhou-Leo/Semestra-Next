@@ -1,6 +1,8 @@
 import type { FolderOut, ItemOut } from '@semestra/api-client'
+import type { DesktopCopies } from '@semestra/desktop-bridge'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
+import { toast } from 'sonner'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { installApp, removeApp } from '@/modules/desktop/test-app'
 import { API, renderWithRouter, server } from '@/test-utils'
@@ -108,7 +110,11 @@ beforeEach(() => {
     }),
   )
 })
-afterEach(() => removeApp())
+afterEach(() => {
+  removeApp()
+  // Sonner keeps them for the next test's page.
+  toast.dismiss()
+})
 
 async function mount() {
   renderWithRouter(
@@ -137,9 +143,9 @@ async function dragOut(name: string) {
 
 test('a file taken out of the window goes on as a drag of the system, once its copy is there', async () => {
   const { bridge } = installApp()
-  let ready = (_prepared: string) => {}
+  let ready = (_prepared: DesktopCopies) => {}
   bridge.files.prepareDrag.mockImplementation(
-    () => new Promise<string>((resolve) => (ready = resolve)),
+    () => new Promise<DesktopCopies>((resolve) => (ready = resolve)),
   )
   await mount()
   await dragOut('syllabus.pdf')
@@ -151,7 +157,7 @@ test('a file taken out of the window goes on as a drag of the system, once its c
     fireEvent.pointerUp(document, { ...pointer, clientX: 0, clientY: 220 })
   })
   expect(await screen.findByText(/weren’t ready in time/)).toBeInTheDocument()
-  await act(async () => ready('copies'))
+  await act(async () => ready({ id: 'copies', missing: [] }))
   expect(bridge.files.drag).not.toHaveBeenCalled()
 
   // The second time they are.
@@ -177,6 +183,35 @@ test('copies that cannot be made are said', async () => {
   await dragOut('syllabus.pdf')
   expect(await screen.findByText('Couldn’t copy the files')).toBeInTheDocument()
   expect(bridge.files.drag).not.toHaveBeenCalled()
+})
+
+test('files that cannot be had are named, and the others go without them', async () => {
+  const { bridge } = installApp()
+  bridge.files.prepareDrag.mockResolvedValue({ id: 'copies', missing: [0] })
+  await mount()
+  await dragOut('Week 1')
+  await waitFor(() => expect(bridge.files.drag).toHaveBeenCalledWith('copies'))
+  expect(await screen.findByText(/Couldn’t copy 1 of the files: signals\.pdf/)).toBeInTheDocument()
+})
+
+test('a move that only touched the edge says nothing of copies', async () => {
+  const { bridge } = installApp()
+  let fail = (_error: Error) => {}
+  bridge.files.prepareDrag.mockImplementation(
+    () => new Promise<DesktopCopies>((_, reject) => (fail = reject)),
+  )
+  await mount()
+  await dragOut('syllabus.pdf')
+  fireEvent.pointerMove(document, { ...pointer, clientX: 200, clientY: 220 })
+  await act(async () => fail(new Error('502 for a file')))
+  expect(screen.queryByText('Couldn’t copy the files')).not.toBeInTheDocument()
+  // Out again, it is tried again.
+  await act(async () => {
+    fireEvent.pointerMove(document, { ...pointer, clientX: 0, clientY: 220 })
+  })
+  expect(bridge.files.prepareDrag).toHaveBeenCalledTimes(2)
+  await act(async () => fail(new Error('502 for a file')))
+  expect(await screen.findByText('Couldn’t copy the files')).toBeInTheDocument()
 })
 
 test('what was dragged out and comes back is moved; another file is uploaded', async () => {

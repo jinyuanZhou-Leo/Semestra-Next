@@ -1,4 +1,4 @@
-import type { DesktopFile } from '@semestra/desktop-bridge'
+import type { DesktopCopies, DesktopFile } from '@semestra/desktop-bridge'
 import type { ItemOut } from '@semestra/api-client'
 import { useEffect } from 'react'
 import { toast } from 'sonner'
@@ -17,7 +17,7 @@ function filesOf(
   targets: readonly Target[],
   tree: FolderTree,
   items: readonly ItemOut[],
-): { files: DesktopFile[]; key: string } {
+): { files: DesktopFile[]; names: string[]; key: string } {
   const found = targets.flatMap((target): { item: ItemOut; folders?: string[] }[] => {
     if (target.type === 'item') return [{ item: target.item }]
     const above = pathTo(target.folder.id, tree).length - 1
@@ -31,14 +31,15 @@ function filesOf(
   const kept = found.filter(({ item }) => item.kind === 'file')
   return {
     files: kept.map(({ item, folders }) => ({ url: contentUrl(item.id, 'attachment'), folders })),
+    names: kept.map(({ item }) => item.display_name),
     key: JSON.stringify(kept.map(({ item, folders }) => [item.id, item.updated_at, folders])),
   }
 }
 
 /** The copies made last: dragged again, or once they are there, they are not made again. */
-let last: { key: string; prepared: Promise<string> } | null = null
+let last: { key: string; prepared: Promise<DesktopCopies> } | null = null
 
-function prepare(files: DesktopFile[], key: string): Promise<string> {
+function prepare(files: DesktopFile[], key: string): Promise<DesktopCopies> {
   if (last?.key !== key) {
     const prepared = desktopApp()!.files!.prepareDrag(files)
     last = { key, prepared }
@@ -66,6 +67,20 @@ export function draggedBack(
   return app.areCopies([...files]).then((copies) => (copies ? dragged.targets : null))
 }
 
+/** At most this many names in a message. */
+const NAMED = 3
+
+function sayMissing(names: readonly string[]) {
+  const some = names.slice(0, NAMED).join(', ')
+  toast.error(
+    m.files_drag_missing({
+      names: names.length > NAMED ? `${some}, …` : some,
+      count: names.length,
+    }),
+    { duration: 10_000 },
+  )
+}
+
 const atEdge = ({ clientX: x, clientY: y }: PointerEvent) =>
   x <= 0 || y <= 0 || x >= window.innerWidth - 1 || y >= window.innerHeight - 1
 
@@ -76,41 +91,45 @@ export function useDragOut(
   tree: FolderTree,
   items: readonly ItemOut[],
 ) {
-  const { files, key } = filesOf(targets, tree, items)
+  const { files, names, key } = filesOf(targets, tree, items)
   // As text: what is dragged stays the same through a drag, whatever is rendered again.
-  const wanted = JSON.stringify(files)
+  const wanted = JSON.stringify({ files, names })
   useEffect(() => {
     const app = desktopApp()?.files
-    const asked = JSON.parse(wanted) as DesktopFile[]
-    if (!app || asked.length === 0) return
+    const asked = JSON.parse(wanted) as { files: DesktopFile[]; names: string[] }
+    if (!app || asked.files.length === 0) return
     let outside = false
     let state: 'here' | 'preparing' | 'ready' | 'done' = 'here'
-    let prepared = ''
+    let prepared: DesktopCopies = { id: '', missing: [] }
 
     const handOver = async () => {
       state = 'done'
       out = { courseId, targets }
       // The one here ends first: the page hears nothing more of the pointer.
       document.dispatchEvent(new PointerEvent('pointercancel'))
-      if (await app.drag(prepared).catch(() => false)) return
-      last = null // cleaned up meanwhile
-      toast.info(m.files_drag_not_ready())
+      const { id, missing } = prepared
+      const dragged = await app.drag(id).catch(() => false)
+      // Cleaned up meanwhile; or the next time may get the others too.
+      if (!dragged || missing.length > 0) last = null
+      if (!dragged) toast.info(m.files_drag_not_ready())
+      else if (missing.length > 0) sayMissing(missing.map((place) => asked.names[place]!))
     }
     const leave = () => {
       outside = true
       if (state === 'ready') void handOver()
       if (state !== 'here') return
       state = 'preparing'
-      prepare(asked, key).then(
-        (id) => {
-          prepared = id
+      prepare(asked.files, key).then(
+        (copies) => {
+          prepared = copies
           if (state !== 'preparing') return
           state = 'ready'
           if (outside) void handOver()
         },
         () => {
-          if (state === 'preparing') state = 'done'
-          toast.error(m.files_drag_failed())
+          // Back in the window it is a move, which needs no copies; leaving again tries again.
+          if (state === 'preparing') state = outside ? 'done' : 'here'
+          if (outside) toast.error(m.files_drag_failed())
         },
       )
     }

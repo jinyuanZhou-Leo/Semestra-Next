@@ -5,7 +5,7 @@ import { toast } from 'sonner'
 import { useCommandContext } from '@/app/commands/context'
 import { desktopApp } from '@/lib/desktop'
 import { useAddCourseOptions } from '@/modules/academics/add-courses'
-import { useCourses } from '@/modules/academics/queries'
+import { useCourses, useTerms } from '@/modules/academics/queries'
 import { useViewedTerm } from '@/modules/academics/viewing-term'
 import { openImport } from '@/modules/imports/launcher'
 import { leaveEditing } from '@/modules/tasks/components/editor-exit'
@@ -19,6 +19,19 @@ const KINDS = {
 
 const kindOf = (name: string) => (/\.ics$/i.test(name) ? 'ics' : 'pdf')
 
+/** Says that what the user opens has to wait for now, and for what: it is not taken yet. */
+export function useOpenedWait(message: string | null) {
+  useEffect(() => {
+    const app = desktopApp()?.files
+    if (!app || message === null) return
+    const say = async () => {
+      if (await app.hasOpened()) toast.info(message, { id: 'opened-files', duration: 10_000 })
+    }
+    void say()
+    return app.onOpened(() => void say())
+  }, [message])
+}
+
 /**
  * Files the user opened with the desktop app (dropped on its icon, "Open with") start an import
  * (M08 §6.1), into the course on screen or else the term. Its dialog says which; the user presses
@@ -29,9 +42,13 @@ export function OpenedFiles({ programId }: { programId: string }) {
   const pathname = useLocation({ select: (l) => l.pathname })
   const { term, loaded } = useViewedTerm(programId, pathname)
   const { sources, importFrom } = useAddCourseOptions(programId, term?.id ?? '')
-  const courses = useCourses(programId).data?.items
+  const terms = useTerms(programId)
+  const read = useCourses(programId)
+  const courses = read.data?.items
   const courseId = scope?.kind === 'course' ? scope.courseId : undefined
   const ready = loaded && courses !== undefined
+  const failed = !ready && (terms.isError || read.isError)
+  useOpenedWait(failed ? m.desktop_opened_not_loaded() : null)
 
   const start = useEffectEvent((opened: readonly DesktopOpenedFile[]) => {
     for (const { name, data } of opened)

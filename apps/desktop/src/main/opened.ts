@@ -51,6 +51,10 @@ export class Opened {
     }, TOGETHER_MS)
   }
 
+  get any(): boolean {
+    return this.#waiting.length > 0
+  }
+
   take(): Promise<DesktopOpenedFile[]> {
     return Promise.all(this.#waiting.splice(0).map(read))
   }

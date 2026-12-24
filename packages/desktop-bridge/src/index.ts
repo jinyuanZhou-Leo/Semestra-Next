@@ -137,17 +137,27 @@ export interface DesktopOpenedFile {
 }
 
 /** Between Semestra's files and those of the computer. What leaves Semestra is a copy. */
+/** Copies to drag out. */
+export interface DesktopCopies {
+  /** What `drag` takes. */
+  id: string
+  /** The files it could not get, by their places in what was asked for. */
+  missing: number[]
+}
+
 export interface DesktopFiles {
-  /** Makes copies to drag out; what `drag` takes. Rejects when there is one it cannot get. */
-  prepareDrag(files: DesktopFile[]): Promise<string>
+  /** Makes copies to drag out. Rejects when it can get none of the files. */
+  prepareDrag(files: DesktopFile[]): Promise<DesktopCopies>
   /** Goes on with the drag under way as one of the system, with these copies; false without them. */
   drag(prepared: string): Promise<boolean>
-  /** Whether files dropped on the page are all copies `prepareDrag` made. */
+  /** Whether files dropped on the page are the copies `drag` took out last. */
   areCopies(files: File[]): Promise<boolean>
   /** The extensions (`pdf`) of the files `open` takes: never one that runs something. */
   opens: readonly string[]
   /** Opens a copy, only to be read, in the system's app for it; false when there is none. */
   open(url: string): Promise<boolean>
+  /** Whether there is something to take. */
+  hasOpened(): Promise<boolean>
   /** What the user opened with Semestra since the last call. */
   takeOpened(): Promise<DesktopOpenedFile[]>
   /** Hears that there is something to take. */

@@ -20,13 +20,14 @@ const url = (name: string) => `/${encodeURIComponent(name)}`
 test('files and a folder with folders are dragged as they are in Semestra', async () => {
   const folder = join(newFolder(), 'copies')
   const copies = new Copies(folder, serve)
-  const prepared = await copies.prepare([
+  const { id, missing } = await copies.prepare([
     { url: url('讲义 1%.pdf') },
     { url: url('1 Notes.pdf') },
     { url: url('2 notes.pdf') },
     { url: url('week.pdf'), folders: ['Week 1: Intro', 'Slides'] },
   ])
-  const dragged = copies.toDrag(prepared)
+  expect(missing).toEqual([])
+  const dragged = copies.toDrag(id)
   expect(dragged.map((path) => basename(path)).toSorted()).toEqual(
     // The names of the two alike depend on which came first.
     expect.arrayContaining(['讲义 1%.pdf', 'Week 1_ Intro']),
@@ -35,15 +36,30 @@ test('files and a folder with folders are dragged as they are in Semestra', asyn
   expect(new Set(dragged.map((path) => path.toLowerCase())).size).toBe(4)
   const inside = dragged.find((path) => path.endsWith('Intro'))!
   expect(readFileSync(join(inside, 'Slides/week.pdf'), 'utf8')).toBe('<week.pdf>')
-  expect(copies.has(dragged[0]!)).toBe(true)
-  expect(copies.has(join(folder, '../copies of mine.pdf'))).toBe(false)
+  expect(copies.wereDragged(dragged)).toBe(true)
+
+  // Another copy, opened in an app and dragged from there, is not what was dragged out.
+  const opened = await copies.toOpen(url('A.pdf'))
+  expect(copies.wereDragged([opened!])).toBe(false)
+  expect(copies.wereDragged([])).toBe(false)
 })
 
-test('a file that cannot be had leaves nothing half copied, and only Semestra is asked', async () => {
+test('a file that cannot be had is told, and the others go without it', async () => {
+  const copies = new Copies(join(newFolder(), 'copies'), serve)
+  const { id, missing } = await copies.prepare([
+    { url: '/gone', folders: ['Week 1'] },
+    { url: url('a.pdf'), folders: ['Week 1'] },
+  ])
+  expect(missing).toEqual([0])
+  const [week] = copies.toDrag(id)
+  expect(readdirSync(week!)).toEqual(['a.pdf'])
+})
+
+test('without any of the files nothing is left behind, and only Semestra is asked', async () => {
   const folder = join(newFolder(), 'copies')
   const copies = new Copies(folder, serve)
-  await expect(copies.prepare([{ url: url('a.pdf') }, { url: '/gone' }])).rejects.toThrow('404')
-  await expect(copies.prepare([{ url: 'https://example.com/a.pdf' }])).rejects.toThrow('not a file')
+  await expect(copies.prepare([{ url: '/gone' }])).rejects.toThrow('none')
+  await expect(copies.prepare([{ url: 'https://example.com/a.pdf' }])).rejects.toThrow('none')
   expect(readdirSync(folder)).toEqual([])
   expect(copies.toDrag('..')).toEqual([])
 })
@@ -62,7 +78,7 @@ test('copies go after a day', async () => {
   const folder = join(newFolder(), 'copies')
   const copies = new Copies(folder, serve)
   const old = await copies.toOpen(url('old.pdf'))
-  const before = await copies.prepare([{ url: url('new.pdf') }])
+  const { id: before } = await copies.prepare([{ url: url('new.pdf') }])
   const longAgo = Date.now() / 1000 - 2 * 24 * 60 * 60
   utimesSync(join(old!, '..'), longAgo, longAgo)
   expect(new Copies(folder, serve).toDrag(before)).toEqual([])
