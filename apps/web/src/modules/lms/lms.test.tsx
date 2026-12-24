@@ -154,7 +154,7 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
     credentials: { access_token: '7~abcdefghxy' },
   })
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()
-  expect(screen.getByText(/Canvas · q\.utoronto\.ca/)).toBeInTheDocument()
+  expect(screen.getByText('q.utoronto.ca')).toBeInTheDocument()
   expect(screen.queryByText(/abcdefgh/)).toBeNull()
 })
 
@@ -320,8 +320,10 @@ test('a sign-in that ends elsewhere or nowhere says so, and an ending one can be
   await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
   expect(await screen.findByText('Sign-in expires in 3 days')).toBeInTheDocument()
-  expect(screen.getAllByRole('button', { name: 'Sign in again' })).toHaveLength(1)
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+  // Refused credentials need signing in too.
+  const renew = screen.getAllByRole('button', { name: 'Sign in again' })
+  expect(renew).toHaveLength(2)
+  await userEvent.click(renew[0]!)
   const dialog = await screen.findByRole('dialog')
   const address = await within(dialog).findByLabelText('Canvas address')
   // An address copied from inside Canvas opens the site's own sign-in.
@@ -334,6 +336,31 @@ test('a sign-in that ends elsewhere or nowhere says so, and an ending one can be
   )
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
   await waitFor(() => expect(address).toHaveValue('https://canvas.example.org'))
+})
+
+test('a connection that works asks for nothing, one that cannot be reached can be retried', async () => {
+  const checked = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          connection({ display_name: 'Fine' }),
+          connection({ id: 'k2', display_name: 'Away', last_error_code: 'lms.unreachable' }),
+        ],
+      }),
+    ),
+    http.post(`${API}/lms/connections:validate`, async ({ request }) => {
+      checked(await request.json())
+      return HttpResponse.json({ ok: true })
+    }),
+    ...materialsHandlers(),
+  )
+  renderWithRouter(<ConnectionsSection />)
+  expect(await screen.findByText(/^Connected · Checked/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(checked).toHaveBeenCalledWith({ connection_id: 'k2' }))
+  expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
 })
 
 test('in the desktop app the school sign-in takes the address back itself', async () => {
@@ -462,10 +489,10 @@ test('a failed check that keeps the connection usable still shows on its row', a
     ),
   )
   renderWithRouter(<ConnectionsSection />)
-  // A short badge, like the AI providers'; the sentence is on hover.
-  await userEvent.hover(await screen.findByText('Unreachable'))
+  // A short label under the name; the sentence is on hover.
+  await userEvent.hover(await screen.findByText(/^Unreachable · last checked/))
   expect(await screen.findByText("The LMS can't be reached right now")).toBeInTheDocument()
-  expect(screen.queryByText('Working')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
 })
 
 test('deleting a connection in use says what it unlinks and detaches everything', async () => {

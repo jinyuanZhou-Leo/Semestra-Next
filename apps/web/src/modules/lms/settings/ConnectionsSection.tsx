@@ -7,17 +7,26 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { ChevronRight, Link2, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react'
-import { createContext, use, useEffect, useState, type ComponentProps } from 'react'
+import {
+  ChevronRight,
+  Clock,
+  Link2,
+  Pencil,
+  PlugZap,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
+import { createContext, use, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { preload } from '@/app/extensions'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { BrandTile } from '@/components/BrandLogo'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { TimeAgo } from '@/components/TimeAgo'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage, toastError } from '@/lib/errors'
+import { formatTimeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -121,58 +130,131 @@ function useRowHandlers(): RowHandlers {
 
 type CellProps = CellContext<typeof settingsTableFeatures, Connection>
 
+/** Errors that only signing in again gets past. */
+const SIGN_IN_AGAIN = new Set(['lms.invalid_credentials', 'lms.credentials_missing'])
+
+/**
+ * What a row of the list says under the name, and the one thing to do about it, if any. A
+ * connection that works says so quietly and asks for nothing.
+ */
+function rowState(connection: Connection): {
+  tone: 'quiet' | 'warning' | 'broken'
+  text: string
+  action?: 'sign_in' | 'retry'
+  /** The full sentence of an error whose label is short. */
+  detail?: string
+} {
+  const broken = connection.status === 'error' || !connection.has_credentials
+  const code = broken
+    ? (connection.last_error_code ?? 'lms.credentials_missing')
+    : connection.last_error_code
+  const days = daysLeft(connection.credentials_hint.expires_at)
+  if (days !== null && days <= 0) {
+    return { tone: 'broken', text: m.lms_connection_expired_stopped(), action: 'sign_in' }
+  }
+  const checked = connection.last_checked_at ? formatTimeAgo(connection.last_checked_at) : null
+  if (code) {
+    const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
+    return {
+      tone: broken ? 'broken' : 'warning',
+      text: checked ? m.lms_connection_last_checked({ state: label, ago: checked }) : label,
+      action: SIGN_IN_AGAIN.has(code) ? 'sign_in' : 'retry',
+      detail: NO_DETAIL.has(code) ? undefined : errorMessage({ error: { code, params: {} } }),
+    }
+  }
+  if (days !== null && days <= EXPIRY_NOTICE_DAYS) {
+    const text = days === 1 ? m.lms_connection_expires_soon() : m.lms_connection_expires({ days })
+    return { tone: 'warning', text, action: 'sign_in' }
+  }
+  const connected = m.lms_connection_connected()
+  return {
+    tone: 'quiet',
+    text: checked ? `${connected} · ${m.common_checked_ago({ ago: checked })}` : connected,
+  }
+}
+
+function StateLine({ icon, className, ...props }: ComponentProps<'div'> & { icon?: ReactNode }) {
+  return (
+    <div className={cn('flex min-w-0 items-center gap-1.5 text-xs', className)} {...props}>
+      {icon}
+      <span className="truncate">{props.children}</span>
+    </div>
+  )
+}
+
+function RowState({ connection, checking }: { connection: Connection; checking: boolean }) {
+  if (checking) {
+    return (
+      <StateLine
+        className="text-muted-foreground"
+        icon={<Spinner aria-hidden className="size-3.5" />}
+      >
+        {m.lms_connection_checking()}
+      </StateLine>
+    )
+  }
+  const { tone, text, detail, action } = rowState(connection)
+  if (tone === 'quiet') return <StateLine className="text-muted-foreground">{text}</StateLine>
+  const Icon = action === 'sign_in' && tone === 'warning' ? Clock : TriangleAlert
+  const line = (
+    <StateLine
+      // The warning color alone is too light for small text.
+      className={
+        tone === 'broken'
+          ? 'text-destructive'
+          : 'text-[color-mix(in_oklab,var(--warning),var(--foreground)_30%)]'
+      }
+      icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
+      tabIndex={detail ? 0 : undefined}
+    >
+      {text}
+    </StateLine>
+  )
+  if (!detail) return line
+  return (
+    <Tooltip>
+      <TooltipTrigger render={line} />
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function NameCell({ row }: CellProps) {
+  const { checkingId } = useRowHandlers()
   const connection = row.original
   const ui = useProviderUis().get(connection.provider)
-  const providerName = useProviderName(connection.provider)
-  const details = [
-    providerName,
-    ui?.summary?.(connection.config) ?? null,
-    connection.account_name,
-  ].filter(Boolean)
+  const address = ui?.summary?.(connection.config)
   return (
     <div className="flex min-w-0 items-center gap-3">
       <LogoTile logo={ui?.logo ?? Link2} />
       <div className="min-w-0">
-        <div className="truncate font-medium">{connection.display_name}</div>
-        <div className="truncate text-xs text-muted-foreground">{details.join(' · ')}</div>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate font-medium">{connection.display_name}</span>
+          {address ? (
+            <span className="truncate text-xs text-muted-foreground">{address}</span>
+          ) : null}
+        </div>
+        <RowState connection={connection} checking={checkingId === connection.id} />
       </div>
     </div>
   )
 }
 
-function StatusCell({ row }: CellProps) {
-  const { checkingId, onEdit } = useRowHandlers()
+function ActionCell({ row }: CellProps) {
+  const { checkingId, onCheck, onEdit } = useRowHandlers()
   const connection = row.original
-  const checking = checkingId === connection.id
-  const days = daysLeft(connection.credentials_hint.expires_at)
-  const renew =
-    days !== null &&
-    (days <= 0 ||
-      (days <= EXPIRY_NOTICE_DAYS && connection.status !== 'error' && connection.has_credentials))
-  // One line: the state (a spinner while checking), then how long ago it was last checked, or
-  // the way to renew a sign-in. The time stays while checking and the column has a fixed width, so nothing shifts.
+  const { action } = rowState(connection)
+  // Nothing to press while it is being checked.
+  if (!action || checkingId === connection.id) return null
   return (
-    <div className="flex h-5 items-center gap-2">
-      {checking ? (
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner aria-hidden className="size-3.5" />
-          {m.lms_connection_checking()}
-        </span>
-      ) : (
-        <ConnectionStatus connection={connection} />
-      )}
-      {!checking && renew ? (
-        <Button
-          size="xs"
-          variant={days > 0 ? 'outline' : 'default'}
-          onClick={() => onEdit(connection)}
-        >
-          {m.lms_connection_sign_in_again()}
-        </Button>
-      ) : connection.last_checked_at ? (
-        <TimeAgo value={connection.last_checked_at} label={m.common_checked_ago} />
-      ) : null}
+    <div className="flex justify-end">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => (action === 'sign_in' ? onEdit(connection) : onCheck(connection))}
+      >
+        {action === 'sign_in' ? m.lms_connection_sign_in_again() : m.common_retry()}
+      </Button>
     </div>
   )
 }
@@ -209,7 +291,11 @@ const columns = column.columns([
     header: () => m.lms_connection_name(),
     cell: NameCell,
   }),
-  column.display({ id: 'status', header: () => m.lms_connection_status(), cell: StatusCell }),
+  column.display({
+    id: 'action',
+    header: () => <span className="sr-only">{m.common_actions()}</span>,
+    cell: ActionCell,
+  }),
   column.display({
     id: 'actions',
     header: () => <span className="sr-only">{m.common_actions()}</span>,
@@ -218,7 +304,7 @@ const columns = column.columns([
 ])
 
 const COLUMN_CLASS: Record<string, string> = {
-  status: 'w-56 whitespace-nowrap',
+  action: 'w-24',
   actions: 'w-10',
 }
 
@@ -406,6 +492,7 @@ export function ConnectionsSection() {
               </Button>
             </SectionAction>
             <SettingsTable
+              hideHeader
               fill="name"
               label={m.lms_settings_connections()}
               data={data.items}

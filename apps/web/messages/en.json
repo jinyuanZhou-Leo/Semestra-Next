@@ -2666,7 +2666,6 @@
   "lms_onboarding_connect": "Connect",
   "lms_onboarding_use": "Use",
   "lms_settings_connections": "LMS connections",
-  "lms_settings_connections_description": "Your connected LMS accounts.",
   "lms_settings_general": "General",
   "lms_settings_materials": "Course materials",
   "lms_settings_materials_description": "Applies to every course in this program. A course can override it in its settings.",
@@ -3179,7 +3178,6 @@
   "common_move_up": "Move up",
   "common_move_down": "Move down",
   "lms_connection_actions": "Actions for {name}",
-  "lms_connection_status": "Status",
   "auth_account_tokens_actions": "Actions for {name}",
   "auth_account_sessions_actions": "Actions for {device}",
   "auth_account_sessions_device": "Device",
@@ -4303,5 +4301,8 @@
   "lms_connection_expires": "Sign-in expires in {days} days",
   "lms_connection_sign_in_again": "Sign in again",
   "lms_canvas_window_unreachable": "Couldn't open this address. Check the Canvas address and your network.",
-  "lms_canvas_window_moved": "This Canvas is at {address}. The address is filled in; sign in again."
+  "lms_canvas_window_moved": "This Canvas is at {address}. The address is filled in; sign in again.",
+  "lms_connection_connected": "Connected",
+  "lms_connection_expired_stopped": "Sign-in expired, syncing stopped",
+  "lms_connection_last_checked": "{state} · last checked {ago}"
 }

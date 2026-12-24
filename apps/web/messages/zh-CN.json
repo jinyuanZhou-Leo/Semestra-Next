@@ -2666,7 +2666,6 @@
   "lms_onboarding_connect": "连接",
   "lms_onboarding_use": "使用",
   "lms_settings_connections": "LMS 连接",
-  "lms_settings_connections_description": "已连接的 LMS 账号。",
   "lms_settings_general": "常规",
   "lms_settings_materials": "课程资料",
   "lms_settings_materials_description": "适用于这个 Program 的所有课程，可在课程设置中单独调整。",
@@ -3179,7 +3178,6 @@
   "common_move_up": "上移",
   "common_move_down": "下移",
   "lms_connection_actions": "{name} 的操作",
-  "lms_connection_status": "状态",
   "auth_account_tokens_actions": "{name} 的操作",
   "auth_account_sessions_actions": "{device} 的操作",
   "auth_account_sessions_device": "设备",
@@ -4303,5 +4301,8 @@
   "lms_connection_expires": "登录 {days} 天后过期",
   "lms_connection_sign_in_again": "重新登录",
   "lms_canvas_window_unreachable": "无法打开这个地址，请检查 Canvas 地址和网络。",
-  "lms_canvas_window_moved": "这个 Canvas 的地址是 {address}，已填好，请再登录一次。"
+  "lms_canvas_window_moved": "这个 Canvas 的地址是 {address}，已填好，请再登录一次。",
+  "lms_connection_connected": "已连接",
+  "lms_connection_expired_stopped": "登录已过期，同步已停止",
+  "lms_connection_last_checked": "{state}，上次验证 {ago}"
 }
