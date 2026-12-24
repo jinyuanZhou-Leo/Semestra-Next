@@ -12,6 +12,7 @@ import academics from '@/modules/academics/manifest'
 import { closeNewTerm } from '@/modules/academics/new-term'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import settings from '@/modules/settings/manifest'
+import tasks from '@/modules/tasks/manifest'
 import { routeTree } from '@/routeTree.gen'
 import { API, newQueryClient, server, user } from '@/test-utils'
 import desktop from './manifest'
@@ -73,7 +74,7 @@ function mount(path: string) {
     history: createMemoryHistory({ initialEntries: [path] }),
   })
   render(
-    <ModuleRegistry value={[settings, academics, notes, desktop]}>
+    <ModuleRegistry value={[settings, academics, tasks, notes, desktop]}>
       <QueryClientProvider client={queryClient}>
         <RouterProvider router={router} />
       </QueryClientProvider>
@@ -103,6 +104,53 @@ test('the menus of the app hold the commands of the page on screen, and do them'
   expect(item('sidebar')?.label).toBe('Hide Sidebar')
   act(() => choose('sidebar'))
   await waitFor(() => expect(item('sidebar')?.label).toBe('Show Sidebar'))
+})
+
+test('a command of the menus that leaves a new task half typed saves it, like a click elsewhere', async () => {
+  const added: unknown[] = []
+  server.use(
+    http.get(`${API}/me/settings/tasks`, () =>
+      HttpResponse.json({ namespace: 'tasks', values: {}, inherited: {} }),
+    ),
+    http.get(`${API}/programs/p1/task-lists`, () => HttpResponse.json({ items: [] })),
+    http.get(`${API}/programs/p1/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
+    http.get(`${API}/programs/p1/task-counts`, () =>
+      HttpResponse.json({ next_change_in: 86_400, lists: {}, courses: {} }),
+    ),
+    http.get(`${API}/programs/p1/tasks`, () =>
+      HttpResponse.json({ items: [], next_cursor: null, total: 0, next_change_in: 86_400 }),
+    ),
+    http.post(`${API}/programs/p1/tasks`, async ({ request }) => {
+      const { title } = (await request.json()) as { title: string }
+      added.push(title)
+      const task = { id: title, program_id: 'p1', title, notes: '', priority: 'none', position: 1 }
+      return HttpResponse.json(task, { status: 201 })
+    }),
+  )
+  const { choose, bridge } = installApp()
+  const router = mount('/p/p1/tasks?new=1')
+  const row = () => screen.findByRole('textbox', { name: 'New task' })
+  await userEvent.type(await row(), 'Read chapter 3')
+  // Beside the page: it goes on being written.
+  act(() => choose('sidebar'))
+  expect(await row()).toHaveValue('Read chapter 3')
+
+  act(() => choose('new-task'))
+  await waitFor(() => expect(added).toEqual(['Read chapter 3']))
+  await waitFor(async () => expect(await row()).toHaveValue(''))
+
+  await userEvent.type(await row(), 'Lab report')
+  act(() => choose('page:notes'))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/notes'))
+  await waitFor(() => expect(added).toEqual(['Read chapter 3', 'Lab report']))
+
+  act(() => choose('new-task'))
+  await userEvent.type(await row(), 'Pay fees')
+  act(() => choose(RESTART))
+  await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
+  expect(added).toEqual(['Read chapter 3', 'Lab report', 'Pay fees'])
 })
 
 test('a command of the menus does not take the page away from under an open dialog', async () => {

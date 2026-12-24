@@ -15,6 +15,18 @@ function markRow(event: SyntheticEvent<HTMLElement>) {
 /** Spread on the row element that `useEditorExit` watches. */
 export const editorRowProps = { onPointerDownCapture: markRow, onFocusCapture: markRow }
 
+/** Closes each row open for editing. */
+const openRows = new Set<() => void>()
+
+/**
+ * Leaves what is being edited, which saves it, as a click elsewhere on the page does: for a command
+ * from outside the page (the desktop app's menus), which neither clicks nor moves the focus in it.
+ */
+export function leaveEditing() {
+  for (const leave of [...openRows]) leave()
+  if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+}
+
 /**
  * How a row open for editing closes (M05 §5.1): a click outside it (not in a layer it opened) or
  * moving focus away calls `onLeave`; Esc anywhere in the row calls `onEscape`. A popup takes its
@@ -87,8 +99,10 @@ export function useEditorExit(
       document.addEventListener(type, listener as EventListener, capture)
     }
     row.addEventListener('keydown', escape)
+    openRows.add(leave)
     return () => {
       row.removeEventListener('keydown', escape)
+      openRows.delete(leave)
       for (const [type, listener, capture] of listeners) {
         document.removeEventListener(type, listener as EventListener, capture)
       }

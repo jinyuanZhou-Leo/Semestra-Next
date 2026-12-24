@@ -10,7 +10,14 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 import { inc } from 'semver'
 import { onboard } from '../../web/e2e/helpers.ts'
 import { Feed } from './feed.ts'
@@ -95,6 +102,14 @@ const choose = (menu: string, label: string) =>
     )
     .toBe(true)
 
+async function openAbout(): Promise<Page> {
+  const [about] = await Promise.all([
+    app.waitForEvent('window'),
+    choose('Semestra', 'About Semestra'),
+  ])
+  return about
+}
+
 /** Keeps what the screen shows, with what the system draws, for people to look at (M19 §7). */
 async function look(name: string): Promise<void> {
   await page.waitForTimeout(1000)
@@ -126,11 +141,17 @@ test('from the first download to a failed update', async () => {
   const broken = inc(next, 'patch')!
 
   await test.step('the first start says when it fails; then it opens, without signing in', async () => {
-    await feed.publish('0.0.1', breakIt)
     await launch()
+    await expect(page.getByText('Couldn’t download Semestra')).toBeVisible({ timeout: 60_000 })
+    await feed.publish('0.0.1', breakIt)
+    const about = await openAbout()
+    await expect(about.getByText('Couldn’t download Semestra')).toBeVisible()
+    await about.getByRole('button', { name: 'Check for Updates' }).click()
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({
       timeout: 400_000,
     })
+    await expect(about.getByText('Semestra couldn’t start')).toBeVisible()
+    await about.close()
     expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
     await feed.publish(feed.version)
     await page.getByRole('button', { name: 'Try again' }).click()
@@ -192,10 +213,13 @@ test('from the first download to a failed update', async () => {
     await choose('Go', 'Back')
     await expect(page).toHaveURL(`app://semestra${term}`)
 
-    const [about] = await Promise.all([
-      app.waitForEvent('window'),
-      choose('Semestra', 'About Semestra'),
-    ])
+    // Only what is in the top row is kept from dragging the window: a page scrolls under it.
+    const region = (of: Locator) =>
+      of.evaluate((el) => getComputedStyle(el).getPropertyValue('app-region'))
+    expect(await region(sidebar)).toBe('no-drag')
+    expect(await region(page.getByRole('link', { name: /APS105H1/ }).first())).toBe('none')
+
+    const about = await openAbout()
     await expect(about.getByText(`Version ${feed.version}`)).toBeVisible()
     await expect(about.getByRole('button', { name: 'Check for Updates' })).toBeEnabled()
     await look('about')
@@ -265,5 +289,23 @@ test('from the first download to a failed update', async () => {
     await launch()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+  })
+
+  await test.step('a page that crashed comes back', async () => {
+    const crashed = page.waitForEvent('crash')
+    // Playwright has no use for a page after that: the app says what its window shows.
+    const inWindow = <T>(script: string) =>
+      app.evaluate(
+        ({ BrowserWindow }, code) =>
+          BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code) as Promise<T>,
+        script,
+      )
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer(),
+    )
+    await crashed
+    await expect
+      .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
+      .toContain('APS105H1')
   })
 })

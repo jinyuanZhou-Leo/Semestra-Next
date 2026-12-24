@@ -67,6 +67,8 @@ const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const ABOUT_PAGE = 'app://about/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+/** A page that crashes again within this time is loaded again only after it. */
+const CRASHED_AGAIN_MS = 10_000
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -113,6 +115,7 @@ class Semestra {
   #shown: 'start' | 'semestra' | null = null
 
   #start: StartState
+  #crashedAt = 0
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -184,6 +187,11 @@ class Semestra {
       for (const window of [this.#window, this.#about]) if (window) followTheme(window)
     })
     this.#window = createMainWindow()
+    // Its commands go with the page, whichever way it goes; the next one brings its own.
+    this.#window.webContents.on('did-navigate', () => this.#setMenu(null))
+    this.#window.webContents.on('render-process-gone', (_event, { reason }) =>
+      this.#crashed(reason),
+    )
     this.#window.on('enter-full-screen', () => this.#showMenu())
     this.#window.on('leave-full-screen', () => this.#showMenu())
     if (!startedAtLogin()) this.#window.once('ready-to-show', () => this.show())
@@ -220,6 +228,11 @@ class Semestra {
 
   #send(channel: string, value: unknown): void {
     this.#window?.webContents.send(channel, value)
+  }
+
+  #setMenu(menu: DesktopMenu | null): void {
+    this.#menu = menu
+    this.#showMenu()
   }
 
   /** Shows the menus as they are to be now, and what else says the same. */
@@ -339,19 +352,31 @@ class Semestra {
   #showStart(state: StartState): void {
     this.#start = state
     this.#send(START.state, state)
+    this.#about?.webContents.send(ABOUT.state, this.#aboutState())
     if (this.#shown !== 'start') void this.#load('start')
   }
 
   async #load(page: 'start' | 'semestra'): Promise<void> {
     this.#shown = page
-    // It comes back with the page that has it.
-    this.#menu = null
-    this.#showMenu()
     const left = this.#window?.webContents.getURL() ?? ''
     if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
     const url = page === 'start' ? START_PAGE : this.#page
     await this.#window?.loadURL(url).catch(() => undefined)
+  }
+
+  /** Without its process the window stays empty. */
+  #crashed(reason: string): void {
+    console.error('the page is gone:', reason)
+    this.#setMenu(null)
+    const again = Date.now() - this.#crashedAt < CRASHED_AGAIN_MS
+    this.#crashedAt = Date.now()
+    setTimeout(
+      () => {
+        if (this.#quitting === 'no' && this.#shown) void this.#load(this.#shown)
+      },
+      again ? CRASHED_AGAIN_MS : 0,
+    )
   }
 
   /** The page shows at once and waits for the server itself, unless there is more to wait for. */
@@ -432,7 +457,11 @@ class Semestra {
     const s = this.#strings
     const { update, version } = this.#runner
     const fill = (text: string, name: string) => text.replace('{version}', name)
-    const busy = update.status === 'checking' || update.status === 'downloading'
+    // Until Semestra runs there may be none here to call up to date: it says what the start page says.
+    const start = this.#isStarting() ? this.#start : null
+    const busy = start
+      ? !start.failed
+      : update.status === 'checking' || update.status === 'downloading'
     const action = {
       ready: { call: 'restart', label: s.restart } as const,
       installer: { call: 'getInstaller', label: s.download } as const,
@@ -441,8 +470,10 @@ class Semestra {
       title: s.about,
       // The app itself has one, too; before Semestra runs it is all there is.
       version: fill(s.version, version || app.getVersion()),
-      update: fill(s[`update_${update.status}`], 'version' in update ? update.version : ''),
-      progress: update.status === 'downloading' ? update.progress : null,
+      update:
+        start?.title ??
+        fill(s[`update_${update.status}`], 'version' in update ? update.version : ''),
+      progress: start?.progress ?? (update.status === 'downloading' ? update.progress : null),
       action: {
         ...(action ?? { call: 'check', label: s.check }),
         primary: action !== undefined,
@@ -453,10 +484,17 @@ class Semestra {
     }
   }
 
-  /** Unless there is one already. */
+  /** The start page shows, and nothing newer than what does not run yet is known. */
+  #isStarting(): boolean {
+    return this.#shown !== 'semestra' && this.#runner.update.status === 'none'
+  }
+
+  /** Unless there is one already. Without a Semestra that runs, starting it looks for one. */
   #checkForUpdate(): void {
     const { status } = this.#runner.update
-    if (status === 'none' || status === 'failed') void this.#runner.check()
+    if (this.#isStarting()) {
+      if (this.#start.failed) void this.#runner.launch()
+    } else if (status === 'none' || status === 'failed') void this.#runner.check()
   }
 
   /** From outside the page, which saves what is not saved yet and then restarts. */
@@ -525,10 +563,7 @@ class Semestra {
     page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
     page(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
-    page(PAGE.setMenu, (menu: DesktopMenu) => {
-      this.#menu = menu
-      this.#showMenu()
-    })
+    page(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
     page(PAGE.showMenu, ({ x, y }: { x: number; y: number }) => {
       if (!this.#window) return
       const zoom = this.#window.webContents.getZoomFactor()

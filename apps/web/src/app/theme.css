@@ -996,7 +996,12 @@
     app-region: drag;
   }
 
-  :is(a, button, input, textarea, select, label, summary, [role], [contenteditable]) {
+  /* Only what is in that row (`data-window-bar`) or in a layer over it: the browser does not see
+     that a page's button scrolled up behind the row is out of sight. */
+  :is([data-window-bar], body > :not(#root))
+    :is(a, button, input, textarea, select, label, summary, [role], [contenteditable]):not(
+      [data-slot$='-overlay']
+    ) {
     app-region: no-drag;
   }
 

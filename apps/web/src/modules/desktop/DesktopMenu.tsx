@@ -16,15 +16,21 @@ import { openAddCourses, useAddCourseOptions } from '@/modules/academics/add-cou
 import { openNewTerm } from '@/modules/academics/new-term'
 import { useSidebarPages } from '@/modules/academics/shell/sidebar-pages'
 import { useViewedTerm } from '@/modules/academics/viewing-term'
+import { leaveEditing } from '@/modules/tasks/components/editor-exit'
 import { newTaskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { restart } from './restart'
 
 /** A command, and what choosing it does; one without is not to be chosen now. */
-type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & { run?: () => void; items?: Command[] }
+type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & {
+  run?: () => void
+  items?: Command[]
+  /** The page stays as it is, with what is being written on it. */
+  beside?: boolean
+}
 
-const toItem = ({ run, items, ...item }: Command): DesktopMenuItem => ({
+const toItem = ({ run, items, beside: _, ...item }: Command): DesktopMenuItem => ({
   ...item,
   items: items?.map(toItem),
   enabled: run !== undefined || (items?.length ?? 0) > 0,
@@ -100,6 +106,7 @@ function ProgramMenu({ programId }: { programId: string }) {
             id: 'sidebar',
             label: collapsed ? m.desktop_menu_show_sidebar() : m.desktop_menu_hide_sidebar(),
             shortcut: 'CmdOrCtrl+B',
+            beside: true,
             run: () => setCollapsed(!collapsed),
           },
           ...useAssistantCommand(ctx),
@@ -146,6 +153,7 @@ function useAssistantCommand(ctx: ReturnType<typeof useCommandContext>): Command
       id: 'assistant',
       label: open ? m.desktop_menu_hide_assistant() : m.desktop_menu_show_assistant(),
       shortcut: 'CmdOrCtrl+J',
+      beside: true,
       run: () => assistant.open(ctx),
     },
   ]
@@ -180,6 +188,7 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
           id: 'search',
           label: m.desktop_menu_search(),
           shortcut: 'CmdOrCtrl+K',
+          beside: true,
           run: () => openCommandPalette(),
         },
       ],
@@ -211,16 +220,20 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
     ),
   )
   useEffect(() => void desktopApp()?.setMenu(JSON.parse(menu) as Menu), [menu])
+  // On a page without them, a missing one say, the app has none to offer.
+  useEffect(() => () => void desktopApp()?.setMenu(null), [])
   useEffect(() => void desktopApp()?.setAppearance({ theme, locale }), [theme, locale])
 
   const onCommand = useEffectEvent((id: string) => {
     if (id === RESTART) return void restart(queryClient)
     if (inDialog()) return
-    Object.values(commands)
+    const command = Object.values(commands)
       .flat(2)
       .flatMap((command: Command) => [command, ...(command.items ?? [])])
       .find((command) => command.id === id)
-      ?.run?.()
+    if (!command?.run) return
+    if (!command.beside) leaveEditing()
+    command.run()
   })
   useEffect(() => desktopApp()?.onCommand((id) => onCommand(id)), [])
   return null

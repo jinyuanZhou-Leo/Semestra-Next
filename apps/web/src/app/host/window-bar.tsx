@@ -18,7 +18,10 @@ export function SidebarWindowBar({ children }: { children: ReactNode }) {
   const app = desktopApp()
   if (!app) return null
   return (
-    <div className="flex h-12 shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background">
+    <div
+      data-window-bar
+      className="flex h-12 shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background"
+    >
       {isApple() ? (
         <span />
       ) : (

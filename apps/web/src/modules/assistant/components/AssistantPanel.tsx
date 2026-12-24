@@ -26,7 +26,7 @@ export function AssistantPanel() {
       aria-label={m.assistant_name()}
       className="flex h-full min-w-0 flex-col bg-background contain-strict"
     >
-      <header className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2 app-window:h-12 app-window:pr-[calc(0.5rem+var(--titlebar-right))]">
+      <header data-window-bar className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2 app-window:h-12 app-window:pr-[calc(0.5rem+var(--titlebar-right))]">
         <h2 className="flex min-w-0 flex-1 items-center gap-1 px-1.5 text-sm font-medium">
           <span className="truncate">{title}</span>
           {session?.archived_at ? <ArchivedMark /> : null}

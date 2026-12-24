@@ -128,7 +128,8 @@ export interface DesktopBridge {
   /** A page to open: a clicked notification, the Settings item in the menu. */
   onNavigate(listener: (url: string) => void): () => void
   setAppearance(appearance: DesktopAppearance): Promise<void>
-  setMenu(menu: DesktopMenu): Promise<void>
+  /** The page's commands; null when it has none to offer. */
+  setMenu(menu: DesktopMenu | null): Promise<void>
   /** Opens the menus as one, at a place in the page: on Windows and Linux they have no bar. */
   showMenu(at: { x: number; y: number }): Promise<void>
   /** A command chosen in the menus (`DesktopMenuItem.id`), or `RESTART`. */
