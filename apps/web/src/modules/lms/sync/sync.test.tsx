@@ -9,13 +9,14 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterAll, expect, test, vi } from 'vitest'
+import { afterAll, expect, onTestFinished, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Popover, PopoverContent } from '@/ui/popover'
 import SyncPanel from './SyncPanel'
 import FollowButton from './FollowButton'
 import { AssessmentDialog } from '@/modules/grading/components/AssessmentDialog'
 import { assessment } from '@/modules/grading/test-data'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
 import { SyncOnOpen } from './SyncOnOpen'
 import { useSyncLine } from './line'
 import { useQueryClient } from '@tanstack/react-query'
@@ -201,6 +202,33 @@ test('opening a Program syncs it; new assignments wait in the panel and can be i
   await waitFor(() =>
     expect(dismissed).toHaveBeenCalledWith({ assignment_ids: ['r1'], dismissed: true }),
   )
+})
+
+test('the computer waking up syncs again, once it is on its network', async () => {
+  const { wakeUp } = installApp()
+  onTestFinished(removeApp)
+  const requested = vi.fn<() => void>()
+  server.use(
+    ...handlers(status()),
+    http.post(`${API}/programs/p1/lms/sync`, () => {
+      requested()
+      return HttpResponse.json({ queued: 0 })
+    }),
+  )
+  renderWithRouter(<SyncOnOpen />, undefined, IN_PROGRAM)
+  await waitFor(() => expect(requested).toHaveBeenCalledTimes(1))
+  wakeUp()
+  await waitFor(() => expect(requested).toHaveBeenCalledTimes(2))
+
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  onTestFinished(() => online.mockRestore())
+  wakeUp()
+  wakeUp()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(requested).toHaveBeenCalledTimes(2)
+  online.mockReturnValue(true)
+  window.dispatchEvent(new Event('online'))
+  await waitFor(() => expect(requested).toHaveBeenCalledTimes(3))
 })
 
 test("an announcement's changes wait in the panel until reviewed", async () => {

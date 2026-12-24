@@ -38,6 +38,9 @@ const notes = defineModule({
 
 beforeEach(() => {
   server.use(
+    http.get(`${API}/programs/p1/imports`, () =>
+      HttpResponse.json({ items: [], next_cursor: null }),
+    ),
     http.get(`${API}/account/me`, () => HttpResponse.json(user)),
     http.get(`${API}/plugins/catalog`, () =>
       HttpResponse.json(
@@ -117,9 +120,6 @@ test('a command of the app that leaves a new task half typed saves it, like a cl
       HttpResponse.json({ namespace: 'tasks', values: {}, inherited: {} }),
     ),
     http.get(`${API}/programs/p1/task-lists`, () => HttpResponse.json({ items: [] })),
-    http.get(`${API}/programs/p1/imports`, () =>
-      HttpResponse.json({ items: [], next_cursor: null }),
-    ),
     http.get(`${API}/programs/p1/task-counts`, () =>
       HttpResponse.json({ next_change_in: 86_400, lists: {}, courses: {} }),
     ),

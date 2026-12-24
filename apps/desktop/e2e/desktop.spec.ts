@@ -419,6 +419,14 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
+  await test.step('the page hears that the computer woke up', async () => {
+    const woke = page.evaluate(
+      () => new Promise<void>((resolve) => window.semestraDesktop!.onWake!(resolve)),
+    )
+    await app.evaluate(({ powerMonitor }) => void powerMonitor.emit('resume'))
+    await woke
+  })
+
   await test.step('a backup is saved to a file', async () => {
     const saved = join(root, 'backup.zip')
     // Instead of the system's dialog.
@@ -433,6 +441,13 @@ test('from the first download to a failed update', async () => {
 
   await test.step('local AI is downloaded when it is turned on', async () => {
     feed.asked.length = 0
+    // What the app's icon shows of it.
+    const main = await app.browserWindow(page)
+    await main.evaluate((window) => {
+      const kept = globalThis as { shares?: number[] }
+      kept.shares = []
+      window.setProgressBar = (share: number) => void kept.shares!.push(share)
+    })
     const opened = await settings('ai-models')
     await opened
       .getByRole('switch', { name: 'Search file contents and read scans on this computer' })
@@ -442,6 +457,9 @@ test('from the first download to a failed update', async () => {
       timeout: 60_000,
     })
     expect(feed.asked.map((name) => name.slice(0, 8))).toEqual(['local-ai'])
+    const shares = await app.evaluate(() => (globalThis as { shares?: number[] }).shares!)
+    expect(shares.some((share) => share > 0 && share < 1)).toBe(true)
+    expect(shares.at(-1)).toBe(-1)
     const local = await page.evaluate(async () => {
       const answer = await (await fetch('/ai/status')).json()
       return (answer.local as { purpose: string }[]).map(({ purpose }) => purpose)
