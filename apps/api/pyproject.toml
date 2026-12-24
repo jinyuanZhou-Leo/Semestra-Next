@@ -54,19 +54,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local OCR of scanned pages (PaddleOCR's PP-OCRv6/v5 models on ONNX Runtime), for self-hosted images.
-ocr = ["onnxruntime>=1.32.0", "paddleocr>=3.8.0"]
-# Local text embedding (ONNX models from Hugging Face), for self-hosted images.
-embedding = ["huggingface-hub>=2.6.0", "numpy>=2.3.5", "onnxruntime>=1.32.0", "tokenizers>=0.23.3"]
-# Both of the above on an NVIDIA GPU (Linux, Windows), instead of `ocr` and `embedding`: the GPU
-# build of ONNX Runtime replaces the CPU one, so they cannot be installed together.
-local-cuda = [
-    "huggingface-hub>=2.6.0",
-    "numpy>=2.3.5",
-    "onnxruntime-gpu>=1.32.0; sys_platform != 'darwin'",
-    "paddleocr>=3.8.0",
-    "tokenizers>=0.23.3",
-]
+# Local OCR of scanned pages (PaddleOCR's PP-OCRv6 models on ONNX Runtime), for self-hosted images.
+ocr = ["huggingface-hub>=2.6.0", "numpy>=2.3.5", "onnxruntime>=1.32.0", "paddleocr>=3.8.0"]
 
 [project.scripts]
 semestra = "semestra.cli:main"
@@ -83,10 +72,6 @@ exclude-dependencies = ["networkx", "pymupdf-layout"]
 # PaddleX asks for exactly 6.0.2, which has no wheels for Python 3.14 (the desktop app installs
 # only wheels).
 override-dependencies = ["pyyaml>=6.0.3"]
-conflicts = [
-    [{ extra = "local-cuda" }, { extra = "ocr" }],
-    [{ extra = "local-cuda" }, { extra = "embedding" }],
-]
 
 [tool.uv.build-backend]
 module-name = "semestra"
@@ -94,6 +79,7 @@ module-name = "semestra"
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.29",
+    "pefile>=2024.8.26",
     "pyright>=1.1.414",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.5.0",

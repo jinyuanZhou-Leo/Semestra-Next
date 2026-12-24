@@ -1,14 +1,15 @@
-import type { LocalAiState, UpdateState } from '@semestra/desktop-bridge'
-import { ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
-import { type ReactNode, useState } from 'react'
+import type { UpdateState } from '@semestra/desktop-bridge'
+import { ExternalLink, FolderOpen } from 'lucide-react'
+import type { ReactNode } from 'react'
 import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings/rows'
 import { desktopApp } from '@/lib/desktop'
-import { formatBytes, formatPercent, formatTimeAgo } from '@/lib/format'
+import { formatPercent, formatTimeAgo } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
 import { useDesktopState } from '../state'
+import { RestartButton } from './RestartButton'
 
 // What the desktop app does on this computer (M19 §4). The dialog waits for the app's state
 // before it shows a group (`prefetch`), so the sections start complete.
@@ -42,23 +43,6 @@ export function RunningSection() {
         )}
       </SettingRow>
     </SettingsGroup>
-  )
-}
-
-function RestartButton() {
-  const [restarting, setRestarting] = useState(false)
-  return (
-    <Button
-      size="sm"
-      disabled={restarting}
-      onClick={() => {
-        setRestarting(true)
-        void desktopApp()?.restart()
-      }}
-    >
-      {restarting ? <Spinner /> : <RotateCw aria-hidden />}
-      {m.desktop_restart()}
-    </Button>
   )
 }
 
@@ -189,52 +173,5 @@ export function BackupsSection() {
       </SettingsGroup>
       {failed ? <SettingsNote>{m.desktop_backups_failed()}</SettingsNote> : null}
     </>
-  )
-}
-
-function localAiText(state: LocalAiState): string {
-  switch (state.status) {
-    case 'unavailable':
-      return m.desktop_local_ai_unavailable()
-    case 'downloading':
-      return m.desktop_local_ai_downloading({ percent: formatPercent(state.progress, 0) })
-    case 'failed':
-      return m.desktop_local_ai_failed()
-    case 'ready':
-      return m.desktop_local_ai_ready()
-    case 'off':
-      return state.bytes
-        ? m.desktop_local_ai_offer({ size: formatBytes(state.bytes) })
-        : m.desktop_local_ai_description()
-    case 'on':
-      return m.desktop_local_ai_description()
-  }
-}
-
-export function LocalAiSection() {
-  const localAi = useDesktopState()?.localAi
-  if (!localAi) return null
-  const { status } = localAi
-  return (
-    <SettingsGroup>
-      <SettingRow
-        searchId="use"
-        label={m.desktop_local_ai_use()}
-        description={localAiText(localAi)}
-      >
-        {(labelId) => (
-          <div className="flex items-center gap-3">
-            {status === 'ready' ? <RestartButton /> : null}
-            {status === 'downloading' ? <Spinner /> : null}
-            <Switch
-              aria-labelledby={labelId}
-              checked={status === 'on' || status === 'ready' || status === 'downloading'}
-              disabled={status === 'unavailable' || status === 'downloading'}
-              onCheckedChange={(on) => void desktopApp()?.setLocalAi(on)}
-            />
-          </div>
-        )}
-      </SettingRow>
-    </SettingsGroup>
   )
 }

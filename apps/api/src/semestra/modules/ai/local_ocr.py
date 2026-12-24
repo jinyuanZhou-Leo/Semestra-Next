@@ -34,13 +34,7 @@ log = structlog.get_logger(__name__)
 
 # The PP-OCR models a user can pick, smallest first. `SEMESTRA_LOCAL_OCR_MODEL` is the one used
 # until a user picks.
-MODELS = (
-    "PP-OCRv6_tiny",
-    "PP-OCRv6_small",
-    "PP-OCRv6_medium",
-    "PP-OCRv5_mobile",
-    "PP-OCRv5_server",
-)
+MODELS = ("PP-OCRv6_small", "PP-OCRv6_medium")
 
 _LOCK = threading.Lock()
 _ENGINES: dict[str, Any] = {}

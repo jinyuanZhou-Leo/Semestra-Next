@@ -1,4 +1,4 @@
-"""Downloading local models (M06): shared by local OCR and local embedding.
+"""Downloading local models (M06): shared by local OCR and local embedding, and what runs it.
 
 A download runs in a thread into a staging directory next to its destination, so a stopped
 download leaves nothing half done, and everyone waiting for the same model shares it. Progress is
@@ -6,6 +6,7 @@ the size of the staging directory against the total the fetcher found out (when 
 """
 
 import contextlib
+import hashlib
 import os
 import shutil
 import tempfile
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import anyio
+import httpx
 
 # A staging directory this old was left by a server that stopped mid-download; a younger one may
 # belong to another process downloading the same model (the CLI next to the server).
@@ -30,16 +32,44 @@ class Download:
 
     staging: Path
     total: int | None = None
+    # Bytes that arrived and have left `staging` for their place already.
+    placed: int = 0
     finished: threading.Event = field(default_factory=threading.Event)
     error: BaseException | None = None
 
     def received(self) -> int:
-        size = 0
+        size = self.placed
         for root, _, files in os.walk(self.staging):
             for name in files:
                 with contextlib.suppress(OSError):
                     size += os.path.getsize(os.path.join(root, name))
         return size
+
+
+@dataclass(frozen=True)
+class RemoteFile:
+    """A file that is known in advance: anything else at its address is refused."""
+
+    url: str
+    size: int
+    sha256: str
+
+
+def fetch_file(file: RemoteFile, into: Path) -> None:
+    """Downloads `file` (blocking). Raises `httpx.HTTPError`, or `ValueError` when what came is
+    not the file."""
+    digest = hashlib.sha256()
+    timeout = httpx.Timeout(60, connect=20)
+    with (
+        httpx.stream("GET", file.url, follow_redirects=True, timeout=timeout) as answer,
+        into.open("wb") as out,
+    ):
+        answer.raise_for_status()
+        for part in answer.iter_bytes(1 << 20):
+            digest.update(part)
+            out.write(part)
+    if digest.hexdigest() != file.sha256:
+        raise ValueError(f"{file.url} is not the file it should be")
 
 
 _DOWNLOADS: dict[str, Download] = {}

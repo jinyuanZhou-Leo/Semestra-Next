@@ -22,6 +22,8 @@ from compression import zstd
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from semestra.modules.ai.engine import builds
+
 ROOT = Path(__file__).resolve().parents[3]
 API = ROOT / "apps/api"
 WEB = ROOT / "apps/web/dist"
@@ -74,6 +76,8 @@ def python(target: str, into: Path, scratch: Path) -> None:
 
     shutil.copytree(scratch / name, into, symlinks=True, ignore=unused)
     if target.startswith("win32"):
+        # Beside the program, where every library it loads finds them.
+        builds.add_windows_runtime(scratch, into)
         (into / "python").unlink(missing_ok=True)  # uv's link for the machine this runs on
         return
     for program in (into / "bin").iterdir():
@@ -196,7 +200,7 @@ def app(out: Path) -> None:
 
 def platform_packs(target: str, out: Path) -> None:
     base = requirements()
-    everything = requirements("ocr", "embedding")
+    everything = requirements("ocr")
     local_ai = [entry for name, entry in everything.items() if name not in base]
     changed = [n for n in base if everything.get(n) != base[n]]
     if changed:
@@ -212,6 +216,8 @@ def platform_packs(target: str, out: Path) -> None:
         for folder in (runtime, scratch / "local-ai"):
             compile_all(folder)
             pack(folder, out / f"{folder.name}-{target}.tar.zst")
+        if target.startswith("win32"):
+            uv("run", "python", "-m", "devtools", "windows-dlls", runtime, scratch / "local-ai")
 
 
 def main() -> None:

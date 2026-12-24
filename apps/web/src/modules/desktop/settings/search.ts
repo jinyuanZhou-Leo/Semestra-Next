@@ -22,7 +22,3 @@ export const backups: readonly SettingsSearchRow[] = [
   { id: 'folder', label: m.desktop_backups_folder },
   { id: 'data', label: m.desktop_data_folder },
 ]
-
-export const localAi: readonly SettingsSearchRow[] = [
-  { id: 'use', label: m.desktop_local_ai_use, description: m.desktop_local_ai_description },
-]

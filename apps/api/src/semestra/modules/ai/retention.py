@@ -1,4 +1,6 @@
-"""How long usage details are kept (M06 §7): this month and the 12 full months before it.
+"""What goes by itself: usage details, and local models no version uses any more.
+
+Usage details are kept (M06 §7) for this month and the 12 full months before it.
 
 Months are the user's own, in the zone the monthly limit uses (`academics.zone.home_zone`), so
 the oldest month on the usage page is always whole: details go only when a new month starts.
@@ -8,10 +10,12 @@ The monthly limit sums this month only, so clearing never changes it.
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+import anyio.to_thread
 from sqlalchemy import delete, select
 
 from semestra.core.context import Ctx, SyncCtx, run_as_system
 from semestra.core.jobs import periodic
+from semestra.modules.ai import local_embedding
 from semestra.modules.ai.models import AiUsageEvent
 
 FULL_MONTHS_KEPT = 12
@@ -53,3 +57,8 @@ async def cleanup(ctx: Ctx) -> None:
     users = await ctx.run(_users_with_old_rows, margin)
     for user_id in users:
         await run_as_system(ctx.state, user_id, _clear)
+
+
+@periodic("ai.local_models.cleanup", every=timedelta(days=1), first_after=timedelta(minutes=10))
+async def cleanup_models(ctx: Ctx) -> None:
+    await anyio.to_thread.run_sync(local_embedding.remove_onnx_models, ctx.settings)

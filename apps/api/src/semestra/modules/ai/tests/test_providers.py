@@ -294,6 +294,45 @@ async def test_assignment_falls_back_when_its_capability_is_unticked(
     assert not await available("ocr")
 
 
+async def test_images_are_read_by_the_model_that_reads_files(ai: Ai, mock: respx.MockRouter):
+    models_ok(mock)
+    mock.get(f"{COMPAT}/models").mock(return_value=Response(200, json={"data": [{"id": "m"}]}))
+    anthropic = await ai.provider("anthropic")
+    # It can see with some of its models; whether this one can, nobody said.
+    other = await ai.provider("openai_compatible", capabilities=["chat", "vision"])
+
+    async def choose(purpose: str, provider: dict[str, Any] | None, model: str | None = None):
+        body = {"purpose": purpose, "provider_id": provider and provider["id"], "model": model}
+        answer = await ai.call("PUT", "/ai/assignments", json=body)
+        return next(a for a in answer["items"] if a["purpose"] == "vision")["recommended"]["model"]
+
+    async def serving() -> str:
+        status = await ai.call("GET", "/ai/status")
+        return next(s for s in status["items"] if s["purpose"] == "vision")["model"]
+
+    # What the settings say Auto uses is what serves.
+    assert await choose("extraction", anthropic, "claude-haiku-5-5") == "claude-haiku-5-5"
+    assert await serving() == "claude-haiku-5-5"
+    # One that may not see leaves images to a model that can.
+    assert await choose("extraction", other, "m") == await serving() == "claude-sonnet-5-5"
+    # A model of its own wins.
+    await choose("extraction", None)
+    await choose("vision", anthropic, "claude-opus-5-5")
+    assert await serving() == "claude-opus-5-5"
+
+
+async def test_images_need_a_model_known_to_see_them(ai: Ai, mock: respx.MockRouter):
+    # Reading files works with a text model of such a provider; images would only fail with it.
+    mock.get(f"{COMPAT}/models").mock(return_value=Response(200, json={"data": [{"id": "m"}]}))
+    other = await ai.provider("openai_compatible", capabilities=["chat", "vision"])
+    body = {"purpose": "extraction", "provider_id": other["id"], "model": "m"}
+    await ai.call("PUT", "/ai/assignments", json=body)
+    status = {s["purpose"]: s for s in (await ai.call("GET", "/ai/status"))["items"]}
+    assert status["extraction"]["model"] == "m"
+    assert not status["vision"]["available"]
+    assert not status["ocr"]["available"]
+
+
 async def test_test_and_models_endpoints(ai: Ai, mock: respx.MockRouter):
     models_ok(mock)
     created = await ai.provider("anthropic")

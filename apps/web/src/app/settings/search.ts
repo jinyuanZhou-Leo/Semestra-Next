@@ -442,6 +442,16 @@ const FOCUSABLE = 'input, select, textarea, button, a[href], [tabindex]'
 /** The fading edge at the bottom of the settings pane (`scroll-area-fade` in `theme.css`). */
 const FADE_PX = 24
 
+/** Opens the folded areas (`hiddenUntilFound`) around a row, the way find in page does. */
+function unfold(row: HTMLElement) {
+  for (;;) {
+    const folded = row.closest('[hidden="until-found"]')
+    if (!folded) return
+    folded.dispatchEvent(new Event('beforematch', { bubbles: true }))
+    folded.removeAttribute('hidden')
+  }
+}
+
 /**
  * Scrolls a row a result opens into view with the heading of its section, so it is clear what the
  * row belongs to: the section's top goes to the top of the pane when the row (a block's heading)
@@ -469,7 +479,7 @@ function scrollToRow(element: HTMLElement) {
 /**
  * Shows the target of `#<id>` in `root`, looking once, when its group has rendered. A section is
  * scrolled to the top; a row a search result opens (`<section>.<row>`) is scrolled into view under
- * its section's heading (`scrollToRow`), highlighted for a moment (`data-search-target`, styled in
+ * its section's heading (`scrollToRow`), out of the area it is folded away in, highlighted for a moment (`data-search-target`, styled in
  * `theme.css`) and its control focused. A row that is not there (its data still loading, or not
  * shown in this state) leaves its section's heading highlighted at the top instead; nothing
  * happens later, when the row comes. Returns the cleanup.
@@ -484,8 +494,10 @@ export function revealTarget(root: HTMLElement, id: string): () => void {
   const section = element ? undefined : document.getElementById(id.slice(0, id.indexOf('.')))
   const marked = element ?? section?.querySelector<HTMLElement>(':scope > header')
   if (!marked) return () => undefined
-  if (element) scrollToRow(element)
-  else section?.scrollIntoView({ block: 'start' })
+  if (element) {
+    unfold(element)
+    scrollToRow(element)
+  } else section?.scrollIntoView({ block: 'start' })
   marked.setAttribute('data-search-target', '')
   const timer = setTimeout(() => marked.removeAttribute('data-search-target'), HIGHLIGHT_MS)
   // A frame later: a control's own roving focus (a radio group's checked choice) is set by then.

@@ -589,7 +589,10 @@ class Semestra {
     page(PAGE.check, () => this.#runner.check())
     // The page goes before an answer would come.
     page(PAGE.restart, () => void this.#restart())
-    page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
+    page(PAGE.localAi, (on: boolean) => {
+      // Without the libraries it may start again.
+      void this.#saved().then(() => this.#runner.setLocalAi(on))
+    })
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
     page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
     page(PAGE.openInMain, (url: string) => this.#navigate(url))

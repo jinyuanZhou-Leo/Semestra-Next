@@ -2,13 +2,15 @@ import {
   aiAssignmentGetOptions,
   aiProviderListModelsOptions,
   aiProviderListOptions,
+  aiStatusGetOptions,
   aiUsageSummarizeOptions,
   filesOutdatedCountOptions,
 } from '@semestra/api-client/react-query'
-import type { QueryClient } from '@tanstack/react-query'
+import { type QueryClient, useQuery } from '@tanstack/react-query'
 import { invalidateOperations } from '@/app/api'
 import { readUiPref } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
+import { loadDesktopState } from '@/modules/desktop/state'
 
 /** Generated query ids that show AI configuration; refetched after any change (and via SSE). */
 export const AI_QUERIES = [
@@ -20,6 +22,18 @@ export const AI_QUERIES = [
 
 export function invalidateAi(queryClient: QueryClient) {
   invalidateOperations(queryClient, AI_QUERIES)
+}
+
+/**
+ * The AI status for a page about the models that run here. Only the user whose job it is hears
+ * that a download finished, so it is asked again while one runs.
+ */
+export function useLocalModels() {
+  return useQuery({
+    ...aiStatusGetOptions(),
+    refetchInterval: (query) =>
+      query.state.data?.local?.some((entry) => entry.downloading.length) ? 3000 : false,
+  })
 }
 
 /** The usage page's range: today, the last 7 or 30 days, or all time (UI state `ai.usage_range`). */
@@ -46,6 +60,9 @@ export function usageOptions(range: UsageRange) {
 export const settingsPrefetch = {
   status: (_scope: unknown, queryClient: QueryClient) =>
     queryClient.ensureQueryData(aiStatusOptions()),
+  // The switch for running them is the desktop app's.
+  localModels: (_scope: unknown, queryClient: QueryClient) =>
+    Promise.all([queryClient.ensureQueryData(aiStatusOptions()), loadDesktopState()]),
   providers: (_scope: unknown, queryClient: QueryClient) =>
     queryClient.ensureQueryData(aiProviderListOptions()),
   // The boxes name each model as its provider's list does.
