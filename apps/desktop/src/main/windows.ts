@@ -104,7 +104,8 @@ export function createPanelWindow(width: number): BrowserWindow {
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    webPreferences: { ...locked, preload },
+    // Closed, its page goes on as if seen: it says its height and is current when it opens.
+    webPreferences: { ...locked, preload, backgroundThrottling: false },
   })
   window.excludedFromShownWindowsMenu = true
   return window

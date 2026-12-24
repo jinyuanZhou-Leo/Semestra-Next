@@ -1,7 +1,7 @@
 import type { Occurrence, Task } from '@semestra/api-client'
 import { useSyncExternalStore } from 'react'
 import { plusDays } from '@/lib/day'
-import { useProgramTimezone } from '@/modules/academics/queries'
+import { useProgram } from '@/modules/academics/queries'
 import { countdown } from '@/modules/schedule/countdown'
 import { dayLabel, weekLabel } from '@/modules/schedule/labels'
 import { endOf } from '@/modules/schedule/now-line'
@@ -28,6 +28,8 @@ export type Agenda = {
   later: Occurrence[]
   /** Unfinished: overdue, or due within a week. */
   tasks: Task[]
+  /** How many there are, also beyond those read. */
+  taskCount: number
 }
 
 const thisMinute = () => Math.floor(Date.now() / MINUTE) * MINUTE
@@ -38,7 +40,8 @@ export function useAgenda(programId: string): {
   error: unknown
   retry: () => void
 } {
-  const timezone = useProgramTimezone(programId)
+  const program = useProgram(programId)
+  const timezone = program.data?.timezone
   const today = useTodayIn(timezone)
   const now = useSyncExternalStore(onClockTick, thisMinute)
   const calendar = useOccurrences(
@@ -53,7 +56,7 @@ export function useAgenda(programId: string): {
     today && plusDays(today, 7),
     today !== '',
   )
-  const reads = [calendar, due, coming]
+  const reads = [program, calendar, due, coming]
   const retry = () => {
     for (const read of reads) if (read.isError) void read.refetch()
   }
@@ -64,6 +67,9 @@ export function useAgenda(programId: string): {
   const ahead = calendar.data.items.filter((o) => o.status !== 'cancelled')
   const next = ahead.find((o) => !o.all_day && endOf(o) > now)
   const week = calendar.data.weeks.find((w) => w.start_date <= today && today <= w.end_date)
+  // Just after midnight a task may still be in the read of the days to come, too.
+  const listed = new Set(due.data.items.map((task) => task.id))
+  const later = coming.data.items.filter((task) => !listed.has(task.id))
   const agenda: Agenda = {
     today,
     timezone,
@@ -74,7 +80,8 @@ export function useAgenda(programId: string): {
       (o) =>
         o !== next && wallDate(o.start_at, timezone) === today && (o.all_day || endOf(o) > now),
     ),
-    tasks: [...due.data.items, ...coming.data.items],
+    tasks: [...due.data.items, ...later],
+    taskCount: due.data.total + coming.data.total - (coming.data.items.length - later.length),
   }
   return { agenda, error: undefined, retry }
 }

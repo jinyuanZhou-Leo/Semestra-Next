@@ -421,7 +421,7 @@ class Semestra {
       this.#quitting = 'stopping'
       this.#window?.hide()
       this.#own.suspend()
-      this.#tray.hidePanel()
+      this.#tray.stop()
       void this.#saved()
         .then(() => this.#runner.close())
         .finally(() => {

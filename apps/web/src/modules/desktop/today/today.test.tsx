@@ -5,7 +5,7 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { ModuleRegistry } from '@/app/registry'
 import academics from '@/modules/academics/manifest'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
@@ -196,9 +196,62 @@ test('the time to the next class is right when the panel is seen again', async (
   mount(PANEL)
   expect(await screen.findByText('in 25 minutes')).toBeInTheDocument()
   vi.setSystemTime(Date.parse(NOW) + 20 * 60_000)
-  act(() => void fireEvent(document, new Event('visibilitychange')))
+  act(() => void fireEvent.focus(window))
   expect(await screen.findByText('in 5 minutes')).toBeInTheDocument()
 })
+
+test('the panel says how high it is as soon as its content is there, before anything is drawn', async () => {
+  // As high as its rows; the observer, which hears of what is drawn, is a stub here.
+  const height = vi
+    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return 100 + 50 * this.querySelectorAll('li').length
+    })
+  onTestFinished(() => void vi.restoreAllMocks())
+  const { bridge } = installApp()
+  mount(PANEL)
+  await screen.findByText('Read chapter 5')
+  expect(height).toHaveBeenCalled()
+  expect(bridge.fitPanel).toHaveBeenLastCalledWith(200)
+})
+
+test('the next day starts with what is there, without waiting for its reads', async () => {
+  installApp()
+  mount(PANEL)
+  await screen.findByText('Problem set 4')
+  const never = () => new Promise<never>(() => undefined)
+  server.use(
+    http.get(`${API}/programs/p1/calendar`, never),
+    http.get(`${API}/programs/p1/tasks`, never),
+  )
+  vi.setSystemTime(Date.parse(NOW) + 12 * 60 * 60_000)
+  act(() => void fireEvent.focus(window))
+  expect(await screen.findByText('PSY100 · LEC')).toBeInTheDocument()
+  expect(screen.getByText('Problem set 4')).toBeInTheDocument()
+})
+
+test.each(['/programs/p1', '/programs/p1/courses'])(
+  'the panel can try again when %s could not be read',
+  async (path) => {
+    installApp()
+    let broken = true
+    server.use(
+      http.get(`${API}${path}`, () =>
+        broken
+          ? HttpResponse.json(
+              { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+              { status: 500 },
+            )
+          : undefined,
+      ),
+    )
+    mount(PANEL)
+    const again = await screen.findByRole('button', { name: 'Retry' })
+    broken = false
+    await userEvent.click(again)
+    expect(await screen.findByText('Problem set 4')).toBeInTheDocument()
+  },
+)
 
 test('with nothing to come the panel says so, and what could not be read can be tried again', async () => {
   installApp()

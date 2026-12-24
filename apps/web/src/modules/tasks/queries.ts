@@ -176,6 +176,9 @@ export function useTasksDueBetween(programId: string, from: string, to: string, 
     }),
     staleTime: STALE,
     enabled,
+    // On the next day, those of the day before until its own are there.
+    placeholderData: (previous, query) =>
+      (query?.queryKey[0] as KeyHead)?.path?.program_id === programId ? previous : undefined,
   })
 }
 
@@ -194,7 +197,7 @@ export function prefetchTodayTasks(scope: Scope, queryClient: QueryClient) {
   void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
 }
 
-type KeyHead = { query?: Record<string, unknown> } | undefined
+type KeyHead = { query?: Record<string, unknown>; path?: Record<string, unknown> } | undefined
 
 /** Reading the task-list query keys the generated client builds. */
 export const taskQueryKeys = {

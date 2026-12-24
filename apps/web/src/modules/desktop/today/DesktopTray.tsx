@@ -22,7 +22,7 @@ export function DesktopTray({ programId }: { programId: string }) {
   useEffect(() => () => void desktopApp()?.setTray?.(null), [])
   if (!state?.tray || state.settings.trayIcon === false) return null
   return state.tray === 'menu' ? (
-    <WithMenu programId={programId} />
+    <WithMenu key={programId} programId={programId} />
   ) : (
     <Send programId={programId} menu={[]} />
   )
@@ -39,7 +39,7 @@ function WithMenu({ programId }: { programId: string }) {
   const { agenda } = useAgenda(programId)
   const sources = useCalendarSources()
   if (!agenda) return <Send programId={programId} menu={[]} />
-  const { next, later, tasks, timezone, today, now } = agenda
+  const { next, later, tasks, taskCount, timezone, today, now } = agenda
   const classes = [...(next ? [next] : []), ...later].map((o): DesktopTrayItem => {
     const open = sources.find((source) => source.source === o.source)?.open
     let url: string | undefined
@@ -56,9 +56,9 @@ function WithMenu({ programId }: { programId: string }) {
     label: `${task.title} · ${dueLabel(task, today)}`,
     url: taskHref(task),
   }))
-  if (tasks.length > TASKS)
+  if (taskCount > due.length)
     due.push({
-      label: m.desktop_today_more_tasks({ count: tasks.length - TASKS }),
+      label: m.desktop_today_more_tasks({ count: taskCount - due.length }),
       url: `/p/${programId}/tasks`,
     })
   return (

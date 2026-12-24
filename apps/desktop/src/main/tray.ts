@@ -45,6 +45,7 @@ export class TrayIcon {
   #strings: Strings | null = null
   #content: DesktopTray | null = null
   #panel: Panel | null = null
+  #stopped = false
 
   constructor(actions: { show(): void; openPage(url: string): void }) {
     this.#actions = actions
@@ -52,6 +53,7 @@ export class TrayIcon {
 
   set({ shown, strings }: { shown: boolean; strings: Strings }): void {
     this.#strings = strings
+    if (this.#stopped) return
     if (shown) this.#tray ??= this.#create()
     else {
       this.#tray?.destroy()
@@ -83,6 +85,14 @@ export class TrayIcon {
 
   fit(window: BrowserWindow, height: number): void {
     if (window === this.panel) this.#panel?.fit(height)
+  }
+
+  /** Semestra is quitting: the icon goes at once, the panel's page once it has saved. */
+  stop(): void {
+    this.#stopped = true
+    this.hidePanel()
+    this.#tray?.destroy()
+    this.#tray = null
   }
 
   followTheme(): void {

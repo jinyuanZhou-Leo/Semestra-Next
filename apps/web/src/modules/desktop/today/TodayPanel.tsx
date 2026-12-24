@@ -1,7 +1,7 @@
 import type { Course, Occurrence, Task } from '@semestra/api-client'
 import { Link, useRouter } from '@tanstack/react-router'
 import { CalendarCheck, CircleCheck, MapPin, Settings } from 'lucide-react'
-import { type ReactNode, useEffect, useRef } from 'react'
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { useWindowTitle } from '@/app/host/window-bar'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { IconAction } from '@/components/IconAction'
@@ -38,17 +38,36 @@ const ROW_BUTTON =
  * there is today, and the tasks due soon, to check off. Anything chosen opens in the main window.
  */
 export function TodayPanel({ programId }: { programId: string }) {
-  const { agenda, error, retry } = useAgenda(programId)
-  const courses = useCourses(programId).data?.items
+  const { agenda, ...reads } = useAgenda(programId)
+  const list = useCourses(programId)
+  const courses = list.data?.items
+  const error = reads.error ?? (courses ? undefined : (list.error ?? undefined))
+  const retry = () => {
+    reads.retry()
+    if (list.isError) void list.refetch()
+  }
   const settings = useSettingsDialog()
   const frame = useRef<HTMLDivElement>(null)
   useWindowTitle(m.schedule_today())
   // It opens once there is something to see, as high as that is.
   const complete = (agenda !== undefined && courses !== undefined) || error !== undefined
+  // Said at once as the content comes: before the panel is first seen hardly anything is drawn, and
+  // an observer hears of it only then.
+  const said = useRef(0)
+  useLayoutEffect(() => {
+    const height = frame.current?.offsetHeight
+    if (!complete || !height || height === said.current) return
+    said.current = height
+    void desktopApp()?.fitPanel?.(height)
+  })
+  // And as rows open and close.
   useEffect(() => {
     const element = frame.current
     if (!complete || !element) return
-    const observer = new ResizeObserver(() => void desktopApp()?.fitPanel?.(element.offsetHeight))
+    const observer = new ResizeObserver(() => {
+      said.current = element.offsetHeight
+      void desktopApp()?.fitPanel?.(element.offsetHeight)
+    })
     observer.observe(element)
     return () => observer.disconnect()
   }, [complete])
@@ -89,8 +108,9 @@ function Content({
   const router = useRouter()
   const openOccurrence = useOpenOccurrence(programId)
   const { actions } = useTaskActions()
-  const { now, today, timezone, week, next, later, tasks } = agenda
-  const more = tasks.length - TASKS
+  const { now, today, timezone, week, next, later, tasks, taskCount } = agenda
+  const shown = tasks.slice(0, TASKS)
+  const more = taskCount - shown.length
   return (
     <>
       <header className="flex items-baseline justify-between px-3.5 pt-3">
@@ -127,7 +147,7 @@ function Content({
         ) : (
           <ul>
             <TaskListPresence>
-              {tasks.slice(0, TASKS).map((task) => (
+              {shown.map((task) => (
                 <TaskLine
                   key={task.id}
                   task={task}
