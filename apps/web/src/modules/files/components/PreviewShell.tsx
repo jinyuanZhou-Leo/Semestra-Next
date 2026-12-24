@@ -1,6 +1,8 @@
 import { PanelLeft } from 'lucide-react'
-import { type ReactNode, useRef, useState } from 'react'
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
+import { useWindowTitle } from '@/app/host/window-bar'
 import { IconAction } from '@/components/IconAction'
+import { desktopApp } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -79,6 +81,82 @@ export function PreviewShell({
     else onSidebarOpenChange?.(!sidebarOpen)
   }
   const showSidebar = Boolean(sidebar) && opened
+  // In the desktop app the preview is all of a window (`PreviewWindow`), with the system's buttons.
+  const ownWindow = desktopApp() !== undefined
+  const Title = ownWindow ? WindowTitle : DialogTitle
+  const Description = ownWindow ? 'p' : DialogDescription
+  const content = (
+    <>
+      {/* The outer two grow from nothing by the same share, so the find field sits in the
+            middle of the dialog; in a narrow one the buttons keep their room and the title its
+            first letters, and the find field narrows (then moves) instead of being covered. */}
+      <DialogHeader
+        data-window-bar
+        className="h-16 shrink-0 flex-row items-center gap-3 px-4 app-window:h-12 app-window:pr-[max(1rem,calc(var(--titlebar-right)+0.5rem))] app-window:pl-[max(1rem,calc(env(titlebar-area-x,0px)+0.5rem))]"
+      >
+        <div className="flex min-w-28 flex-1 basis-0 items-center gap-3">
+          {sidebar ? (
+            <IconAction
+              label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
+              aria-pressed={opened}
+              className={PRESSED}
+              onClick={toggleSidebar}
+            >
+              <PanelLeft aria-hidden />
+            </IconAction>
+          ) : null}
+          <div className="min-w-0">
+            <Title className="truncate">{title}</Title>
+            <Description className="truncate text-xs text-muted-foreground">
+              {meta || ' '}
+            </Description>
+          </div>
+        </div>
+        <div className="w-[30rem] min-w-0">{find}</div>
+        {/* pe-12 keeps clear of the dialog's own close button, inside the share so both sides match. */}
+        <div
+          className={cn(
+            'flex flex-1 basis-0 items-center justify-end gap-1',
+            !ownWindow && 'pe-12',
+          )}
+        >
+          {actions}
+        </div>
+      </DialogHeader>
+      <div className="flex min-h-0 flex-1 border-t">
+        <div
+          ref={watchWidth}
+          tabIndex={-1}
+          {...{ [PREVIEW_BODY]: '' }}
+          onFocus={passFocusToFile}
+          className="relative flex min-w-0 flex-1 bg-muted outline-none"
+        >
+          <div
+            inert={!showSidebar}
+            className={cn(
+              'shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none',
+              showSidebar ? 'w-56' : 'w-0',
+            )}
+          >
+            <div className="flex h-full w-56 flex-col pt-3">{sidebar}</div>
+          </div>
+          <div className="@container/file relative flex min-w-0 flex-1 flex-col">{children}</div>
+        </div>
+        <aside
+          inert={!aside}
+          className={cn(
+            'shrink-0 overflow-hidden border-l bg-background transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none',
+            aside ? cn('w-80', asideClassName) : 'w-0 border-transparent',
+          )}
+        >
+          <div className="flex h-full w-full min-w-80 flex-col">{aside}</div>
+        </aside>
+      </div>
+    </>
+  )
+  if (ownWindow) {
+    return <WindowFrame body={body}>{content}</WindowFrame>
+  }
   return (
     <Dialog
       open={open}
@@ -99,60 +177,26 @@ export function PreviewShell({
         initialFocus={body}
         className="flex h-[calc(100dvh-3rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(96rem,calc(100vw-3rem))]"
       >
-        {/* The outer two grow from nothing by the same share, so the find field sits in the
-            middle of the dialog; in a narrow one the buttons keep their room and the title its
-            first letters, and the find field narrows (then moves) instead of being covered. */}
-        <DialogHeader className="h-16 shrink-0 flex-row items-center gap-3 px-4">
-          <div className="flex min-w-28 flex-1 basis-0 items-center gap-3">
-            {sidebar ? (
-              <IconAction
-                label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
-                aria-pressed={opened}
-                className={PRESSED}
-                onClick={toggleSidebar}
-              >
-                <PanelLeft aria-hidden />
-              </IconAction>
-            ) : null}
-            <div className="min-w-0">
-              <DialogTitle className="truncate">{title}</DialogTitle>
-              <DialogDescription className="truncate text-xs">{meta || ' '}</DialogDescription>
-            </div>
-          </div>
-          <div className="w-[30rem] min-w-0">{find}</div>
-          {/* pe-12 keeps clear of the dialog's own close button, inside the share so both sides match. */}
-          <div className="flex flex-1 basis-0 items-center justify-end gap-1 pe-12">{actions}</div>
-        </DialogHeader>
-        <div className="flex min-h-0 flex-1 border-t">
-          <div
-            ref={watchWidth}
-            tabIndex={-1}
-            {...{ [PREVIEW_BODY]: '' }}
-            onFocus={passFocusToFile}
-            className="relative flex min-w-0 flex-1 bg-muted outline-none"
-          >
-            <div
-              inert={!showSidebar}
-              className={cn(
-                'shrink-0 overflow-hidden transition-[width] duration-200 ease-out motion-reduce:transition-none',
-                showSidebar ? 'w-56' : 'w-0',
-              )}
-            >
-              <div className="flex h-full w-56 flex-col pt-3">{sidebar}</div>
-            </div>
-            <div className="@container/file relative flex min-w-0 flex-1 flex-col">{children}</div>
-          </div>
-          <aside
-            inert={!aside}
-            className={cn(
-              'shrink-0 overflow-hidden border-l bg-background transition-[width,border-color] duration-200 ease-out motion-reduce:transition-none',
-              aside ? cn('w-80', asideClassName) : 'w-0 border-transparent',
-            )}
-          >
-            <div className="flex h-full w-full min-w-80 flex-col">{aside}</div>
-          </aside>
-        </div>
+        {content}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function WindowFrame({
+  body,
+  children,
+}: {
+  body: RefObject<HTMLElement | null>
+  children: ReactNode
+}) {
+  useEffect(() => body.current?.focus(), [body])
+  return <main className="flex h-dvh flex-col bg-background text-sm">{children}</main>
+}
+
+function WindowTitle({ children, className }: { children: string; className: string }) {
+  useWindowTitle(children)
+  return (
+    <h1 className={cn('font-heading text-base leading-none font-medium', className)}>{children}</h1>
   )
 }

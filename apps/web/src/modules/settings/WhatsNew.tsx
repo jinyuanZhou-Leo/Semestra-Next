@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { usePhone } from '@/app/device'
 import { preloadable } from '@/app/extensions'
 import { readUiPref, updateUiPref, useUiPref } from '@/app/ui-pref'
+import { hasOwnWindow } from '@/lib/desktop'
 import { TOUR_DONE_KEY } from '@/modules/academics/tour-done'
 import {
   compareVersions,
@@ -58,6 +59,8 @@ export function WhatsNew({ version = SEMESTRA_VERSION }: { version?: string }) {
   const { pathname, searchStr } = useLocation()
   const [tourDone, , tourKnown] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
   const onboarding = pathname.startsWith('/onboarding')
+  // The desktop app's main window shows it, not one beside it.
+  const beside = hasOwnWindow(pathname)
   const phone = usePhone()
   useEffect(() => {
     if (!onboarding) return
@@ -66,7 +69,7 @@ export function WhatsNew({ version = SEMESTRA_VERSION }: { version?: string }) {
   const { data } = useQuery({
     queryKey: ['whats-new', version],
     queryFn: () => pendingAnnouncement(queryClient, version),
-    enabled: !onboarding,
+    enabled: !onboarding && !beside,
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,

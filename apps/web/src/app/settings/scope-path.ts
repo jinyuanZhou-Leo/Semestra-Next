@@ -81,8 +81,12 @@ export function useSettingsPath(target: SettingsTarget, base: PathIds): Settings
         : level === 'course' && scope
           ? courseData?.program_id
           : undefined
+  // The page's may be gone, too: the settings window outlives the page it was opened from.
+  const pageProgramId = programs.data
+    ? programList.find((p) => p.id === base.programId)?.id
+    : base.programId
   const programId =
-    urlProgramId ?? base.programId ?? courseData?.program_id ?? pickProgram(programList, active)?.id
+    urlProgramId ?? pageProgramId ?? courseData?.program_id ?? pickProgram(programList, active)?.id
   const program = programList.find((p) => p.id === programId)
 
   const termsQuery = useTerms(programId ?? '')

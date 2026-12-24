@@ -19,7 +19,8 @@ export function installApp(start: Partial<DesktopState> = {}) {
   let state = { ...initial, ...start }
   let hear: (state: DesktopState) => void = () => undefined
   let command: (id: string) => void = () => undefined
-  let navigate: (href: string) => void = () => undefined
+  let navigate: (url: string) => void = () => undefined
+  let saves: () => Promise<void> = async () => undefined
   const become = (change: Partial<DesktopState>) => {
     state = { ...state, ...change }
     hear(state)
@@ -41,6 +42,8 @@ export function installApp(start: Partial<DesktopState> = {}) {
     restart: vi.fn<DesktopBridge['restart']>(async () => undefined),
     setLocalAi: vi.fn<DesktopBridge['setLocalAi']>(async () => undefined),
     notify: vi.fn<DesktopBridge['notify']>(async () => true),
+    openWindow: vi.fn<DesktopBridge['openWindow']>(async () => undefined),
+    openInMain: vi.fn<DesktopBridge['openInMain']>(async () => undefined),
     onNavigate: (listener) => {
       navigate = listener
       return () => undefined
@@ -52,13 +55,18 @@ export function installApp(start: Partial<DesktopState> = {}) {
       command = listener
       return () => undefined
     },
+    onSave: (listener) => {
+      saves = listener
+    },
   } satisfies DesktopBridge
   window.semestraDesktop = bridge
   /** Chooses a command in the menus. */
   const choose = (id: string) => command(id)
-  /** Asks the page to open this, like a clicked notification. */
-  const goTo = (href: string) => navigate(href)
-  return { bridge, become, choose, goTo }
+  /** Asks the page to go somewhere, as a notification or another window does. */
+  const goTo = (url: string) => navigate(url)
+  /** Has the page save, as before it goes. */
+  const save = () => saves()
+  return { bridge, become, choose, goTo, save }
 }
 
 export function removeApp() {

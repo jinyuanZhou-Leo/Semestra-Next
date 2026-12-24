@@ -11,6 +11,7 @@ import { clearCollapsedMirror } from '@/app/boot'
 import { isKeptCopy } from '@/app/kept-queries'
 import { setSignedIn } from '@/app/session-expiry'
 import { flushUiPrefs, resetUiPrefs } from '@/app/ui-pref'
+import { hasOwnWindow } from '@/lib/desktop'
 import { toastError } from '@/lib/errors'
 import { dropCompletions, flushCompletions } from '@/modules/tasks/completion'
 import { SessionExpiredDialog } from './components/SessionExpiredDialog'
@@ -102,5 +103,7 @@ async function leave(
   clearCollapsedMirror()
   queryClient.clear()
   resetUiPrefs(queryClient)
-  await navigate({ href: to })
+  // The app closes its other windows, this one with them, and goes on in the main one (M19 §6).
+  if (hasOwnWindow(window.location.pathname)) window.location.assign(to)
+  else await navigate({ href: to })
 }

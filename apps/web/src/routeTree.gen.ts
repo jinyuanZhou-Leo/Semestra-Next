@@ -33,6 +33,7 @@ import { Route as AuthedPProgramIdCCourseIdIndexRouteImport } from './routes/_au
 import { Route as AuthedPProgramIdCCourseIdPageRouteImport } from './routes/_authed.p.$programId.c.$courseId.$page'
 import { Route as AuthedPProgramIdTTermIdIndexRouteImport } from './routes/_authed.p.$programId.t.$termId.index'
 import { Route as AuthedPProgramIdTTermIdPageRouteImport } from './routes/_authed.p.$programId.t.$termId.$page'
+import { Route as AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125RouteImport } from './routes/_authed.window.$kind.{-$id}.{-$programId}.{-$courseId}'
 import { Route as AuthedPProgramIdCCourseIdSettingsIndexRouteImport } from './routes/_authed.p.$programId.c.$courseId.settings.index'
 import { Route as AuthedPProgramIdCCourseIdSettingsGroupRouteImport } from './routes/_authed.p.$programId.c.$courseId.settings.$group'
 import { Route as AuthedPProgramIdTTermIdSettingsIndexRouteImport } from './routes/_authed.p.$programId.t.$termId.settings.index'
@@ -168,6 +169,14 @@ const AuthedPProgramIdTTermIdPageRoute =
     path: '/t/$termId/$page',
     getParentRoute: () => AuthedPProgramIdRoute,
   } as any)
+const AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route =
+  AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125RouteImport.update(
+    {
+      id: '/window/$kind/{-$id}/{-$programId}/{-$courseId}',
+      path: '/window/$kind/{-$id}/{-$programId}/{-$courseId}',
+      getParentRoute: () => AuthedRoute,
+    } as any,
+  )
 const AuthedPProgramIdCCourseIdSettingsIndexRoute =
   AuthedPProgramIdCCourseIdSettingsIndexRouteImport.update({
     id: '/settings/',
@@ -214,6 +223,7 @@ export interface FileRoutesByFullPath {
   '/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
   '/p/$programId/t/$termId/$page': typeof AuthedPProgramIdTTermIdPageRoute
+  '/window/$kind/{-$id}/{-$programId}/{-$courseId}': typeof AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route
   '/p/$programId/assistant/routines/': typeof AuthedPProgramIdAssistantRoutinesIndexRoute
   '/p/$programId/c/$courseId/': typeof AuthedPProgramIdCCourseIdIndexRoute
   '/p/$programId/t/$termId/': typeof AuthedPProgramIdTTermIdIndexRoute
@@ -241,6 +251,7 @@ export interface FileRoutesByTo {
   '/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
   '/p/$programId/t/$termId/$page': typeof AuthedPProgramIdTTermIdPageRoute
+  '/window/$kind/{-$id}/{-$programId}/{-$courseId}': typeof AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route
   '/p/$programId/assistant/routines': typeof AuthedPProgramIdAssistantRoutinesIndexRoute
   '/p/$programId/c/$courseId': typeof AuthedPProgramIdCCourseIdIndexRoute
   '/p/$programId/t/$termId': typeof AuthedPProgramIdTTermIdIndexRoute
@@ -272,6 +283,7 @@ export interface FileRoutesById {
   '/_authed/p/$programId/assistant/routines/$routineId': typeof AuthedPProgramIdAssistantRoutinesRoutineIdRoute
   '/_authed/p/$programId/c/$courseId/$page': typeof AuthedPProgramIdCCourseIdPageRoute
   '/_authed/p/$programId/t/$termId/$page': typeof AuthedPProgramIdTTermIdPageRoute
+  '/_authed/window/$kind/{-$id}/{-$programId}/{-$courseId}': typeof AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route
   '/_authed/p/$programId/assistant/routines/': typeof AuthedPProgramIdAssistantRoutinesIndexRoute
   '/_authed/p/$programId/c/$courseId/': typeof AuthedPProgramIdCCourseIdIndexRoute
   '/_authed/p/$programId/t/$termId/': typeof AuthedPProgramIdTTermIdIndexRoute
@@ -303,6 +315,7 @@ export interface FileRouteTypes {
     | '/p/$programId/assistant/routines/$routineId'
     | '/p/$programId/c/$courseId/$page'
     | '/p/$programId/t/$termId/$page'
+    | '/window/$kind/{-$id}/{-$programId}/{-$courseId}'
     | '/p/$programId/assistant/routines/'
     | '/p/$programId/c/$courseId/'
     | '/p/$programId/t/$termId/'
@@ -330,6 +343,7 @@ export interface FileRouteTypes {
     | '/p/$programId/assistant/routines/$routineId'
     | '/p/$programId/c/$courseId/$page'
     | '/p/$programId/t/$termId/$page'
+    | '/window/$kind/{-$id}/{-$programId}/{-$courseId}'
     | '/p/$programId/assistant/routines'
     | '/p/$programId/c/$courseId'
     | '/p/$programId/t/$termId'
@@ -360,6 +374,7 @@ export interface FileRouteTypes {
     | '/_authed/p/$programId/assistant/routines/$routineId'
     | '/_authed/p/$programId/c/$courseId/$page'
     | '/_authed/p/$programId/t/$termId/$page'
+    | '/_authed/window/$kind/{-$id}/{-$programId}/{-$courseId}'
     | '/_authed/p/$programId/assistant/routines/'
     | '/_authed/p/$programId/c/$courseId/'
     | '/_authed/p/$programId/t/$termId/'
@@ -547,6 +562,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedPProgramIdTTermIdPageRouteImport
       parentRoute: typeof AuthedPProgramIdRoute
     }
+    '/_authed/window/$kind/{-$id}/{-$programId}/{-$courseId}': {
+      id: '/_authed/window/$kind/{-$id}/{-$programId}/{-$courseId}'
+      path: '/window/$kind/{-$id}/{-$programId}/{-$courseId}'
+      fullPath: '/window/$kind/{-$id}/{-$programId}/{-$courseId}'
+      preLoaderRoute: typeof AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125RouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/p/$programId/c/$courseId/settings/': {
       id: '/_authed/p/$programId/c/$courseId/settings/'
       path: '/settings'
@@ -648,6 +670,7 @@ interface AuthedRouteChildren {
   AuthedPProgramIdRoute: typeof AuthedPProgramIdRouteWithChildren
   AuthedSettingsGroupRoute: typeof AuthedSettingsGroupRoute
   AuthedSettingsIndexRoute: typeof AuthedSettingsIndexRoute
+  AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route: typeof AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
@@ -656,6 +679,8 @@ const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedPProgramIdRoute: AuthedPProgramIdRouteWithChildren,
   AuthedSettingsGroupRoute: AuthedSettingsGroupRoute,
   AuthedSettingsIndexRoute: AuthedSettingsIndexRoute,
+  AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route:
+    AuthedWindowKindChar123IdChar125Char123ProgramIdChar125Char123CourseIdChar125Route,
 }
 
 const AuthedRouteWithChildren =

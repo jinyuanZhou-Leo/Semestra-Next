@@ -1,7 +1,7 @@
 import { act, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest'
 import { SettingsSections } from '@/app/settings/SettingsSections'
 import { ModuleRegistry, useAllSettingsSections } from '@/app/registry'
 import { AuthContext } from '@/modules/auth/useAuth'
@@ -115,4 +115,10 @@ test('notifications are shown by the app, once turned on', async () => {
     tag: 't',
     hiddenOnly: true,
   })
+
+  // A window of its own hears it too: once is enough.
+  window.history.replaceState(null, '', '/window/settings')
+  onTestFinished(() => window.history.replaceState(null, '', '/'))
+  notifications.realtimeUpdates['notifications.message'](event)
+  expect(bridge.notify).toHaveBeenCalledTimes(2)
 })

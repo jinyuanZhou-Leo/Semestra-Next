@@ -3,13 +3,15 @@ import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { format } from 'node:util'
 import {
-  RESTART,
+  CHANGELOG,
+  SETTINGS,
   type DesktopAppearance,
   type DesktopFolder,
   type DesktopMenu,
   type DesktopNotification,
   type DesktopSettings,
   type DesktopState,
+  type DesktopWindow,
 } from '@semestra/desktop-bridge'
 import {
   app,
@@ -20,7 +22,7 @@ import {
   net,
   protocol,
   shell,
-  type BrowserWindow,
+  BrowserWindow,
   type IpcMainInvokeEvent,
   type Tray,
 } from 'electron'
@@ -32,6 +34,7 @@ import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
 import { createTray, setMenu, setTrayMenu } from './menu.ts'
 import { notify } from './notify.ts'
+import { OwnWindows } from './own-windows.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
 import { SettingsFile } from './settings.ts'
@@ -41,8 +44,11 @@ import {
   createMainWindow,
   followTheme,
   guard,
+  hide,
   isOwnPage,
   lockSession,
+  reloadAfterCrash,
+  saved,
 } from './windows.ts'
 
 /**
@@ -67,8 +73,6 @@ const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const ABOUT_PAGE = 'app://about/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-/** A page that crashes again within this time is loaded again only after it. */
-const CRASHED_AGAIN_MS = 10_000
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -103,6 +107,10 @@ class Semestra {
   #strings: Strings
   #window: BrowserWindow | null = null
   #about: BrowserWindow | null = null
+  readonly #own = new OwnWindows((url) => {
+    this.show()
+    void this.#window?.loadURL(url).catch(() => undefined)
+  })
   #tray: Tray | null = null
   /** The page's commands in the menus, while it is there. */
   #menu: DesktopMenu | null = null
@@ -115,9 +123,6 @@ class Semestra {
   #shown: 'start' | 'semestra' | null = null
 
   #start: StartState
-  #crashedAt = 0
-  /** Loads the page again after a crash, unless something else loads one first. */
-  #reload: ReturnType<typeof setTimeout> | undefined
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -186,22 +191,31 @@ class Semestra {
     this.#listen()
     nativeTheme.themeSource = this.#settings.values.theme
     nativeTheme.on('updated', () => {
-      for (const window of [this.#window, this.#about]) if (window) followTheme(window)
+      for (const window of [this.#window, this.#about, ...this.#own.all()])
+        if (window) followTheme(window)
+    })
+    // The menus say what the window in front can do.
+    app.on('browser-window-created', (_event, window) => {
+      window.on('enter-full-screen', () => this.#showMenu())
+      window.on('leave-full-screen', () => this.#showMenu())
+      window.on('focus', () => this.#showMenu())
     })
     this.#window = createMainWindow()
     // Its commands go with the page, whichever way it goes; the next one brings its own.
     this.#window.webContents.on('did-navigate', () => this.#setMenu(null))
-    this.#window.webContents.on('render-process-gone', (_event, { reason }) =>
-      this.#crashed(reason),
-    )
-    this.#window.on('enter-full-screen', () => this.#showMenu())
-    this.#window.on('leave-full-screen', () => this.#showMenu())
+    this.#window.webContents.on('render-process-gone', (_event, { reason }) => {
+      console.error('the page is gone:', reason)
+      this.#setMenu(null)
+    })
+    reloadAfterCrash(this.#window, () => {
+      if (this.#quitting === 'no' && this.#shown) void this.#loadMain(this.#shown)
+    })
     if (!startedAtLogin()) this.#window.once('ready-to-show', () => this.show())
     this.#window.on('close', (event) => {
       if (this.#quitting !== 'no') return
       event.preventDefault()
-      if (this.#settings.values.keepRunning) this.#window?.hide()
-      else app.quit()
+      if (!this.#settings.values.keepRunning) app.quit()
+      else if (this.#window) hide(this.#window)
     })
     // A page that closes itself takes the window along, without asking above.
     this.#window.on('closed', () => {
@@ -222,7 +236,7 @@ class Semestra {
     this.#window.focus()
   }
 
-  /** Opens a page in the window; `url` may be relative to the page there. */
+  /** Opens a page in the main window. */
   #navigate(url: string): void {
     this.show()
     this.#send(PAGE.navigate, url)
@@ -249,14 +263,17 @@ class Semestra {
           this.#showAbout()
           this.#checkForUpdate()
         },
-        settings: () => this.#navigate('?settings=account'),
+        settings: () => this.#send(PAGE.command, SETTINGS),
         openLogs: () => void this.#openFolder('logs'),
-        command: (id) => {
-          this.show()
+        command: ({ id, elsewhere }) => {
+          if (!elsewhere) this.show()
           this.#send(PAGE.command, id)
         },
       },
-      { fullScreen: this.#window?.isFullScreen() ?? false, development: DEVELOPMENT },
+      {
+        fullScreen: BrowserWindow.getFocusedWindow()?.isFullScreen() ?? false,
+        development: DEVELOPMENT,
+      },
     )
   }
 
@@ -359,28 +376,20 @@ class Semestra {
   }
 
   async #load(page: 'start' | 'semestra'): Promise<void> {
+    if (this.#quitting !== 'no') return
     this.#shown = page
-    clearTimeout(this.#reload)
+    if (page === 'semestra') this.#own.resume()
+    // The user was in one of them: how starting goes shows in the main window.
+    else if (this.#own.suspend()) this.show()
+    await this.#loadMain(page)
+  }
+
+  async #loadMain(page: 'start' | 'semestra'): Promise<void> {
     const left = this.#window?.webContents.getURL() ?? ''
     if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
     const url = page === 'start' ? START_PAGE : this.#page
     await this.#window?.loadURL(url).catch(() => undefined)
-  }
-
-  /** Without its process the window stays empty. */
-  #crashed(reason: string): void {
-    console.error('the page is gone:', reason)
-    this.#setMenu(null)
-    const again = Date.now() - this.#crashedAt < CRASHED_AGAIN_MS
-    this.#crashedAt = Date.now()
-    clearTimeout(this.#reload)
-    this.#reload = setTimeout(
-      () => {
-        if (this.#quitting === 'no' && this.#shown) void this.#load(this.#shown)
-      },
-      again ? CRASHED_AGAIN_MS : 0,
-    )
   }
 
   /** The page shows at once and waits for the server itself, unless there is more to wait for. */
@@ -401,10 +410,15 @@ class Semestra {
     if (this.#quitting === 'no') {
       this.#quitting = 'stopping'
       this.#window?.hide()
-      void this.#runner.close().finally(() => {
-        this.#quitting = 'now'
-        app.quit()
-      })
+      this.#own.suspend()
+      void this.#saved()
+        .then(() => this.#runner.close())
+        .finally(() => {
+          this.#quitting = 'now'
+          // Without asking their pages: one that hangs never answers.
+          for (const window of BrowserWindow.getAllWindows()) window.destroy()
+          app.quit()
+        })
     }
     return false
   }
@@ -441,6 +455,7 @@ class Semestra {
 
   #announce(): void {
     this.#send(PAGE.state, this.#state())
+    for (const { webContents } of this.#own.all()) webContents.send(PAGE.state, this.#state())
     this.#about?.webContents.send(ABOUT.state, this.#aboutState())
   }
 
@@ -501,16 +516,20 @@ class Semestra {
     } else if (status === 'none' || status === 'failed') void this.#runner.check()
   }
 
-  /** From outside the page, which saves what is not saved yet and then restarts. */
-  #restart(): void {
-    this.#about?.close()
-    if (this.#menu) this.#send(PAGE.command, RESTART)
-    else void this.#runner.restart()
+  /** Every page saves what was changed last. */
+  async #saved(): Promise<void> {
+    const windows = [this.#window, ...this.#own.all()].filter((window) => window !== null)
+    await Promise.all(windows.map(saved))
   }
 
-  async #chooseBackupFolder(): Promise<void> {
-    if (!this.#window) return
-    const { filePaths } = await dialog.showOpenDialog(this.#window, {
+  async #restart(): Promise<void> {
+    this.#about?.close()
+    await this.#saved()
+    await this.#runner.restart()
+  }
+
+  async #chooseBackupFolder(window: BrowserWindow): Promise<void> {
+    const { filePaths } = await dialog.showOpenDialog(window, {
       message: this.#strings.chooseBackupFolder,
       buttonLabel: this.#strings.choose,
       defaultPath: this.#backupFolder(),
@@ -538,50 +557,61 @@ class Semestra {
   }
 
   #notify(message: DesktopNotification): Promise<boolean> {
-    const inFront = this.#window?.isVisible() && this.#window.isFocused()
-    if (message.hiddenOnly && inFront) return Promise.resolve(true)
+    if (message.hiddenOnly && BrowserWindow.getFocusedWindow()) return Promise.resolve(true)
     return notify(message, () => this.#navigate(message.url))
   }
 
   #listen(): void {
-    // Only the page itself, in its own window, may call: never a frame in it or another window.
-    const handle = (host: string, channel: string, act: (value: never) => unknown) =>
+    type Act = (value: never, window: BrowserWindow) => unknown
+    // Only the page itself, in a window made for it, may call: never a frame in it or a file.
+    const handle = (host: string, channel: string, act: Act, own = false) =>
       ipcMain.handle(channel, (event: IpcMainInvokeEvent, value: unknown) => {
         const frame = event.senderFrame
         const url = frame && URL.parse(frame.url)
-        const window = host === 'about' ? this.#about : this.#window
-        const own = event.sender === window?.webContents && frame === event.sender.mainFrame
-        if (!own || url?.protocol !== 'app:' || url.host !== host) throw new Error('not allowed')
-        return act(value as never)
+        const window = BrowserWindow.fromWebContents(event.sender)
+        const known =
+          window !== null &&
+          (window === (host === 'about' ? this.#about : this.#window) ||
+            (own && this.#own.has(event.sender)))
+        const top = frame === event.sender.mainFrame
+        if (!known || !top || url?.protocol !== 'app:' || url.host !== host)
+          throw new Error('not allowed')
+        return act(value as never, window)
       })
-    const page = (channel: string, act: (value: never) => unknown) =>
-      handle('semestra', channel, act)
+    /** From every window of Semestra's pages. */
+    const page = (channel: string, act: Act) => handle('semestra', channel, act, true)
+    /** From the main one alone, whose page has the menus. */
+    const main = (channel: string, act: Act) => handle('semestra', channel, act)
     page(PAGE.state, () => this.#state())
     page(PAGE.change, (settings: Partial<DesktopSettings>) => this.#change(settings))
-    page(PAGE.chooseBackupFolder, () => this.#chooseBackupFolder())
+    page(PAGE.chooseBackupFolder, (_value, window) => this.#chooseBackupFolder(window))
     page(PAGE.resetBackupFolder, () => this.#moveBackups(null))
     page(PAGE.openFolder, (folder: DesktopFolder) => this.#openFolder(folder))
     page(PAGE.check, () => this.#runner.check())
-    // Their page goes before an answer would come.
-    page(PAGE.restart, () => void this.#runner.restart())
-    page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
+    // The page goes before an answer would come.
+    page(PAGE.restart, () => void this.#restart())
+    page(PAGE.localAi, (on: boolean) => {
+      // Without the libraries it may start again.
+      void this.#saved().then(() => this.#runner.setLocalAi(on))
+    })
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
-    page(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
-    page(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
-    page(PAGE.showMenu, ({ x, y }: { x: number; y: number }) => {
-      if (!this.#window) return
-      const zoom = this.#window.webContents.getZoomFactor()
+    page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
+    page(PAGE.openInMain, (url: string) => this.#navigate(url))
+    main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
+    main(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
+    main(PAGE.showMenu, ({ x, y }: { x: number; y: number }, window) => {
+      const zoom = window.webContents.getZoomFactor()
       Menu.getApplicationMenu()?.popup({
-        window: this.#window,
+        window,
         x: Math.round(x * zoom),
         y: Math.round(y * zoom),
       })
     })
     handle('about', ABOUT.state, () => this.#aboutState())
     handle('about', ABOUT.check, () => this.#checkForUpdate())
-    handle('about', ABOUT.restart, () => this.#restart())
+    handle('about', ABOUT.restart, () => void this.#restart())
     handle('about', ABOUT.getInstaller, () => shell.openExternal(this.#feed.installerUrl))
-    handle('about', ABOUT.changelog, () => this.#navigate('?settings=account/about'))
+    handle('about', ABOUT.changelog, () => this.#send(PAGE.command, CHANGELOG))
     handle('start', START.state, () => this.#start)
     handle('start', START.retry, () => void this.#runner.launch())
     handle('start', START.openLogs, () => this.#openFolder('logs'))

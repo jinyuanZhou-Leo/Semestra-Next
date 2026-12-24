@@ -88,6 +88,8 @@ export interface DesktopMenuItem {
   shortcut?: string
   /** The shortcut is only shown: typing it does something else where the page leaves it alone. */
   shortcutShownOnly?: boolean
+  /** Not about the page in the main window, which stays where it is instead of coming forward. */
+  elsewhere?: boolean
   enabled?: boolean
   /** A menu of its own instead of a command. */
   items?: DesktopMenuItem[]
@@ -108,6 +110,20 @@ export interface DesktopAppearance {
   locale: string
 }
 
+/** A page in a window of its own, beside the main one: the settings, a file. */
+export interface DesktopWindow {
+  /** Its address, below `OWN_WINDOW`. One window for each path: opened again, it goes there. */
+  url: string
+  /** How large it opens. */
+  width: number
+  height: number
+  /** Opens again where the user left it, under this name. */
+  name?: string
+}
+
+/** Where the addresses of the pages with a window of their own begin. */
+export const OWN_WINDOW = '/window/'
+
 export interface DesktopBridge {
   protocol: number
   state(): Promise<DesktopState>
@@ -119,25 +135,31 @@ export interface DesktopBridge {
   resetBackupFolder(): Promise<void>
   openFolder(folder: DesktopFolder): Promise<void>
   checkForUpdate(): Promise<void>
-  /** Restarts Semestra, which applies what was downloaded. The page is loaded again. */
+  /** Restarts Semestra, which applies what was downloaded; every page saves first (`onSave`). */
   restart(): Promise<void>
   /** Downloads the local AI libraries, or removes them. */
   setLocalAi(on: boolean): Promise<void>
   /** False when the system refused to show it. */
   notify(notification: DesktopNotification): Promise<boolean>
-  /** A page to open: a clicked notification, the Settings item in the menu. */
+  openWindow(window: DesktopWindow): Promise<void>
+  /** From a window of its own: the page to open in the main one, which comes forward. */
+  openInMain(url: string): Promise<void>
+  /** A page to open: a clicked notification's, one from another window. */
   onNavigate(listener: (url: string) => void): () => void
   setAppearance(appearance: DesktopAppearance): Promise<void>
   /** The page's commands; null when it has none to offer. */
   setMenu(menu: DesktopMenu | null): Promise<void>
   /** Opens the menus as one, at a place in the page: on Windows and Linux they have no bar. */
   showMenu(at: { x: number; y: number }): Promise<void>
-  /** A command chosen in the menus (`DesktopMenuItem.id`), or `RESTART`. */
+  /** A command chosen in the menus (`DesktopMenuItem.id`), or one of those below. */
   onCommand(listener: (id: string) => void): () => void
+  /** Before the page goes (its window closes, the app restarts or quits): `save` what is not yet. */
+  onSave(save: () => Promise<void>): void
 }
 
-/** The command for a restart asked for outside the page, which first saves what is not saved yet. */
-export const RESTART = 'restart'
+/** The commands of the app's own Settings item and of its About window. */
+export const SETTINGS = 'settings'
+export const CHANGELOG = 'changelog'
 
 declare global {
   interface Window {

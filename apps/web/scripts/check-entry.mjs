@@ -27,6 +27,8 @@ const packages = new Set([
   '@base-ui/react',
   '@date-fns/tz',
   '@semestra/api-client',
+  // Types and a few constants.
+  '@semestra/desktop-bridge',
   '@tanstack/react-query',
   '@tanstack/react-router',
   'class-variance-authority',

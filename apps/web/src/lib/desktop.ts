@@ -1,4 +1,4 @@
-import type { DesktopBridge } from '@semestra/desktop-bridge'
+import { type DesktopBridge, OWN_WINDOW } from '@semestra/desktop-bridge'
 
 /**
  * What the desktop app gives its window (M19 §4), undefined in a browser. Only for what the
@@ -8,3 +8,6 @@ import type { DesktopBridge } from '@semestra/desktop-bridge'
 export function desktopApp(): DesktopBridge | undefined {
   return typeof window === 'undefined' ? undefined : window.semestraDesktop
 }
+
+/** Whether `pathname` is a page the desktop app shows in a window of its own (M19 §6). */
+export const hasOwnWindow = (pathname: string) => pathname.startsWith(OWN_WINDOW)

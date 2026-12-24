@@ -6,7 +6,7 @@ import {
   notificationsDeviceUnregister,
 } from '@semestra/api-client'
 import { useSyncExternalStore } from 'react'
-import { desktopApp } from '@/lib/desktop'
+import { desktopApp, hasOwnWindow } from '@/lib/desktop'
 import { m } from '@/paraglide/messages'
 
 /**
@@ -228,5 +228,8 @@ export function showMessage(data: Readonly<Record<string, unknown>>): void {
     tag: string
     hidden_only: boolean
   }
-  void desktopApp()?.notify({ title, body, url, tag, hiddenOnly })
+  // Every window hears it; the main one shows it.
+  const app = desktopApp()
+  if (!app || hasOwnWindow(window.location.pathname)) return
+  void app.notify({ title, body, url, tag, hiddenOnly })
 }

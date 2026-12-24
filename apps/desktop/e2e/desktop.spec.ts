@@ -78,11 +78,21 @@ test.afterEach(async ({}, info) => {
   }
 })
 
+/** The window of its own whose address begins with this, once it is there. */
+async function windowAt(path: string): Promise<Page> {
+  const find = () => app.windows().find((one) => one.url().startsWith(`app://semestra${path}`))
+  await expect.poll(find).toBeDefined()
+  return find()!
+}
+
+/** Opens the settings at a group, as a link does; they have a window of their own. */
 const settings = async (group: string) => {
   await page.evaluate((to) => {
     location.search = `?settings=account/${to}`
   }, group)
-  return page.getByRole('dialog')
+  const window = await windowAt('/window/settings')
+  await expect(window).toHaveURL(new RegExp(`settings=account(/|%2F)${group}`))
+  return window
 }
 
 /** Chooses a command in the app's menus, once the page has put it there. */
@@ -124,10 +134,9 @@ async function look(name: string): Promise<void> {
 }
 
 /** Updates to what was just published, from the settings. */
-async function update(): Promise<void> {
-  const dialog = await settings('desktop')
-  await dialog.getByRole('button', { name: 'Check for updates' }).click()
-  await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 60_000 })
+async function update(opened: Page): Promise<void> {
+  await opened.getByRole('button', { name: 'Check for updates' }).click()
+  await opened.getByRole('button', { name: 'Restart' }).click({ timeout: 60_000 })
 }
 
 /** Code that cannot start. */
@@ -177,8 +186,12 @@ test('from the first download to a failed update', async () => {
       .first()
       .setInputFiles({ name: '讲义 1%.pdf', mimeType: 'application/pdf', buffer: Buffer.from(PDF) })
     await page.getByRole('button', { name: '讲义 1%.pdf', exact: true }).click()
-    const preview = page.getByRole('dialog')
+    const preview = await windowAt('/window/file/')
     await expect(preview.locator('canvas').first()).toBeVisible()
+    await expect(preview).toHaveTitle('讲义 1%.pdf')
+    // The page it was opened from stays, and takes any other page.
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await look('file')
     const [window] = await Promise.all([
       app.waitForEvent('window'),
       preview.getByRole('button', { name: 'Open in new tab' }).click(),
@@ -188,6 +201,13 @@ test('from the first download to a failed update', async () => {
     await expect.poll(() => window.frames().length).toBeGreaterThan(1)
     expect(await window.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
     await window.close()
+    await app.evaluate(({ BrowserWindow }) => {
+      BrowserWindow.getAllWindows()
+        .find((one) => one.webContents.getURL().includes('/window/file/'))
+        ?.close()
+    })
+    // Its page has a moment to save.
+    await expect.poll(() => preview.isClosed(), { timeout: 15_000 }).toBe(true)
   })
 
   await test.step('the page leaves room for the window buttons and has its commands in the menus', async () => {
@@ -224,7 +244,7 @@ test('from the first download to a failed update', async () => {
     await expect(about.getByRole('button', { name: 'Check for Updates' })).toBeEnabled()
     await look('about')
     await about.getByRole('button', { name: 'Changelog' }).click()
-    await expect(page.getByRole('dialog').getByText('Full changelog')).toBeVisible()
+    await expect((await windowAt('/window/settings')).getByText('Full changelog')).toBeVisible()
     await about.close()
 
     const general = await settings('preferences')
@@ -239,20 +259,20 @@ test('from the first download to a failed update', async () => {
     await app.evaluate(({ session }, path) => {
       session.defaultSession.once('will-download', (_event, item) => item.setSavePath(path))
     }, saved)
-    const dialog = await settings('data')
-    await dialog.getByRole('button', { name: 'Export', exact: true }).click()
-    await dialog.getByRole('button', { name: 'Download' }).first().click({ timeout: 60_000 })
+    const opened = await settings('data')
+    await opened.getByRole('button', { name: 'Export', exact: true }).click()
+    await opened.getByRole('button', { name: 'Download' }).first().click({ timeout: 60_000 })
     await expect.poll(() => existsSync(saved)).toBe(true)
   })
 
   await test.step('local AI is downloaded when it is turned on', async () => {
     feed.asked.length = 0
-    const dialog = await settings('ai-models')
-    await dialog
+    const opened = await settings('ai-models')
+    await opened
       .getByRole('switch', { name: 'Search file contents and read scans on this computer' })
       .click()
-    await dialog.getByRole('button', { name: 'Restart' }).click({ timeout: 400_000 })
-    await expect(page.getByRole('dialog').getByText('Works offline')).toBeVisible({
+    await opened.getByRole('button', { name: 'Restart' }).click({ timeout: 400_000 })
+    await expect(opened.getByText('Works offline')).toBeVisible({
       timeout: 60_000,
     })
     expect(feed.asked.map((name) => name.slice(0, 8))).toEqual(['local-ai'])
@@ -266,9 +286,9 @@ test('from the first download to a failed update', async () => {
   await test.step('an update keeps the data and downloads only what changed', async () => {
     await feed.publish(next)
     feed.asked.length = 0
-    await update()
-    const dialog = page.getByRole('dialog')
-    await expect(dialog.getByText(new RegExp(`^${next} ·`))).toBeVisible({ timeout: 90_000 })
+    const opened = await settings('desktop')
+    await update(opened)
+    await expect(opened.getByText(new RegExp(`^${next} ·`))).toBeVisible({ timeout: 90_000 })
     expect(feed.asked).toEqual([`app-${next}.tar.zst`])
     await page.goto(`app://semestra${term}`)
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
@@ -276,19 +296,56 @@ test('from the first download to a failed update', async () => {
 
   await test.step('a version that cannot start gives way to the one before', async () => {
     await feed.publish(broken, breakIt)
-    await update()
-    const dialog = page.getByRole('dialog')
-    await expect(dialog.getByText(`${broken} couldn’t start here`)).toBeVisible({ timeout: 90_000 })
-    await expect(dialog.getByText(new RegExp(`^${next} ·`))).toBeVisible()
+    const opened = await settings('desktop')
+    await update(opened)
+    await expect(opened.getByText(`${broken} couldn’t start here`)).toBeVisible({ timeout: 90_000 })
+    await expect(opened.getByText(new RegExp(`^${next} ·`))).toBeVisible()
+  })
+
+  await test.step('starting that fails shows, also with the main window closed', async () => {
+    const opened = await settings('desktop')
+    const main = await app.browserWindow(page)
+    await main.evaluate((window) => window.close())
+    expect(await main.evaluate((window) => window.isVisible())).toBe(false)
+    const components = join(root, 'components')
+    for (const name of readdirSync(components).filter((entry) => entry.startsWith('app-')))
+      rmSync(join(components, name, 'api/src/semestra/desktop.py'), { force: true })
+    await opened.evaluate(() => window.semestraDesktop!.restart())
+    await expect.poll(() => main.evaluate((window) => window.isVisible())).toBe(true)
+    await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
+    // It downloads a fresh copy, which takes Windows a while to unpack.
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
+      timeout: 90_000,
+    })
   })
 
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
+    // Typed just before: saved all the same.
+    const opened = await settings('account')
+    await opened.getByLabel('Name').fill('Ada Lovelace')
     const ended = once(app.process(), 'exit')
     await page.evaluate(() => void setTimeout(() => window.close()))
     expect(await ended).toEqual([0, null])
     await launch()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+  })
+
+  await test.step('with the account every other window goes', async () => {
+    const opened = await settings('account')
+    await page.evaluate(() =>
+      window.semestraDesktop!.openWindow({ url: '/window/file/gone', width: 800, height: 600 }),
+    )
+    await windowAt('/window/file/')
+    await opened.getByRole('button', { name: 'Delete account' }).click()
+    const dialog = opened.getByRole('alertdialog')
+    await dialog.getByRole('textbox').fill('delete my account')
+    await dialog.getByRole('checkbox').click()
+    await dialog.getByRole('button', { name: 'Delete account' }).click()
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 })
+    await expect.poll(() => app.windows().length).toBe(1)
   })
 
   await test.step('a page that crashed comes back', async () => {
@@ -306,6 +363,18 @@ test('from the first download to a failed update', async () => {
     await crashed
     await expect
       .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
-      .toContain('APS105H1')
+      .toContain('Welcome to Semestra')
+  })
+
+  await test.step('it ends although a page hangs', async () => {
+    const ended = once(app.process(), 'exit')
+    // Else it would stay for good.
+    const late = setTimeout(() => app.process().kill('SIGKILL'), 30_000)
+    await app.evaluate(({ app, BrowserWindow }) => {
+      void BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript('for (;;);')
+      app.quit()
+    })
+    expect(await ended).toEqual([0, null])
+    clearTimeout(late)
   })
 })

@@ -9,11 +9,13 @@ import {
   useRef,
   useState,
 } from 'react'
+import { isApple } from '@/app/hotkeys'
+import { desktopApp } from '@/lib/desktop'
+import { cn } from '@/lib/utils'
 import { whenIdle } from '@/lib/when-settled'
 import { courseLabel } from '@/modules/academics/color'
 import { SearchInput } from '@/components/SearchInput'
 import { m } from '@/paraglide/messages'
-import { DialogDescription, DialogTitle } from '@/ui/dialog'
 import { Empty, EmptyHeader, EmptyTitle } from '@/ui/empty'
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from '@/ui/native-select'
 import { ScrollArea } from '@/ui/scroll-area'
@@ -42,9 +44,7 @@ import {
 import { SearchResults } from './SearchResults'
 import { type NavLevels, SettingsNav } from './SettingsNav'
 import { PANE_TITLE_ID, SettingsSections } from './SettingsSections'
-import { type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
-
-export type Params = { programId?: string; termId?: string; courseId?: string }
+import { type PageScope, type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
 const LEVELS = ['account', 'program', 'term', 'course'] as const
 
@@ -86,7 +86,7 @@ function placeOf(level: SettingsLevel, group: SettingsGroup, path: SettingsPath)
   return [scopeName(level, path) ?? '', groupTitle(group, level)]
 }
 
-export function SettingsBody({ target, page }: { target: SettingsTarget; page: Params }) {
+export function SettingsBody({ target, page }: { target: SettingsTarget; page: PageScope }) {
   const { switchTo } = useSettingsDialog()
   // What was picked in the sidebar; until then the Program, term and course follow the page.
   const [picked, setPicked] = useState<PathIds | undefined>(undefined)
@@ -268,127 +268,129 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   }
 
   return (
-    <>
-      <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
-      <DialogDescription className="sr-only">{m.settings_dialog_description()}</DialogDescription>
-      <SidebarProvider
-        className="h-full min-h-0 items-start"
-        style={{ '--sidebar-width': '15rem' } as CSSProperties}
-      >
-        <Sidebar collapsible="none" className="hidden border-r md:flex">
-          <SidebarHeader className="px-3 pt-3 pb-0">
-            <div ref={searchBox}>
-              <SearchInput
-                label={m.settings_search_label()}
-                value={query}
-                onValueChange={setQuery}
-                onFocus={startSearch}
-                onKeyDown={searchKeys}
-                controls={searching ? resultsId : undefined}
-              />
-            </div>
-          </SidebarHeader>
-          {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
-          <SidebarContent className="overflow-hidden">
-            <ScrollArea className="scroll-area-fade min-h-0 flex-1">
-              {searching ? (
-                <div ref={results} id={resultsId}>
-                  <SearchResults
-                    data={searchData}
-                    program={listedName('program')}
-                    term={listedName('term')}
-                    course={listedName('course')}
-                    status={status}
-                    query={query}
-                    initials={pinyin.initials}
-                    awaiting={pinyin.awaiting}
-                    active={opened}
-                    onOpen={openResult}
-                    onLeave={() => searchBox.current?.querySelector('input')?.focus()}
-                    onClear={clearSearch}
-                  />
-                </div>
-              ) : (
-                <SettingsNav
-                  path={path}
-                  groups={groups}
-                  active={current ? { level, group: current.id } : undefined}
-                  onOpen={openGroup}
-                  onPrepare={prepare}
+    <SidebarProvider
+      className="h-full min-h-0 items-start"
+      style={{ '--sidebar-width': '15rem' } as CSSProperties}
+    >
+      <Sidebar collapsible="none" className="hidden border-r md:flex">
+        <SidebarHeader
+          data-window-bar
+          className={cn('px-3 pt-3 pb-0', desktopApp() && (isApple() ? 'pt-12' : 'pt-1.5'))}
+        >
+          <div ref={searchBox}>
+            <SearchInput
+              label={m.settings_search_label()}
+              value={query}
+              onValueChange={setQuery}
+              onFocus={startSearch}
+              onKeyDown={searchKeys}
+              controls={searching ? resultsId : undefined}
+            />
+          </div>
+        </SidebarHeader>
+        {/* The list is taller than the dialog: a scroll bar and fading edges show there is more. */}
+        <SidebarContent className="overflow-hidden">
+          <ScrollArea className="scroll-area-fade min-h-0 flex-1">
+            {searching ? (
+              <div ref={results} id={resultsId}>
+                <SearchResults
+                  data={searchData}
+                  program={listedName('program')}
+                  term={listedName('term')}
+                  course={listedName('course')}
+                  status={status}
+                  query={query}
+                  initials={pinyin.initials}
+                  awaiting={pinyin.awaiting}
+                  active={opened}
+                  onOpen={openResult}
+                  onLeave={() => searchBox.current?.querySelector('input')?.focus()}
+                  onClear={clearSearch}
                 />
-              )}
-            </ScrollArea>
-            <output ref={setStatus} className="sr-only" />
-          </SidebarContent>
-        </Sidebar>
-        <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-          {/* Lined up with the column of sections below, clear of the close button. */}
-          <header className="flex h-16 shrink-0 items-center px-4 md:px-6">
-            <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10">
-              {/* The group as the pane's title, where it lives above it (like System Settings). */}
-              <div className="min-w-0 max-md:hidden">
-                {crumbs.length > 1 ? (
-                  <p className="truncate text-xs text-muted-foreground">
-                    {crumbs.slice(0, -1).join(' · ')}
-                  </p>
-                ) : null}
-                <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
-                  {crumbs.at(-1)}
-                </h2>
               </div>
-              {/* Without the sidebar column, one select lists every group of every level. */}
-              {current ? (
-                <NativeSelect
-                  aria-label={m.settings_title()}
-                  className="md:hidden"
-                  value={`${level}:${current.id}`}
-                  onChange={(event) => {
-                    const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
-                    openGroup(l, g, ids)
-                  }}
-                >
-                  {listed.flatMap((l) =>
-                    clusterNavigation(groups[l], l).map((run) => (
-                      <NativeSelectOptGroup
-                        key={`${l}:${run.cluster ?? ''}`}
-                        label={
-                          run.cluster
-                            ? CLUSTER_TITLES[run.cluster]()
-                            : l === 'term'
-                              ? m.settings_path_term()
-                              : (scopeName(l, path) ?? '')
-                        }
-                      >
-                        {run.groups.map((group) => (
-                          <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
-                            {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
-                          </NativeSelectOption>
-                        ))}
-                      </NativeSelectOptGroup>
-                    )),
-                  )}
-                </NativeSelect>
-              ) : null}
-            </div>
-          </header>
-          {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
-          <ScrollArea key={kept?.key ?? ''} className="scroll-area-fade min-h-0 flex-1">
-            <div ref={pane} className="flex min-h-full flex-col px-4 pb-8 md:px-6">
-              {kept ? (
-                <div className="mx-auto w-full max-w-3xl">
-                  <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
-                </div>
-              ) : current || path.pending ? null : (
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>{m.settings_empty()}</EmptyTitle>
-                  </EmptyHeader>
-                </Empty>
-              )}
-            </div>
+            ) : (
+              <SettingsNav
+                path={path}
+                groups={groups}
+                active={current ? { level, group: current.id } : undefined}
+                onOpen={openGroup}
+                onPrepare={prepare}
+              />
+            )}
           </ScrollArea>
-        </main>
-      </SidebarProvider>
-    </>
+          <output ref={setStatus} className="sr-only" />
+        </SidebarContent>
+      </Sidebar>
+      <main className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Lined up with the column of sections below, clear of the close button. */}
+        <header
+          data-window-bar
+          className="flex h-16 shrink-0 items-center px-4 md:px-6 app-window:mb-3 app-window:h-12 app-window:max-md:pl-[max(1rem,env(titlebar-area-x,0px))]"
+        >
+          <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10 app-window:pr-(--titlebar-right)">
+            {/* The group as the pane's title, where it lives above it (like System Settings). */}
+            <div className="min-w-0 max-md:hidden">
+              {crumbs.length > 1 ? (
+                <p className="truncate text-xs text-muted-foreground">
+                  {crumbs.slice(0, -1).join(' · ')}
+                </p>
+              ) : null}
+              <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
+                {crumbs.at(-1)}
+              </h2>
+            </div>
+            {/* Without the sidebar column, one select lists every group of every level. */}
+            {current ? (
+              <NativeSelect
+                aria-label={m.settings_title()}
+                className="md:hidden"
+                value={`${level}:${current.id}`}
+                onChange={(event) => {
+                  const [l, g] = event.target.value.split(':') as [SettingsLevel, SettingsGroup]
+                  openGroup(l, g, ids)
+                }}
+              >
+                {listed.flatMap((l) =>
+                  clusterNavigation(groups[l], l).map((run) => (
+                    <NativeSelectOptGroup
+                      key={`${l}:${run.cluster ?? ''}`}
+                      label={
+                        run.cluster
+                          ? CLUSTER_TITLES[run.cluster]()
+                          : l === 'term'
+                            ? m.settings_path_term()
+                            : (scopeName(l, path) ?? '')
+                      }
+                    >
+                      {run.groups.map((group) => (
+                        <NativeSelectOption key={group.id} value={`${l}:${group.id}`}>
+                          {l === 'term' ? path.term?.name : groupTitle(group.id, l)}
+                        </NativeSelectOption>
+                      ))}
+                    </NativeSelectOptGroup>
+                  )),
+                )}
+              </NativeSelect>
+            ) : null}
+          </div>
+        </header>
+        {/* Keyed by scope and group: a new one opens at its top and its forms start fresh. */}
+        <ScrollArea key={kept?.key ?? ''} className="scroll-area-fade min-h-0 flex-1">
+          <div ref={pane} className="flex min-h-full flex-col px-4 pb-8 md:px-6">
+            {kept ? (
+              <div className="mx-auto w-full max-w-3xl">
+                <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
+              </div>
+            ) : current || path.pending ? null : (
+              <Empty>
+                <EmptyHeader>
+                  <EmptyTitle>{m.settings_empty()}</EmptyTitle>
+                </EmptyHeader>
+              </Empty>
+            )}
+          </div>
+        </ScrollArea>
+      </main>
+    </SidebarProvider>
   )
 }
