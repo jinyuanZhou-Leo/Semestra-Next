@@ -40,13 +40,13 @@ export class OwnWindows {
     this.#windows.set(to.pathname, window)
     window.once('ready-to-show', () => window.show())
     window.on('close', (event) => {
-      if (this.#closing.has(window)) return
       event.preventDefault()
+      if (this.#closing.has(window)) return
       hide(window)
       this.#closing.add(window)
-      // Unless it was opened again meanwhile.
+      // Unless it was opened again meanwhile. Its page is not asked: one that hangs never answers.
       void saved(window).then(() => {
-        if (this.#closing.has(window)) window.close()
+        if (this.#closing.has(window)) window.destroy()
       })
     })
     window.on('closed', () => {

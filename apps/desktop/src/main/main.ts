@@ -415,7 +415,8 @@ class Semestra {
         .then(() => this.#runner.close())
         .finally(() => {
           this.#quitting = 'now'
-          this.#own.destroy()
+          // Without asking their pages: one that hangs never answers.
+          for (const window of BrowserWindow.getAllWindows()) window.destroy()
           app.quit()
         })
     }

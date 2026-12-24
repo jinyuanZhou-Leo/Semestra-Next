@@ -313,9 +313,11 @@ test('from the first download to a failed update', async () => {
     await opened.evaluate(() => window.semestraDesktop!.restart())
     await expect.poll(() => main.evaluate((window) => window.isVisible())).toBe(true)
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
-    // It downloads a fresh copy.
+    // It downloads a fresh copy, which takes Windows a while to unpack.
     await page.getByRole('button', { name: 'Try again' }).click()
-    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
+      timeout: 90_000,
+    })
   })
 
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
@@ -362,5 +364,17 @@ test('from the first download to a failed update', async () => {
     await expect
       .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
       .toContain('Welcome to Semestra')
+  })
+
+  await test.step('it ends although a page hangs', async () => {
+    const ended = once(app.process(), 'exit')
+    // Else it would stay for good.
+    const late = setTimeout(() => app.process().kill('SIGKILL'), 30_000)
+    await app.evaluate(({ app, BrowserWindow }) => {
+      void BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript('for (;;);')
+      app.quit()
+    })
+    expect(await ended).toEqual([0, null])
+    clearTimeout(late)
   })
 })
