@@ -43,8 +43,9 @@ export async function onboard(
   course = { code: 'APS105H1', title: 'Computer Fundamentals' },
 ) {
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
-  await page.getByLabel('Name').fill('Computer Engineering')
+  // School first: the desktop app's first step has a "Name" too, and stays until that is saved.
   await page.getByLabel('School').fill('University of Toronto')
+  await page.getByLabel('Name').fill('Computer Engineering')
   await page.getByRole('button', { name: 'Continue', exact: true }).click()
   // AI and the learning platform come before the term, so its wizard can use them.
   await expect(page.getByRole('heading', { name: 'Connect AI' })).toBeVisible()

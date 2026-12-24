@@ -38,7 +38,9 @@ class IdentityOut(BaseModel):
 class UserOut(BaseModel):
     id: str
     email: str | None = Field(description="None for the desktop app's account until one is set")
-    display_name: str
+    display_name: str = Field(
+        description="Empty for the desktop app's account until onboarding has asked for it"
+    )
     avatar_url: str | None
     locale: str | None
     has_password: bool

@@ -1,9 +1,13 @@
 import {
   academicsProgramCreateMutation,
   academicsProgramUpdateMutation,
+  accountProfileGetQueryKey,
+  accountProfileUpdateMutation,
 } from '@semestra/api-client/react-query'
+import { ProfileUpdateInputBodySchema } from '@semestra/api-client/schemas'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { CalendarRange, GraduationCap } from 'lucide-react'
+import { type SubmitEvent, useId, useState } from 'react'
 import { type AppLocale, useLocale } from '@/app/locale'
 import { useSetTheme, useUpdatePreferences } from '@/app/preferences'
 import { useExtensions } from '@/app/registry'
@@ -13,8 +17,11 @@ import { useTheme } from '@/app/theme'
 import { THEME_OPTIONS } from '@/app/theme-options'
 import { toastError } from '@/lib/errors'
 import { formatDate } from '@/lib/format'
+import { useAuth } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
+import { FieldError } from '@/ui/field'
+import { Input } from '@/ui/input'
 import { Skeleton } from '@/ui/skeleton'
 import { ProgramForm, type ProgramFormValues } from '../components/ProgramForm'
 import { putProgram } from '../cache'
@@ -24,12 +31,21 @@ import { TermWizard } from '../wizard/TermWizard'
 import type { Progress } from './progress'
 import { StepFooter, SummaryIcon, SummaryRow } from './StepFooter'
 
-/** Language and appearance, the same controls as in settings; both apply at once. */
+const NAME_MAX = ProfileUpdateInputBodySchema.properties.display_name.anyOf[0].maxLength
+
+/**
+ * Language and appearance, the same controls as in settings; both apply at once. An account made
+ * without signing up is asked for its name here, as signing up asks everyone else.
+ */
 export function WelcomeStep({
+  progress,
   nav,
+  onName,
   onLocaleChange,
 }: {
+  progress: Progress
   nav: OnboardingNav
+  onName: (name: string) => void
   /** Called before the language changes, which remounts the app. */
   onLocaleChange: () => void
 }) {
@@ -37,9 +53,55 @@ export function WelcomeStep({
   const updatePreferences = useUpdatePreferences()
   const { theme } = useTheme()
   const setTheme = useSetTheme()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const nameId = useId()
+  const [nameMissing, setNameMissing] = useState(false)
+  const rename = useMutation({
+    ...accountProfileUpdateMutation(),
+    onSuccess: (data) => {
+      queryClient.setQueryData(accountProfileGetQueryKey(), data)
+      nav.next()
+    },
+    onError: toastError,
+  })
+  const asksName = user?.signs_in === false
+  const name = progress.name ?? user?.display_name ?? ''
+
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault()
+    const display_name = name.trim()
+    if (!asksName || (display_name && display_name === user.display_name)) return nav.next()
+    setNameMissing(!display_name)
+    if (display_name) rename.mutate({ body: { display_name } })
+  }
+
   return (
-    <>
+    <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-8">
       <SettingsGroup>
+        {asksName ? (
+          <SettingRow
+            label={m.auth_display_name_label()}
+            htmlFor={nameId}
+            note={
+              nameMissing && !name.trim() ? (
+                <FieldError id={`${nameId}-error`}>{m.auth_display_name_required()}</FieldError>
+              ) : null
+            }
+          >
+            <Input
+              id={nameId}
+              className="w-56"
+              value={name}
+              maxLength={NAME_MAX}
+              readOnly={rename.isPending}
+              autoComplete="nickname"
+              aria-invalid={nameMissing && !name.trim() ? true : undefined}
+              aria-describedby={nameMissing && !name.trim() ? `${nameId}-error` : undefined}
+              onChange={(event) => onName(event.target.value)}
+            />
+          </SettingRow>
+        ) : null}
         <SettingRow label={m.settings_language_label()}>
           {(labelId) => (
             <ChoiceControl<AppLocale>
@@ -72,9 +134,11 @@ export function WelcomeStep({
         </SettingRow>
       </SettingsGroup>
       <StepFooter>
-        <Button onClick={nav.next}>{m.academics_onboarding_continue()}</Button>
+        <Button type="submit" disabled={rename.isPending}>
+          {rename.isPending ? m.common_saving() : m.academics_onboarding_continue()}
+        </Button>
       </StepFooter>
-    </>
+    </form>
   )
 }
 
