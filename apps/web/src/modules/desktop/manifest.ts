@@ -1,8 +1,10 @@
-import { DatabaseBackup, Laptop, MonitorCog, RefreshCw } from 'lucide-react'
+import { Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { desktopApp } from '@/lib/desktop'
+import { FILE_ITEM_ACTIONS, type FileItemAction } from '@/modules/files/types'
 import { m } from '@/paraglide/messages'
 import { DesktopNavigation } from './DesktopNavigation'
+import { opensElsewhere, openElsewhere } from './open-file'
 import { loadDesktopState } from './state'
 
 const sections = () => import('./settings/sections')
@@ -70,4 +72,15 @@ export default defineModule({
     },
   ],
   overlays: [DesktopNavigation],
+  extensions: {
+    [FILE_ITEM_ACTIONS]: [
+      {
+        id: 'desktop.open',
+        Label: () => m.desktop_open_default(),
+        icon: Monitor,
+        accepts: opensElsewhere,
+        run: ({ item }) => openElsewhere(item),
+      },
+    ] satisfies FileItemAction[],
+  },
 })

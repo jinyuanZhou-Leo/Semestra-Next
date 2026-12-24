@@ -6,6 +6,7 @@ import {
   CHANGELOG,
   SETTINGS,
   type DesktopAppearance,
+  type DesktopFile,
   type DesktopFolder,
   type DesktopMenu,
   type DesktopNotification,
@@ -18,6 +19,7 @@ import {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   nativeTheme,
   net,
   protocol,
@@ -29,11 +31,13 @@ import {
 import { ABOUT, PAGE, START, type AboutState, type StartFailure, type StartState } from '../ipc.ts'
 import { Backend, type Layout, type Step } from './backend.ts'
 import { Components } from './components.ts'
+import { Copies } from './copies.ts'
 import { Feed } from './feed.ts'
 import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
 import { createTray, setMenu, setTrayMenu } from './menu.ts'
 import { notify } from './notify.ts'
+import { filesIn, Opened } from './opened.ts'
 import { OwnWindows } from './own-windows.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
@@ -104,6 +108,8 @@ class Semestra {
   readonly #settings: SettingsFile
   readonly #feed: Feed
   readonly #runner: Runner
+  readonly #copies: Copies
+  readonly #opened = new Opened(() => this.#send(PAGE.opened, null))
   #strings: Strings
   #window: BrowserWindow | null = null
   #about: BrowserWindow | null = null
@@ -139,6 +145,9 @@ class Semestra {
       net.fetch(url, PACKED ? { signal: init?.signal ?? null } : init)
     const url = FEED ?? pathToFileURL(join(process.resourcesPath, 'release')).href
     this.#feed = new Feed(url, PUBLIC_KEY, fetch, `${process.platform}-${process.arch}`)
+    this.#copies = new Copies(join(root, 'copies'), async (url) =>
+      forward(new Request(url), await this.#runner.channel),
+    )
     const settings = this.#settings
     this.#runner = new Runner(
       new Components(join(root, 'components'), PACKED),
@@ -234,6 +243,11 @@ class Semestra {
     if (this.#window.isMinimized()) this.#window.restore()
     this.#window.show()
     this.#window.focus()
+  }
+
+  /** The page takes them, once it is there. */
+  openFiles(paths: readonly string[]): void {
+    this.#opened.add(paths)
   }
 
   /** Opens a page in the main window. */
@@ -561,6 +575,29 @@ class Semestra {
     return notify(message, () => this.#navigate(message.url))
   }
 
+  /** Turns the drag under way in the window into one of the system. */
+  async #drag(name: string, { webContents }: BrowserWindow): Promise<boolean> {
+    const files = this.#copies.toDrag(name)
+    if (!files[0]) return false
+    const icon = await app.getFileIcon(files[0]).catch(() => null)
+    webContents.startDrag({
+      file: files[0],
+      files,
+      // macOS drags nothing without one.
+      icon:
+        icon && !icon.isEmpty()
+          ? icon
+          : nativeImage.createFromPath(join(import.meta.dirname, 'tray.png')),
+    })
+    return true
+  }
+
+  /** False when no app here opens it. */
+  async #openFile(url: string): Promise<boolean> {
+    const path = await this.#copies.toOpen(url)
+    return path !== null && (await shell.openPath(path)) === ''
+  }
+
   #listen(): void {
     type Act = (value: never, window: BrowserWindow) => unknown
     // Only the page itself, in a window made for it, may call: never a frame in it or a file.
@@ -596,6 +633,14 @@ class Semestra {
     })
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
     page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
+    page(PAGE.prepareDrag, (files: DesktopFile[]) => this.#copies.prepare(files))
+    page(PAGE.drag, (name: string, window) => this.#drag(name, window))
+    page(
+      PAGE.areCopies,
+      (paths: string[]) => paths.length > 0 && paths.every((path) => this.#copies.has(path)),
+    )
+    page(PAGE.openFile, (url: string) => this.#openFile(url))
+    main(PAGE.takeOpened, () => this.#opened.take())
     page(PAGE.openInMain, (url: string) => this.#navigate(url))
     main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
     main(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
@@ -641,10 +686,24 @@ function newestBackup(folder: string): string | null {
 app.setName(NAME)
 app.setAppUserModelId(APP_ID)
 const root = chooseUserData()
-if (!app.requestSingleInstanceLock()) app.exit()
+/** Opened with Semestra before it is ready to take them. */
+const early = filesIn(process.argv.slice(1), process.cwd())
+if (!app.requestSingleInstanceLock({ files: early })) app.exit()
 
 let semestra: Semestra | undefined
-app.on('second-instance', () => semestra?.show())
+const openFiles = (paths: string[]) => {
+  semestra?.show()
+  if (semestra) semestra.openFiles(paths)
+  else early.push(...paths)
+}
+app.on('second-instance', (_event, _args, _folder, given) =>
+  openFiles((given as { files?: string[] } | null)?.files ?? []),
+)
+// How macOS says it, also when it starts the app for them.
+app.on('open-file', (event, path) => {
+  event.preventDefault()
+  openFiles(filesIn([path], '/'))
+})
 app.on('activate', () => semestra?.show())
 app.on('window-all-closed', () => app.quit())
 app.on('before-quit', (event) => {
@@ -654,4 +713,5 @@ app.on('before-quit', (event) => {
 void app.whenReady().then(() => {
   semestra = new Semestra(root)
   semestra.open()
+  semestra.openFiles(early)
 })

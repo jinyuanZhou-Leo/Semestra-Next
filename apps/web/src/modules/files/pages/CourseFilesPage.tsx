@@ -52,6 +52,7 @@ import { SelectionToolbar } from '@/components/SelectionToolbar'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useExternalLink } from '@/components/ExternalLink'
+import { useMoveTargets } from '../actions'
 import { FilesNavBar, FilesNavProvider } from '../components/FilesNav'
 import { FileDragArea, useDropFolder } from '../components/FileDrag'
 import { FileBrowser, SortMenu, ViewToggle } from '../components/FileBrowser'
@@ -62,7 +63,8 @@ import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
 import { type Uploads, useUploads } from '../components/Uploads'
 import { UsageBar } from '../components/UsageBar'
-import { type Target, targetKey } from '../folders'
+import { draggedBack } from '../drag-out'
+import { type Target, canMoveInto, folderTree, targetKey } from '../folders'
 import { searchTerms } from '../highlight'
 import { matchNames } from '../search-names'
 import { useDebounced } from '@/hooks/use-debounced'
@@ -188,7 +190,6 @@ export function CourseFiles({
   const uploads = shared ?? own
   const upload = (files: readonly File[], into: string | null = currentId) =>
     uploads.start(files, { courseId, folderId: into })
-  const dragging = useFileDrop(upload)
   // The folder the dragged files are over, if any; otherwise they go into the open one.
   const [dropFolderId, setDropFolderId] = useState<string | null>(null)
 
@@ -214,6 +215,20 @@ export function CourseFiles({
   // Selection belongs to the folder shown: opening another one (or going back) starts over.
   const selection = useRowSelection(searching ? [] : shown.map(targetKey), currentId)
   const clearSelection = selection.clear
+
+  const move = useMoveTargets(courseId)
+  /** Files dragged out of the desktop app's window and back in are moved, not uploaded again. */
+  const drop = (files: readonly File[], into: string | null = currentId) => {
+    const asked = draggedBack(courseId, files)
+    if (!asked) return upload(files, into)
+    void asked.then((back) => {
+      if (!back) upload(files, into)
+      else if (canMoveInto(back, into, folderTree(list.folders)))
+        move.mutate({ targets: back, folderId: into, onDone: clearSelection })
+    })
+  }
+  const dragging = useFileDrop(drop)
+
   /** The checked entries, read when a drag or an action starts: the page does not follow them. */
   const selected = () => {
     const checked = new Set(selection.selected())
@@ -237,6 +252,7 @@ export function CourseFiles({
       <FileDragArea
         courseId={courseId}
         folders={list.folders}
+        items={list.items}
         selected={selected}
         onMoved={clearSelection}
       >
@@ -528,7 +544,7 @@ export function CourseFiles({
                 openFolder: setFolderId,
                 act: action.show,
                 programId,
-                drop: { setOver: setDropFolderId, drop: (id, files) => upload(files, id) },
+                drop: { setOver: setDropFolderId, drop: (id, files) => drop(files, id) },
               }}
               dropOver={dropFolderId}
             />

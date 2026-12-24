@@ -155,8 +155,11 @@ export function useAddCourseOptions(programId: string, termId: string) {
     startDate: term?.start_date,
     endDate: term?.end_date,
   }
-  const importFrom = async (source: TermWizardImportSource) => {
-    const drafts = await source.launch(context).catch((error: unknown) => {
+  const importFrom = async (
+    source: TermWizardImportSource,
+    opened?: TermWizardContext['opened'],
+  ) => {
+    const drafts = await source.launch({ ...context, opened }).catch((error: unknown) => {
       toastError(error)
       return []
     })

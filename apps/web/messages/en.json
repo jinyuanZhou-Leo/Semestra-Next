@@ -2207,7 +2207,7 @@
   "files_delete_folder_description": "The empty folder is deleted.",
   "files_delete_folder_with_files_description": "The folder and everything in it are deleted (files: {count}). This can't be undone.",
   "files_download": "Download",
-  "files_drop_here": "Drop files to upload to {folder}",
+  "files_drop_here": "Drop files into {folder}",
   "files_duplicate_title": "Some files already exist",
   "files_duplicate_description": "Already in this course: {names}. Upload again anyway?",
   "files_duplicate_skip": "Skip these",
@@ -4289,5 +4289,15 @@
   "notifications_app_enabled_title": "Notifications are on",
   "notifications_app_enabled_body": "This is how Semestra reminds you.",
   "error_auth_no_email": "This account has no email address.",
-  "error_notifications_app_only": "Only available in the desktop app."
+  "error_notifications_app_only": "Only available in the desktop app.",
+  "files_drag_not_ready": "The files weren’t ready in time. Drag them out again.",
+  "files_drag_failed": "Couldn’t copy the files",
+  "desktop_open_default": "Open in default app",
+  "desktop_open_failed": "Couldn’t open the file in another app",
+  "desktop_opened_in_dialog": "Close the open dialog first, then open the file again",
+  "desktop_opened_no_term": "Create a term first, then open the file again",
+  "desktop_opened_unreadable": "Couldn’t read {name}",
+  "desktop_opened_rest": "Only one calendar file, or several PDFs, can be imported at a time. Open the other files again afterwards.",
+  "desktop_opened_waiting": "Finish or discard this import first, then open the file again",
+  "imports_into": "Import into {target}. {hint}"
 }

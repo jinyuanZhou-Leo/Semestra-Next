@@ -121,6 +121,39 @@ export interface DesktopWindow {
   name?: string
 }
 
+/** A file of Semestra to hand to the computer. */
+export interface DesktopFile {
+  /** Where Semestra serves it, an address in the app; the answer names it. */
+  url: string
+  /** The folders it is in, outermost first, when a folder is handed over with what is in it. */
+  folders?: string[]
+}
+
+/** A file the user opened with Semestra: dropped on its icon, or chosen in "Open with". */
+export interface DesktopOpenedFile {
+  name: string
+  /** Null when it could not be read. */
+  data: Uint8Array | null
+}
+
+/** Between Semestra's files and those of the computer. What leaves Semestra is a copy. */
+export interface DesktopFiles {
+  /** Makes copies to drag out; what `drag` takes. Rejects when there is one it cannot get. */
+  prepareDrag(files: DesktopFile[]): Promise<string>
+  /** Goes on with the drag under way as one of the system, with these copies; false without them. */
+  drag(prepared: string): Promise<boolean>
+  /** Whether files dropped on the page are all copies `prepareDrag` made. */
+  areCopies(files: File[]): Promise<boolean>
+  /** The extensions (`pdf`) of the files `open` takes: never one that runs something. */
+  opens: readonly string[]
+  /** Opens a copy, only to be read, in the system's app for it; false when there is none. */
+  open(url: string): Promise<boolean>
+  /** What the user opened with Semestra since the last call. */
+  takeOpened(): Promise<DesktopOpenedFile[]>
+  /** Hears that there is something to take. */
+  onOpened(listener: () => void): () => void
+}
+
 /** Where the addresses of the pages with a window of their own begin. */
 export const OWN_WINDOW = '/window/'
 
@@ -155,6 +188,8 @@ export interface DesktopBridge {
   onCommand(listener: (id: string) => void): () => void
   /** Before the page goes (its window closes, the app restarts or quits): `save` what is not yet. */
   onSave(save: () => Promise<void>): void
+  /** Not there in an app from before it was added. */
+  files?: DesktopFiles
 }
 
 /** The commands of the app's own Settings item and of its About window. */
