@@ -3,6 +3,7 @@ import { academicsCourseGetOptions } from '@semestra/api-client/react-query'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useRef } from 'react'
+import { useHostAction } from '@/app/commands/bus'
 import type { PageContribution, Scope } from '@/app/extensions'
 import { isApple, useHotkey } from '@/app/hotkeys'
 import { usePreferences } from '@/app/preferences'
@@ -101,21 +102,26 @@ export function useCourseSwitchHotkey({
     return () => window.removeEventListener('keydown', onModifier)
   }, [])
 
+  const switchCourse = (step: 1 | -1) => {
+    const target = courses[index + step]
+    if (!target) return
+    void queryClient.prefetchQuery(academicsCourseGetOptions({ path: { course_id: target.id } }))
+    router.history.push(coursePath(programId, target.id, pageOf(target), termId))
+    // The key is still held: the course after it the same way is likely next. Only that one:
+    // the course on the other side is the one just left, whose code, board and data are
+    // already here, so preloading it would only run its loader again.
+    preloadSwitch(courses[index + 2 * step])
+  }
+  useHostAction('course.previous', () => switchCourse(-1), prevId !== undefined)
+  useHostAction('course.next', () => switchCourse(1), nextId !== undefined)
+
   useHotkey(
     'mod+up, mod+down',
     (event) => {
       const now = performance.now()
       if (now - last.current < THROTTLE_MS) return
       last.current = now
-      const at = index + (event.key === 'ArrowDown' ? 1 : -1)
-      const target = courses[at]
-      if (!target) return
-      void queryClient.prefetchQuery(academicsCourseGetOptions({ path: { course_id: target.id } }))
-      router.history.push(coursePath(programId, target.id, pageOf(target), termId))
-      // The key is still held: the course after it the same way is likely next. Only that one:
-      // the course on the other side is the one just left, whose code, board and data are
-      // already here, so preloading it would only run its loader again.
-      preloadSwitch(courses[at + (at - index)])
+      switchCourse(event.key === 'ArrowDown' ? 1 : -1)
     },
     {
       description: m.hotkeys_switch_course,

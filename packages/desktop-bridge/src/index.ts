@@ -79,6 +79,35 @@ export interface DesktopNotification {
 
 export type DesktopFolder = 'data' | 'backups' | 'logs'
 
+/** One of the page's commands in the app's menus. */
+export interface DesktopMenuItem {
+  /** What `onCommand` hears when it is chosen. */
+  id: string
+  label: string
+  /** In Electron's notation (`CmdOrCtrl+N`). A shortcut the page handles itself never gets here. */
+  shortcut?: string
+  /** The shortcut is only shown: typing it does something else where the page leaves it alone. */
+  shortcutShownOnly?: boolean
+  enabled?: boolean
+  /** A menu of its own instead of a command. */
+  items?: DesktopMenuItem[]
+}
+
+/** The page's part of the menus, each in groups; the app adds what every app has (Copy, Quit). */
+export interface DesktopMenu {
+  file: DesktopMenuItem[][]
+  view: DesktopMenuItem[][]
+  go: DesktopMenuItem[][]
+  help: DesktopMenuItem[][]
+}
+
+/** The user's choices the app's own parts follow: its menus, its windows, the window buttons. */
+export interface DesktopAppearance {
+  theme: 'system' | 'light' | 'dark'
+  /** A BCP 47 tag, the language of the page. */
+  locale: string
+}
+
 export interface DesktopBridge {
   protocol: number
   state(): Promise<DesktopState>
@@ -98,7 +127,17 @@ export interface DesktopBridge {
   notify(notification: DesktopNotification): Promise<boolean>
   /** A page to open: a clicked notification, the Settings item in the menu. */
   onNavigate(listener: (url: string) => void): () => void
+  setAppearance(appearance: DesktopAppearance): Promise<void>
+  /** The page's commands; null when it has none to offer. */
+  setMenu(menu: DesktopMenu | null): Promise<void>
+  /** Opens the menus as one, at a place in the page: on Windows and Linux they have no bar. */
+  showMenu(at: { x: number; y: number }): Promise<void>
+  /** A command chosen in the menus (`DesktopMenuItem.id`), or `RESTART`. */
+  onCommand(listener: (id: string) => void): () => void
 }
+
+/** The command for a restart asked for outside the page, which first saves what is not saved yet. */
+export const RESTART = 'restart'
 
 declare global {
   interface Window {

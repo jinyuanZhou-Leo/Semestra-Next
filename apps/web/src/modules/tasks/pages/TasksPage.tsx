@@ -19,8 +19,8 @@ import { tasksItemGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowDownUp, ChevronRight, CircleCheck, ListChecks, Plus } from 'lucide-react'
-import { useRef, useState } from 'react'
-import { useLinkedTask } from '../linked'
+import { useEffect, useRef, useState } from 'react'
+import { useLinkedNewTask, useLinkedTask } from '../linked'
 import type { PageProps } from '@/app/extensions'
 import { useHotkey } from '@/app/hotkeys'
 import { useUiPref } from '@/app/ui-pref'
@@ -192,6 +192,20 @@ export default function TasksPage({ scope }: PageProps) {
       setNewKey(null)
     }
   }
+  // A new task asked for from elsewhere (the desktop app's menu): its row opens here, in the
+  // Inbox when the list on screen is of what is done.
+  const linkedNew = useLinkedNewTask()
+  const [newSeen, setNewSeen] = useState<number | null>(null)
+  if (linkedNew !== newSeen) {
+    setNewSeen(linkedNew)
+    if (linkedNew) {
+      setEditing(null)
+      setNewKey(linkedNew)
+    }
+  }
+  useEffect(() => {
+    if (linkedNew && completedView) setSelection({ kind: 'inbox' })
+  }, [linkedNew, completedView, setSelection])
   const linked = useQuery({
     ...tasksItemGetOptions({ path: { task_id: linkedSeen ?? '' } }),
     enabled: linkedSeen !== null && detailId === linkedSeen,

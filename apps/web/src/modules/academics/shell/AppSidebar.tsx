@@ -22,6 +22,7 @@ import {
 import { formatHotkey } from '@/app/hotkeys'
 import { GROUP_LABEL } from '@/app/host/sidebar-classes'
 import { StatusBar } from '@/app/host/StatusBar'
+import { SidebarWindowBar } from '@/app/host/window-bar'
 import { useSetTheme } from '@/app/preferences'
 import { useModules } from '@/app/registry'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
@@ -57,6 +58,8 @@ import {
   SidebarMenuItem,
   SidebarRail,
   SidebarSeparator,
+  SidebarTrigger,
+  useSidebar,
 } from '@/ui/sidebar'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { programPath } from '../paths'
@@ -287,6 +290,17 @@ function AssistantNavItem({
   )
 }
 
+/** Collapses or expands the sidebar; at the top of the content, or of the sidebar in the app. */
+export function SidebarToggle({ className }: { className?: string }) {
+  const { open } = useSidebar()
+  return (
+    <SidebarTrigger
+      className={className}
+      aria-label={open ? m.academics_sidebar_collapse() : m.academics_sidebar_expand()}
+    />
+  )
+}
+
 /**
  * The left navigation of the signed-in app on a computer (M02 §5.1): the shadcn sidebar that
  * collapses to an icon rail. Phones have the tab bar instead (M17).
@@ -300,7 +314,10 @@ export function AppSidebar({ programId }: { programId: string }) {
 
   return (
     <Sidebar collapsible="icon" data-tour="sidebar">
-      <SidebarHeader>
+      <SidebarWindowBar>
+        <SidebarToggle className="group-data-[collapsible=icon]:hidden" />
+      </SidebarWindowBar>
+      <SidebarHeader className="app-window:pt-0">
         {/* Keeps the switcher's height while the Programs load, so the entries below stay put. */}
         {program ? (
           <ProgramHeader programs={programs} current={program} />

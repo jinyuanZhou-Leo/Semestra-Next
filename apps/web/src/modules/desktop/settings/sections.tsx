@@ -3,14 +3,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings/rows'
-import { flushUiPrefs } from '@/app/ui-pref'
 import { desktopApp } from '@/lib/desktop'
 import { formatBytes, formatPercent, formatTimeAgo } from '@/lib/format'
-import { flushCompletions } from '@/modules/tasks/completion'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
+import { restart } from '../restart'
 import { useDesktopState } from '../state'
 
 // What the desktop app does on this computer (M19 §4). The dialog waits for the app's state
@@ -48,17 +47,18 @@ export function RunningSection() {
   )
 }
 
-/** Starts Semestra again, which applies what was downloaded; what was just changed is saved. */
 function RestartButton() {
   const queryClient = useQueryClient()
   const [restarting, setRestarting] = useState(false)
-  const restart = async () => {
-    setRestarting(true)
-    await Promise.allSettled([flushUiPrefs(queryClient), flushCompletions()])
-    await desktopApp()?.restart()
-  }
   return (
-    <Button size="sm" disabled={restarting} onClick={() => void restart()}>
+    <Button
+      size="sm"
+      disabled={restarting}
+      onClick={() => {
+        setRestarting(true)
+        void restart(queryClient)
+      }}
+    >
       {restarting ? <Spinner /> : <RotateCw aria-hidden />}
       {m.desktop_restart()}
     </Button>

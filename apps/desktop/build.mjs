@@ -48,7 +48,9 @@ async function constants() {
 const shared = { bundle: true, sourcemap: 'linked', legalComments: 'none', logLevel: 'warning' }
 
 await rm(dist, { recursive: true, force: true })
-await mkdir(join(dist, 'start'), { recursive: true })
+/** The app's own pages, each a folder of `src/`. */
+const PAGES = ['start', 'about']
+for (const page of PAGES) await mkdir(join(dist, page), { recursive: true })
 await Promise.all([
   build({
     ...shared,
@@ -72,16 +74,16 @@ await Promise.all([
     format: 'cjs',
     external: ['electron'],
   }),
-  build({
-    ...shared,
-    entryPoints: [join(here, 'src/start/start.ts')],
-    outfile: join(dist, 'start/start.js'),
-    format: 'esm',
-  }),
-  ...['index.html', 'start.css'].map((name) =>
-    copyFile(join(here, 'src/start', name), join(dist, 'start', name)),
-  ),
-  copyFile(join(here, '../web/public/icons/icon.svg'), join(dist, 'start/icon.svg')),
+  ...PAGES.flatMap((page) => [
+    build({
+      ...shared,
+      entryPoints: [join(here, `src/${page}/${page}.ts`), join(here, `src/${page}/${page}.css`)],
+      outdir: join(dist, page),
+      format: 'esm',
+    }),
+    copyFile(join(here, `src/${page}/index.html`), join(dist, page, 'index.html')),
+    copyFile(join(here, '../web/public/icons/icon.svg'), join(dist, page, 'icon.svg')),
+  ]),
   copyFile(join(here, 'assets/tray.png'), join(dist, 'tray.png')),
   copyFile(join(here, 'assets/tray@2x.png'), join(dist, 'tray@2x.png')),
 ])

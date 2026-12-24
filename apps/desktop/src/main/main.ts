@@ -2,36 +2,48 @@ import { createWriteStream, mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { format } from 'node:util'
-import type {
-  DesktopFolder,
-  DesktopNotification,
-  DesktopSettings,
-  DesktopState,
+import {
+  RESTART,
+  type DesktopAppearance,
+  type DesktopFolder,
+  type DesktopMenu,
+  type DesktopNotification,
+  type DesktopSettings,
+  type DesktopState,
 } from '@semestra/desktop-bridge'
 import {
   app,
   dialog,
   ipcMain,
+  Menu,
   nativeTheme,
   net,
   protocol,
   shell,
   type BrowserWindow,
   type IpcMainInvokeEvent,
+  type Tray,
 } from 'electron'
-import { PAGE, START, type StartFailure, type StartState } from '../ipc.ts'
+import { ABOUT, PAGE, START, type AboutState, type StartFailure, type StartState } from '../ipc.ts'
 import { Backend, type Layout, type Step } from './backend.ts'
 import { Components } from './components.ts'
 import { Feed } from './feed.ts'
 import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
-import { createTray, setMenu } from './menu.ts'
+import { createTray, setMenu, setTrayMenu } from './menu.ts'
 import { notify } from './notify.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
 import { SettingsFile } from './settings.ts'
 import { stringsFor, type Strings } from './strings.ts'
-import { createMainWindow, guard, isOwnPage, lockSession } from './windows.ts'
+import {
+  createAboutWindow,
+  createMainWindow,
+  followTheme,
+  guard,
+  isOwnPage,
+  lockSession,
+} from './windows.ts'
 
 /**
  * Semestra as an app on this computer (M19): the window and what the page in it may ask of the
@@ -53,7 +65,10 @@ const DEVELOPMENT = REPOSITORY !== null || PACKED !== null
 const NAME = DEVELOPMENT ? 'Semestra Dev' : 'Semestra'
 const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
+const ABOUT_PAGE = 'app://about/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+/** A page that crashes again within this time is loaded again only after it. */
+const CRASHED_AGAIN_MS = 10_000
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -83,10 +98,14 @@ class Semestra {
   readonly #data: string
   readonly #logs: string
   readonly #settings: SettingsFile
-  readonly #strings: Strings = stringsFor(app.getPreferredSystemLanguages()[0] ?? '')
   readonly #feed: Feed
   readonly #runner: Runner
+  #strings: Strings
   #window: BrowserWindow | null = null
+  #about: BrowserWindow | null = null
+  #tray: Tray | null = null
+  /** The page's commands in the menus, while it is there. */
+  #menu: DesktopMenu | null = null
 
   /** The folder of the web app the window shows. */
   #web: string | null = null
@@ -95,7 +114,10 @@ class Semestra {
   /** What the window was last told to show: what it does show changes only a moment later. */
   #shown: 'start' | 'semestra' | null = null
 
-  #start: StartState = this.#step('starting')
+  #start: StartState
+  #crashedAt = 0
+  /** Loads the page again after a crash, unless something else loads one first. */
+  #reload: ReturnType<typeof setTimeout> | undefined
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -103,6 +125,8 @@ class Semestra {
     this.#data = join(root, 'data')
     this.#logs = join(root, 'logs')
     this.#settings = new SettingsFile(join(root, 'settings.json'))
+    this.#strings = this.#chosenStrings()
+    this.#start = this.#step('starting')
     this.#logToFile()
     // Chromium's network, which follows the system's proxy settings.
     const fetch = (url: string, init?: RequestInit) =>
@@ -158,10 +182,20 @@ class Semestra {
   open(): void {
     protocol.handle('app', (request) => this.#answer(request))
     lockSession()
-    app.on('web-contents-created', (_event, contents) => guard(contents, this.#strings))
-    setMenu(this.#strings, () => this.#navigate('?settings=account/desktop'), DEVELOPMENT)
+    app.on('web-contents-created', (_event, contents) => guard(contents, () => this.#strings))
     this.#listen()
-    this.#window = createMainWindow(nativeTheme.shouldUseDarkColors)
+    nativeTheme.themeSource = this.#settings.values.theme
+    nativeTheme.on('updated', () => {
+      for (const window of [this.#window, this.#about]) if (window) followTheme(window)
+    })
+    this.#window = createMainWindow()
+    // Its commands go with the page, whichever way it goes; the next one brings its own.
+    this.#window.webContents.on('did-navigate', () => this.#setMenu(null))
+    this.#window.webContents.on('render-process-gone', (_event, { reason }) =>
+      this.#crashed(reason),
+    )
+    this.#window.on('enter-full-screen', () => this.#showMenu())
+    this.#window.on('leave-full-screen', () => this.#showMenu())
     if (!startedAtLogin()) this.#window.once('ready-to-show', () => this.show())
     this.#window.on('close', (event) => {
       if (this.#quitting !== 'no') return
@@ -174,7 +208,9 @@ class Semestra {
       this.#window = null
       app.quit()
     })
-    createTray(this.#strings, () => this.show())
+    this.#tray = createTray(() => this.show())
+    this.#showTrayMenu()
+    this.#showMenu()
     void this.#runner.launch()
     setInterval(() => void this.#runner.check(), CHECK_EVERY_MS)
   }
@@ -196,12 +232,56 @@ class Semestra {
     this.#window?.webContents.send(channel, value)
   }
 
+  #setMenu(menu: DesktopMenu | null): void {
+    this.#menu = menu
+    this.#showMenu()
+  }
+
+  /** Shows the menus as they are to be now, and what else says the same. */
+  #showMenu(): void {
+    this.#about?.webContents.send(ABOUT.state, this.#aboutState())
+    setMenu(
+      this.#strings,
+      this.#menu,
+      {
+        about: () => this.#showAbout(),
+        checkForUpdate: () => {
+          this.#showAbout()
+          this.#checkForUpdate()
+        },
+        settings: () => this.#navigate('?settings=account'),
+        openLogs: () => void this.#openFolder('logs'),
+        command: (id) => {
+          this.show()
+          this.#send(PAGE.command, id)
+        },
+      },
+      { fullScreen: this.#window?.isFullScreen() ?? false, development: DEVELOPMENT },
+    )
+  }
+
+  #showTrayMenu(): void {
+    if (this.#tray) setTrayMenu(this.#tray, this.#strings, () => this.show())
+  }
+
+  #chosenStrings(): Strings {
+    return stringsFor(this.#settings.values.locale ?? app.getPreferredSystemLanguages()[0] ?? '')
+  }
+
+  #setAppearance({ theme, locale }: DesktopAppearance): void {
+    if (theme !== 'light' && theme !== 'dark') theme = 'system'
+    this.#settings.change({ theme, locale })
+    nativeTheme.themeSource = theme
+    this.#strings = this.#chosenStrings()
+    this.#showTrayMenu()
+    this.#showMenu()
+  }
+
   async #answer(request: Request): Promise<Response> {
     const { host, pathname } = new URL(request.url)
-    if (host === 'start') {
+    if (host === 'start' || host === 'about') {
       return (
-        this.#file(join(import.meta.dirname, 'start'), pathname) ??
-        new Response(null, { status: 404 })
+        this.#file(join(import.meta.dirname, host), pathname) ?? new Response(null, { status: 404 })
       )
     }
     if (host !== 'semestra' || !isOwnRequest(request)) return new Response(null, { status: 403 })
@@ -250,7 +330,7 @@ class Semestra {
   #failure(failure: StartFailure): StartState {
     const s = this.#strings
     const retry = { call: 'retry', label: s.retry } as const
-    const logs = { call: 'openLogs', label: s.openLogs } as const
+    const logs = { call: 'openLogs', label: s.showLogs } as const
     const installer = { call: 'getInstaller', label: s.getInstaller } as const
     const actions = {
       offline: [retry],
@@ -274,16 +354,33 @@ class Semestra {
   #showStart(state: StartState): void {
     this.#start = state
     this.#send(START.state, state)
+    this.#about?.webContents.send(ABOUT.state, this.#aboutState())
     if (this.#shown !== 'start') void this.#load('start')
   }
 
   async #load(page: 'start' | 'semestra'): Promise<void> {
     this.#shown = page
+    clearTimeout(this.#reload)
     const left = this.#window?.webContents.getURL() ?? ''
     if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
     const url = page === 'start' ? START_PAGE : this.#page
     await this.#window?.loadURL(url).catch(() => undefined)
+  }
+
+  /** Without its process the window stays empty. */
+  #crashed(reason: string): void {
+    console.error('the page is gone:', reason)
+    this.#setMenu(null)
+    const again = Date.now() - this.#crashedAt < CRASHED_AGAIN_MS
+    this.#crashedAt = Date.now()
+    clearTimeout(this.#reload)
+    this.#reload = setTimeout(
+      () => {
+        if (this.#quitting === 'no' && this.#shown) void this.#load(this.#shown)
+      },
+      again ? CRASHED_AGAIN_MS : 0,
+    )
   }
 
   /** The page shows at once and waits for the server itself, unless there is more to wait for. */
@@ -344,6 +441,71 @@ class Semestra {
 
   #announce(): void {
     this.#send(PAGE.state, this.#state())
+    this.#about?.webContents.send(ABOUT.state, this.#aboutState())
+  }
+
+  // --- the About window ---------------------------------------------------------------------
+
+  #showAbout(): void {
+    if (this.#about) return this.#about.focus()
+    const about = createAboutWindow(this.#strings.about)
+    this.#about = about
+    about.once('ready-to-show', () => about.show())
+    about.on('closed', () => {
+      this.#about = null
+    })
+    void about.loadURL(ABOUT_PAGE).catch(() => undefined)
+  }
+
+  #aboutState(): AboutState {
+    const s = this.#strings
+    const { update, version } = this.#runner
+    const fill = (text: string, name: string) => text.replace('{version}', name)
+    // Until Semestra runs there may be none here to call up to date: it says what the start page says.
+    const start = this.#isStarting() ? this.#start : null
+    const busy = start
+      ? !start.failed
+      : update.status === 'checking' || update.status === 'downloading'
+    const action = {
+      ready: { call: 'restart', label: s.restart } as const,
+      installer: { call: 'getInstaller', label: s.download } as const,
+    }[update.status as string]
+    return {
+      title: s.about,
+      // The app itself has one, too; before Semestra runs it is all there is.
+      version: fill(s.version, version || app.getVersion()),
+      update:
+        start?.title ??
+        fill(s[`update_${update.status}`], 'version' in update ? update.version : ''),
+      progress: start?.progress ?? (update.status === 'downloading' ? update.progress : null),
+      action: {
+        ...(action ?? { call: 'check', label: s.check }),
+        primary: action !== undefined,
+        enabled: !busy,
+      },
+      // In Semestra, once that is there.
+      changelog: this.#menu && s.changelog,
+    }
+  }
+
+  /** The start page shows, and nothing newer than what does not run yet is known. */
+  #isStarting(): boolean {
+    return this.#shown !== 'semestra' && this.#runner.update.status === 'none'
+  }
+
+  /** Unless there is one already. Without a Semestra that runs, starting it looks for one. */
+  #checkForUpdate(): void {
+    const { status } = this.#runner.update
+    if (this.#isStarting()) {
+      if (this.#start.failed) void this.#runner.launch()
+    } else if (status === 'none' || status === 'failed') void this.#runner.check()
+  }
+
+  /** From outside the page, which saves what is not saved yet and then restarts. */
+  #restart(): void {
+    this.#about?.close()
+    if (this.#menu) this.#send(PAGE.command, RESTART)
+    else void this.#runner.restart()
   }
 
   async #chooseBackupFolder(): Promise<void> {
@@ -382,12 +544,13 @@ class Semestra {
   }
 
   #listen(): void {
-    // Only the page itself, in the main window, may call: never a frame in it or another window.
+    // Only the page itself, in its own window, may call: never a frame in it or another window.
     const handle = (host: string, channel: string, act: (value: never) => unknown) =>
       ipcMain.handle(channel, (event: IpcMainInvokeEvent, value: unknown) => {
         const frame = event.senderFrame
         const url = frame && URL.parse(frame.url)
-        const own = event.sender === this.#window?.webContents && frame === event.sender.mainFrame
+        const window = host === 'about' ? this.#about : this.#window
+        const own = event.sender === window?.webContents && frame === event.sender.mainFrame
         if (!own || url?.protocol !== 'app:' || url.host !== host) throw new Error('not allowed')
         return act(value as never)
       })
@@ -403,6 +566,22 @@ class Semestra {
     page(PAGE.restart, () => void this.#runner.restart())
     page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
+    page(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
+    page(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
+    page(PAGE.showMenu, ({ x, y }: { x: number; y: number }) => {
+      if (!this.#window) return
+      const zoom = this.#window.webContents.getZoomFactor()
+      Menu.getApplicationMenu()?.popup({
+        window: this.#window,
+        x: Math.round(x * zoom),
+        y: Math.round(y * zoom),
+      })
+    })
+    handle('about', ABOUT.state, () => this.#aboutState())
+    handle('about', ABOUT.check, () => this.#checkForUpdate())
+    handle('about', ABOUT.restart, () => this.#restart())
+    handle('about', ABOUT.getInstaller, () => shell.openExternal(this.#feed.installerUrl))
+    handle('about', ABOUT.changelog, () => this.#navigate('?settings=account/about'))
     handle('start', START.state, () => this.#start)
     handle('start', START.retry, () => void this.#runner.launch())
     handle('start', START.openLogs, () => this.#openFolder('logs'))
