@@ -167,19 +167,20 @@ export function useTodayTasks(programId: string, termId?: string) {
   return useQuery(todayTasksOptions(programId, termId))
 }
 
-/** The unfinished tasks due between two dates, both included (the phone's Today, M17). */
-export function useTasksDueBetween(programId: string, from: string, to: string, enabled = true) {
-  return useQuery({
+/** The unfinished tasks due between two dates, both included. */
+export function tasksDueBetweenOptions(programId: string, from: string, to: string) {
+  return {
     ...tasksItemQueryOptions({
       path: { program_id: programId },
       query: { view: 'scheduled', due_from: from, due_to: to, sort: 'due', limit: 100 },
     }),
     staleTime: STALE,
-    enabled,
-    // On the next day, those of the day before until its own are there.
-    placeholderData: (previous, query) =>
-      (query?.queryKey[0] as KeyHead)?.path?.program_id === programId ? previous : undefined,
-  })
+  }
+}
+
+/** Those of the phone's Today (M17): nothing until the asked-for days are read. */
+export function useTasksDueBetween(programId: string, from: string, to: string) {
+  return useQuery(tasksDueBetweenOptions(programId, from, to))
 }
 
 /** A course's to-dos, done ones included: one request for every row of a course's table. */
@@ -197,7 +198,7 @@ export function prefetchTodayTasks(scope: Scope, queryClient: QueryClient) {
   void queryClient.prefetchQuery(taskSettingsOptions(scope.programId))
 }
 
-type KeyHead = { query?: Record<string, unknown>; path?: Record<string, unknown> } | undefined
+type KeyHead = { query?: Record<string, unknown> } | undefined
 
 /** Reading the task-list query keys the generated client builds. */
 export const taskQueryKeys = {

@@ -184,7 +184,8 @@ test('a task is checked off in the panel', async () => {
   mount(PANEL)
   const [first] = await screen.findAllByRole('checkbox')
   await userEvent.click(first!)
-  await waitFor(() => expect(done).toEqual(['t1']))
+  // Saved after five seconds, in which it can be unchecked (`completion.ts`).
+  await waitFor(() => expect(done).toEqual(['t1']), { timeout: 10_000 })
   await waitFor(() => expect(screen.queryByText('Read chapter 5')).not.toBeInTheDocument(), {
     timeout: 5000,
   })

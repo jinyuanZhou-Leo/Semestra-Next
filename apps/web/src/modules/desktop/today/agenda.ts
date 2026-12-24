@@ -1,4 +1,5 @@
 import type { Occurrence, Task } from '@semestra/api-client'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useSyncExternalStore } from 'react'
 import { plusDays } from '@/lib/day'
 import { useProgram } from '@/modules/academics/queries'
@@ -7,7 +8,7 @@ import { dayLabel, weekLabel } from '@/modules/schedule/labels'
 import { endOf } from '@/modules/schedule/now-line'
 import { useOccurrences } from '@/modules/schedule/queries'
 import { onClockTick, useTodayIn, wallDate } from '@/modules/schedule/time'
-import { useTasksDueBetween, useTodayTasks } from '@/modules/tasks/queries'
+import { tasksDueBetweenOptions, useTodayTasks } from '@/modules/tasks/queries'
 import { m } from '@/paraglide/messages'
 
 const MINUTE = 60_000
@@ -50,12 +51,12 @@ export function useAgenda(programId: string): {
     today !== '',
   )
   const due = useTodayTasks(programId)
-  const coming = useTasksDueBetween(
-    programId,
-    today && plusDays(today, 1),
-    today && plusDays(today, 7),
-    today !== '',
-  )
+  const coming = useQuery({
+    ...tasksDueBetweenOptions(programId, today && plusDays(today, 1), today && plusDays(today, 7)),
+    enabled: today !== '',
+    // On the next day, those of the day before until its own are there, as `useOccurrences` does.
+    placeholderData: keepPreviousData,
+  })
   const reads = [program, calendar, due, coming]
   const retry = () => {
     for (const read of reads) if (read.isError) void read.refetch()
