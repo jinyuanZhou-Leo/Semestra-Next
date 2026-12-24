@@ -1,3 +1,4 @@
+import { isPhone } from '@/app/device'
 import type { SettingsSearchRow } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
@@ -46,5 +47,10 @@ export const about: readonly SettingsSearchRow[] = [
   { id: 'version', label: m.settings_about_version },
   { id: 'build-time', label: m.settings_about_build_time },
   { id: 'docs', label: m.settings_about_docs, description: m.settings_about_docs_note },
+  {
+    id: 'tour',
+    label: m.settings_about_tour,
+    available: () => Promise.resolve(!isPhone()),
+  },
   { id: 'source', label: m.settings_about_source, description: m.settings_about_license_note },
 ]

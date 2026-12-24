@@ -2,9 +2,12 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeAll, beforeEach, expect, test, vi } from 'vitest'
+import { PHONE_QUERY } from '@/app/device'
 import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { type Release, versionsBetween } from './release-notes'
 import { pendingAnnouncement, WhatsNew } from './WhatsNew'
+
+const ONBOARDING = { path: '/onboarding', at: '/onboarding' }
 
 const confetti = vi.hoisted(() => vi.fn<(options: object) => Promise<null>>())
 vi.mock('canvas-confetti', () => ({ default: confetti }))
@@ -102,11 +105,20 @@ test('only patches since the last one seen: nothing to show, and the version is 
   await waitFor(() => expect(state.stored['release.last_seen']).toBe('1.1.1'))
 })
 
-test('a new account starts at the current version without an announcement', async () => {
-  const state = backend({ 'onboarding.tour_done': false })
+test('an account going through onboarding has everything in this version, whenever it finishes', async () => {
+  const state = backend({})
+  renderWithRouter(<WhatsNew version="1.2.0" />, undefined, ONBOARDING)
+  await waitFor(() => expect(state.stored['release.last_seen']).toBe('1.2.0'))
+  // Even where the tour's own record never got written (the tab was closed before the end).
   const { releases } = await pendingAnnouncement(newQueryClient(), '1.2.0')
   expect(releases).toEqual([])
-  await waitFor(() => expect(state.stored['release.last_seen']).toBe('1.2.0'))
+})
+
+test('onboarding for another first Program does not skip what was not announced yet', async () => {
+  const state = backend({ 'release.last_seen': '1.1.0' })
+  renderWithRouter(<WhatsNew version="1.2.0" />, undefined, ONBOARDING)
+  await new Promise((resolve) => setTimeout(resolve, 500))
+  expect(state.writes).toEqual([])
 })
 
 test('an account from before release notes hears about everything, newest first', async () => {
@@ -152,6 +164,19 @@ test('waits while the tour is still due', async () => {
   renderWithRouter(<WhatsNew version="1.2.0" />)
   await new Promise((resolve) => setTimeout(resolve, 900))
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+test('on a phone, which never shows the tour, it does not wait for it', async () => {
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: query === PHONE_QUERY,
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }))
+  backend({ 'release.last_seen': '1.1.0', 'onboarding.tour_done': false })
+  renderWithRouter(<WhatsNew version="1.2.0" />)
+  expect(await screen.findByRole('dialog')).toHaveTextContent("What's new in Semestra 1.2")
+  vi.unstubAllGlobals()
 })
 
 test('counts the versions left out of the dialog', async () => {

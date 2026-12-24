@@ -222,6 +222,7 @@ test('onboarding asks an account made without signing up for its name', async ()
   expect(screen.queryByText('Enter a name.')).not.toBeInTheDocument()
 
   // Changing the language starts the page again; what was typed is still there.
+  await waitFor(() => expect(world.uiState['onboarding.progress']).toMatchObject({ name: ' Sam ' }))
   first.unmount()
   mount('/onboarding')
   expect(await screen.findByLabelText('Name')).toHaveValue(' Sam ')

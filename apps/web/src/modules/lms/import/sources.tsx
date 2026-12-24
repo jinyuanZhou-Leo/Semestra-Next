@@ -80,6 +80,9 @@ export const wizardCourseSource: TermWizardImportSource = wizardImportSource({
   description: m.lms_import_courses_hint,
   icon: School,
   requires: 'lms',
+  // Loaded when a first term is being made: this file is part of the manifest.
+  termDates: (program, queryClient) =>
+    import('./term-dates').then((dates) => dates.termDates(program, queryClient)),
   order: 0,
   key: ({ startDate, endDate }) => ({
     source: 'lms',

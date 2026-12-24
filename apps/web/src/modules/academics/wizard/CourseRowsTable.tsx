@@ -14,6 +14,7 @@ import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Input } from '@/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/ui/input-group'
+import { Label } from '@/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { TermWizardImportSource } from '../types'
@@ -66,7 +67,7 @@ function CodeCell({ row }: CellProps) {
     <Input
       aria-label={m.academics_wizard_row_code({ row: row.index + 1 })}
       placeholder="APS105H1"
-      className="w-32"
+      className="w-32 max-md:w-full"
       value={r.row.code}
       onChange={(event) => onChange(r.row.key, { code: event.target.value })}
     />
@@ -109,6 +110,7 @@ function TitleCell({ row }: CellProps) {
       <InputGroupInput
         aria-label={m.academics_wizard_row_title({ row: row.index + 1 })}
         aria-invalid={missing || undefined}
+        placeholder={m.academics_course_title()}
         value={r.row.title}
         onChange={(event) => onChange(r.row.key, { title: event.target.value })}
       />
@@ -137,7 +139,7 @@ function CreditsCell({ row }: CellProps) {
       aria-label={m.academics_wizard_row_credits({ row: row.index + 1 })}
       aria-invalid={bad || undefined}
       placeholder={m.academics_wizard_credits_default({ credits: formatCredits(defaultCredits) })}
-      className="w-28"
+      className="w-28 max-md:w-full"
       value={r.row.credits}
       onChange={(event) => onChange(r.row.key, { credits: event.target.value })}
     />
@@ -147,21 +149,24 @@ function CreditsCell({ row }: CellProps) {
 function YearLongCell({ row }: CellProps) {
   const { onChange } = useRowsState()
   const r = row.original
-  if (r.kind === 'continue') {
-    return (
-      <Checkbox
-        aria-label={m.academics_wizard_row_year_long({ row: row.index + 1 })}
-        checked
-        disabled
-      />
-    )
-  }
   return (
-    <Checkbox
-      aria-label={m.academics_wizard_row_year_long({ row: row.index + 1 })}
-      checked={r.row.yearLong}
-      onCheckedChange={(on) => onChange(r.row.key, { yearLong: on })}
-    />
+    // Without column headings (a phone) the box says what it is itself.
+    <Label className="w-fit max-md:pr-3">
+      {r.kind === 'continue' ? (
+        <Checkbox
+          aria-label={m.academics_wizard_row_year_long({ row: row.index + 1 })}
+          checked
+          disabled
+        />
+      ) : (
+        <Checkbox
+          aria-label={m.academics_wizard_row_year_long({ row: row.index + 1 })}
+          checked={r.row.yearLong}
+          onCheckedChange={(on) => onChange(r.row.key, { yearLong: on })}
+        />
+      )}
+      <span className="font-normal md:hidden">{m.academics_course_year_long_short()}</span>
+    </Label>
   )
 }
 
@@ -218,7 +223,20 @@ const HEAD_CLASS: Record<string, string> = {
   title: 'h-auto w-full py-2 text-muted-foreground',
   remove: 'h-auto w-10 py-2',
 }
-const CELL_CLASS: Record<string, string> = { yearLong: 'py-1.5', title: 'max-w-0 px-2 py-1.5' }
+const CELL_CLASS: Record<string, string> = {
+  code: 'px-2 py-1.5 max-md:order-1',
+  title: 'max-w-0 px-2 py-1.5 max-md:order-4 max-md:col-span-2 max-md:max-w-none',
+  credits: 'px-2 py-1.5 max-md:order-2',
+  yearLong: 'py-1.5 max-md:order-5 max-md:self-center',
+  remove: 'px-2 py-1.5 max-md:order-3 max-md:justify-self-end',
+}
+
+/**
+ * On a phone, where onboarding shows this table, each course takes two lines instead of a row
+ * wider than the screen: code, credits and "remove", then the title and "year-long".
+ */
+const ROW_CLASS =
+  'h-14 hover:bg-transparent max-md:grid max-md:h-auto max-md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] max-md:py-1.5'
 
 /**
  * The term wizard's courses: continuing year-long courses first, then the ones typed or
@@ -228,8 +246,8 @@ export function CourseRowsTable({ rows, ...state }: RowsState & { rows: WizardRo
   const table = useTable({ features, columns, data: rows, getRowId: rowKey })
   return (
     <RowsContext value={state}>
-      <Table>
-        <TableHeader className="bg-muted/50">
+      <Table className="max-md:block">
+        <TableHeader className="bg-muted/50 max-md:sr-only">
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="hover:bg-transparent">
               {group.headers.map((h) => (
@@ -244,11 +262,11 @@ export function CourseRowsTable({ rows, ...state }: RowsState & { rows: WizardRo
             </TableRow>
           ))}
         </TableHeader>
-        <TableBody>
+        <TableBody className="max-md:block">
           {table.getRowModel().rows.map((row) => (
-            <TableRow key={row.id} className="h-14 hover:bg-transparent">
+            <TableRow key={row.id} className={ROW_CLASS}>
               {row.getAllCells().map((cell) => (
-                <TableCell key={cell.id} className={CELL_CLASS[cell.column.id] ?? 'px-2 py-1.5'}>
+                <TableCell key={cell.id} className={CELL_CLASS[cell.column.id]}>
                   <table.FlexRender cell={cell} />
                 </TableCell>
               ))}

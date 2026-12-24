@@ -380,7 +380,9 @@ test('onboarding: choosing a connection shows how materials come in before going
       })
     }),
   )
-  renderWithRouter(<ConnectLmsStep programId="p1" nav={{ back: () => {}, next }} />)
+  renderWithRouter(
+    <ConnectLmsStep programId="p1" nav={{ back: () => {}, next }} provides={new Set()} />,
+  )
   await userEvent.click(await screen.findByRole('button', { name: 'Use' }))
   // The step stays: the first sync follows these as soon as the term wizard links courses.
   expect(
@@ -389,6 +391,46 @@ test('onboarding: choosing a connection shows how materials come in before going
   expect(next).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(next).toHaveBeenCalled()
+})
+
+test('onboarding: the connection can be changed for another until a course is linked', async () => {
+  let bound = 'k1'
+  let links = 0
+  const both = [connection(), connection({ id: 'k2', display_name: 'Other school' })]
+  const binding = () => ({
+    program_id: 'p1',
+    connection_id: bound,
+    connection: both.find((c) => c.id === bound),
+    link_count: links,
+  })
+  server.use(
+    ...materialsHandlers(),
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: both })),
+    http.get(`${API}/programs/p1/lms-binding`, () => HttpResponse.json(binding())),
+    http.put(`${API}/programs/p1/lms-binding`, async ({ request }) => {
+      bound = ((await request.json()) as { connection_id: string }).connection_id
+      return HttpResponse.json(binding())
+    }),
+  )
+  const step = (
+    <ConnectLmsStep programId="p1" nav={{ back: () => {}, next: () => {} }} provides={new Set()} />
+  )
+  const view = renderWithRouter(step)
+  await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+  // "Back" leaves the choice, not the step.
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use' }))
+  expect(await screen.findByText('Other school')).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Continue' })).toBeInTheDocument()
+  expect(bound).toBe('k2')
+
+  view.unmount()
+  links = 1
+  renderWithRouter(step)
+  expect(await screen.findByText('Other school')).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
 })
 
 test('materials left after turning the sync off can be removed', async () => {

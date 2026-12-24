@@ -1,30 +1,16 @@
 import type { CourseFields, TermCreateResult } from '@semestra/api-client'
 import { academicsTermCreateMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker, useRouter } from '@tanstack/react-router'
-import { Check, TriangleAlert } from 'lucide-react'
-import { useEffect, useId, useRef, useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { useUiPref } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
 import { intl } from '@/lib/format'
-import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/ui/alert-dialog'
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/ui/dialog'
-import { Field, FieldError, FieldLabel } from '@/ui/field'
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
-import { ScrollArea } from '@/ui/scroll-area'
 import { Switch } from '@/ui/switch'
 import { breakIncomplete, BreaksTable, completeBreaks } from '../components/BreaksTable'
 import { DateRangeField } from '../components/DateRangeField'
@@ -35,7 +21,6 @@ import {
   TermClashHint,
   useTermClashes,
 } from '../components/TermClashes'
-import { termPath } from '../paths'
 import { addTerm } from '../cache'
 import { invalidateAcademics, useCourses, useProgram, useTerms } from '../queries'
 import { runImportCallbacks, useCourseSources } from '../add-courses'
@@ -58,8 +43,6 @@ import {
   suggestTermName,
   withRestored,
 } from './draft'
-
-const STEPS = [m.academics_wizard_step_basics, m.academics_wizard_step_courses]
 
 function basicsProblems(draft: WizardDraft) {
   const dated = Boolean(draft.start && draft.end)
@@ -114,53 +97,48 @@ async function restoreRows(
   return out
 }
 
-type Props = {
+type Options = {
   programId: string
-  /** `dialog`: "New term" from anywhere in a Program (closes with `onClose`). */
-  frame?: 'dialog' | 'embedded'
-  onClose?: () => void
-  /** Default: open the new term. Onboarding passes its own and has no "Cancel". */
-  onCreated?: (result: TermCreateResult) => void
-  /** Onboarding: "Add later" beside "Next", leaving the Program without a term. */
-  onSkip?: () => void
-  /** Onboarding: "Back" (to the step before) in place of "Cancel". */
-  onBack?: () => void
-  /** Onboarding: what is set up; import sources that need anything else are left out. */
+  /** What is set up; import sources that need anything else are left out (onboarding). */
   provides?: ReadonlySet<string>
+  /** The draft to open with (`useWizardDraft`). */
+  initial: WizardDraft
+  /** The term exists, with its courses and what their imports brought. */
+  onCreated: (result: TermCreateResult) => void
+  /** Beside the courses' buttons, where the frame has no title of its own for the page. */
+  coursesHeading?: ReactNode
+}
+
+/** The Program's kept draft, or an empty one; null until it is read, so no form starts empty. */
+export function useWizardDraft(programId: string): WizardDraft | null {
+  const [stored, , loaded] = useUiPref<Partial<WizardDraft> | null>(DRAFT_PREF, null, {
+    scope: programId,
+  })
+  return loaded ? draftOf(stored) : null
 }
 
 /**
  * Creating a term (M02 §5.6): the term (dates, name, breaks) → its courses (typed, imported or
- * continued), then a single `academics.term.create` from the second step; the button is the
- * confirmation (M00 §4.8), asked about once more only when the term clashes with another. A
- * dialog from every "New term" (`openNewTerm`), embedded in onboarding. The draft is UI state on
- * the server until it is created or discarded, with the imports it brought in.
+ * continued), then a single `academics.term.create` from the second page; the button is the
+ * confirmation (M00 §4.8), asked about once more only when the term clashes with another. The
+ * draft is UI state on the server until it is created or discarded, with the imports it brought
+ * in. This is the wizard without its frame: the "New term" dialog and the onboarding step each
+ * put `fields` and their own buttons around it, and render `confirm` beside them.
  */
-export function TermWizard(props: Props) {
-  // The draft is read before the first render, so the form never starts empty and then fills.
-  const [stored, , loaded] = useUiPref<Partial<WizardDraft> | null>(DRAFT_PREF, null, {
-    scope: props.programId,
-  })
-  return loaded ? <Wizard {...props} initial={draftOf(stored)} /> : null
-}
-
-function Wizard({
+export function useTermWizard({
   programId,
-  frame = 'embedded',
-  onClose,
-  onCreated,
-  onSkip,
-  onBack,
   provides,
   initial: stored,
-}: Props & { initial: WizardDraft }) {
+  onCreated,
+  coursesHeading,
+}: Options) {
   // The draft as the wizard opened (`stored` follows the saves made since).
   const [initial] = useState(stored)
   const id = useId()
-  const router = useRouter()
   const queryClient = useQueryClient()
   const program = useProgram(programId).data
-  const terms = useTerms(programId).data?.items ?? []
+  const termList = useTerms(programId).data?.items
+  const terms = termList ?? []
   const courses = useCourses(programId).data?.items ?? []
   const sources = useCourseSources(programId).filter(
     (source) => !provides || !source.requires || provides.has(source.requires),
@@ -171,20 +149,42 @@ function Wizard({
   // Sources that read a kept draft's rows back (`restore`), by id; a string, so it is stable.
   const restorableIds = sources.flatMap((source) => (source.restore ? [source.id] : [])).join(' ')
   const restorable = new Set(restorableIds.split(' '))
-  const [draft, setDraft] = useState<WizardDraft>(initial)
+  const [typed, setDraft] = useState<WizardDraft>(initial)
   const [touched, setTouched] = useState(false)
-  const [open, setOpen] = useState(true)
-  const [leaving, setLeaving] = useState(false)
   const [confirming, setConfirming] = useState<TermClash[] | null>(null)
   const [checking, setChecking] = useState(false)
   const done = useRef(false)
 
   // Saved as it changes; an untouched wizard stores nothing.
-  const dirty = isDirty(draft)
+  const dirty = isDirty(typed)
   useEffect(() => {
     if (!done.current && (dirty || isDirty(initial)))
-      storeDraft(dirty ? storableDraft(draft, new Set(restorableIds.split(' '))) : null)
-  }, [draft, dirty, initial, storeDraft, restorableIds])
+      storeDraft(dirty ? storableDraft(typed, new Set(restorableIds.split(' '))) : null)
+  }, [typed, dirty, initial, storeDraft, restorableIds])
+
+  // The Program's first term opens with the dates the learning platform has for it. They are what
+  // the form shows until the user picks others, not something typed: nothing is saved for them,
+  // and closing the wizard does not ask.
+  const dateSource = sources.find((source) => source.termDates)
+  const suggestion = useQuery({
+    queryKey: ['academics', 'term-wizard-dates', programId, dateSource?.id],
+    queryFn: () => dateSource?.termDates?.(program!, queryClient) ?? null,
+    enabled: program !== undefined && dateSource !== undefined && termList?.length === 0,
+    staleTime: Infinity,
+    retry: false,
+  })
+  const undated = !typed.start && !typed.end
+  const suggested = undated ? suggestion.data : null
+  // Said only where the platform is known to be set up (`provides`).
+  const readingDates = undated && provides !== undefined && suggestion.isFetching
+  const draft: WizardDraft = suggested
+    ? {
+        ...typed,
+        start: suggested.start,
+        end: suggested.end,
+        name: typed.nameEdited ? typed.name : suggestTermName(suggested.start, undefined, []),
+      }
+    : typed
 
   // A kept draft's imported rows are read back from their imports; those gone are said so.
   const toRestore = rowsToRestore(initial.rows, restorable)
@@ -198,12 +198,6 @@ function Wizard({
   const restoring = toRestore.length > 0 && !restore.isSuccess
   const rows = withRestored(draft.rows, restore.data ?? {})
   const lost = filledRows(draft.rows).filter((row) => restore.data?.[row.key] === null)
-
-  const blocker = useBlocker({
-    shouldBlockFn: () => frame === 'embedded' && !done.current && isDirty(draft),
-    enableBeforeUnload: false,
-    withResolver: true,
-  })
 
   const patch = (next: Partial<WizardDraft>) => setDraft((current) => ({ ...current, ...next }))
   const setDates = (start: string, end: string) =>
@@ -222,7 +216,7 @@ function Wizard({
     })
 
   // A draft saved by the three-step wizard may still be on its last step.
-  const step = Math.min(draft.step, STEPS.length - 1)
+  const step = Math.min(draft.step, 1)
   const candidates = continuationCandidates(terms, courses, draft.start)
   const continueIds = candidates.filter((c) => draft.continueIds.includes(c.id)).map((c) => c.id)
   const filled = filledRows(rows)
@@ -252,11 +246,7 @@ function Wizard({
       // The term's page reads the list of terms: it opens with the new term already in it.
       addTerm(queryClient, result.term)
       invalidateAcademics(queryClient)
-      if (onCreated) onCreated(result)
-      else {
-        setOpen(false)
-        router.history.push(termPath(programId, result.term.id))
-      }
+      onCreated(result)
     },
   })
 
@@ -297,19 +287,8 @@ function Wizard({
     setTouched(true)
     if (problems.name || problems.dates || problems.breaks) return
     setTouched(false)
-    patch({ step: 1 })
-  }
-
-  // Closing with something typed asks first; the draft is already saved, so "Keep draft" only closes.
-  const requestClose = () => {
-    if (create.isPending) return
-    if (!done.current && isDirty(draft)) setLeaving(true)
-    else setOpen(false)
-  }
-
-  const discard = () => {
-    forget()
-    void discardImports(sources, programId)
+    // Going on takes the suggested dates (and the name they gave) as the user's.
+    patch({ step: 1, start: draft.start, end: draft.end, name: draft.name })
   }
 
   const summary = [
@@ -322,38 +301,7 @@ function Wizard({
       : []),
   ].join(' · ')
 
-  const steps = (
-    <ol className="flex items-center gap-2 text-sm" aria-label={m.academics_wizard_steps()}>
-      {STEPS.map((title, index) => (
-        <li
-          key={title()}
-          className="flex items-center gap-2"
-          aria-current={index === step ? 'step' : undefined}
-        >
-          <span
-            className={cn(
-              'flex size-6 items-center justify-center rounded-full text-xs',
-              index < step
-                ? 'bg-primary text-primary-foreground'
-                : index === step
-                  ? 'border-2 border-primary font-medium text-primary'
-                  : 'border border-border text-muted-foreground',
-            )}
-          >
-            {index < step ? <Check aria-hidden className="size-3.5" /> : index + 1}
-          </span>
-          <span className={index === step ? 'font-medium' : 'text-muted-foreground'}>
-            {title()}
-          </span>
-          {index < STEPS.length - 1 ? (
-            <span aria-hidden className="mx-1 h-px w-8 bg-border" />
-          ) : null}
-        </li>
-      ))}
-    </ol>
-  )
-
-  const body =
+  const fields =
     step === 0 ? (
       <section className="space-y-6">
         <div className="space-y-3">
@@ -381,6 +329,13 @@ function Wizard({
                 onChange={setDates}
               />
               {datesError ? <FieldError id={`${id}-dates-error`}>{datesError}</FieldError> : null}
+              {suggested || readingDates ? (
+                <FieldDescription>
+                  {suggested
+                    ? m.academics_wizard_dates_from({ source: suggested.from })
+                    : m.academics_wizard_dates_reading()}
+                </FieldDescription>
+              ) : null}
             </Field>
             <Field data-invalid={nameError ? true : undefined}>
               <FieldLabel htmlFor={`${id}-name`}>{m.academics_term_name()}</FieldLabel>
@@ -454,13 +409,7 @@ function Wizard({
         ) : null}
         <CourseRowsEditor
           programId={programId}
-          heading={
-            frame === 'dialog' ? undefined : (
-              <h2 className="font-heading text-lg font-medium">
-                {m.academics_wizard_courses_title()}
-              </h2>
-            )
-          }
+          heading={coursesHeading}
           sources={sources}
           quiet
           rows={draft.rows}
@@ -482,42 +431,6 @@ function Wizard({
     )
 
   const busy = create.isPending || checking || restoring
-  const leftButton =
-    step === 0 ? (
-      onBack ? (
-        <Button variant="ghost" onClick={onBack}>
-          {m.academics_wizard_back()}
-        </Button>
-      ) : frame === 'dialog' ? (
-        <Button variant="ghost" onClick={requestClose}>
-          {m.common_cancel()}
-        </Button>
-      ) : (
-        <span />
-      )
-    ) : (
-      <Button variant="ghost" disabled={busy} onClick={() => patch({ step: 0 })}>
-        {m.academics_wizard_back()}
-      </Button>
-    )
-  const rightButtons =
-    step === 0 ? (
-      <div className="flex items-center gap-2">
-        {onSkip ? (
-          <Button variant="ghost" onClick={onSkip}>
-            {m.academics_onboarding_term_later()}
-          </Button>
-        ) : null}
-        <Button onClick={next}>{m.academics_wizard_next()}</Button>
-      </div>
-    ) : (
-      <div className="flex min-w-0 items-center gap-4">
-        <span className="truncate text-sm text-muted-foreground">{summary}</span>
-        <Button onClick={() => void submit()} disabled={busy}>
-          {create.isPending ? m.common_saving() : m.academics_wizard_create()}
-        </Button>
-      </div>
-    )
 
   const confirm = (
     <TermClashConfirm
@@ -533,91 +446,25 @@ function Wizard({
     />
   )
 
-  if (frame === 'dialog') {
-    return (
-      <Dialog
-        open={open}
-        onOpenChange={(shown) => !shown && requestClose()}
-        onOpenChangeComplete={(shown) => !shown && onClose?.()}
-      >
-        <DialogContent className="flex h-[min(40rem,calc(100vh-4rem))] flex-col sm:max-w-3xl">
-          <DialogHeader className="gap-3">
-            <DialogTitle>{m.academics_term_new()}</DialogTitle>
-            {steps}
-          </DialogHeader>
-          <ScrollArea className="-mx-1 min-h-0 flex-1 px-1">{body}</ScrollArea>
-          <DialogFooter className="items-center sm:justify-between">
-            {leftButton}
-            {rightButtons}
-          </DialogFooter>
-          {confirm}
-          <LeaveDialog
-            open={leaving}
-            onStay={() => setLeaving(false)}
-            onDiscard={() => {
-              setLeaving(false)
-              discard()
-              setOpen(false)
-            }}
-            onKeep={() => {
-              setLeaving(false)
-              setOpen(false)
-            }}
-          />
-        </DialogContent>
-      </Dialog>
-    )
+  return {
+    page: step === 0 ? ('term' as const) : ('courses' as const),
+    fields,
+    summary,
+    confirm,
+    /** To the courses, when the term's fields hold. */
+    next,
+    back: () => {
+      if (!busy) patch({ step: 0 })
+    },
+    submit: () => void submit(),
+    saving: create.isPending,
+    /** Not to be left or submitted now. */
+    busy,
+    /** Whether leaving would lose anything worth asking about. */
+    dirty: () => !done.current && isDirty(typed),
+    discard: () => {
+      forget()
+      void discardImports(sources, programId)
+    },
   }
-
-  return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-6">
-      {steps}
-      {body}
-      <div className="mt-auto flex items-center justify-between gap-2 border-t border-border pt-4">
-        {leftButton}
-        {rightButtons}
-      </div>
-      {confirm}
-      <LeaveDialog
-        open={blocker.status === 'blocked'}
-        onStay={() => blocker.reset?.()}
-        onDiscard={() => {
-          discard()
-          blocker.proceed?.()
-        }}
-        onKeep={() => blocker.proceed?.()}
-      />
-    </div>
-  )
-}
-
-/** Closing (or leaving onboarding) with something typed: keep the draft, discard it, or stay. */
-function LeaveDialog({
-  open,
-  onStay,
-  onDiscard,
-  onKeep,
-}: {
-  open: boolean
-  onStay: () => void
-  onDiscard: () => void
-  onKeep: () => void
-}) {
-  return (
-    <AlertDialog open={open} onOpenChange={(shown) => !shown && onStay()}>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>{m.academics_wizard_leave_title()}</AlertDialogTitle>
-          <AlertDialogDescription>{m.academics_wizard_leave_description()}</AlertDialogDescription>
-        </AlertDialogHeader>
-        <AlertDialogFooter>
-          <AlertDialogCancel variant="ghost">{m.academics_wizard_leave_stay()}</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={onDiscard}>
-            {m.academics_wizard_leave_discard()}
-          </AlertDialogAction>
-          <AlertDialogAction onClick={onKeep}>{m.academics_wizard_leave_keep()}</AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
-  )
 }

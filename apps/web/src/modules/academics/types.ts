@@ -1,4 +1,4 @@
-import type { Course } from '@semestra/api-client'
+import type { Course, Program } from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import type { LucideIcon } from 'lucide-react'
 import type { ComponentType, ReactNode } from 'react'
@@ -100,6 +100,11 @@ export type TermWizardImportSource = {
    * `lms`). Onboarding lists only sources whose needs are met; elsewhere they gate themselves.
    */
   requires?: string
+  /**
+   * When the term now running, or the next one, starts and ends as far as the source knows, and
+   * whose dates they are ("Canvas"). A Program's first term opens with them filled in (M02 §5.6).
+   */
+  termDates?: (program: Program, queryClient: QueryClient) => Promise<SuggestedDates | null>
   launch: (ctx: TermWizardContext) => Promise<CourseDraft[]>
   /** Called after the term was created for the drafts of this source that carry `extras`. */
   onCoursesCreated?: (mapping: CreatedCourseMapping) => Promise<void>
@@ -147,6 +152,9 @@ export type CourseInfoRow = {
   ) => Promise<unknown>
 }
 
+/** Days (`YYYY-MM-DD`) in the Program's time zone. */
+export type SuggestedDates = { start: string; end: string; from: string }
+
 /**
  * A row on the Program form (onboarding and "New Program"); its value goes to `program.create`
  * `setup[id]`. Going back to the Program step of onboarding edits the Program that exists, so
@@ -156,18 +164,31 @@ export type ProgramSetupField = {
   id: string
   order: number
   component: ComponentType<{ value: unknown; onChange: (value: unknown) => void }>
+  /** The value in a few words, for the summary at the end of onboarding. */
+  Summary?: ComponentType<{ value: unknown }>
   apply: (programId: string, value: unknown) => Promise<void>
 }
 
-/** Moves between onboarding steps; what a step was given is kept when it is left. */
-export type OnboardingNav = { back: () => void; next: () => void }
+/**
+ * Moves between onboarding steps; what a step was given is kept when it is left. `back` is absent
+ * on the first step, `skip` (the button's text) on steps that cannot be left out.
+ */
+export type OnboardingNav = { back?: () => void; next: () => void; skip?: string }
 
-export type OnboardingStepProps = { programId: string; nav: OnboardingNav }
+export type OnboardingStepProps = {
+  programId: string
+  nav: OnboardingNav
+  /** What the steps have set up so far (`status`), which import sources can `require`. */
+  provides: ReadonlySet<string>
+}
+
+/** `onOpen` goes back to the step, for a row with nothing set up. */
+export type OnboardingSummaryProps = { programId: string; onOpen: () => void }
 
 /**
- * An onboarding step another module adds (M02 §5.7), between the host's own steps: language
- * (0), Program (10), first term (500), done (1000). Steps that set something up come before the
- * term, so what the term wizard offers can use it.
+ * An onboarding step (M02 §5.7). The host's own are language (0), Program (10), first term (500)
+ * and done (1000); the ones other modules add go between them and can always be skipped. Steps
+ * that set something up come before the term, so what the term wizard offers can use it.
  */
 export type OnboardingStep = {
   id: string
@@ -175,10 +196,10 @@ export type OnboardingStep = {
   icon: LucideIcon
   title: Message
   description: Message
-  /** The step, ending in `StepFooter` (back, skip, its own action). */
+  /** The step, drawn in a `StepFrame` (which has the buttons, also while it loads). */
   component: ComponentType<OnboardingStepProps>
   /** Its line on the done step (`SummaryRow`). */
-  summary: ComponentType<{ programId: string }>
+  summary?: ComponentType<OnboardingSummaryProps>
   /** Leaves the step out where it cannot apply (notifications in a browser without them). */
   available?: () => boolean
   /**

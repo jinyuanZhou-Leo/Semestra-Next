@@ -7,17 +7,17 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link2 } from 'lucide-react'
 import { useState } from 'react'
+import { refreshed } from '@/app/refreshed'
 import { SettingsBlock, SettingsGroup, SettingsNote } from '@/app/settings'
 import { NamespaceForm } from '@/app/settings/NamespaceForm'
-import { StepFooter } from '@/modules/academics/onboarding/StepFooter'
+import { StepFrame } from '@/modules/academics/onboarding/StepFrame'
 import type { OnboardingStepProps } from '@/modules/academics/types'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
-import { Skeleton } from '@/ui/skeleton'
 import { useOfferedProviders, useProviderName, useProviderUis } from '../providers'
-import { invalidateTargets, MATERIALS, programStateTargets } from '../queries'
+import { MATERIALS, programStateTargets, targetsFilter } from '../queries'
 import { AddConnectionDialog, ConnectionStatus, LogoTile } from '../settings/ConnectionsSection'
 import { MATERIAL_FIELDS } from '../settings/material-fields'
 
@@ -26,7 +26,7 @@ import { MATERIAL_FIELDS } from '../settings/material-fields'
  * can import the courses: a connection of the user's (one from before, or a new one) becomes the
  * Program's. Once it is, the step shows how course materials will come in, since the first
  * sync starts as soon as the term wizard links the courses (M09 §7.1). Coming back to the step
- * shows the Program's connection.
+ * shows the Program's connection, which can be changed until a course is linked through it.
  */
 export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) {
   const queryClient = useQueryClient()
@@ -35,6 +35,7 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
   const connections = useQuery(lmsConnectionListOptions())
   const binding = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } }))
   const bind = useMutation({ ...lmsProgramBindingSetMutation(), onError: toastError })
+  const [changing, setChanging] = useState(false)
   const [adding, setAdding] = useState<{ kind: string; key: number } | null>(null)
   const provider = useProviderName(binding.data?.connection?.provider ?? null) ?? m.lms_name()
 
@@ -43,16 +44,25 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
       path: { program_id: programId },
       body: { connection_id: connection.id },
     })
-    invalidateTargets(queryClient, programStateTargets(programId))
+    // The step's next state is the connection it now has.
+    await refreshed(queryClient, targetsFilter(programStateTargets(programId)))
+    setChanging(false)
   }
 
-  if (!connections.data || !binding.data) return <Skeleton className="h-40 w-full rounded-2xl" />
-  const bound = binding.data.connection
-  const unbound = connections.data.items.filter((c) => c.id !== bound?.id)
+  if (!connections.data || !binding.data)
+    return <StepFrame nav={nav} reads={[connections, binding]} />
+  const current = binding.data.connection
+  const bound = changing ? null : current
+  const locked = binding.data.link_count > 0
+  const unbound = connections.data.items.filter((c) => c.id !== current?.id)
   const logo = (kind: string) => uis.get(kind)?.logo ?? Link2
 
   return (
-    <>
+    <StepFrame
+      nav={changing ? { ...nav, skip: undefined } : nav}
+      onBack={changing ? () => setChanging(false) : nav.back}
+      done={Boolean(bound)}
+    >
       <SettingsGroup>
         {bound ? (
           <Item>
@@ -64,6 +74,11 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
             </ItemContent>
             <ItemActions>
               <ConnectionStatus connection={bound} />
+              {locked ? null : (
+                <Button variant="outline" size="sm" onClick={() => setChanging(true)}>
+                  {m.academics_onboarding_change()}
+                </Button>
+              )}
             </ItemActions>
           </Item>
         ) : (
@@ -132,9 +147,6 @@ export default function ConnectLmsStep({ programId, nav }: OnboardingStepProps) 
         onClose={() => setAdding(null)}
         onSaved={(connection) => void choose(connection).catch(() => undefined)}
       />
-      <StepFooter onBack={nav.back} onSkip={bound ? undefined : nav.next}>
-        {bound ? <Button onClick={nav.next}>{m.academics_onboarding_continue()}</Button> : null}
-      </StepFooter>
-    </>
+    </StepFrame>
   )
 }

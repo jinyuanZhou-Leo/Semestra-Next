@@ -416,13 +416,15 @@ export async function localUiPref<T>(
  * that failed to load counts as read with the default, unless a value was kept for it: that one
  * stays unread until the server answers (the next navigation asks again), so nothing acts on a
  * kept value while offline. With `displayOnly` a kept value counts too, for what only shows it,
- * such as queries whose key depends on it (so they do not run once with the default).
+ * such as queries whose key depends on it (so they do not run once with the default). The setter
+ * also takes a function of the current value (undefined when nothing is stored), for a value
+ * several parts of a screen each change a field of.
  */
 export function useUiPref<T>(
   key: string,
   defaultValue: T,
   options: { scope?: string; displayOnly?: boolean } = {},
-): [T, (value: T) => void, boolean] {
+): [T, (value: T | ((current: T | undefined) => T)) => void, boolean] {
   const queryClient = useQueryClient()
   const fullKey = options.scope ? `${key}.${options.scope}` : key
   const { data, isPending } = useQuery({
@@ -432,7 +434,15 @@ export function useUiPref<T>(
     gcTime: Infinity,
     retry: false,
   })
-  const set = useCallback((value: T) => write(queryClient, fullKey, value), [queryClient, fullKey])
+  const set = useCallback(
+    (value: T | ((current: T | undefined) => T)) => {
+      if (typeof value !== 'function') return write(queryClient, fullKey, value)
+      const entry = known(queryClient, fullKey, false)
+      const current = entry?.found ? (entry.value as T) : undefined
+      write(queryClient, fullKey, (value as (current: T | undefined) => T)(current))
+    },
+    [queryClient, fullKey],
+  )
   const loaded = !isPending && (options.displayOnly === true || !data?.kept)
   return [data?.found ? (data.value as T) : defaultValue, set, loaded]
 }

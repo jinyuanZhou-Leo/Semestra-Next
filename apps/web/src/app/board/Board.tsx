@@ -170,14 +170,14 @@ function FollowingGrid({
 /**
  * The card board of a page that is one (`PageContribution.board`, M00 §4.4): the scope's own, or
  * the Program's Today board (M04 §5.1). The host renders it from the manifest (`ScopePage`).
- * `data-tour` lets the first-run tour point at the cards from whichever board page onboarding
+ * The first-run tour points at its edit button (`data-tour`), from whichever board page onboarding
  * lands on (M02 §5.7).
  */
 export function Board({ scope, board }: { scope: Scope; board: 'scope' | 'today' }) {
   const ref = boardRef(scope, board)
   const query = useBoard(ref)
   return (
-    <div data-tour="cards" className="flex flex-col">
+    <div className="flex flex-col">
       <AsyncBoundary query={query}>
         {(data) => (
           <BoardView

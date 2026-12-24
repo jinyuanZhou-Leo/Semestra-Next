@@ -57,6 +57,7 @@ const setupField: ProgramSetupField = {
   id: 'grading_scale_preset',
   order: 10,
   component: preloadable(() => import('./extensions/SetupField')),
+  Summary: preloadable(() => import('./extensions/SetupSummary')),
   apply: applyScalePreset,
 }
 
