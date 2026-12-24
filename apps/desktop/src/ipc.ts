@@ -16,11 +16,29 @@ export const PAGE = {
   showMenu: 'page:show-menu',
   openWindow: 'page:open-window',
   openInMain: 'page:open-in-main',
+  prepareDrag: 'page:prepare-drag',
+  drag: 'page:drag',
+  areCopies: 'page:are-copies',
+  openFile: 'page:open-file',
+  hasOpened: 'page:has-opened',
+  takeOpened: 'page:take-opened',
   // From the app to the page.
+  opened: 'page:opened',
   navigate: 'page:navigate',
   command: 'page:command',
   save: 'page:save',
 } as const
+
+/**
+ * What `openFile` opens in another app: documents, pictures, sound and film. Nothing a system
+ * would run (programs, scripts, web pages): the files of a course come from elsewhere.
+ */
+export const OPENS: readonly string[] = [
+  ...['pdf', 'doc', 'docx', 'ppt', 'pptx', 'xls', 'xlsx', 'odt', 'odp', 'ods', 'rtf', 'epub'],
+  ...['txt', 'md', 'csv', 'tsv', 'tex', 'bib', 'c', 'h', 'cpp', 'hpp', 'java', 'ipynb'],
+  ...['png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'tif', 'tiff', 'bmp'],
+  ...['mp3', 'm4a', 'wav', 'mp4', 'm4v', 'mov', 'webm'],
+]
 
 export const START = {
   state: 'start:state',

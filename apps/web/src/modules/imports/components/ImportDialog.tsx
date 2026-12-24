@@ -1,6 +1,7 @@
 import { type ImportSessionDetail, importsSessionDiscard } from '@semestra/api-client'
 import { useQueryClient } from '@tanstack/react-query'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
 import { AiGate } from '@/components/AiRequired'
 import { formatDate } from '@/lib/format'
@@ -75,6 +76,11 @@ export function ImportDialog({
     setResumed(false)
     setSessionId(null)
   }
+  const into = 'into' in request ? request.into : undefined
+  // The files opened with the app are not in it, and nothing else on screen would say so.
+  useEffect(() => {
+    if (resumed && into) toast.info(m.desktop_opened_waiting())
+  }, [resumed, into])
   const files = fileRequest(request, session)
   // File and text imports keep their picker (the "Read" progress) until the reading is done and
   // its check has shown; an import opened later on a finished reading goes straight to review.
@@ -108,7 +114,9 @@ export function ImportDialog({
       : files && picking
         ? modePicker
           ? modePicker.hint()
-          : pickerOf(files.source).hint()
+          : into && !resumed
+            ? m.imports_into({ target: into, hint: pickerOf(files.source).hint() })
+            : pickerOf(files.source).hint()
         : courseInfo
           ? m.imports_review_hint()
           : session

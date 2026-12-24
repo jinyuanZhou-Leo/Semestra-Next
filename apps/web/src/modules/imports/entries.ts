@@ -71,11 +71,12 @@ export function wizardSource(source: ImportSourceKind): TermWizardImportSource {
     ),
     icon: pickerOf(source).icon,
     requires: pickerOf(source).purpose ? `ai.${pickerOf(source).purpose}` : undefined,
-    request: ({ programId, startDate, endDate, termId }) => ({
+    request: ({ programId, startDate, endDate, termId, opened }) => ({
       programId,
       source,
       target: { kind: 'term_wizard', start_date: startDate, end_date: endDate, term_id: termId },
       mode: 'wizard',
+      ...opened,
     }),
   })
 }
