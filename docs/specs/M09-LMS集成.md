@@ -903,7 +903,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - 发出：`lms.program.bound {program_id, added}`（`added`：Program 之前没有绑定平台；M12 据此加上公告预设任务）、`lms.course.synced`、`lms.sync.updated`（§4.4）、`lms.assignments.updated {course_id, program_id}`（可合并；镜像行或留给对象的行有变化时）、`lms.connection.status_changed`、`lms.course.linked`、`lms.course.unlinked`、`lms.course.imports_recorded`（`{course_id}`，M08 提交钩子记下导入的作业或更新的快照之后，前端据此刷新“平台上的新作业”和作业列表的“已导入为”）。
 - 贡献：
   - 日历源 `lms.events`（M04 `calendarSources`）：在日历筛选面板中按连接显示；事件描述显示为纯文本。
-  - `academics.termWizardImportSources`：学期向导中的"从 LMS 导入课程"（要求 Program 已绑定连接，否则引导绑定）。
+  - `academics.termWizardImportSources`：学期向导中的"从 LMS 导入课程"（要求 Program 已绑定连接，否则引导绑定）。它也给第一个学期提供日期（`import/term-dates.ts`）：取平台课程起止日期（按 Program 时区算成日期），忽略没有日期、已结束和超过 200 天的，优先今天正在进行的，否则最近要开始的，多门课取最常见的一组；没有绑定或没有可用日期时不提供。
   - `grading.assessmentImportSources`：成绩页中的"从 LMS 导入作业"和"{平台} 课程大纲"（`lms.syllabus.import`，读平台上这门课的大纲，打开 M08 审核；需要 `extraction` 用途的模型，未完成的导入用 `lms/import/keys.ts` 的 `syllabusImportKey` 续接，Canvas 标签大纲页的“读取大纲”是同一个导入；平台上没有大纲时不给开始按钮）。
   - `academics.courseInfoRows`：已关联课程显示 provider 徽章、外部代码，以及"在 <provider> 中打开"。
   - Card `lms.announcements`（course/term 作用域，m/l 尺寸）：最近公告；term 作用域时汇总本学期所有已关联课程。
@@ -946,7 +946,7 @@ Canvas 的映射（`providers/canvas/`）。同一个 HTTP 回应只对应一种
 - **扩展点**：`lms.providerUi`（`description` 是选择服务商时名称下的说明，`summary(config)` 是连接行上除名称外的标识）；本模块贡献 `academics.courseInfoRows` 的 `lms.link`（在平台中打开）与 `lms.links`（课程菜单里的外部工具，教师隐藏的不列，只放行 http(s)）。
 - **不写死 Canvas**：界面里的平台名都取自 `useProviderName`；学期向导与成绩页“导入”菜单的来源用 `Title` 组件和 `query` 按当前 Program 的绑定显示名称，没有绑定或加载中时写“LMS”。命令面板的命令名是静态文字，写“从 LMS 导入课程”。
 - **导入**：学期向导的来源用 M08 的 `wizardImportSource` 包装，关联在提交导入时创建；向导路径只带课程号和名称。作业导入的发起共用 `modules/lms/import/assignments.ts`。
-- **Onboarding 步骤 `lms.connect`**：服务器提供至少一个平台时出现，在学期向导之前，可跳过。连接并绑定后显示“课程资料”设置，由“继续”进入学期向导。只问课程资料，因为只有它在第一次同步时留下难以收回的结果；设置里的 `AddConnectionDialog` 验证成功后显示同一组设置。
+- **Onboarding 步骤 `lms.connect`**：服务器提供至少一个平台时出现，在学期向导之前，可跳过。连接并绑定后显示“课程资料”设置，由“继续”进入学期向导；还没有关联课程时可以“更换”连接。只问课程资料，因为只有它在第一次同步时留下难以收回的结果；设置里的 `AddConnectionDialog` 验证成功后显示同一组设置。
 - **「公告」页**（`modules/lms/pages/AnnouncementsPage.tsx`）：课程与学期作用域的 Page `announcements`，在有关联支持公告时出现（`lms.course.link.list` 每条带 `features`）。左边列表、右边阅读区；打开的公告（`?post=<课程 id>:<公告 id>`）和课程筛选（`?course=`）写在地址里，打开公告是一步历史记录，筛选替换当前记录；不自动打开第一条。内容区窄时阅读区取代列表。阅读区与 Canvas Tab 共用 `modules/lms/content/`。未读数经 `PageContribution.unread` 显示在页面标签上。命令面板按标题与正文搜索当前范围的公告，读与页面相同的查询。公告卡片与页面读同一个 hook（`modules/lms/posts.ts` 的 `useAnnouncements`），暂停同步的课程也显示。
 - **成绩册的“作业”列**：经 `grading.assessmentColumns` 贡献，读 `lms.assignment.targets`；每个对应平台作业的行有按钮打开作业详情（§7.3），有反馈时写“查看反馈”。行菜单经 `grading.assessmentActions` 提供绑定与解除绑定。
 - **失效范围**（`modules/lms/queries.ts`）：连接变化（凭证、地址、删除）用 `invalidateLms(qc)` 刷全部；其余由事件按范围失效（`programStateTargets`、`courseLinkTargets`、`courseReadTargets`、`syncTargets` 与 `invalidateTargets`）。mutation 有返回值时直接写缓存并 `markUpToDate`（M00 §4.7）。

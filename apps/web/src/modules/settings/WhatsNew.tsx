@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from '@tanstack/react-router'
 import { Suspense, useEffect, useState } from 'react'
+import { usePhone } from '@/app/device'
 import { preloadable } from '@/app/extensions'
 import { readUiPref, updateUiPref, useUiPref } from '@/app/ui-pref'
 import { TOUR_DONE_KEY } from '@/modules/academics/tour-done'
@@ -28,22 +29,18 @@ export function markSeen(queryClient: QueryClient, version: string): Promise<voi
 
 /**
  * The minor and major releases this account has not seen yet, newest first. Patch releases are
- * only listed on the About page. A new account (its tour still due) starts at this version without
- * being told what changed; an account from before this feature hears about everything so far.
+ * only listed on the About page. A new account starts at the version it went through onboarding
+ * with (see `WhatsNew`); one from before this feature hears about everything so far.
  */
 export async function pendingAnnouncement(
   queryClient: QueryClient,
   current: string,
 ): Promise<Announcement> {
-  const [seen, tourDone] = await Promise.all([
-    readUiPref<string>(queryClient, LAST_SEEN_KEY),
-    readUiPref<boolean>(queryClient, TOUR_DONE_KEY),
-  ])
+  const seen = await readUiPref<string>(queryClient, LAST_SEEN_KEY)
   if (seen && compareVersions(seen, current) >= 0) return { releases: [], more: 0 }
-  const releases =
-    seen === undefined && tourDone === false
-      ? []
-      : (await releasesBetween(seen ?? '0.0.0', current)).filter((r) => r.level !== 'patch')
+  const releases = (await releasesBetween(seen ?? '0.0.0', current)).filter(
+    (r) => r.level !== 'patch',
+  )
   if (releases.length === 0) await markSeen(queryClient, current)
   return {
     releases: releases.slice(0, DIALOG_MAX_VERSIONS),
@@ -53,13 +50,19 @@ export async function pendingAnnouncement(
 
 /**
  * Shows "What's new" once per account the first time it opens a version with new features. Waits
- * for onboarding, the tour and the settings dialog to be out of the way.
+ * for the tour (which a phone never shows) and the settings dialog to be out of the way. An
+ * account on its way through onboarding has everything in this version from the start.
  */
 export function WhatsNew({ version = SEMESTRA_VERSION }: { version?: string }) {
   const queryClient = useQueryClient()
   const { pathname, searchStr } = useLocation()
   const [tourDone, , tourKnown] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
   const onboarding = pathname.startsWith('/onboarding')
+  const phone = usePhone()
+  useEffect(() => {
+    if (!onboarding) return
+    void updateUiPref<string>(queryClient, LAST_SEEN_KEY, (seen) => (seen ? undefined : version))
+  }, [onboarding, queryClient, version])
   const { data } = useQuery({
     queryKey: ['whats-new', version],
     queryFn: () => pendingAnnouncement(queryClient, version),
@@ -74,7 +77,7 @@ export function WhatsNew({ version = SEMESTRA_VERSION }: { version?: string }) {
     !closed &&
     !onboarding &&
     tourKnown &&
-    tourDone !== false &&
+    (tourDone !== false || phone) &&
     !new URLSearchParams(searchStr).has('settings') &&
     (data?.releases.length ?? 0) > 0
 

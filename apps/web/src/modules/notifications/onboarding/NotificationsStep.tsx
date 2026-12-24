@@ -26,7 +26,7 @@ import {
   isActive,
   offValue,
 } from '../categories'
-import { StepFooter } from '@/modules/academics/onboarding/StepFooter'
+import { StepFrame } from '@/modules/academics/onboarding/StepFrame'
 import type { OnboardingStepProps } from '@/modules/academics/types'
 import { enableDevice, useDeviceState } from '../push'
 import { NotificationPreview } from './NotificationPreview'
@@ -55,35 +55,34 @@ export default function NotificationsStep({ nav }: OnboardingStepProps) {
 
   const settled = state === 'on' || state === 'blocked' || state === 'install'
   return (
-    <>
-      <div className="space-y-6">
-        <NotificationPreview />
-        <Categories />
-        {state === 'blocked' ? (
-          <Alert>
-            <TriangleAlert aria-hidden />
-            <AlertTitle>{m.notifications_blocked_title()}</AlertTitle>
-            <AlertDescription>{m.notifications_blocked_description()}</AlertDescription>
-          </Alert>
-        ) : null}
-        {state === 'install' ? (
-          <Alert>
-            <AlertTitle>{m.notifications_install_title()}</AlertTitle>
-            <AlertDescription>{m.notifications_install_description()}</AlertDescription>
-          </Alert>
-        ) : null}
-      </div>
-      <StepFooter onBack={nav.back} onSkip={settled ? undefined : nav.next}>
-        {settled ? (
-          <Button onClick={nav.next}>{m.academics_onboarding_continue()}</Button>
-        ) : (
+    <StepFrame
+      nav={nav}
+      done={settled}
+      action={
+        settled ? null : (
           <Button disabled={busy || state === 'checking'} onClick={() => void turnOn()}>
             {busy ? <Spinner /> : null}
             {m.notifications_turn_on()}
           </Button>
-        )}
-      </StepFooter>
-    </>
+        )
+      }
+    >
+      <NotificationPreview />
+      <Categories />
+      {state === 'blocked' ? (
+        <Alert>
+          <TriangleAlert aria-hidden />
+          <AlertTitle>{m.notifications_blocked_title()}</AlertTitle>
+          <AlertDescription>{m.notifications_blocked_description()}</AlertDescription>
+        </Alert>
+      ) : null}
+      {state === 'install' ? (
+        <Alert>
+          <AlertTitle>{m.notifications_install_title()}</AlertTitle>
+          <AlertDescription>{m.notifications_install_description()}</AlertDescription>
+        </Alert>
+      ) : null}
+    </StepFrame>
   )
 }
 

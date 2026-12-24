@@ -2,6 +2,7 @@ import type { Provider } from '@semestra/api-client'
 import {
   aiAssignmentUpdateMutation,
   aiProviderCreateMutation,
+  aiProviderDeleteMutation,
   aiStatusGetOptions,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -12,7 +13,7 @@ import { BrandLogo, BrandTile } from '@/components/BrandLogo'
 import type { AiPurpose } from '@/hooks/use-ai-status'
 import { COLLAPSE } from '@/lib/collapse'
 import { docsUrl } from '@/lib/docs'
-import { errorMessage } from '@/lib/errors'
+import { errorMessage, toastError } from '@/lib/errors'
 import { focusOnMount } from '@/lib/focus'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -41,7 +42,7 @@ import {
 } from '../labels'
 import { defaultRegion, hostOf, PRESETS, type ProviderPreset } from '../presets'
 import { invalidateAi } from '../queries'
-import { operation, putInLists } from '@/app/cache-lists'
+import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 
 /** Chat-like purposes a typed default model is used for (compatible endpoints, Ollama). */
 const MODEL_PURPOSES: readonly AiPurpose[] = ['chat', 'extraction', 'title']
@@ -146,9 +147,12 @@ export type FlowHeader = { title: string; description: string; logo?: string | n
 export function AddProviderFlow({
   onSaved,
   submitLabel,
+  replaces,
   Header,
 }: {
   onSaved: (provider: Provider) => void
+  /** Removed once the new provider is saved, which then takes over what it served. */
+  replaces?: Provider
   submitLabel?: string
   Header: ComponentType<FlowHeader>
 }) {
@@ -185,6 +189,7 @@ export function AddProviderFlow({
         key={preset.id}
         preset={preset}
         submitLabel={submitLabel}
+        replaces={replaces}
         onSaved={onSaved}
         onBack={() => setPreset(null)}
       />
@@ -201,11 +206,13 @@ function ProviderForm({
   onSaved,
   onBack,
   submitLabel,
+  replaces,
 }: {
   preset: ProviderPreset
   onSaved: (provider: Provider) => void
   onBack: () => void
   submitLabel?: string
+  replaces?: Provider
 }) {
   const queryClient = useQueryClient()
   const id = useId()
@@ -220,6 +227,7 @@ function ProviderForm({
   const [model, setModel] = useState(preset.model ?? '')
   const create = useMutation(aiProviderCreateMutation())
   const assign = useMutation(aiAssignmentUpdateMutation())
+  const remove = useMutation({ ...aiProviderDeleteMutation(), onError: toastError })
   const info = KIND_INFO[kind]
   const keyUrl = region?.keyUrl ?? preset.keyUrl
   // A hosted service always needs a key; a self-run endpoint may not.
@@ -242,7 +250,7 @@ function ProviderForm({
   }
 
   const missing = (needsKey && !apiKey.trim()) || (info.needsBaseUrl && !baseUrl.trim())
-  const pending = create.isPending || assign.isPending
+  const pending = create.isPending || remove.isPending || assign.isPending
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
@@ -262,6 +270,13 @@ function ProviderForm({
       provider = await create.mutateAsync({ body })
     } catch {
       return // shown below the form
+    }
+    // Before the models below: what the replaced one served is free then.
+    if (replaces) {
+      await remove
+        .mutateAsync({ path: { id: replaces.id } })
+        .then(() => removeFromLists(queryClient, operation('aiProviderList'), [replaces.id]))
+        .catch(() => undefined)
     }
     // Endpoints without recommended models: use the typed model where nothing serves yet.
     if (info.chooseCapabilities && model.trim()) {

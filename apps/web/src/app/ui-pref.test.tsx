@@ -4,7 +4,14 @@ import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, test } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
-import { flushUiPrefs, prefetchUiPrefs, refreshUiPrefs, resetUiPrefs, useUiPref } from './ui-pref'
+import {
+  flushUiPrefs,
+  prefetchUiPrefs,
+  refreshUiPrefs,
+  resetUiPrefs,
+  saveUiPref,
+  useUiPref,
+} from './ui-pref'
 
 let queryClient: QueryClient
 beforeEach(() => {
@@ -68,6 +75,21 @@ test('a change shows at once and is saved once, after a short quiet period', asy
   expect(log.writes).toEqual([])
 
   await waitFor(() => expect(log.writes).toEqual([['layout.sidebar', 'compact']]))
+})
+
+test('a change worked out from the value before it keeps the changes made just before', async () => {
+  const log = backend({ progress: { step: 'a' } })
+  const { result } = renderHook(() => useUiPref<Record<string, string>>('progress', {}), {
+    wrapper,
+  })
+  await waitFor(() => expect(result.current[0]).toEqual({ step: 'a' }))
+  // Both from the same render: the second builds on the first.
+  const set = result.current[1]
+  act(() => {
+    set((current) => ({ ...current, name: 'Sam' }))
+    set((current) => ({ ...current, step: 'b' }))
+  })
+  await waitFor(() => expect(log.writes).toEqual([['progress', { step: 'b', name: 'Sam' }]]))
 })
 
 test('flushUiPrefs saves pending changes immediately', async () => {
@@ -153,6 +175,19 @@ test('a failed save does not break the page and keeps the value in this tab', as
   act(() => result.current[1]('closed'))
   await flushUiPrefs(queryClient)
   await waitFor(() => expect(result.current[0]).toBe('closed'))
+})
+
+test('saveUiPref shows a value once it is saved, and says when it could not be', async () => {
+  const log = backend({ note: 'old' })
+  const { result } = renderHook(() => useUiPref('note', ''), { wrapper })
+  await waitFor(() => expect(result.current[0]).toBe('old'))
+  await act(() => saveUiPref(queryClient, 'note', 'new'))
+  expect(log.writes).toEqual([['note', 'new']])
+  await waitFor(() => expect(result.current[0]).toBe('new'))
+
+  server.use(http.put(`${API}/me/ui-state/:key`, () => HttpResponse.error()))
+  await expect(saveUiPref(queryClient, 'note', 'lost')).rejects.toBeDefined()
+  expect(result.current[0]).toBe('new')
 })
 
 test('a mounted component that switches key shows (and writes) that key, not the previous one', async () => {

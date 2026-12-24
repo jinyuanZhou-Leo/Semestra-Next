@@ -2,12 +2,13 @@ import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestr
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, test } from 'vitest'
+import { beforeEach, expect, test, vi } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
 import { API, apiError, renderWithQuery, renderWithRouter, server } from '@/test-utils'
 import { Button } from '@/ui/button'
 import { Toaster } from '@/ui/sonner'
+import ConnectAiStep from './onboarding/ConnectAiStep'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
@@ -360,6 +361,33 @@ test('a known service fills in its address, format and model; only the key is as
     provider_id: 'pv1',
     model: 'deepseek-flash',
   })
+})
+
+test('onboarding: changing the provider removes the one before, once the new one works', async () => {
+  world.providers = [provider({ kind: 'openai', display_name: 'OpenAI' })]
+  const back = vi.fn<() => void>()
+  const next = vi.fn<() => void>()
+  renderWithRouter(
+    <ConnectAiStep programId="p1" nav={{ back, next, skip: 'Skip' }} provides={new Set()} />,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+  // "Back" leaves the change, not the step.
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+  expect(back).not.toHaveBeenCalled()
+  await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+  await userEvent.click(screen.getByRole('button', { name: /^Anthropic/ }))
+
+  const key = await screen.findByLabelText('API key')
+  await userEvent.type(key, 'bad')
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByRole('alert')).toBeInTheDocument()
+  expect(world.providers.map((p) => p.display_name)).toEqual(['OpenAI'])
+
+  await userEvent.clear(key)
+  await userEvent.type(key, 'sk-ant')
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  await waitFor(() => expect(next).toHaveBeenCalledOnce())
+  expect(world.providers.map((p) => p.kind)).toEqual(['anthropic'])
 })
 
 test('a service with two sites asks which one the key is from and saves its default model', async () => {

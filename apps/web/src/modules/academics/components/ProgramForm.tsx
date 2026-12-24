@@ -6,21 +6,25 @@ import { m } from '@/paraglide/messages'
 import { FieldError } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { PROGRAM_SETUP_FIELDS, type ProgramSetupField } from '../types'
-import { TimezoneSelect, detectTimezone } from './TimezoneSelect'
+import type { ProgramDraft } from '../program-draft'
+import { TimezoneSelect } from './TimezoneSelect'
 
 export type ProgramFormValues = ProgramCreateInputBody
 
 /**
  * The fields of a Program (M02 §5.7) as settings rows: name, school, time zone (detected),
  * default course credits, plus the `academics.programSetupFields` other modules contribute.
- * `footer` holds the buttons, one of them `type="submit"`.
+ * What is typed belongs to the caller (`value`, `emptyProgram()` to begin with); `footer` holds
+ * the buttons, one of them `type="submit"`.
  */
 export function ProgramForm({
-  initial,
+  value,
+  onChange,
   onSubmit,
   footer,
 }: {
-  initial?: ProgramFormValues
+  value: ProgramDraft
+  onChange: (value: ProgramDraft) => void
   onSubmit: (body: ProgramFormValues) => void
   footer: ReactNode
 }) {
@@ -28,11 +32,8 @@ export function ProgramForm({
   const setupFields = useExtensions<ProgramSetupField>(PROGRAM_SETUP_FIELDS).toSorted(
     (a, b) => a.order - b.order,
   )
-  const [name, setName] = useState(initial?.name ?? '')
-  const [institution, setInstitution] = useState(initial?.institution ?? '')
-  const [timezone, setTimezone] = useState(initial?.timezone ?? detectTimezone)
-  const [credits, setCredits] = useState(String(initial?.default_course_credits ?? 0.5))
-  const [setup, setSetup] = useState<Record<string, unknown>>(initial?.setup ?? {})
+  const { name, institution, timezone, credits, setup } = value
+  const patch = (change: Partial<ProgramDraft>) => onChange({ ...value, ...change })
   const [touched, setTouched] = useState(false)
 
   const creditsValue = Number(credits)
@@ -66,7 +67,7 @@ export function ProgramForm({
               aria-describedby={nameError ? `${id}-name-error` : undefined}
               placeholder={m.academics_program_name_placeholder()}
               value={name}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => patch({ name: event.target.value })}
             />
             {nameError ? (
               <FieldError id={`${id}-name-error`} className="text-xs">
@@ -81,12 +82,16 @@ export function ProgramForm({
             className="w-72"
             placeholder={m.academics_program_institution_placeholder()}
             value={institution}
-            onChange={(event) => setInstitution(event.target.value)}
+            onChange={(event) => patch({ institution: event.target.value })}
           />
         </SettingRow>
         <SettingRow label={m.academics_program_timezone()}>
           {(labelId) => (
-            <TimezoneSelect aria-labelledby={labelId} value={timezone} onChange={setTimezone} />
+            <TimezoneSelect
+              aria-labelledby={labelId}
+              value={timezone}
+              onChange={(next) => patch({ timezone: next })}
+            />
           )}
         </SettingRow>
         <SettingRow
@@ -105,7 +110,7 @@ export function ProgramForm({
               aria-invalid={creditsError || undefined}
               aria-describedby={creditsError ? `${id}-credits-error` : undefined}
               value={credits}
-              onChange={(event) => setCredits(event.target.value)}
+              onChange={(event) => patch({ credits: event.target.value })}
             />
             {creditsError ? (
               <FieldError id={`${id}-credits-error`} className="text-xs">
@@ -119,7 +124,7 @@ export function ProgramForm({
           <Suspense key={field.id} fallback={null}>
             <field.component
               value={setup[field.id]}
-              onChange={(value) => setSetup((current) => ({ ...current, [field.id]: value }))}
+              onChange={(next) => patch({ setup: { ...setup, [field.id]: next } })}
             />
           </Suspense>
         ))}

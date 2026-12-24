@@ -16,6 +16,8 @@ export const settingsMessages = {
   settings_about_source: m.settings_about_source,
   settings_about_this_version: m.settings_about_this_version,
   settings_about_title: m.settings_about_title,
+  settings_about_tour: m.settings_about_tour,
+  settings_about_tour_start: m.settings_about_tour_start,
   settings_about_version: m.settings_about_version,
   settings_accent_amber: m.settings_accent_amber,
   settings_accent_blue: m.settings_accent_blue,

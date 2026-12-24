@@ -1,9 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
+import { useParams, useRouter } from '@tanstack/react-router'
 import { ExternalLink } from 'lucide-react'
+import { usePhone } from '@/app/device'
 import { docsUrl } from '@/lib/docs'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
+import { useUiPref } from '@/app/ui-pref'
+import { TOUR_DONE_KEY } from '@/modules/academics/tour-done'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/ui/accordion'
 import { Button } from '@/ui/button'
 import { EARLIER_VERSIONS, aboutReleasesOptions } from './release-notes'
@@ -16,6 +20,11 @@ export default function AboutSettings() {
   const current = releases.find((release) => release.version === SEMESTRA_VERSION)
   const earlier = releases.filter((release) => release !== current).slice(0, EARLIER_VERSIONS)
   const docsHome = docsUrl()
+  const router = useRouter()
+  const [, setTourDone] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
+  const { programId } = useParams({ strict: false })
+  // The tour is about a computer's sidebar and cards.
+  const showsTour = !usePhone()
 
   return (
     <div className="space-y-6">
@@ -57,6 +66,22 @@ export default function AboutSettings() {
             <ExternalLink aria-hidden />
           </Button>
         </SettingRow>
+        {showsTour ? (
+          <SettingRow searchId="tour" label={m.settings_about_tour()} labelId="about-tour">
+            <Button
+              variant="outline"
+              size="sm"
+              aria-describedby="about-tour"
+              onClick={() => {
+                // Closes the settings too. Today has the cards the tour points at.
+                const href = programId ? `/p/${programId}/today` : '/'
+                void router.navigate({ href }).then(() => setTourDone(false))
+              }}
+            >
+              {m.settings_about_tour_start()}
+            </Button>
+          </SettingRow>
+        ) : null}
         <SettingRow
           searchId="source"
           label={m.settings_about_source()}

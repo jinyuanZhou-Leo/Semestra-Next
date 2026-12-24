@@ -5,6 +5,7 @@ import {
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { serverQueryData } from '@/app/kept-queries'
 import { reloadOnceIfMissing } from '@/app/reload-once'
+import { readFirstRun } from '@/modules/academics/onboarding/progress'
 import { pickProgram } from '@/modules/academics/queries'
 import { requireSignIn } from '@/modules/auth/redirect'
 
@@ -21,7 +22,10 @@ function withoutLaunchMark(searchStr: string): string {
   return rest ? `?${rest}` : ''
 }
 
-/** `/` opens the remembered Program, else the first; without any, onboarding (M02 §5.7). */
+/**
+ * `/` opens the remembered Program, else the first; without any, or while
+ * the first one is still being set up, onboarding (M02 §5.7).
+ */
 export const Route = createFileRoute('/_authed/')({
   beforeLoad: async ({ context, location }) => {
     const { queryClient } = context
@@ -47,7 +51,9 @@ export const Route = createFileRoute('/_authed/')({
     const programs = await listing
     // `?settings=` and `#section` ride along, so old settings links still open the dialog.
     const carried = `${withoutLaunchMark(location.searchStr)}${location.hash ? `#${location.hash}` : ''}`
-    if (programs.items.length === 0) {
+    // What this browser remembers of it will do: `/onboarding` asks the server.
+    const firstRun = await readFirstRun(queryClient, programs.items, { displayOnly: true })
+    if (firstRun.state === 'under-way') {
       throw redirect({ href: `/onboarding${carried}`, replace: true })
     }
     const program = pickProgram(programs.items, (await preferences)?.active_program_id)

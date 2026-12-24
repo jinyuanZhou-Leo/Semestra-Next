@@ -1,3 +1,4 @@
+import type { GradingScale, ScaleBand, ScalePreset } from '@semestra/api-client'
 import { m } from '@/paraglide/messages'
 import type { ChoiceOption } from '@/app/settings/choice'
 
@@ -26,3 +27,24 @@ export const presetOptions = (ids: readonly string[]): ChoiceOption<string>[] =>
     label: PRESET_TEXTS[id]?.label() ?? id,
     hint: PRESET_TEXTS[id]?.hint(),
   }))
+
+/** Whether two tables convert the same, however their numbers were typed. */
+const sameTable = (
+  a: { bands: readonly ScaleBand[]; max_points: number },
+  b: { bands: readonly ScaleBand[]; max_points: number },
+): boolean => {
+  const key = (t: typeof a) =>
+    JSON.stringify([
+      t.max_points,
+      t.bands
+        .toSorted((x, y) => x.min - y.min)
+        .map((band) => [band.min, band.max, band.points, band.letter ?? null]),
+    ])
+  return key(a) === key(b)
+}
+
+/** Which preset the Program's table is; undefined once the user has changed it. */
+export const presetOf = (
+  scale: GradingScale,
+  presets: readonly ScalePreset[],
+): string | undefined => presets.find((preset) => sameTable(preset, scale))?.id

@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { expect, test } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import ScalePresetSummary from '../extensions/SetupSummary'
 import { ProgramGradingSection } from './ProgramGradingSection'
 
 const UOFT: ScalePreset = {
@@ -156,4 +157,19 @@ test('the table is edited in a dialog and saved as a whole; an edited table show
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(puts).toHaveLength(1)
   expect(screen.getByRole('cell', { name: '90–100%' })).toBeInTheDocument()
+})
+
+test("the end of onboarding names the Program's own table", async () => {
+  serve()
+  const first = renderWithRouter(<ScalePresetSummary programId="p1" />)
+  expect(await screen.findByText('· US letter grades (4.0)')).toBeInTheDocument()
+  first.unmount()
+
+  server.use(
+    http.get(`${API}/programs/p1/grading-scale`, () =>
+      HttpResponse.json({ ...scaleOf(US), max_points: 5 }),
+    ),
+  )
+  renderWithRouter(<ScalePresetSummary programId="p1" />)
+  expect(await screen.findByText('· Custom')).toBeInTheDocument()
 })

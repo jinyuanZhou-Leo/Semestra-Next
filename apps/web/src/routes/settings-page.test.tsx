@@ -770,7 +770,7 @@ function theOtherState() {
       }),
     ),
     http.post(`${API}/me/ui-state\\:get`, () =>
-      HttpResponse.json({ items: { 'portability.restore': 'i1' } }),
+      HttpResponse.json({ items: { 'portability.restore': 'i1', ...settingUp().uiState } }),
     ),
     http.get(`${API}/me/imports/:id`, () => HttpResponse.json(backup)),
     http.get(`${API}/me/lms/materials/held`, () =>
@@ -818,6 +818,9 @@ async function withNotifications<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Onboarding that made its Program stays on screen: a page with little of its own to load. */
+const settingUp = () => ({ ...defaultWorld(), uiState: { 'onboarding.program_id': 'p1' } })
+
 /**
  * Opens every group of every level in one state and compares the index with the pane: what the
  * index offers is there to open, and every row on screen is in the index (or says it is left
@@ -836,7 +839,7 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
     http.get(`${API}/me/settings-schemas`, () =>
       HttpResponse.json({ items: schemasFromTexts(namespaces) }),
     ),
-    ...academicsHandlers(defaultWorld()),
+    ...academicsHandlers(settingUp()),
   )
   const scopes = {
     account: undefined,
@@ -844,11 +847,6 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
     term: { kind: 'term', programId: 'p1', termId: 't2' },
     course: { kind: 'course', programId: 'p1', courseId: 'c1' },
   } as const
-  // Onboarding that made its Program stays on screen: a page with little of its own to load.
-  sessionStorage.setItem(
-    'semestra.onboarding',
-    JSON.stringify({ userId: user.id, step: 'welcome', programId: 'p1' }),
-  )
   const router = mount('/onboarding?settings=account/account')
   await screen.findByRole('navigation', { name: 'Settings' })
   const contributions = builtInModules
@@ -931,7 +929,6 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
     if (!namespaces.includes(namespace)) problems.push(`${namespace}: a form not declared`)
   }
   cleanup()
-  sessionStorage.clear()
   return { problems, offered, data }
 }
 
@@ -982,11 +979,7 @@ test("another course picked while typing: its results wait for its own data, not
       }),
     ),
     ...theOtherState(),
-    ...academicsHandlers(defaultWorld()),
-  )
-  sessionStorage.setItem(
-    'semestra.onboarding',
-    JSON.stringify({ userId: user.id, step: 'welcome', programId: 'p1' }),
+    ...academicsHandlers(settingUp()),
   )
   const router = mount('/onboarding?settings=course/general&scope=c1')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })

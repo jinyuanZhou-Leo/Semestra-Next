@@ -34,9 +34,21 @@ export async function signUp(page: Page, email: string, name: string) {
   await expect(page).toHaveURL(/\/onboarding/)
 }
 
+/** Every step of the tour to its end: each card has to be wholly on screen to be read. */
+export async function takeTour(page: Page) {
+  const card = page.getByRole('dialog')
+  for (let step = 1; ; step++) {
+    await expect(card.getByText(new RegExp(`^${step} of `))).toBeInViewport({ ratio: 1 })
+    await expect(card).toBeInViewport({ ratio: 1 })
+    const done = card.getByRole('button', { name: 'Done' })
+    if (await done.isVisible()) return done.click()
+    await card.getByRole('button', { name: 'Next' }).click()
+  }
+}
+
 /**
  * Goes through onboarding: a Program, a term running today and one course; the AI, learning
- * platform and notifications steps are skipped. Returns the term's path; the tour is dismissed.
+ * platform and notifications steps are skipped. Returns the term's path, once the tour is over.
  */
 export async function onboard(
   page: Page,
@@ -68,7 +80,7 @@ export async function onboard(
     .click()
   await page.keyboard.press('Escape')
   await page.getByLabel('Name').fill('This term')
-  await page.getByRole('button', { name: 'Next', exact: true }).click()
+  await page.getByRole('button', { name: 'Continue', exact: true }).click()
   await page.getByRole('button', { name: 'Add course' }).click()
   await page.getByLabel('Code, row 1').fill(course.code)
   await page.getByLabel('Title, row 1').fill(course.title)
@@ -80,6 +92,6 @@ export async function onboard(
 
   await page.getByRole('button', { name: 'Go to my term' }).click()
   await expect(page).toHaveURL(/\/p\/[^/]+\/t\/[^/]+$/)
-  await page.getByRole('button', { name: /^(Skip tour|Done)$/ }).click()
+  await takeTour(page)
   return new URL(page.url()).pathname
 }
