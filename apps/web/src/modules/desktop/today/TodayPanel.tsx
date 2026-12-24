@@ -65,7 +65,7 @@ export function TodayPanel({ programId }: { programId: string }) {
           <Skeleton className="h-12" />
         </div>
       )}
-      <footer className="flex items-center justify-between border-t py-1.5 pr-2 pl-0.5">
+      <footer className="mt-2 flex items-center justify-between border-t py-1.5 pr-2 pl-0.5">
         <Button variant="ghost" size="sm" onClick={() => void desktopApp()?.openInMain()}>
           {m.desktop_today_open()}
         </Button>
@@ -167,7 +167,7 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="pt-2.5 last:pb-2">
+    <section aria-label={title} className="pt-2.5">
       <div className="flex justify-between gap-2 px-3.5 pb-0.5 text-xs text-muted-foreground">
         <h2 className="font-medium">{title}</h2>
         {aside ? <span className={cn(soon && 'font-medium text-primary')}>{aside}</span> : null}
