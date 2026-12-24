@@ -26,7 +26,7 @@ import { groupByTerm } from './external'
 import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
 import { SyllabusPicker } from './import/SyllabusPicker'
-import { ConnectionsSection } from './settings/ConnectionsSection'
+import { ConnectionStatus, ConnectionsSection } from './settings/ConnectionsSection'
 import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
@@ -361,6 +361,51 @@ test('a connection that works asks for nothing, one that cannot be reached can b
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
   await waitFor(() => expect(checked).toHaveBeenCalledWith({ connection_id: 'k2' }))
   expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+})
+
+test('a wrong address is edited, and both places say the same about one connection', async () => {
+  const soon = new Date(Date.now() + 2 * 86_400_000).toISOString()
+  // Unreachable last time and about to run out: what the user can do comes first.
+  const both = connection({
+    display_name: 'Both',
+    last_error_code: 'lms.unreachable',
+    credentials_hint: { expires_at: soon },
+  })
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          both,
+          connection({
+            id: 'k2',
+            display_name: 'Typo',
+            status: 'error',
+            last_error_code: 'lms.invalid_config',
+          }),
+        ],
+      }),
+    ),
+    ...materialsHandlers(),
+  )
+  await import('./providers/CanvasForm')
+  renderWithRouter(
+    <>
+      <ConnectionsSection />
+      <div data-testid="elsewhere">
+        <ConnectionStatus connection={both} />
+      </div>
+    </>,
+  )
+  // Without a sign-in window a pasted token is replaced, not signed in with.
+  expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
+  expect(screen.getAllByText('Sign-in expires in 2 days')).toHaveLength(2)
+  expect(
+    within(screen.getByTestId('elsewhere')).getByText('Sign-in expires in 2 days'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
 })
 
 test('in the desktop app the school sign-in takes the address back itself', async () => {

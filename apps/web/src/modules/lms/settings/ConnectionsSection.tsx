@@ -25,6 +25,7 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { BrandTile } from '@/components/BrandLogo'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { desktopApp } from '@/lib/desktop'
 import { errorMessage, toastError } from '@/lib/errors'
 import { formatTimeAgo } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -50,47 +51,35 @@ import { invalidateLms } from '../queries'
 import { operation, removeFromLists } from '@/app/cache-lists'
 import type { LmsLogo, LmsProviderUi } from '../types'
 import { ConnectionForm } from './ConnectionForm'
-import { daysLeft } from './expiry'
+import { connectionState } from './connection-state'
 
-/** Errors whose sentence needs parameters the connection does not keep: the badge says it all. */
+/** Errors whose sentence needs parameters the connection does not keep: the label says it all. */
 const NO_DETAIL = new Set(['lms.rate_limited'])
 
-/** A sign-in that ends on its own is said a week ahead. */
-const EXPIRY_NOTICE_DAYS = 7
+const expiringText = (days: number) =>
+  days === 1 ? m.lms_connection_expires_soon() : m.lms_connection_expires({ days })
 
-function Expiry({ days }: { days: number }) {
-  return (
-    <StatusText broken={days <= 0}>
-      {days <= 0
-        ? m.lms_connection_expired()
-        : days === 1
-          ? m.lms_connection_expires_soon()
-          : m.lms_connection_expires({ days })}
-    </StatusText>
-  )
-}
+const errorLabel = (code: string) => CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
+
+/** The full sentence behind a short label, where the connection keeps enough to write it. */
+const errorDetail = (code: string) =>
+  NO_DETAIL.has(code) ? undefined : errorMessage({ error: { code, params: {} } })
 
 export function ConnectionStatus({ connection }: { connection: Connection }) {
-  const broken = connection.status === 'error' || !connection.has_credentials
-  const code = broken
-    ? (connection.last_error_code ?? 'lms.credentials_missing')
-    : connection.last_error_code
-  // A sign-in that ran out explains the refused credentials; one about to does not hide an error.
-  const days = daysLeft(connection.credentials_hint.expires_at)
-  if (days !== null && (days <= 0 || (!broken && days <= EXPIRY_NOTICE_DAYS))) {
-    return <Expiry days={days} />
-  }
-  if (!code) return <StatusText>{m.lms_connection_ok()}</StatusText>
-  const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
+  const state = connectionState(connection)
+  if (state.kind === 'ok') return <StatusText>{m.lms_connection_ok()}</StatusText>
+  if (state.kind === 'expired') return <StatusText broken>{m.lms_connection_expired()}</StatusText>
+  if (state.kind === 'expiring') return <StatusText>{expiringText(state.days)}</StatusText>
+  const { code, broken } = state
+  const label = errorLabel(code)
+  const detail = errorDetail(code)
   // A transient failure (unreachable, rate limited) keeps the connection usable.
-  if (NO_DETAIL.has(code)) return <StatusText broken={broken}>{label}</StatusText>
+  if (!detail) return <StatusText broken={broken}>{label}</StatusText>
   // The text names the problem; the full sentence is its tooltip.
   return (
     <Tooltip>
       <TooltipTrigger render={<StatusText broken={broken} tabIndex={0} />}>{label}</TooltipTrigger>
-      <TooltipContent className="max-w-64">
-        {errorMessage({ error: { code, params: {} } })}
-      </TooltipContent>
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
     </Tooltip>
   )
 }
@@ -130,8 +119,13 @@ function useRowHandlers(): RowHandlers {
 
 type CellProps = CellContext<typeof settingsTableFeatures, Connection>
 
-/** Errors that only signing in again gets past. */
-const SIGN_IN_AGAIN = new Set(['lms.invalid_credentials', 'lms.credentials_missing'])
+/** Errors that only new credentials get past, and those that only a new address does. */
+const ERROR_ACTION: Record<string, 'sign_in' | 'edit'> = {
+  'lms.invalid_credentials': 'sign_in',
+  'lms.credentials_missing': 'sign_in',
+  'lms.invalid_config': 'edit',
+  'lms.blocked_address': 'edit',
+}
 
 /**
  * What a row of the list says under the name, and the one thing to do about it, if any. A
@@ -140,31 +134,25 @@ const SIGN_IN_AGAIN = new Set(['lms.invalid_credentials', 'lms.credentials_missi
 function rowState(connection: Connection): {
   tone: 'quiet' | 'warning' | 'broken'
   text: string
-  action?: 'sign_in' | 'retry'
-  /** The full sentence of an error whose label is short. */
+  action?: 'sign_in' | 'edit' | 'retry'
   detail?: string
 } {
-  const broken = connection.status === 'error' || !connection.has_credentials
-  const code = broken
-    ? (connection.last_error_code ?? 'lms.credentials_missing')
-    : connection.last_error_code
-  const days = daysLeft(connection.credentials_hint.expires_at)
-  if (days !== null && days <= 0) {
+  const state = connectionState(connection)
+  if (state.kind === 'expired') {
     return { tone: 'broken', text: m.lms_connection_expired_stopped(), action: 'sign_in' }
   }
-  const checked = connection.last_checked_at ? formatTimeAgo(connection.last_checked_at) : null
-  if (code) {
-    const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
-    return {
-      tone: broken ? 'broken' : 'warning',
-      text: checked ? m.lms_connection_last_checked({ state: label, ago: checked }) : label,
-      action: SIGN_IN_AGAIN.has(code) ? 'sign_in' : 'retry',
-      detail: NO_DETAIL.has(code) ? undefined : errorMessage({ error: { code, params: {} } }),
-    }
+  if (state.kind === 'expiring') {
+    return { tone: 'warning', text: expiringText(state.days), action: 'sign_in' }
   }
-  if (days !== null && days <= EXPIRY_NOTICE_DAYS) {
-    const text = days === 1 ? m.lms_connection_expires_soon() : m.lms_connection_expires({ days })
-    return { tone: 'warning', text, action: 'sign_in' }
+  const checked = connection.last_checked_at ? formatTimeAgo(connection.last_checked_at) : null
+  if (state.kind === 'error') {
+    const label = errorLabel(state.code)
+    return {
+      tone: state.broken ? 'broken' : 'warning',
+      text: checked ? m.lms_connection_last_checked({ state: label, ago: checked }) : label,
+      action: ERROR_ACTION[state.code] ?? 'retry',
+      detail: errorDetail(state.code),
+    }
   }
   const connected = m.lms_connection_connected()
   return {
@@ -246,14 +234,22 @@ function ActionCell({ row }: CellProps) {
   const { action } = rowState(connection)
   // Nothing to press while it is being checked.
   if (!action || checkingId === connection.id) return null
+  // Signing in happens in the app's own window, or on the school's page for that method; a
+  // pasted token is replaced.
+  const signsIn = desktopApp()?.signIn || connection.credentials_hint.method === 'sign_in'
+  const label = {
+    sign_in: signsIn ? m.lms_connection_sign_in_again : m.lms_sync_reconnect,
+    edit: m.common_edit,
+    retry: m.common_retry,
+  }[action]
   return (
     <div className="flex justify-end">
       <Button
         size="sm"
         variant="outline"
-        onClick={() => (action === 'sign_in' ? onEdit(connection) : onCheck(connection))}
+        onClick={() => (action === 'retry' ? onCheck(connection) : onEdit(connection))}
       >
-        {action === 'sign_in' ? m.lms_connection_sign_in_again() : m.common_retry()}
+        {label()}
       </Button>
     </div>
   )
