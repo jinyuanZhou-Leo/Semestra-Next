@@ -286,23 +286,16 @@ class OcrSession:
     async def _ask(
         self, digest_only: bool, pages: Sequence[int], page_limit: float
     ) -> AsyncGenerator[Recognized | Digest]:
-        await anyio.to_thread.run_sync(self._conn.send, (digest_only, list(pages)))
+        try:
+            await anyio.to_thread.run_sync(self._conn.send, (digest_only, list(pages)))
+        except OSError:
+            raise await _ended(self._process) from None
         extra = 0 if digest_only else self._first_limit
         if not digest_only:
             self._first_limit = 0
         deadline = time.monotonic() + extra + page_limit
         while True:
-            ready = await anyio.to_thread.run_sync(self._conn.poll, _POLL_SECONDS)
-            if time.monotonic() > deadline:
-                raise ParseError("files.too_complex")
-            if not ready:
-                continue
-            try:
-                message = await anyio.to_thread.run_sync(self._conn.recv)
-            except EOFError, OSError:  # the child died
-                await anyio.to_thread.run_sync(self._process.join, 5)
-                code = "files.too_complex" if was_killed(self._process.exitcode) else None
-                raise ParseError(code or "files.parse_failed") from None
+            message = await _receive(self._conn, self._process, deadline)
             if message is None:
                 return
             if isinstance(message, _Failed):
@@ -459,6 +452,25 @@ async def _process(
             await _finish_in_thread(stop)
 
 
+async def _ended(process: BaseProcess) -> ParseError:
+    """Why a child ended without a word: the memory limit, or a crash in C code."""
+    await anyio.to_thread.run_sync(process.join, 5)
+    return ParseError("files.too_complex" if was_killed(process.exitcode) else "files.parse_failed")
+
+
+async def _receive(conn: Connection, process: BaseProcess, deadline: float) -> object:
+    """The child's next message. Raises `ParseError` when it has ended or the deadline passed."""
+    try:
+        while True:
+            ready = await anyio.to_thread.run_sync(conn.poll, _POLL_SECONDS)
+            if time.monotonic() > deadline:
+                raise ParseError("files.too_complex")
+            if ready:
+                return await anyio.to_thread.run_sync(conn.recv)
+    except EOFError, OSError:  # it ended; on Windows already `poll` can raise
+        raise await _ended(process) from None
+
+
 async def _run(
     target: Callable[..., None],
     args: tuple[object, ...],
@@ -471,19 +483,7 @@ async def _run(
     async with _process(target, args) as (receiver, process):
         deadline = time.monotonic() + time_limit
         while True:
-            ready = await anyio.to_thread.run_sync(receiver.poll, _POLL_SECONDS)
-            if time.monotonic() > deadline:
-                raise ParseError("files.too_complex")
-            if not ready:
-                continue
-            try:
-                message = await anyio.to_thread.run_sync(receiver.recv)
-            except EOFError:
-                # Killed without a word: the memory limit, or a crash in C code.
-                await anyio.to_thread.run_sync(process.join, 5)
-                raise ParseError(
-                    "files.too_complex" if was_killed(process.exitcode) else "files.parse_failed"
-                ) from None
+            message = await _receive(receiver, process, deadline)
             if message is None:
                 return
             if isinstance(message, _Failed):
