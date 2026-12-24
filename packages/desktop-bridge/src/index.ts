@@ -144,6 +144,8 @@ export type DesktopSignIn = {
       request: {
         path: string
         body: unknown
+        /** Sent instead when the site answers 400 to `body`: a stricter one refused it. */
+        fallback?: unknown
         /** A header that takes the (URL-encoded) value of a cookie, against forged requests. */
         csrf?: { cookie: string; header: string }
       }

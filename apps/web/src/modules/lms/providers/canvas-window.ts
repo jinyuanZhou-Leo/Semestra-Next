@@ -6,8 +6,11 @@ import type { DesktopBridge } from '@semestra/desktop-bridge'
  */
 export type SignInWindow = NonNullable<DesktopBridge['signIn']>
 
-/** The longest a student's token may last on Canvas is 120 days. */
-const TOKEN_DAYS = 119
+/**
+ * How long the token is asked to last. Canvas lets a student's last 120 days at most; some
+ * schools only 30, and refuse more.
+ */
+const TOKEN_DAYS = [119, 29] as const
 
 /** The school's Canvas as typed, with https when no scheme was given; null if unreadable. */
 export function canvasBase(typed: string): URL | null {
@@ -31,13 +34,16 @@ export async function makeToken(
   now = Date.now(),
 ): Promise<TokenResult> {
   const path = base.pathname.replace(/\/+$/, '')
-  const expires = new Date(now + TOKEN_DAYS * 86_400_000).toISOString()
+  const [body, fallback] = TOKEN_DAYS.map((days) => ({
+    token: { purpose: 'Semestra', expires_at: new Date(now + days * 86_400_000).toISOString() },
+  }))
   const result = await signIn({
     url: `${base.origin}${path}/login`,
     check: `${path}/api/v1/users/self`,
     request: {
       path: `${path}/api/v1/users/self/tokens`,
-      body: { token: { purpose: 'Semestra', expires_at: expires } },
+      body,
+      fallback,
       csrf: { cookie: '_csrf_token', header: 'X-CSRF-Token' },
     },
   })

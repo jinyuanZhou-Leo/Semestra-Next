@@ -120,7 +120,7 @@ async function send(
   own: Session,
   site: URL,
   call: (path: string, init: RequestInit) => Promise<Response>,
-  { path, body, csrf }: Request,
+  { path, body, fallback, csrf }: Request,
 ): Promise<DesktopSignInResult> {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -130,7 +130,10 @@ async function send(
     const [cookie] = await own.cookies.get({ url: site.href, name: csrf.cookie })
     if (cookie) headers[csrf.header] = decodeURIComponent(cookie.value)
   }
-  const response = await call(path, { method: 'POST', headers, body: JSON.stringify(body) })
+  const post = (content: unknown) =>
+    call(path, { method: 'POST', headers, body: JSON.stringify(content) })
+  let response = await post(body)
+  if (response.status === 400 && fallback !== undefined) response = await post(fallback)
   return { status: response.status, body: await response.text() }
 }
 

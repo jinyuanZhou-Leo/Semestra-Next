@@ -165,6 +165,11 @@ async function site(): Promise<{ url: string; server: Server; seen: string[] }> 
     }
     if (!cookie.includes('session=in')) return response.writeHead(401).end()
     const forged = request.method === 'POST' && request.headers['x-csrf'] !== 'a=='
+    if (request.url === '/api/strict') {
+      let body = ''
+      request.on('data', (part) => (body += part))
+      return request.on('end', () => response.writeHead(body === '"short"' ? 200 : 400).end(body))
+    }
     response.writeHead(forged ? 422 : 200).end(request.method === 'POST' ? 'made' : '{}')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -250,6 +255,14 @@ test('from the first download to a failed update', async () => {
     // Nothing is kept for the next one.
     expect(await signIn(signedIn)).toEqual({ status: 200, body: 'made' })
     expect(seen).toEqual(['', ''])
+    // A body the site finds too much gives way to the other one.
+    const strict = {
+      path: '/api/strict',
+      body: 'long',
+      fallback: 'short',
+      csrf: signedIn.request.csrf,
+    }
+    expect(await signIn({ ...signedIn, request: strict })).toEqual({ status: 200, body: '"short"' })
     // The address it ends on is taken back without being loaded.
     expect(
       await signIn({ url: `${url}/authorize`, redirect: 'https://sso.invalid/back?' }),
