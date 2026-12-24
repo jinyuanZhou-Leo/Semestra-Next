@@ -5,13 +5,13 @@ import { createRoot } from 'react-dom/client'
 import './app/api'
 import { HOST_KEPT_QUERIES } from './app/host/kept'
 import { installKeptQueries } from './app/kept-queries'
-import { QUERY_DEFAULTS } from './app/query-client'
+import { queryDefaults } from './app/query-client'
 import { RouteError } from './app/host/RouteError'
 import { initSentry, onCaughtError } from './app/sentry'
 import './app/theme.css'
 import { routeTree } from './routeTree.gen'
 
-const queryClient = new QueryClient({ defaultOptions: QUERY_DEFAULTS })
+const queryClient = new QueryClient({ defaultOptions: queryDefaults() })
 // What was shown last time shows at once when the app is opened again (before any read starts).
 installKeptQueries(queryClient, HOST_KEPT_QUERIES)
 const router = createRouter({

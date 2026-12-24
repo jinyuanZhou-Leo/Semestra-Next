@@ -1,10 +1,19 @@
-import { academicsProgramListOptions } from '@semestra/api-client/react-query'
-import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import {
+  academicsProgramListOptions,
+  accountProfileUpdateMutation,
+} from '@semestra/api-client/react-query'
+import {
+  MutationObserver,
+  QueryClientProvider,
+  onlineManager,
+  useQuery,
+} from '@tanstack/react-query'
 import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
-import { expect, test } from 'vitest'
-import { API, newQueryClient, server } from '@/test-utils'
+import { expect, onTestFinished, test } from 'vitest'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
+import { API, newQueryClient, server, user } from '@/test-utils'
 
 function programs() {
   const log = { reads: 0 }
@@ -116,4 +125,40 @@ test('a request stops when its query leaves the cache', async () => {
   queryClient.removeQueries()
   await waitFor(() => expect(log.aborted).toBe(1))
   release()
+})
+
+/** Reads and saves something while the computer is offline; how far each request got. */
+function offline() {
+  programs()
+  server.use(http.patch(`${API}/account/profile`, () => HttpResponse.json(user)))
+  onTestFinished(() => onlineManager.setOnline(true))
+  onlineManager.setOnline(false)
+  const queryClient = newQueryClient()
+  queryClient.mount()
+  onTestFinished(() => queryClient.unmount())
+  const save = new MutationObserver(queryClient, accountProfileUpdateMutation())
+  const { queryKey } = academicsProgramListOptions()
+  void queryClient.prefetchQuery(academicsProgramListOptions())
+  void save.mutate({ body: { display_name: 'Ada' } })
+  return {
+    read: () => queryClient.getQueryState(queryKey),
+    saved: () => save.getCurrentResult(),
+  }
+}
+
+test('without a network the desktop app, whose server is on the computer, still reads and saves', async () => {
+  installApp()
+  onTestFinished(removeApp)
+  const { read, saved } = offline()
+  await waitFor(() => expect(read()?.status).toBe('success'))
+  await waitFor(() => expect(saved().status).toBe('success'))
+})
+
+test('in a browser, reading and saving wait for the network to come back', async () => {
+  const { read, saved } = offline()
+  await waitFor(() => expect(saved().isPaused).toBe(true))
+  expect(read()?.fetchStatus).toBe('paused')
+  onlineManager.setOnline(true)
+  await waitFor(() => expect(read()?.status).toBe('success'))
+  await waitFor(() => expect(saved().status).toBe('success'))
 })

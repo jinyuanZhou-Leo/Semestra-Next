@@ -5,6 +5,7 @@ import type {
   QueryCache,
   QueryFunctionContext,
 } from '@tanstack/react-query'
+import { desktopApp } from '@/lib/desktop'
 import { ApiError } from './api'
 
 declare module '@tanstack/react-query' {
@@ -92,12 +93,20 @@ export function readQuery<T>(
  * or prefetched is not fetched again on mount, nor when the window regains focus (M00 §4.7). Data
  * that changes without an event (AI usage, say) sets `refetchOnMount: 'always'` and
  * `refetchOnWindowFocus: true`.
+ *
+ * TanStack Query holds requests back while the computer is offline. The desktop app's server is on
+ * the same computer, so there they are always sent (M19 §4).
  */
-export const QUERY_DEFAULTS = {
-  queries: {
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-    retry: retryable,
-    persister: readQuery,
-  },
-} satisfies DefaultOptions
+export function queryDefaults() {
+  const networkMode = desktopApp() ? 'always' : 'online'
+  return {
+    queries: {
+      staleTime: 30_000,
+      refetchOnWindowFocus: false,
+      retry: retryable,
+      persister: readQuery,
+      networkMode,
+    },
+    mutations: { networkMode },
+  } satisfies DefaultOptions
+}

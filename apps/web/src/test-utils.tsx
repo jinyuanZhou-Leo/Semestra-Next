@@ -12,7 +12,7 @@ import { setupServer } from 'msw/node'
 import type { ReactElement } from 'react'
 import { afterAll, afterEach } from 'vitest'
 import '@/app/api'
-import { QUERY_DEFAULTS } from '@/app/query-client'
+import { queryDefaults } from '@/app/query-client'
 import { ThemeProvider } from '@/app/theme'
 import { resetUiPrefs } from '@/app/ui-pref'
 
@@ -55,10 +55,11 @@ afterEach(() => {
 })
 
 export function newQueryClient() {
+  const defaults = queryDefaults()
   const client = new QueryClient({
     defaultOptions: {
-      queries: { ...QUERY_DEFAULTS.queries, retry: false },
-      mutations: { retry: false },
+      queries: { ...defaults.queries, retry: false },
+      mutations: { ...defaults.mutations, retry: false },
     },
   })
   clients.add(client)
