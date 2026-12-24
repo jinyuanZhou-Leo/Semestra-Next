@@ -126,6 +126,10 @@ function answer(
           if (at.origin !== site.origin) {
             // Signed in on another address of the same platform: http where it serves https, or
             // a school's own domain that leads elsewhere. Only an API answers JSON there.
+            // Nothing is asked of a site without the platform's cookie: while the user types
+            // their password this is the school's sign-in server, which must be left alone.
+            const name = request.request.csrf?.cookie
+            if (!name || !(await own.cookies.get({ url: at.href, name })).length) return
             const there = await own.fetch(new URL(request.check, at.origin).href, asked())
             const json = there.headers.get('content-type')?.includes('json')
             if (there.status === 200 && json) finish({ movedTo: at.origin })

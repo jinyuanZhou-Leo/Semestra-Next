@@ -149,8 +149,10 @@ const breakIt = (api: string) => {
 }
 
 /** A site to sign in to: `/login` signs in at once, as a school that already knows the user. */
-async function site(): Promise<{ url: string; server: Server; seen: string[] }> {
+async function site() {
   const seen: string[] = []
+  /** What the other host was asked for, besides its own pages. */
+  const elsewhere: string[] = []
   const server = createServer((request, response) => {
     const cookie = request.headers.cookie ?? ''
     if (request.url === '/login') {
@@ -164,6 +166,17 @@ async function site(): Promise<{ url: string; server: Server; seen: string[] }> 
       response.writeHead(302, { location: `http://localhost:${port}/login` })
       return response.end()
     }
+    // The school's own sign-in server, on a host Canvas has no cookies on.
+    if (request.url === '/sso') {
+      const { port } = server.address() as AddressInfo
+      response.writeHead(302, { location: `http://localhost:${port}/idp` })
+      return response.end()
+    }
+    if (request.url === '/idp') {
+      response.setHeader('content-type', 'text/html')
+      return response.end('<link rel="icon" href="data:,">Password')
+    }
+    if (request.headers.host?.startsWith('localhost')) elsewhere.push(request.url ?? '')
     if (request.url === '/authorize') {
       response.writeHead(302, { location: 'https://sso.invalid/back?code=abc' })
       return response.end()
@@ -181,7 +194,7 @@ async function site(): Promise<{ url: string; server: Server; seen: string[] }> 
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   const { port } = server.address() as AddressInfo
-  return { url: `http://127.0.0.1:${port}`, server, seen }
+  return { url: `http://127.0.0.1:${port}`, server, seen, elsewhere }
 }
 
 test('from the first download to a failed update', async () => {
@@ -250,7 +263,7 @@ test('from the first download to a failed update', async () => {
   })
 
   await test.step('a sign-in on another site, in a window that cannot reach the app', async () => {
-    const { url, server, seen } = await site()
+    const { url, server, seen, elsewhere: unasked } = await site()
     const signIn = (request: object) =>
       page.evaluate((request) => window.semestraDesktop!.signIn!(request as DesktopSignIn), request)
     const signedIn = {
@@ -277,6 +290,12 @@ test('from the first download to a failed update', async () => {
     expect(await signIn({ ...signedIn, url: 'http://127.0.0.1:1/login' })).toEqual({
       unreachable: true,
     })
+    // Nothing is asked of a sign-in server while the user types their password there.
+    const typing = signIn({ ...signedIn, url: `${url}/sso` })
+    await page.waitForTimeout(3000)
+    await page.evaluate(() => window.semestraDesktop!.cancelSignIn!())
+    expect(await typing).toBeNull()
+    expect(unasked).toEqual([])
     const elsewhere = url.replace('127.0.0.1', 'localhost')
     expect(await signIn({ ...signedIn, url: `${url}/moved` })).toEqual({ movedTo: elsewhere })
     // The address it ends on is taken back without being loaded.
