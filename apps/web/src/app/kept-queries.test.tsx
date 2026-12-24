@@ -6,11 +6,16 @@ import {
   lmsCourseLinkListOptions,
   pluginsCatalogListOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
+import {
+  type QueryClient,
+  QueryClientProvider,
+  onlineManager,
+  useQuery,
+} from '@tanstack/react-query'
 import { screen, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { API, apiError, newQueryClient, renderWithQuery, server } from '@/test-utils'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { Route as ProgramRoute } from '@/routes/_authed.p.$programId'
@@ -79,6 +84,20 @@ async function stored(): Promise<number> {
 }
 
 describe('reads kept between visits', () => {
+  it('shows what was read last time while the computer is offline', async () => {
+    serve({ code: 'Algebra' })
+    const first = await visit('u1')
+    await screen.findByText('Algebra')
+    await waitFor(async () => expect(await stored()).toBe(1))
+    first.unmount()
+
+    onTestFinished(() => onlineManager.setOnline(true))
+    onlineManager.setOnline(false)
+    server.use(http.get(`${API}/courses/:id`, () => HttpResponse.error()))
+    await visit('u1')
+    expect(await screen.findByText('Algebra')).toBeInTheDocument()
+  })
+
   it('shows what was read last time before the server answers, then the new answer', async () => {
     serve({ code: 'Algebra' })
     const first = await visit('u1')

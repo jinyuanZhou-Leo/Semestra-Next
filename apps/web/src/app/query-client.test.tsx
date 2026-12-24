@@ -1,10 +1,19 @@
-import { academicsProgramListOptions } from '@semestra/api-client/react-query'
-import { QueryClientProvider, useQuery } from '@tanstack/react-query'
+import {
+  academicsProgramListOptions,
+  accountProfileUpdateMutation,
+} from '@semestra/api-client/react-query'
+import {
+  MutationObserver,
+  QueryClientProvider,
+  onlineManager,
+  useQuery,
+} from '@tanstack/react-query'
 import { render, renderHook, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
-import { expect, test } from 'vitest'
-import { API, newQueryClient, server } from '@/test-utils'
+import { expect, onTestFinished, test } from 'vitest'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
+import { API, newQueryClient, server, user } from '@/test-utils'
 
 function programs() {
   const log = { reads: 0 }
@@ -116,4 +125,41 @@ test('a request stops when its query leaves the cache', async () => {
   queryClient.removeQueries()
   await waitFor(() => expect(log.aborted).toBe(1))
   release()
+})
+
+/** Saves something while the computer is offline. */
+function saveOffline() {
+  server.use(http.patch(`${API}/account/profile`, () => HttpResponse.json(user)))
+  onTestFinished(() => onlineManager.setOnline(true))
+  onlineManager.setOnline(false)
+  const queryClient = newQueryClient()
+  queryClient.mount()
+  onTestFinished(() => queryClient.unmount())
+  const save = new MutationObserver(queryClient, accountProfileUpdateMutation())
+  void save.mutate({ body: { display_name: 'Ada' } })
+  return { queryClient, saved: () => save.getCurrentResult() }
+}
+
+test('offline, the desktop app still saves, and a read that failed is tried again', async () => {
+  installApp()
+  onTestFinished(removeApp)
+  const { queryClient, saved } = saveOffline()
+  await waitFor(() => expect(saved().status).toBe('success'))
+
+  let reads = 0
+  server.use(
+    http.get(`${API}/programs`, () => {
+      reads += 1
+      return reads === 1 ? HttpResponse.error() : HttpResponse.json({ items: [] })
+    }),
+  )
+  await queryClient.fetchQuery({ ...academicsProgramListOptions(), retry: 1, retryDelay: 0 })
+  expect(reads).toBe(2)
+})
+
+test('offline, a save in a browser waits for the network to come back', async () => {
+  const { saved } = saveOffline()
+  await waitFor(() => expect(saved().isPaused).toBe(true))
+  onlineManager.setOnline(true)
+  await waitFor(() => expect(saved().status).toBe('success'))
 })
