@@ -1,5 +1,7 @@
 import type { SettingsSearchRow } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
+import { desktopState } from '../state'
+import { trayIconDescription, trayIconLabel } from './tray-icon'
 
 // The rows settings search finds in this module's sections (M11 §5.2); each is the `searchId` of
 // the row with the same name in the section.
@@ -10,7 +12,15 @@ export const running: readonly SettingsSearchRow[] = [
     id: 'keep-running',
     label: m.desktop_keep_running,
     description: m.desktop_keep_running_description,
-    keywords: ['background', 'tray', '托盘'],
+    keywords: ['background', '后台'],
+  },
+  {
+    id: 'tray-icon',
+    label: trayIconLabel,
+    description: trayIconDescription,
+    keywords: ['menu bar', 'tray', '菜单栏', '托盘'],
+    // An app installed before there was a choice.
+    available: async () => (await desktopState())?.settings.trayIcon !== undefined,
   },
 ]
 

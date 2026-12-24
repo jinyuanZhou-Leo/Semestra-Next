@@ -1,5 +1,8 @@
 import { intl } from '@/lib/format'
 
+/** A start this near stands out. */
+export const SOON = 60 * 60_000
+
 /** "in 25 minutes" / "in 2 hours" for a start time after `now`. */
 export function countdown(startAt: string, now: number): string {
   const diff = Math.max(0, new Date(startAt).getTime() - now)

@@ -4,6 +4,7 @@ import { readJson, writeJson } from './files.ts'
 /** What the user chose for the app on this computer, in `settings.json`. */
 export interface Settings {
   keepRunning: boolean
+  trayIcon: boolean
   localAi: boolean
   /** null: the folder beside the data. */
   backupFolder: string | null
@@ -14,6 +15,7 @@ export interface Settings {
 
 const DEFAULTS: Settings = {
   keepRunning: true,
+  trayIcon: true,
   localAi: false,
   backupFolder: null,
   theme: 'system',

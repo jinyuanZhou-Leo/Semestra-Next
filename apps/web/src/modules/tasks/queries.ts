@@ -168,13 +168,14 @@ export function useTodayTasks(programId: string, termId?: string) {
 }
 
 /** The unfinished tasks due between two dates, both included (the phone's Today, M17). */
-export function useTasksDueBetween(programId: string, from: string, to: string) {
+export function useTasksDueBetween(programId: string, from: string, to: string, enabled = true) {
   return useQuery({
     ...tasksItemQueryOptions({
       path: { program_id: programId },
       query: { view: 'scheduled', due_from: from, due_to: to, sort: 'due', limit: 100 },
     }),
     staleTime: STALE,
+    enabled,
   })
 }
 

@@ -33,8 +33,10 @@ const locked = {
  */
 const BAR = 48
 
+const background = () => (nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff')
+
 const look = () => ({
-  backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
+  backgroundColor: background(),
   titleBarOverlay: {
     color: '#00000000',
     symbolColor: nativeTheme.shouldUseDarkColors ? '#fafafa' : '#0a0a0a',
@@ -82,6 +84,35 @@ export function createOwnWindow({ width, height, name }: DesktopWindow): Browser
     minWidth: 640,
     minHeight: 480,
   })
+}
+
+/** For the page at the icon in the menu bar or tray (`panel.ts`): a frame around it, no more. */
+export function createPanelWindow(width: number): BrowserWindow {
+  const window = new BrowserWindow({
+    // On macOS it takes the keyboard without bringing the app's other windows forward.
+    ...(process.platform === 'darwin' && { type: 'panel' }),
+    title: 'Semestra',
+    show: false,
+    frame: false,
+    width,
+    height: width,
+    backgroundColor: background(),
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: { ...locked, preload },
+  })
+  window.excludedFromShownWindowsMenu = true
+  return window
+}
+
+/** Follows a change of the theme with what shows of a panel before its page does. */
+export function followThemeInPanel(window: BrowserWindow): void {
+  window.setBackgroundColor(background())
 }
 
 export function createAboutWindow(title: string): BrowserWindow {

@@ -11,6 +11,7 @@ import {
   type DesktopNotification,
   type DesktopSettings,
   type DesktopState,
+  type DesktopTray,
   type DesktopWindow,
 } from '@semestra/desktop-bridge'
 import {
@@ -24,7 +25,6 @@ import {
   shell,
   BrowserWindow,
   type IpcMainInvokeEvent,
-  type Tray,
 } from 'electron'
 import { ABOUT, PAGE, START, type AboutState, type StartFailure, type StartState } from '../ipc.ts'
 import { Backend, type Layout, type Step } from './backend.ts'
@@ -32,13 +32,14 @@ import { Components } from './components.ts'
 import { Feed } from './feed.ts'
 import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
-import { createTray, setMenu, setTrayMenu } from './menu.ts'
+import { setMenu } from './menu.ts'
 import { notify } from './notify.ts'
 import { OwnWindows } from './own-windows.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
 import { SettingsFile } from './settings.ts'
 import { stringsFor, type Strings } from './strings.ts'
+import { TrayIcon } from './tray.ts'
 import {
   createAboutWindow,
   createMainWindow,
@@ -111,7 +112,10 @@ class Semestra {
     this.show()
     void this.#window?.loadURL(url).catch(() => undefined)
   })
-  #tray: Tray | null = null
+  readonly #tray = new TrayIcon({
+    show: () => this.show(),
+    openPage: (url) => this.#navigate(url),
+  })
   /** The page's commands in the menus, while it is there. */
   #menu: DesktopMenu | null = null
 
@@ -193,6 +197,7 @@ class Semestra {
     nativeTheme.on('updated', () => {
       for (const window of [this.#window, this.#about, ...this.#own.all()])
         if (window) followTheme(window)
+      this.#tray.followTheme()
     })
     // The menus say what the window in front can do.
     app.on('browser-window-created', (_event, window) => {
@@ -202,10 +207,10 @@ class Semestra {
     })
     this.#window = createMainWindow()
     // Its commands go with the page, whichever way it goes; the next one brings its own.
-    this.#window.webContents.on('did-navigate', () => this.#setMenu(null))
+    this.#window.webContents.on('did-navigate', () => this.#forgetPage())
     this.#window.webContents.on('render-process-gone', (_event, { reason }) => {
       console.error('the page is gone:', reason)
-      this.#setMenu(null)
+      this.#forgetPage()
     })
     reloadAfterCrash(this.#window, () => {
       if (this.#quitting === 'no' && this.#shown) void this.#loadMain(this.#shown)
@@ -222,8 +227,7 @@ class Semestra {
       this.#window = null
       app.quit()
     })
-    this.#tray = createTray(() => this.show())
-    this.#showTrayMenu()
+    this.#showTray()
     this.#showMenu()
     void this.#runner.launch()
     setInterval(() => void this.#runner.check(), CHECK_EVERY_MS)
@@ -249,6 +253,12 @@ class Semestra {
   #setMenu(menu: DesktopMenu | null): void {
     this.#menu = menu
     this.#showMenu()
+  }
+
+  /** What the page gave the app's own parts goes with it. */
+  #forgetPage(): void {
+    this.#setMenu(null)
+    this.#tray.setContent(null)
   }
 
   /** Shows the menus as they are to be now, and what else says the same. */
@@ -277,8 +287,8 @@ class Semestra {
     )
   }
 
-  #showTrayMenu(): void {
-    if (this.#tray) setTrayMenu(this.#tray, this.#strings, () => this.show())
+  #showTray(): void {
+    this.#tray.set({ shown: this.#settings.values.trayIcon, strings: this.#strings })
   }
 
   #chosenStrings(): Strings {
@@ -290,7 +300,7 @@ class Semestra {
     this.#settings.change({ theme, locale })
     nativeTheme.themeSource = theme
     this.#strings = this.#chosenStrings()
-    this.#showTrayMenu()
+    this.#showTray()
     this.#showMenu()
   }
 
@@ -411,6 +421,7 @@ class Semestra {
       this.#quitting = 'stopping'
       this.#window?.hide()
       this.#own.suspend()
+      this.#tray.hidePanel()
       void this.#saved()
         .then(() => this.#runner.close())
         .finally(() => {
@@ -430,7 +441,7 @@ class Semestra {
   }
 
   #state(): DesktopState {
-    const { keepRunning, backupFolder } = this.#settings.values
+    const { keepRunning, trayIcon, backupFolder } = this.#settings.values
     const { shell: changed } = this.#runner
     return {
       platform: process.platform as DesktopState['platform'],
@@ -440,7 +451,8 @@ class Semestra {
         changed && isNewer(changed, app.getVersion())
           ? { version: changed, url: this.#feed.installerUrl }
           : null,
-      settings: { openAtLogin: opensAtLogin(), keepRunning },
+      settings: { openAtLogin: opensAtLogin(), keepRunning, trayIcon },
+      tray: TrayIcon.kind,
       update: this.#runner.update,
       rolledBack: this.#runner.rolledBack,
       localAi: this.#runner.localAi,
@@ -518,7 +530,9 @@ class Semestra {
 
   /** Every page saves what was changed last. */
   async #saved(): Promise<void> {
-    const windows = [this.#window, ...this.#own.all()].filter((window) => window !== null)
+    const windows = [this.#window, this.#tray.panel, ...this.#own.all()].filter(
+      (window) => window !== null,
+    )
     await Promise.all(windows.map(saved))
   }
 
@@ -550,9 +564,13 @@ class Semestra {
     await shell.openPath(path)
   }
 
-  #change({ openAtLogin, keepRunning }: Partial<DesktopSettings>): void {
+  #change({ openAtLogin, keepRunning, trayIcon }: Partial<DesktopSettings>): void {
     if (typeof openAtLogin === 'boolean') setOpensAtLogin(openAtLogin)
     if (typeof keepRunning === 'boolean') this.#settings.change({ keepRunning })
+    if (typeof trayIcon === 'boolean') {
+      this.#settings.change({ trayIcon })
+      this.#showTray()
+    }
     this.#announce()
   }
 
@@ -572,7 +590,7 @@ class Semestra {
         const known =
           window !== null &&
           (window === (host === 'about' ? this.#about : this.#window) ||
-            (own && this.#own.has(event.sender)))
+            (own && (this.#own.has(event.sender) || this.#tray.has(event.sender))))
         const top = frame === event.sender.mainFrame
         if (!known || !top || url?.protocol !== 'app:' || url.host !== host)
           throw new Error('not allowed')
@@ -595,10 +613,19 @@ class Semestra {
       void this.#saved().then(() => this.#runner.setLocalAi(on))
     })
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
-    page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
-    page(PAGE.openInMain, (url: string) => this.#navigate(url))
+    page(PAGE.openWindow, (window: DesktopWindow) => {
+      this.#tray.hidePanel()
+      this.#own.open(window)
+    })
+    page(PAGE.openInMain, (url: string | undefined) => {
+      this.#tray.hidePanel()
+      if (url === undefined) this.show()
+      else this.#navigate(url)
+    })
+    page(PAGE.fitPanel, (height: number, window) => this.#tray.fit(window, height))
     main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
     main(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
+    main(PAGE.setTray, (tray: DesktopTray | null) => this.#tray.setContent(tray))
     main(PAGE.showMenu, ({ x, y }: { x: number; y: number }, window) => {
       const zoom = window.webContents.getZoomFactor()
       Menu.getApplicationMenu()?.popup({

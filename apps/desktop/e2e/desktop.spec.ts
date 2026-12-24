@@ -253,6 +253,72 @@ test('from the first download to a failed update', async () => {
     await look('settings-dark')
   })
 
+  await test.step('the icon in the menu bar or tray shows what is next, and can be hidden', async () => {
+    const program = /\/p\/[^/]+/.exec(term)![0]
+    await page.evaluate(async (id) => {
+      const due_date = new Date().toISOString().slice(0, 10)
+      const answer = await fetch(`/programs/${id}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Read chapter 5', due_date }),
+      })
+      if (!answer.ok) throw new Error(await answer.text())
+    }, program.slice(3))
+    type Held = { icon?: Electron.Tray; menu?: Electron.Menu | null }
+    // No test can click what the system shows there: this takes hold of the icon as it is made.
+    await app.evaluate(({ Tray }) => {
+      const held = ((globalThis as { held?: Held }).held = {} as Held)
+      const { on, setContextMenu } = Tray.prototype
+      Tray.prototype.on = function (this: Electron.Tray, ...args: unknown[]) {
+        held.icon = this
+        return Reflect.apply(on, this, args)
+      }
+      Tray.prototype.setContextMenu = function (menu) {
+        held.menu = menu
+        setContextMenu.call(this, menu)
+      }
+    })
+    const menuItems = () =>
+      app.evaluate(() =>
+        (globalThis as { held?: Held }).held?.menu?.items.map((item) => item.label).join('\n'),
+      )
+    const icon = (await settings('desktop')).getByRole('switch', {
+      name: process.platform === 'darwin' ? 'Show in the menu bar' : 'Show in the system tray',
+    })
+    await icon.click()
+    await expect(icon).not.toBeChecked()
+    await icon.click()
+    await expect(icon).toBeChecked()
+    if (process.platform === 'linux') {
+      await expect.poll(menuItems).toContain('Read chapter 5 · ')
+      expect(await menuItems()).toMatch(/Open Semestra\nQuit Semestra$/)
+      await app.evaluate(() =>
+        (globalThis as { held?: Held }).held?.menu?.items
+          .find((item) => item.label.startsWith('Read chapter 5'))
+          ?.click(),
+      )
+    } else {
+      await app.evaluate(() => void (globalThis as { held?: Held }).held?.icon?.emit('click'))
+      const panel = await windowAt('/window/today/')
+      await expect(panel.getByRole('button', { name: 'Read chapter 5' })).toBeVisible()
+      const window = await app.browserWindow(panel)
+      const height = () =>
+        panel.evaluate(() => document.querySelector('footer')!.getBoundingClientRect().bottom)
+      await expect.poll(() => window.evaluate((one) => one.isVisible())).toBe(true)
+      await expect
+        .poll(
+          async () => (await window.evaluate((one) => one.getContentSize()[1]))! - (await height()),
+        )
+        .toBeLessThan(2)
+      await look('panel')
+      await panel.getByRole('button', { name: 'Read chapter 5' }).click()
+      await expect.poll(() => window.evaluate((one) => one.isVisible())).toBe(false)
+    }
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  })
+
   await test.step('a backup is saved to a file', async () => {
     const saved = join(root, 'backup.zip')
     // Instead of the system's dialog.

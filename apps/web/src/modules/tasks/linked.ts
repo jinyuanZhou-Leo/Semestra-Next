@@ -31,6 +31,10 @@ function withoutTask(prev: Record<string, string | undefined>) {
   return rest
 }
 
+/** The task's details, on the tasks page of its Program (`useLinkedTask`). */
+export const taskHref = (task: { id: string; program_id: string }) =>
+  `/p/${task.program_id}/tasks?task=${encodeURIComponent(task.id)}`
+
 /**
  * The task a link points at (`?task=<id>`, e.g. a command palette result). The parameter leaves
  * the URL at once, so a reload or going back does not open it again; the page keeps it open.
