@@ -78,8 +78,7 @@ class Settings(BaseSettings):
     # CPU only, so it runs the same in Docker and natively on a Mac. Users can pick it (or one of
     # its models) for OCR when the extra is installed and this is on (the `-ocr` image does).
     local_ocr: bool = False
-    # The model used when a user picks none, `<name>_det` + `<name>_rec`: PP-OCRv6_tiny|small|
-    # medium or PP-OCRv5_mobile|server.
+    # The model used when a user picks none, `<name>_det` + `<name>_rec`: PP-OCRv6_small|medium.
     local_ocr_model: str = "PP-OCRv6_medium"
     # OCR runs in a child process (one at a time); each page must be read within this much of the
     # one before (the first gets two more minutes to load the model); generous so a slow CPU still
@@ -90,28 +89,20 @@ class Settings(BaseSettings):
     # as a CalDAV account and sync a Program's lists both ways (`modules/caldav`). The
     # self-hosting compose file turns it on.
     caldav: bool = False
-    # Local embedding (self-hosting, `semestra-api[embedding]`): text embedding models on ONNX
-    # Runtime in a long-lived child process. Users can pick one of the presets (or, with
-    # `local_embedding_custom`, any Hugging Face model that has an ONNX export) when the extra is
-    # installed and this is on (the `-local` image does).
+    # Local embedding: search models this computer runs itself with llama.cpp (`ai.engine`), on
+    # its graphics card where there is one. The `-local` image and the desktop app turn it on.
     local_embedding: bool = False
-    # Used when a user picks none: multilingual-e5-small | bge-m3 | qwen3-embedding-0.6b.
+    # Used when a user picks none: multilingual-e5-small | qwen3-embedding-0.6b.
     local_embedding_model: str = "multilingual-e5-small"
-    # Users may add Hugging Face models; files are shared by the whole server, so a busy
-    # multi-user server may turn this off. Larger models are refused.
-    local_embedding_custom: bool = True
-    local_embedding_max_gb: float = 3
     # Where models are kept (default `<DATA_DIR>/models/embedding`).
     local_embedding_dir: Path | None = None
-    # auto picks CUDA (the `local-cuda` extra) when it is there, otherwise the CPU.
-    local_embedding_device: Literal["auto", "cpu", "cuda"] = "auto"
-    # Inference threads (0 = half the cores, leaving the rest to the API).
+    # CPU threads (0 = half the cores, leaving the rest to the API).
     local_embedding_threads: int = 0
-    # The child process exits after this long without a request, giving its memory back.
+    # A model gives its memory back after this long without a request.
     local_embedding_idle_seconds: float = 600
-    # How many models stay loaded at once (users who picked different models take turns without
-    # reloading). Each costs its own memory: about 0.9 GB for e5-small, 1.6 GB for bge-m3.
-    local_embedding_max_loaded: int = 2
+    # A llama.cpp that is already here (the `-local` image has one); otherwise the build for this
+    # computer is downloaded into `<DATA_DIR>/engine` with the first model.
+    local_engine_dir: Path | None = None
 
     email_backend: Literal["console", "smtp", "resend"] = "console"
     email_from: str = "Semestra <no-reply@semestra.jyleo.cc>"

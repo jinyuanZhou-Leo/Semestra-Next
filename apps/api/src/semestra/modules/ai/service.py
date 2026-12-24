@@ -363,88 +363,55 @@ async def check_model_choice(ctx: Ctx, purpose: Purpose, provider_id: str, model
 # --- assignments ----------------------------------------------------------------------------
 
 
-def _recommended(ctx: SyncCtx, purpose: Purpose) -> RecommendedModel | None:
-    rows = ctx.db.scalars(
-        select(AiProvider)
-        .where(AiProvider.user_id == ctx.user_id, AiProvider.enabled.is_(True))
-        .order_by(AiProvider.created_at, AiProvider.id)
-    )
-    for row in rows:
-        model = catalog.default_model(row.kind, purpose)
-        if model and can_serve(provider_capabilities(row), purpose):
-            return RecommendedModel(provider_id=row.id, model=model)
-    return None
+def _recommended(settings: Settings, config: AiConfig, purpose: Purpose) -> RecommendedModel | None:
+    """What Auto uses: what would serve the purpose without a choice of its own."""
+    others = {key: row for key, row in config.assignments.items() if key != purpose}
+    auto = resolve(settings, replace(config, assignments=others), purpose, with_key=False)
+    if auto is None or auto.endpoint.provider_id is None:
+        return None
+    return RecommendedModel(provider_id=auto.endpoint.provider_id, model=auto.model)
 
 
 def list_assignments(ctx: SyncCtx) -> AssignmentList:
-    rows = {
-        a.purpose: a
-        for a in ctx.db.scalars(
-            select(AiModelAssignment).where(AiModelAssignment.user_id == ctx.user_id)
-        )
-    }
+    config = load_config(ctx)
     items: list[Assignment] = []
     for purpose in PURPOSES:
-        row = rows.get(purpose)
+        row = config.assignment(purpose)
         items.append(
             Assignment(
                 purpose=purpose,
                 provider_id=row.provider_id if row else None,
                 model=row.model if row else None,
                 params=ModelParams(**row.params) if row else ModelParams(),
-                recommended=_recommended(ctx, purpose),
+                recommended=_recommended(ctx.settings, config, purpose),
             )
         )
     return AssignmentList(items=items)
 
 
-async def update_assignment(ctx: Ctx, inp: AssignmentUpdateInput) -> AssignmentList:
-    """Choose a purpose's model. Its parameters stay unless `params` is sent."""
-    if inp.provider_id is None and inp.model is not None and inp.purpose == "embedding":
-        before, row = await ctx.run(_assignment_before, inp.purpose)
-        model = _local_model(ctx.settings, inp.purpose, inp.model)
-        # A Hugging Face model the server cannot use is refused before it is saved.
-        await local_embedding.check(ctx.settings, model)
-        # Not fetched yet: it downloads the first time it is needed, or from the settings row.
-        return await ctx.run(
-            _save_choice, before, row, inp.purpose, None, model, _assignment_params(inp, row)
-        )
-    return await ctx.run(_update_assignment, inp)
-
-
-def _assignment_before(
-    ctx: SyncCtx, purpose: Purpose
-) -> tuple[dict[Purpose, tuple[str | None, str] | None], AiModelAssignment | None]:
-    before = _effective(ctx)
-    return before, ctx.db.get(AiModelAssignment, (ctx.user_id, purpose))
-
-
-def _assignment_params(inp: AssignmentUpdateInput, row: AiModelAssignment | None) -> dict[str, Any]:
-    kept: dict[str, Any] = row.params if row is not None else {}
-    return inp.params.model_dump(exclude_none=True) if inp.params is not None else kept
-
-
 def _local_model(settings: Settings, purpose: Purpose, model: str) -> str:
-    """A model this self-hosted server runs itself, as the user typed it."""
-    model = model.strip()
+    """`model`, if it is one this computer can run itself."""
     if purpose == "ocr":
         if not ocr_local.available(settings) or model not in ocr_local.MODELS:
             raise _invalid("model", "unknown")
     else:
-        if not local_embedding.available(settings) or not local_embedding.valid(settings, model):
+        if not local_embedding.available(settings) or model not in local_embedding.PRESETS:
             raise _invalid("model", "unknown")
     return model
 
 
-def _update_assignment(ctx: SyncCtx, inp: AssignmentUpdateInput) -> AssignmentList:
-    before, row = _assignment_before(ctx, inp.purpose)
-    params = _assignment_params(inp, row)
+def update_assignment(ctx: SyncCtx, inp: AssignmentUpdateInput) -> AssignmentList:
+    """Choose a purpose's model. Its parameters stay unless `params` is sent."""
+    before = _effective(ctx)
+    row = ctx.db.get(AiModelAssignment, (ctx.user_id, inp.purpose))
+    params: dict[str, Any] = row.params if row is not None else {}
+    if inp.params is not None:
+        params = inp.params.model_dump(exclude_none=True)
     provider_id: str | None = None
     model: str | None = None
     if inp.provider_id is None and inp.model is not None and inp.purpose in ("ocr", "embedding"):
-        # A model this self-hosted server runs itself.
+        # Not fetched yet: it downloads the first time it is needed, or from the settings.
         model = _local_model(ctx.settings, inp.purpose, inp.model)
-        # Not fetched yet: it downloads the first time it is needed, or from the settings row.
     elif inp.provider_id is not None:
         provider = _get_row(ctx, inp.provider_id)
         if not can_serve(provider_capabilities(provider), inp.purpose):
@@ -452,19 +419,7 @@ def _update_assignment(ctx: SyncCtx, inp: AssignmentUpdateInput) -> AssignmentLi
         if not inp.model or not inp.model.strip():
             raise _invalid("model", "missing")
         provider_id, model = provider.id, inp.model.strip()
-    return _save_choice(ctx, before, row, inp.purpose, provider_id, model, params)
-
-
-def _save_choice(
-    ctx: SyncCtx,
-    before: dict[Purpose, tuple[str | None, str] | None],
-    row: AiModelAssignment | None,
-    purpose: Purpose,
-    provider_id: str | None,
-    model: str | None,
-    params: dict[str, Any],
-) -> AssignmentList:
-    _save_assignment(ctx, row, purpose, provider_id, model, params)
+    _save_assignment(ctx, row, inp.purpose, provider_id, model, params)
     _publish_changes(ctx, before)
     return list_assignments(ctx)
 
@@ -589,9 +544,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
     if local_embedding.available(ctx.settings):
         settings = ctx.settings
         chosen = local_embedding.choice(settings, config)
-        models = [*local_embedding.PRESETS, *local_embedding.custom_models(settings)]
-        if chosen and chosen not in models:
-            models.append(chosen)
+        models = list(local_embedding.PRESETS)
         local_models.append(
             LocalModels(
                 purpose="embedding",
@@ -607,7 +560,6 @@ async def status(ctx: Ctx) -> AiStatusGet:
                     if chosen
                     else None
                 ),
-                custom=settings.local_embedding_custom,
             )
         )
     return AiStatusGet(items=items, usage_limit=limit, local=local_models)
@@ -619,11 +571,7 @@ def download_local_model(ctx: SyncCtx, inp: LocalModelDownloadInput) -> LocalMod
     if inp.purpose == "ocr":
         ok = ocr_local.available(ctx.settings) and model in ocr_local.MODELS
     else:
-        ok = (
-            local_embedding.available(ctx.settings)
-            and model is not None
-            and local_embedding.valid(ctx.settings, model)
-        )
+        ok = local_embedding.available(ctx.settings) and model in local_embedding.PRESETS
     if not ok or model is None:
         raise _invalid("model", "unknown")
     job = local_jobs.start_download(ctx, inp.purpose, model)
@@ -640,7 +588,7 @@ async def delete_local_model(ctx: Ctx, inp: LocalModelDeleteInput) -> LocalModel
         here = ok and ocr_local.downloaded(inp.model)
         busy = inp.model in ocr_local.downloading()
     else:
-        ok = local_embedding.available(settings) and local_embedding.valid(settings, inp.model)
+        ok = local_embedding.available(settings) and inp.model in local_embedding.PRESETS
         here = ok and local_embedding.downloaded(settings, inp.model)
         busy = inp.model in local_embedding.downloading()
     if not here:
@@ -650,7 +598,7 @@ async def delete_local_model(ctx: Ctx, inp: LocalModelDeleteInput) -> LocalModel
     if inp.purpose == "ocr":
         await anyio.to_thread.run_sync(ocr_local.delete, inp.model)
     else:
-        await anyio.to_thread.run_sync(local_embedding.delete, settings, inp.model)
+        await local_embedding.delete(runtime(ctx.state).engine, settings, inp.model)
     events.publish(ctx, "ai.local_model.deleted", {"purpose": inp.purpose, "model": inp.model})
     return LocalModelDeleted(purpose=inp.purpose, model=inp.model)
 

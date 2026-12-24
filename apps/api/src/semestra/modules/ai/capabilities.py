@@ -132,8 +132,8 @@ def assignment_get(ctx: SyncCtx, inp: NoInput) -> AssignmentList:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-async def assignment_update(ctx: Ctx, inp: AssignmentUpdateInput) -> AssignmentList:
-    return await service.update_assignment(ctx, inp)
+def assignment_update(ctx: SyncCtx, inp: AssignmentUpdateInput) -> AssignmentList:
+    return service.update_assignment(ctx, inp)
 
 
 @capability(

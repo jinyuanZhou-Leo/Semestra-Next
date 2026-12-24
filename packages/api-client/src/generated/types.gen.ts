@@ -8829,10 +8829,6 @@ export type LocalModels = {
      * Download Job
      */
     download_job: string | null;
-    /**
-     * Custom
-     */
-    custom?: boolean;
 };
 
 /**

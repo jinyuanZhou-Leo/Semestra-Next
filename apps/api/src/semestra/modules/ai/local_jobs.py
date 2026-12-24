@@ -14,7 +14,7 @@ import structlog
 from pydantic import BaseModel
 from sqlalchemy import select
 
-from semestra.core.context import Ctx, SyncCtx
+from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError
 from semestra.core.events import events
 from semestra.core.jobs import CoreJob, JobCancelled, JobCtx, enqueue, job_handler
@@ -45,18 +45,17 @@ class DownloadResult(BaseModel):
     model: str
 
 
-def downloaded(ctx: Ctx | SyncCtx, purpose: LocalPurpose, model: str) -> bool:
+def _ready(ctx: SyncCtx, purpose: LocalPurpose, model: str) -> bool:
     if purpose == "ocr":
         return local_ocr.downloaded(model)
-    return local_embedding.downloaded(ctx.settings, model)
+    return local_embedding.ready(ctx.settings, model)
 
 
 async def download_with_progress(
     ctx: JobCtx, purpose: LocalPurpose, model: str, stage: str
 ) -> None:
     """Downloads the model inside `ctx`'s job, reporting megabytes received in `stage`. Raises
-    `ai.local_<purpose>_download_failed` when no model source can be reached (or the
-    `ai.local_model_*` reason a custom embedding model cannot be used)."""
+    `ai.local_<purpose>_download_failed` when no model source can be reached."""
 
     async def progress(received: int, total: int | None) -> None:
         if total:
@@ -97,7 +96,7 @@ async def download_embedding(ctx: JobCtx, payload: DownloadPayload) -> DownloadR
 def start_download(ctx: SyncCtx, purpose: LocalPurpose, model: str) -> CoreJob | None:
     """Queues the model's download for the ctx user, unless it is already on disk. A download
     of the same model already queued for this user is returned instead of a second one."""
-    if downloaded(ctx, purpose, model):
+    if _ready(ctx, purpose, model):
         return None
     kind = KINDS[purpose]
     return enqueue(ctx, kind, DownloadPayload(model=model), dedupe_key=f"{kind}:{model}")
@@ -106,7 +105,7 @@ def start_download(ctx: SyncCtx, purpose: LocalPurpose, model: str) -> CoreJob |
 def prepare_embedding(ctx: SyncCtx) -> None:
     """Starts downloading the user's local embedding model if it is not here yet."""
     model = local_embedding.choice(ctx.settings, load_config(ctx))
-    if model is not None and not local_embedding.downloaded(ctx.settings, model):
+    if model is not None and not local_embedding.ready(ctx.settings, model):
         start_download(ctx, "embedding", model)
 
 
@@ -115,7 +114,7 @@ def restore_embedding(ctx: SyncCtx) -> None:
     settings), unless their last download of it failed: that one is retried from the settings,
     not on every search."""
     model = local_embedding.choice(ctx.settings, load_config(ctx))
-    if model is None or local_embedding.downloaded(ctx.settings, model):
+    if model is None or local_embedding.ready(ctx.settings, model):
         return
     job_id = latest_download(ctx, "embedding", model)
     job = ctx.db.get(CoreJob, job_id) if job_id else None
@@ -126,7 +125,7 @@ def restore_embedding(ctx: SyncCtx) -> None:
 def latest_download(ctx: SyncCtx, purpose: LocalPurpose, model: str) -> str | None:
     """The ctx user's latest download of `model` while it runs, or after it failed (so the
     settings row can show why and offer a retry); None once the model is on disk."""
-    if downloaded(ctx, purpose, model):
+    if _ready(ctx, purpose, model):
         return None
     job = (
         ctx.db.execute(

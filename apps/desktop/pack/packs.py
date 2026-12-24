@@ -196,7 +196,7 @@ def app(out: Path) -> None:
 
 def platform_packs(target: str, out: Path) -> None:
     base = requirements()
-    everything = requirements("ocr", "embedding")
+    everything = requirements("ocr")
     local_ai = [entry for name, entry in everything.items() if name not in base]
     changed = [n for n in base if everything.get(n) != base[n]]
     if changed:

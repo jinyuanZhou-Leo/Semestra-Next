@@ -21,6 +21,7 @@ from semestra.core.context import own_session, system_sync_ctx
 from semestra.core.events import Event, events
 from semestra.modules.ai.adapters.base import Endpoint, ModelInfo
 from semestra.modules.ai.adapters.limits import Gate, Limiters, no_gate
+from semestra.modules.ai.engine import Engine
 from semestra.modules.ai.models import AiProvider, AiUsageEvent
 
 log = structlog.get_logger()
@@ -50,6 +51,7 @@ class AiRuntime:
         # learnt from a refusal (`calls.embed`).
         self.embed_batch: dict[tuple[str, str | None], int] = {}
         self._limiters = Limiters()
+        self.engine = Engine()  # runs the local search models
         # provider id → the health `mark_provider` last decided to write (error code, checked at,
         # and a token telling that decision from an equal earlier one).
         self._health: dict[str, tuple[str | None, datetime, object]] = {}

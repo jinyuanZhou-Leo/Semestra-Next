@@ -85,6 +85,7 @@ def create_app(settings: Settings | None = None, *, channel: AppChannel | None =
         # M06 writes usage and provider health in background tasks; let them land first.
         if (ai := getattr(app.state, "ai", None)) is not None:
             await ai.drain()
+            await ai.engine.stop_all()
         await close_shared_transports()
         await anyio.to_thread.run_sync(engine.dispose)
 

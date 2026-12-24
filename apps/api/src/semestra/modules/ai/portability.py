@@ -4,7 +4,8 @@ A provider that had a key comes back disabled until the user enters one again. U
 are not exported; they are deleted with the account.
 
 Migration 0110's step (`_0110`) moves Sem's conversation cache setting (`assistant.prompt_cache`
-in the settings payload) to the Anthropic providers, as the migration does.
+in the settings payload) to the Anthropic providers, as the migration does. Migration 0124's step
+(`_0124`) replaces the local models that are gone.
 """
 
 from typing import Any
@@ -91,3 +92,35 @@ def _0110_settings(payload: dict[str, Any], archive: OlderArchive) -> dict[str, 
 
 register_reshape("0110", "ai", _0110)
 register_reshape("0110", "settings", _0110_settings)
+
+
+# As in migration 0124. Any other name was a Hugging Face model for search.
+_REPLACED = {
+    ("embedding", "bge-m3"): "qwen3-embedding-0.6b",
+    ("ocr", "PP-OCRv6_tiny"): "PP-OCRv6_small",
+    ("ocr", "PP-OCRv5_mobile"): "PP-OCRv6_small",
+    ("ocr", "PP-OCRv5_server"): "PP-OCRv6_medium",
+}
+
+
+def _0124(payload: dict[str, Any], archive: OlderArchive) -> dict[str, Any]:
+    del archive
+
+    def replaced(row: Any) -> Any:
+        if not isinstance(row, dict) or row.get("provider_id") or not row.get("model"):  # pyright: ignore[reportUnknownMemberType]
+            return row  # pyright: ignore[reportUnknownVariableType]
+        purpose, model = row.get("purpose"), row["model"]  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+        if (purpose, model) in _REPLACED:
+            return {**row, "model": _REPLACED[purpose, model]}  # pyright: ignore[reportArgumentType]
+        if purpose == "embedding" and model not in (
+            "multilingual-e5-small",
+            "qwen3-embedding-0.6b",
+        ):
+            return {**row, "model": "multilingual-e5-small"}
+        return row  # pyright: ignore[reportUnknownVariableType]
+
+    rows = payload.get("model_assignments") or []
+    return {**payload, "model_assignments": [replaced(row) for row in rows]}
+
+
+register_reshape("0124", "ai", _0124)

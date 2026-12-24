@@ -139,6 +139,13 @@ def resolve(
             "assignment",
         )
 
+    # Images are read by the model chosen for reading files, when its provider can see them: both
+    # pull the same details out of what the user hands in, so one choice covers them.
+    if purpose == "vision":
+        reading = resolve(settings, config, "extraction", with_key=with_key)
+        if reading is not None and can_serve(reading.endpoint.capabilities, purpose):
+            return replace(reading, purpose=purpose, params=params)
+
     # 2. Any enabled provider that can do it, with that provider's recommended model.
     for row in config.providers:
         model = catalog.default_model(row.kind, purpose)

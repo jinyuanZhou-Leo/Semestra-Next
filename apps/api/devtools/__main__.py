@@ -146,7 +146,7 @@ def main() -> None:
     )
     evaluate.add_argument("-n", type=int, default=80, help="sample: how many passages")
     evaluate.add_argument(
-        "--model", action="append", help="embed: a local model preset (default: e5-small, bge-m3)"
+        "--model", action="append", help="embed: a local model preset (default: both)"
     )
     evaluate.add_argument("--semantic", help="score: nearest chunks from `embed`")
     evaluate.add_argument("--out", help="embed: where to write them")

@@ -551,7 +551,7 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
     assert [page["latex"] for page in read["pages"]] == [False]
 
     # Picking a smaller model does not download it; the settings row can, as a job of its own.
-    body = {"purpose": "ocr", "provider_id": None, "model": "PP-OCRv5_mobile"}
+    body = {"purpose": "ocr", "provider_id": None, "model": "PP-OCRv6_small"}
     await fx.call("PUT", "/ai/assignments", json=body)
     status = await fx.call("GET", "/ai/status")
     assert _local(status)["downloaded"] == ["PP-OCRv6_medium"]
@@ -562,26 +562,26 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
     job = await fx.call("GET", f"/jobs/{job_id}")
     assert (job["status"], job["step"], job["step_current"]) == ("succeeded", "downloading", 4)
     status = await fx.call("GET", "/ai/status")
-    assert _local(status)["downloaded"] == ["PP-OCRv6_medium", "PP-OCRv5_mobile"]
+    assert _local(status)["downloaded"] == ["PP-OCRv6_small", "PP-OCRv6_medium"]
     assert _local(status)["download_job"] is None
     assert (await fx.call("POST", "/ai/local-models/download", json={"purpose": "ocr"}))[
         "job_id"
     ] is None
 
     await fx.upload_ready("photo2.png", make_png("second"))
-    assert pages[-1][0] == "PP-OCRv5_mobile"
+    assert pages[-1][0] == "PP-OCRv6_small"
 
     # Deleting a model frees its space; the next scan that needs it downloads it again.
     assert _local(await fx.call("GET", "/ai/status"))["sizes"] == {
         "PP-OCRv6_medium": 4_000_000,
-        "PP-OCRv5_mobile": 4_000_000,
+        "PP-OCRv6_small": 4_000_000,
     }
-    body = {"purpose": "ocr", "model": "PP-OCRv5_mobile"}
+    body = {"purpose": "ocr", "model": "PP-OCRv6_small"}
     await fx.call("POST", "/ai/local-models/delete", json=body)
     assert _local(await fx.call("GET", "/ai/status"))["downloaded"] == ["PP-OCRv6_medium"]
     await fx.call("POST", "/ai/local-models/delete", json=body, status=404)
     await fx.upload_ready("photo2b.png", make_png("second again"))
-    assert fetched[-2:] == ["PP-OCRv5_mobile_det_onnx", "PP-OCRv5_mobile_rec_onnx"]
+    assert fetched[-2:] == ["PP-OCRv6_small_det_onnx", "PP-OCRv6_small_rec_onnx"]
     assert len(fetched) == 6
 
     # With no model source reachable, the scanned pages are skipped and the job says why.
@@ -590,8 +590,8 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
 
     monkeypatch.setattr(local_ocr, "_fetch_from_hugging_face", unreachable)
     monkeypatch.setattr(local_ocr, "_fetch_from_mirrors", unreachable)
-    body = {"purpose": "ocr", "provider_id": None, "model": "PP-OCRv6_tiny"}
-    await fx.call("PUT", "/ai/assignments", json=body)
+    body = {"purpose": "ocr", "model": "PP-OCRv6_small"}
+    await fx.call("POST", "/ai/local-models/delete", json=body)
     job_id = (await fx.call("POST", "/ai/local-models/download", json={"purpose": "ocr"}))["job_id"]
     await fx.run_jobs()
     job = await fx.call("GET", f"/jobs/{job_id}")
@@ -603,8 +603,8 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
     assert item["ocr_skipped_pages"] == 1
     assert fake_ai.ocr_calls == 0
 
-    # On Auto too: the local engine is the one Auto names here, and another one is not used in
-    # its place.
+    # On Auto too: the local engine is the one Auto names here, and the other, which is here, is
+    # not used in its place.
     monkeypatch.setattr(local_ocr, "default_model", lambda settings: "PP-OCRv6_small")
     await fx.call("PUT", "/ai/assignments", json={"purpose": "ocr", "provider_id": None})
     item = await fx.upload_ready("photo4.png", make_png("fourth"))
@@ -1367,36 +1367,29 @@ async def test_a_local_embedding_model_still_to_download_is_fetched_and_then_add
 ):
     """Reading a file does not wait for the model: the file is read and searchable by keyword,
     the model downloads in its own job, and its vectors are added once it is here."""
-    import json
-    from dataclasses import asdict
+    from semestra.modules.ai import local_download, local_embedding
+    from semestra.modules.ai.engine import Engine, builds
 
-    from semestra.modules.ai import local_embedding, local_embedding_runtime
+    embedded: list[tuple[bool, list[str]]] = []
+    program = tmp_path / "llama-server"
 
-    embedded: list[tuple[str, list[str]]] = []
-
-    def fetch(settings: Any, model: str, state: Any) -> None:
-        folder = local_embedding.model_dir(settings, model)
-        folder.mkdir(parents=True)
-        spec = local_embedding.Spec(model, "onnx/model.onnx", "mean")
-        (folder / "semestra.json").write_text(json.dumps(asdict(spec)))
-
-    async def embed(folder: Path, settings: Any, texts: Any, kind: str) -> list[list[float]]:
+    async def embed(self: Engine, *args: Any, query: bool) -> list[list[float]]:
         network_wait("local embedding")
-        embedded.append((kind, list(texts)))
-        return [[1.0, 0.0, 0.0] for _ in texts]
+        embedded.append((query, args[-1]))
+        return [[1.0, 0.0, 0.0] for _ in args[-1]]
 
-    plan = local_embedding._Plan("m", "onnx/model.onnx", ["onnx/model.onnx"], 1000)  # pyright: ignore[reportPrivateUsage]
     monkeypatch.setattr(local_embedding, "available", lambda settings: True)
     monkeypatch.setattr(local_embedding, "models_dir", lambda settings: tmp_path)
     monkeypatch.setattr(local_embedding, "DOWNLOAD_POLL_SECONDS", 0.01)
-    monkeypatch.setattr(local_embedding, "plan", lambda settings, model: plan)
-    monkeypatch.setattr(local_embedding, "_fetch", fetch)
-    monkeypatch.setattr(local_embedding_runtime, "embed", embed)
+    monkeypatch.setattr(builds, "program", lambda settings: program)
+    monkeypatch.setattr(builds, "fetch", lambda settings, state: program.touch())
+    monkeypatch.setattr(local_download, "fetch_file", lambda file, into: into.touch())
+    monkeypatch.setattr(Engine, "embed", embed)
 
     item = await fx.upload_ready("notes.docx", make_docx([("p", "Photosynthesis needs light")]))
     assert (item["doc_status"], item["doc_error_code"]) == ("ready", None)
     assert local_embedding.downloaded(fx.app.state.settings, "multilingual-e5-small")
-    passages = [t for kind, texts in embedded if kind == "passage" for t in texts]
+    passages = [t for query, texts in embedded if not query for t in texts]
     assert any("Photosynthesis" in t for t in passages)
     found = await fx.search("photosynthesis", mode="semantic")
     assert found["mode_used"] == "semantic"

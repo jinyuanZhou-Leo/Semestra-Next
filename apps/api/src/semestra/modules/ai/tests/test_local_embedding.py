@@ -1,13 +1,8 @@
-"""Local embedding on a self-hosted server: picking a model, downloading it, embedding with it.
+"""Local search models: picking one, downloading it, embedding with it. The downloads and the
+engine are replaced with fakes; `engine/tests` has the engine itself."""
 
-Hugging Face and the inference child process are replaced with fakes; the real models are
-checked by hand (CI does not download models)."""
-
-import json
 from collections.abc import Awaitable, Callable
-from dataclasses import asdict
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -15,8 +10,9 @@ import respx
 
 from semestra.core.errors import AppError
 from semestra.modules import ai as ai_module
-from semestra.modules.ai import local_embedding, local_embedding_runtime
-from semestra.modules.ai.local_download import Download
+from semestra.modules.ai import local_download, local_embedding
+from semestra.modules.ai.engine import Engine, Model, builds
+from semestra.modules.ai.local_download import RemoteFile
 from semestra.modules.ai.resolve import load_config
 from semestra.modules.ai.tests.conftest import Ai, models_ok
 from semestra.testing import network_wait
@@ -26,32 +22,34 @@ RunJobs = Callable[[], Awaitable[None]]
 
 @pytest.fixture
 def local(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, Any]:
-    """Local embedding turned on, with models "downloaded" by writing their files."""
+    """Local embedding turned on, with files "downloaded" by writing something."""
     seen: dict[str, Any] = {"fetched": [], "embedded": []}
+    names = {preset.file: model for model, preset in local_embedding.PRESETS.items()}
+    program = tmp_path / "engine" / "llama-server"
     monkeypatch.setattr(local_embedding, "available", lambda settings: True)
-    monkeypatch.setattr(local_embedding, "models_dir", lambda settings: tmp_path)
+    monkeypatch.setattr(local_embedding, "models_dir", lambda settings: tmp_path / "models")
     monkeypatch.setattr(local_embedding, "DOWNLOAD_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(builds, "program", lambda settings: program)
+    monkeypatch.setattr(builds, "missing_bytes", lambda settings: 0)
 
-    def plan(settings: Any, model: str) -> Any:
-        if model == "someone/no-onnx":
-            raise AppError("ai.local_model_no_onnx", 400, model=model)
-        return local_embedding._Plan(model, "onnx/model.onnx", ["onnx/model.onnx"], 1000)  # pyright: ignore[reportPrivateUsage]
+    def fetch_file(file: RemoteFile, into: Path) -> None:
+        seen["fetched"].append(names[into.name])
+        into.write_text("model")
 
-    def fetch(settings: Any, model: str, state: Download) -> None:
-        seen["fetched"].append(model)
-        folder = local_embedding.model_dir(settings, model)
-        folder.mkdir(parents=True)
-        spec = local_embedding.Spec(model, "onnx/model.onnx", "mean")
-        (folder / "semestra.json").write_text(json.dumps(asdict(spec)))
+    def fetch_engine(settings: Any, state: Any) -> None:
+        program.parent.mkdir(exist_ok=True)
+        program.touch()
 
-    async def embed(folder: Path, settings: Any, texts: Any, kind: str) -> list[list[float]]:
+    async def embed(
+        self: Engine, program: Path, model: Model, settings: Any, texts: Any, *, query: bool
+    ) -> list[list[float]]:
         network_wait("local embedding")
-        seen["embedded"].append((folder.name, kind, list(texts)))
+        seen["embedded"].append((model.path.name, query, list(texts)))
         return [[1.0, 0.0, 0.0] for _ in texts]
 
-    monkeypatch.setattr(local_embedding, "plan", plan)
-    monkeypatch.setattr(local_embedding, "_fetch", fetch)
-    monkeypatch.setattr(local_embedding_runtime, "embed", embed)
+    monkeypatch.setattr(local_download, "fetch_file", fetch_file)
+    monkeypatch.setattr(builds, "fetch", fetch_engine)
+    monkeypatch.setattr(Engine, "embed", embed)
     return seen
 
 
@@ -65,11 +63,7 @@ async def test_auto_uses_the_default_model_once_it_is_here(
     status = await ai.call("GET", "/ai/status")
     entry = _entry(status)
     assert entry["models"] == list(local_embedding.PRESETS)
-    assert (entry["default"], entry["downloaded"], entry["custom"]) == (
-        "multilingual-e5-small",
-        [],
-        True,
-    )
+    assert (entry["default"], entry["downloaded"]) == ("multilingual-e5-small", [])
     row = next(s for s in status["items"] if s["purpose"] == "embedding")
     assert (row["source"], row["model"]) == ("local", "multilingual-e5-small")
 
@@ -90,25 +84,29 @@ async def test_auto_uses_the_default_model_once_it_is_here(
         query = await ai_module.embed(ctx, ["q"], source_module="test", query=True)
         assert await ctx.run(ai_module.embedding_model) == (
             "local",
-            "local:multilingual-e5-small@model",
+            "local:multilingual-e5-small@q8_0",
         )
     assert (result.provider_kind, result.model, result.dim) == (
         "local",
-        "local:multilingual-e5-small@model",
+        "local:multilingual-e5-small@q8_0",
         3,
     )
     assert len(query.vectors) == 1
     assert local["embedded"][-2:] == [
-        ("multilingual-e5-small", "passage", ["a", "b"]),
-        ("multilingual-e5-small", "query", ["q"]),
+        ("multilingual-e5-small-q8_0.gguf", False, ["passage: a", "passage: b"]),
+        ("multilingual-e5-small-q8_0.gguf", True, ["query: q"]),
     ]
 
 
 async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     ai: Ai, local: dict[str, Any], run_jobs: RunJobs, monkeypatch: pytest.MonkeyPatch
 ):
-    closed: list[bool] = []
-    monkeypatch.setattr(local_embedding_runtime, "close", lambda: closed.append(True))
+    stopped: list[bool] = []
+
+    async def stop(self: Engine, path: Path) -> None:
+        stopped.append(path.exists())  # noqa: ASYNC240
+
+    monkeypatch.setattr(Engine, "stop", stop)
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.prepare_embedding)
         await ctx.commit()
@@ -123,8 +121,8 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     monkeypatch.setattr(local_embedding, "downloading", lambda: [])
 
     await ai.call("POST", "/ai/local-models/delete", json=body)
-    # The embedding process let go of the model before its files went.
-    assert closed == [True]
+    # The server let go of the model before its file went.
+    assert stopped == [True]
     assert not local_embedding.model_dir(ai.app.state.settings, model).exists()
     entry = _entry(await ai.call("GET", "/ai/status"))
     assert (entry["downloaded"], entry["sizes"]) == ([], {})
@@ -140,7 +138,9 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     await run_jobs()
     assert local["fetched"] == [model, model]
     await ai.call("POST", "/ai/local-models/delete", json=body)
-    monkeypatch.setattr(local_embedding, "_fetch", lambda *args: (_ for _ in ()).throw(OSError()))
+    monkeypatch.setattr(
+        local_download, "fetch_file", lambda *args: (_ for _ in ()).throw(OSError())
+    )
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.restore_embedding)
         await ctx.commit()
@@ -152,35 +152,58 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
         assert await ctx.run(ai_module.local_jobs.latest_download, "embedding", model) == failed
 
 
-async def test_custom_models_are_checked_before_they_are_saved(
+async def test_the_model_someone_picks_replaces_the_one_in_use(
     ai: Ai, local: dict[str, Any], run_jobs: RunJobs
 ):
     body = {"purpose": "embedding", "provider_id": None}
-    error = await ai.call(
-        "PUT", "/ai/assignments", status=400, json={**body, "model": "someone/no-onnx"}
-    )
-    assert error["error"]["code"] == "ai.local_model_no_onnx"
-    await ai.call("PUT", "/ai/assignments", status=422, json={**body, "model": "not a repo"})
-
-    await ai.call("PUT", "/ai/assignments", json={**body, "model": "BAAI/bge-small-zh-v1.5"})
-    entry = _entry(await ai.call("GET", "/ai/status"))
-    assert entry["models"][-1] == "BAAI/bge-small-zh-v1.5"
-    assert entry["download_job"] is None  # downloads when first needed, or from settings
+    await ai.call("PUT", "/ai/assignments", status=422, json={**body, "model": "bge-m3"})
+    await ai.call("PUT", "/ai/assignments", json={**body, "model": "qwen3-embedding-0.6b"})
+    assert _entry(await ai.call("GET", "/ai/status"))["download_job"] is None
     await run_jobs()  # the vector rebuild has nothing to embed, so it fetches nothing
     assert local["fetched"] == []
-    body = {"purpose": "embedding"}
-    await ai.call("POST", "/ai/local-models/download", json=body)
+    await ai.call("POST", "/ai/local-models/download", json={"purpose": "embedding"})
     await run_jobs()
-    assert local["fetched"] == ["BAAI/bge-small-zh-v1.5"]
-    assert _entry(await ai.call("GET", "/ai/status"))["download_job"] is None
-    # Listed for everyone on the server once it is here.
-    assert local_embedding.custom_models(ai.app.state.settings) == ["BAAI/bge-small-zh-v1.5"]
-
+    assert local["fetched"] == ["qwen3-embedding-0.6b"]
     async with ai.ctx() as ctx:
-        assert (
-            local_embedding.choice(ctx.settings, await ctx.run(load_config))
-            == "BAAI/bge-small-zh-v1.5"
+        # The name its vectors had when it ran on ONNX Runtime: they are kept.
+        assert await ctx.run(ai_module.embedding_model) == (
+            "local",
+            "local:qwen3-embedding-0.6b@model_fp16",
         )
+        await ai_module.embed(ctx, ["q"], source_module="test", query=True)
+    prefix = "Instruct: Given a web search query, retrieve relevant passages that answer the query"
+    assert local["embedded"][-1:] == [
+        ("Qwen3-Embedding-0.6B-Q8_0.gguf", True, [f"{prefix}\nQuery:q"])
+    ]
+
+
+async def test_an_update_of_the_engine_is_fetched_for_a_model_that_is_here(
+    ai: Ai, local: dict[str, Any], run_jobs: RunJobs, monkeypatch: pytest.MonkeyPatch
+):
+    model = "multilingual-e5-small"
+    await ai.call("POST", "/ai/local-models/download", json={"purpose": "embedding"})
+    await run_jobs()
+    builds.program(ai.app.state.settings).unlink()
+    assert _entry(await ai.call("GET", "/ai/status"))["downloaded"] == [model]
+    async with ai.ctx() as ctx:
+        assert not await ctx.run(ai_module.available, "embedding")
+        await ctx.run(ai_module.local_jobs.restore_embedding)
+        await ctx.commit()
+    await run_jobs()
+    async with ai.ctx() as ctx:
+        assert await ctx.run(ai_module.available, "embedding")
+    assert local["fetched"] == [model]  # the engine alone
+
+
+async def test_onnx_models_of_earlier_versions_go(ai: Ai, local: dict[str, Any]):
+    settings = ai.app.state.settings
+    old = local_embedding.models_dir(settings) / "bge-m3"
+    old.mkdir(parents=True)
+    (old / "semestra.json").write_text("{}")
+    kept = local_embedding.model_dir(settings, "multilingual-e5-small")
+    kept.mkdir()
+    local_embedding.remove_onnx_models(settings)
+    assert [p.name for p in local_embedding.models_dir(settings).iterdir()] == [kept.name]
 
 
 async def test_auto_keeps_a_providers_embedding_model(
@@ -197,76 +220,3 @@ async def test_auto_keeps_a_providers_embedding_model(
         assert local_embedding.choice(ctx.settings, await ctx.run(load_config)) is None
         await ctx.run(ai_module.local_jobs.prepare_embedding)
     assert local["fetched"] == []
-
-
-def test_the_worker_keeps_recent_models_loaded(monkeypatch: pytest.MonkeyPatch):
-    import multiprocessing
-    import threading
-
-    from semestra import embedding_worker
-
-    loads: list[str] = []
-
-    def load(folder: str, wanted: str, thread_count: int) -> object:
-        if folder == "broken":
-            raise ValueError("unsupported inputs")
-        loads.append(folder)
-        return SimpleNamespace(device="cpu")
-
-    monkeypatch.setattr(embedding_worker, "_load", load)
-    ours, theirs = multiprocessing.Pipe()
-    worker = threading.Thread(target=embedding_worker.serve, args=(theirs,), daemon=True)
-    worker.start()
-    loaded: list[str] = []
-    for folder in ("a", "b", "a", "b", "c", "b", "a"):
-        ours.send(("load", folder, "cpu", 1, 2))
-        status, (device, loaded) = ours.recv()
-        assert (status, device, loaded[-1]) == ("ok", "cpu", folder)
-    # Two users' models take turns without reloading; a third evicts the least recently used.
-    assert loads == ["a", "b", "c", "a"]
-    # A model that fails to load fails that request only, and says what is still loaded.
-    ours.send(("load", "broken", "cpu", 1, 2))
-    status, _, loaded = ours.recv()
-    assert (status, loaded) == ("error", ["a"])
-    ours.send(("load", "a", "cpu", 1, 2))
-    assert ours.recv() == ("ok", ("cpu", ["a"]))
-    ours.close()
-    worker.join(5)
-
-
-def test_a_failing_model_does_not_restart_the_shared_process(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-):
-    import multiprocessing
-    import threading
-
-    from semestra import embedding_worker
-    from semestra.core.config import Settings
-
-    def load(folder: str, wanted: str, thread_count: int) -> object:
-        if folder.endswith("broken"):
-            raise ValueError("unsupported inputs")
-        return SimpleNamespace(device="cpu")
-
-    monkeypatch.setattr(embedding_worker, "_load", load)
-    monkeypatch.setattr(embedding_worker, "_embed", lambda model, texts, kind: [[1.0]] * len(texts))
-    started: list[bool] = []
-    runtime = local_embedding_runtime._Runtime()  # pyright: ignore[reportPrivateUsage]
-
-    def start() -> Any:
-        if not started:
-            ours, theirs = multiprocessing.Pipe()
-            threading.Thread(target=embedding_worker.serve, args=(theirs,), daemon=True).start()
-            runtime._conn = ours  # pyright: ignore[reportPrivateUsage]
-            started.append(True)
-        return runtime._conn  # pyright: ignore[reportPrivateUsage]
-
-    monkeypatch.setattr(runtime, "_start", start)
-    settings = Settings()
-    assert runtime.embed(tmp_path / "e5", settings, ["x"], "query") == [[1.0]]
-    with pytest.raises(AppError) as failed:
-        runtime.embed(tmp_path / "broken", settings, ["x"], "query")
-    assert failed.value.code == "ai.local_model_failed"
-    assert runtime.embed(tmp_path / "e5", settings, ["y"], "query") == [[1.0]]
-    assert started == [True]  # one process throughout
-    assert runtime._loaded == [str(tmp_path / "e5")]  # pyright: ignore[reportPrivateUsage]

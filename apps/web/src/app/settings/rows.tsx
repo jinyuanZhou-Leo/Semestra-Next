@@ -128,7 +128,7 @@ type SearchIdProp = {
 
 type RowProps = Omit<ComponentProps<typeof Item>, 'children' | 'title'> &
   SearchIdProp & {
-    label: string
+    label: ReactNode
     description?: ReactNode
     /** Extra line under the description, e.g. where an inherited value comes from. */
     note?: ReactNode

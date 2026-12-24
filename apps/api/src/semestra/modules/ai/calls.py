@@ -28,7 +28,7 @@ from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
-from semestra.modules.ai import catalog, local_embedding, local_embedding_runtime, usage_limit
+from semestra.modules.ai import catalog, local_embedding, usage_limit
 from semestra.modules.ai.adapters import SemestraModel, adapter_for, convert, sdk, semestra_model
 from semestra.modules.ai.adapters.base import (
     CALL_TIMEOUT_SECONDS,
@@ -498,7 +498,7 @@ def embedding_model(ctx: SyncCtx) -> tuple[str, str]:
     config = load_config(ctx)
     local = local_embedding.choice(ctx.settings, config)
     if local is not None:
-        return "local", local_embedding.model_tag(ctx.settings, local)
+        return "local", local_embedding.model_tag(local)
     resolved = required(resolve(ctx.settings, config, "embedding"), "embedding")
     return resolved.endpoint.kind, _space_model(resolved.model)
 
@@ -530,16 +530,13 @@ async def embed(
     `complete`; a model this server runs itself costs nothing and is never paused."""
     local, resolved = await ctx.run(_embedding_target)
     if local is not None:
-        if not local_embedding.downloaded(ctx.settings, local):
+        if not local_embedding.ready(ctx.settings, local):
             raise AppError("ai.local_model_missing", 409, model=local)
-        vectors = await local_embedding_runtime.embed(
-            local_embedding.model_dir(ctx.settings, local),
-            ctx.settings,
-            texts,
-            "query" if query else "passage",
+        vectors = await local_embedding.embed(
+            runtime(ctx.state).engine, ctx.settings, local, texts, query=query
         )
         return EmbeddingResult(
-            model=local_embedding.model_tag(ctx.settings, local),
+            model=local_embedding.model_tag(local),
             dim=len(vectors[0]) if vectors else 0,
             vectors=vectors,
             provider_kind="local",
@@ -616,7 +613,7 @@ def available(ctx: SyncCtx, purpose: Purpose) -> bool:
     model counts once it is on this server (`local_jobs.prepare_embedding` fetches it)."""
     config = load_config(ctx)
     if purpose == "embedding" and (local := local_embedding.choice(ctx.settings, config)):
-        return local_embedding.downloaded(ctx.settings, local)
+        return local_embedding.ready(ctx.settings, local)
     return resolve(ctx.settings, config, purpose, with_key=False) is not None
 
 

@@ -33,12 +33,15 @@ def main(argv: list[str] | None = None) -> None:
     ocr.add_argument("--all", action="store_true", help="every model pair users can pick")
 
     embedding = sub.add_parser(
-        "embedding-models", help="download local embedding models (needs the embedding extra)"
+        "embedding-models", help="download local search models and what runs them"
     )
-    embedding.add_argument(
-        "--model", help="preset or Hugging Face repository (default SEMESTRA_LOCAL_EMBEDDING_MODEL)"
+    embedding.add_argument("--model", help="model (default SEMESTRA_LOCAL_EMBEDDING_MODEL)")
+    embedding.add_argument("--all", action="store_true", help="every model users can pick")
+
+    engine = sub.add_parser(
+        "local-engine", help="download what runs local search models, for an image (CPU only)"
     )
-    embedding.add_argument("--all", action="store_true", help="every preset")
+    engine.add_argument("folder", help="where to (SEMESTRA_LOCAL_ENGINE_DIR)")
 
     check = sub.add_parser("check-sessions", help="list what went wrong in Sem conversations")
     check.add_argument("db", nargs="?", help="SQLite file (default: the configured database)")
@@ -146,6 +149,12 @@ def main(argv: list[str] | None = None) -> None:
             for name in names:
                 local_embedding.download_blocking(settings, name)
                 sys.stdout.write(f"{name}: ready\n")
+        case "local-engine":
+            from pathlib import Path
+
+            from semestra.modules.ai.engine import builds
+
+            builds.install_for_image(Path(args.folder))
         case "check-sessions":
             from pathlib import Path
 

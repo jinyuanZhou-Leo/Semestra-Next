@@ -545,7 +545,9 @@ test('search leaves out the rows that do not show here: without a provider, no A
   // The section itself is still found.
   await userEvent.clear(search)
   await userEvent.type(search, 'models')
-  expect(await within(results()).findByRole('button', { name: /^Models/ })).toBeInTheDocument()
+  expect(
+    await within(results()).findByRole('button', { name: /^Models in use/ }),
+  ).toBeInTheDocument()
 })
 
 test('a plugin installed while settings are open is found without opening them again', async () => {
@@ -755,6 +757,28 @@ function theOtherState() {
       HttpResponse.json({ items: [session('s1', true), session('s2', false)] }),
     ),
     http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [provider] })),
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [],
+        usage_limit: {
+          monthly_limit_usd: null,
+          spent_usd: 0,
+          reached: false,
+          resets_on: '2026-02-01',
+        },
+        local: [
+          {
+            purpose: 'embedding',
+            models: ['multilingual-e5-small'],
+            default: 'multilingual-e5-small',
+            downloaded: [],
+            sizes: {},
+            downloading: [],
+            download_job: null,
+          },
+        ],
+      }),
+    ),
     http.get(`${API}/ai/providers/:id/models`, () =>
       HttpResponse.json({ items: [], manual_entry: true }),
     ),
