@@ -1205,7 +1205,8 @@ test('on a phone a day of another week is not called empty before its tasks are 
     addEventListener() {},
     removeEventListener() {},
   }))
-  const read = Promise.withResolvers<void>()
+  let finish = () => {}
+  const read = new Promise<void>((resolve) => (finish = resolve))
   server.use(
     http.get(`${API}/programs/:id/today`, () =>
       HttpResponse.json({
@@ -1221,7 +1222,7 @@ test('on a phone a day of another week is not called empty before its tasks are 
     http.get(`${API}/programs/:id/tasks`, async ({ request }) => {
       const from = new URL(request.url).searchParams.get('due_from')
       const other = from !== null && from > '2026-01-14'
-      if (other) await read.promise
+      if (other) await read
       return HttpResponse.json({
         items: other ? [{ ...labReport, due_date: '2026-01-21' }] : [],
         next_cursor: null,
@@ -1242,7 +1243,7 @@ test('on a phone a day of another week is not called empty before its tasks are 
   // The week's calendar is there (the subtitle comes from it); its tasks are not.
   expect(await screen.findByText(/^Wednesday/)).toBeInTheDocument()
   expect(screen.queryByText('Nothing on this day')).not.toBeInTheDocument()
-  read.resolve()
+  finish()
   expect(await screen.findByRole('checkbox', { name: 'Complete Lab report' })).toBeInTheDocument()
 })
 
