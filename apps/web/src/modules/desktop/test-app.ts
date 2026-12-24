@@ -18,6 +18,7 @@ const initial: DesktopState = {
 export function installApp(start: Partial<DesktopState> = {}) {
   let state = { ...initial, ...start }
   let hear: (state: DesktopState) => void = () => undefined
+  let command: (id: string) => void = () => undefined
   const become = (change: Partial<DesktopState>) => {
     state = { ...state, ...change }
     hear(state)
@@ -40,9 +41,18 @@ export function installApp(start: Partial<DesktopState> = {}) {
     setLocalAi: vi.fn<DesktopBridge['setLocalAi']>(async () => undefined),
     notify: vi.fn<DesktopBridge['notify']>(async () => true),
     onNavigate: () => () => undefined,
+    setAppearance: vi.fn<DesktopBridge['setAppearance']>(async () => undefined),
+    setMenu: vi.fn<DesktopBridge['setMenu']>(async () => undefined),
+    showMenu: vi.fn<DesktopBridge['showMenu']>(async () => undefined),
+    onCommand: (listener) => {
+      command = listener
+      return () => undefined
+    },
   } satisfies DesktopBridge
   window.semestraDesktop = bridge
-  return { bridge, become }
+  /** Chooses a command in the menus. */
+  const choose = (id: string) => command(id)
+  return { bridge, become, choose }
 }
 
 export function removeApp() {

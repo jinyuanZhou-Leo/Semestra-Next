@@ -1,5 +1,13 @@
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -32,6 +40,8 @@ async function launch(): Promise<void> {
   app = await _electron.launch({
     executablePath: installed,
     args,
+    // The theme the app chose, instead of a light one.
+    colorScheme: null,
     env: {
       ...(process.env as Record<string, string>),
       SEMESTRA_DESKTOP_DATA: root,
@@ -66,6 +76,36 @@ const settings = async (group: string) => {
     location.search = `?settings=account/${to}`
   }, group)
   return page.getByRole('dialog')
+}
+
+/** Chooses a command in the app's menus, once the page has put it there. */
+const choose = (menu: string, label: string) =>
+  expect
+    .poll(() =>
+      app.evaluate(
+        ({ Menu }, [menu, label]) => {
+          const items = (from: Electron.Menu | null | undefined, name: string) =>
+            from?.items.find((item) => item.label === name && item.enabled)
+          const item = items(items(Menu.getApplicationMenu(), menu)?.submenu, label)
+          item?.click()
+          return item !== undefined
+        },
+        [menu, label] as const,
+      ),
+    )
+    .toBe(true)
+
+/** Keeps what the screen shows, with what the system draws, for people to look at (M19 §7). */
+async function look(name: string): Promise<void> {
+  await page.waitForTimeout(1000)
+  const png = await app.evaluate(async ({ desktopCapturer }) => {
+    const size = { width: 1920, height: 1200 }
+    const [screen] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
+    return screen?.thumbnail.toPNG().toString('base64')
+  })
+  const folder = join(import.meta.dirname, '../out/e2e-screens')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, `${process.platform}-${name}.png`), png ?? '', 'base64')
 }
 
 /** Updates to what was just published, from the settings. */
@@ -127,6 +167,46 @@ test('from the first download to a failed update', async () => {
     await expect.poll(() => window.frames().length).toBeGreaterThan(1)
     expect(await window.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
     await window.close()
+  })
+
+  await test.step('the page leaves room for the window buttons and has its commands in the menus', async () => {
+    await page.goto(`app://semestra${term}`)
+    const sidebar = page.getByRole('button', { name: 'Collapse sidebar' })
+    await expect(sidebar).toBeVisible()
+    // Where the system leaves the window's top row to the page.
+    const free = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.cssText =
+        'position:fixed;left:env(titlebar-area-x);width:env(titlebar-area-width);height:1px'
+      document.body.append(probe)
+      const { left, right } = probe.getBoundingClientRect()
+      probe.remove()
+      return { left, right: window.innerWidth - right }
+    })
+    expect(process.platform === 'darwin' ? free.left : free.right).toBeGreaterThan(40)
+    expect((await sidebar.boundingBox())!.x).toBeGreaterThan(free.left)
+    await look('window')
+
+    await choose('File', 'New Task')
+    await expect(page.getByRole('textbox', { name: 'New task' })).toBeFocused()
+    await choose('Go', 'Back')
+    await expect(page).toHaveURL(`app://semestra${term}`)
+
+    const [about] = await Promise.all([
+      app.waitForEvent('window'),
+      choose('Semestra', 'About Semestra'),
+    ])
+    await expect(about.getByText(`Version ${feed.version}`)).toBeVisible()
+    await expect(about.getByRole('button', { name: 'Check for Updates' })).toBeEnabled()
+    await look('about')
+    await about.getByRole('button', { name: 'Changelog' }).click()
+    await expect(page.getByRole('dialog').getByText('Full changelog')).toBeVisible()
+    await about.close()
+
+    const general = await settings('preferences')
+    await general.getByRole('radio', { name: 'Dark' }).click()
+    await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark')
+    await look('settings-dark')
   })
 
   await test.step('a backup is saved to a file', async () => {

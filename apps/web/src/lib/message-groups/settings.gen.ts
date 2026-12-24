@@ -104,6 +104,7 @@ export const settingsMessages = {
   settings_holiday_touches_label: m.settings_holiday_touches_label,
   settings_keep_course_tab_label: m.settings_keep_course_tab_label,
   settings_language_browser: m.settings_language_browser,
+  settings_language_computer: m.settings_language_computer,
   settings_language_label: m.settings_language_label,
   settings_language_time_description: m.settings_language_time_description,
   settings_language_time_title: m.settings_language_time_title,

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import type { PageContribution, ScopeKind } from '@/app/extensions'
+import { desktopApp } from '@/lib/desktop'
 
 /**
  * Where a Program opens in the phone shell (M17): below shadcn's `useIsMobile` breakpoint, or a
@@ -10,7 +11,10 @@ import type { PageContribution, ScopeKind } from '@/app/extensions'
 export const PHONE_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 499px)'
 
 function media(): MediaQueryList | null {
-  return typeof window === 'undefined' || !window.matchMedia ? null : window.matchMedia(PHONE_QUERY)
+  // The desktop app's window is a computer's however narrow, or zoomed in, it is.
+  return typeof window === 'undefined' || !window.matchMedia || desktopApp()
+    ? null
+    : window.matchMedia(PHONE_QUERY)
 }
 
 export function isPhone(): boolean {

@@ -1,21 +1,24 @@
 import { useLocation } from '@tanstack/react-router'
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from 'react'
 import { readCollapsedMirror, writeCollapsedMirror } from '@/app/boot'
 import { ShellToolbarSlot } from '@/app/host/ShellToolbar'
+import { HistoryButtons } from '@/app/host/window-bar'
 import { usePreferences } from '@/app/preferences'
 import { useModules, usePages } from '@/app/registry'
 import { useUiPref } from '@/app/ui-pref'
-import { m } from '@/paraglide/messages'
+import { desktopApp } from '@/lib/desktop'
+import { cn } from '@/lib/utils'
 import { Separator } from '@/ui/separator'
-import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/ui/sidebar'
+import { SidebarInset, SidebarProvider, useSidebar } from '@/ui/sidebar'
 import { HolidayMoment } from '../holidays/HolidayMoment'
 import { isLastPageCandidate, LAST_PAGE_KEY } from '../start-page'
-import { AppSidebar } from './AppSidebar'
+import { AppSidebar, SidebarToggle } from './AppSidebar'
 import { useScrollRestoration } from './scroll-restoration'
 import { Tour } from './Tour'
 
 function ShellInset({ programId, children }: { programId: string; children: ReactNode }) {
-  const { open } = useSidebar()
+  const { open, isMobile } = useSidebar()
+  const beside = open && !isMobile
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useScrollRestoration(scroller)
@@ -24,11 +27,20 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
     <SidebarInset className="@container/main relative h-full min-w-0 overflow-hidden">
       <header className="group/shell-header flex h-12 shrink-0 items-center gap-2">
-        <div className="flex min-w-0 items-center gap-2 px-4">
-          <SidebarTrigger
-            className="-ml-1"
-            aria-label={open ? m.academics_sidebar_collapse() : m.academics_sidebar_expand()}
-          />
+        <div
+          className={cn(
+            'flex min-w-0 items-center gap-2 px-4 app-window:gap-1',
+            // Past the window's buttons, which reach over a collapsed sidebar.
+            !beside &&
+              'app-window:pl-[max(1rem,calc(env(titlebar-area-x,0px)-var(--sidebar-rail)))]',
+          )}
+          style={
+            { '--sidebar-rail': isMobile ? '0px' : 'var(--sidebar-width-icon)' } as CSSProperties
+          }
+        >
+          {/* In the app's window it is at the top of the open sidebar. */}
+          {beside && desktopApp() ? null : <SidebarToggle className="-ml-1" />}
+          <HistoryButtons />
           {/* Before a page's breadcrumb (`PageHeader`): 8px on both sides. */}
           <Separator
             orientation="vertical"
@@ -38,7 +50,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
         <div
           ref={setToolbar}
           data-shell-toolbar
-          className="flex min-w-0 flex-1 items-center gap-1 pr-4"
+          className="flex min-w-0 flex-1 items-center gap-1 pr-4 app-window:pr-[calc(1rem+var(--titlebar-right))]"
         />
       </header>
       <HolidayMoment programId={programId} />

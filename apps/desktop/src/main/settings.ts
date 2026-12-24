@@ -1,3 +1,4 @@
+import type { DesktopAppearance } from '@semestra/desktop-bridge'
 import { readJson, writeJson } from './files.ts'
 
 /** What the user chose for the app on this computer, in `settings.json`. */
@@ -6,9 +7,18 @@ export interface Settings {
   localAi: boolean
   /** null: the folder beside the data. */
   backupFolder: string | null
+  /** As the page last had it, for what shows before the page; null: the computer's. */
+  theme: DesktopAppearance['theme']
+  locale: string | null
 }
 
-const DEFAULTS: Settings = { keepRunning: true, localAi: false, backupFolder: null }
+const DEFAULTS: Settings = {
+  keepRunning: true,
+  localAi: false,
+  backupFolder: null,
+  theme: 'system',
+  locale: null,
+}
 
 export class SettingsFile {
   readonly #path: string

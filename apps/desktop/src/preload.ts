@@ -1,7 +1,7 @@
 import type { DesktopBridge } from '@semestra/desktop-bridge'
 import { BRIDGE_PROTOCOL } from '@semestra/desktop-bridge'
 import { contextBridge, ipcRenderer } from 'electron'
-import { PAGE, START, type StartBridge } from './ipc.ts'
+import { ABOUT, PAGE, START, type AboutBridge, type StartBridge } from './ipc.ts'
 
 /** Runs before the page, sandboxed, and gives it the calls it may make: nothing else crosses. */
 
@@ -25,6 +25,10 @@ if (location.host === 'semestra') {
     setLocalAi: (on) => ipcRenderer.invoke(PAGE.localAi, on),
     notify: (notification) => ipcRenderer.invoke(PAGE.notify, notification),
     onNavigate: (listener) => listen(PAGE.navigate, listener),
+    setAppearance: (appearance) => ipcRenderer.invoke(PAGE.setAppearance, appearance),
+    setMenu: (menu) => ipcRenderer.invoke(PAGE.setMenu, menu),
+    showMenu: (at) => ipcRenderer.invoke(PAGE.showMenu, at),
+    onCommand: (listener) => listen(PAGE.command, listener),
   }
   contextBridge.exposeInMainWorld('semestraDesktop', bridge)
 }
@@ -36,4 +40,13 @@ if (location.host === 'start') {
     call: (action) => ipcRenderer.invoke(START[action]),
   }
   contextBridge.exposeInMainWorld('semestraStart', bridge)
+}
+
+if (location.host === 'about') {
+  const bridge: AboutBridge = {
+    state: () => ipcRenderer.invoke(ABOUT.state),
+    onState: (listener) => void listen(ABOUT.state, listener),
+    call: (action) => ipcRenderer.invoke(ABOUT[action]),
+  }
+  contextBridge.exposeInMainWorld('semestraAbout', bridge)
 }

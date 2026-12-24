@@ -20,6 +20,9 @@
   if (accent && /^[a-z]+$/.test(accent)) root.setAttribute('data-accent', accent)
   var motion = read('semestra.reduce-motion')
   if (motion === 'on' || motion === 'off') root.setAttribute('data-reduce-motion', motion)
+  // The desktop app's window (M19 §6): it has no title bar, so the page makes room for the
+  // window's buttons and is what it is dragged by (theme.css).
+  if (window.semestraDesktop) root.setAttribute('data-app-window', '')
   // The boot screen in index.html: the shell's frame on `/` and a Program's pages when this
   // browser has shown the shell before (the app mirrors its collapsed sidebar here and removes
   // the value on sign-out) on a desktop-sized window; the brand mark otherwise.

@@ -1746,6 +1746,24 @@ test('a link to a task opens its details, also when the list on screen does not 
   await waitFor(() => expect(router.state.location.search).toEqual({}))
 })
 
+test('a link for a new task opens its row, also over the list of what is done', async () => {
+  const { router } = renderWithRouter(
+    <SidebarProvider>
+      <TasksPage scope={{ kind: 'program', programId: 'p1' }} />
+    </SidebarProvider>,
+    undefined,
+    { path: '/', at: '/?new=1' },
+  )
+  const row = () => screen.findByRole('textbox', { name: 'New task' })
+  expect(await row()).toHaveFocus()
+  await waitFor(() => expect(router.state.location.search).toEqual({}))
+
+  await userEvent.click(screen.getByRole('button', { name: /^Completed/ }))
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'New task' })).toBeNull())
+  await act(() => router.navigate({ to: '/', search: { new: 2 } }))
+  expect(await row()).toHaveFocus()
+})
+
 test('a task that left the list opens again from a link after its details were closed', async () => {
   const { queryClient, router } = renderTasksPage()
   await userEvent.click(await screen.findByRole('button', { name: 'More actions for Lab report' }))
