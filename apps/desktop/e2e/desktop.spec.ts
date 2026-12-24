@@ -287,8 +287,11 @@ test('from the first download to a failed update', async () => {
     await page.evaluate(() => document.querySelector('#dropped')!.remove())
 
     // Opened with Semestra while it runs: Windows and Linux start it again for that.
-    const again = spawn(app.process().spawnfile, [...args, calendar], { env: env() })
-    expect(await once(again, 'exit')).toEqual([0, null])
+    // Not `app.process()`: on Windows that is the shell Playwright starts it in.
+    const program = await app.evaluate(({ app }) => app.getPath('exe'))
+    const again = spawn(program, [...args, calendar], { env: env() })
+    const ended = once(again, 'exit', { signal: AbortSignal.timeout(60_000) })
+    expect(await ended).toEqual([0, null])
     const dialog = page.getByRole('dialog')
     await expect(dialog.getByText('课表 1%.ics')).toBeVisible()
     await expect(dialog.getByText(/^Import into APS105H1/)).toBeVisible()
@@ -401,8 +404,9 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
     // It downloads a fresh copy, which takes Windows a while to unpack.
     await page.getByRole('button', { name: 'Try again' }).click()
+    // As long as the first download: unpacking is slow on Windows.
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
-      timeout: 90_000,
+      timeout: 400_000,
     })
   })
 
