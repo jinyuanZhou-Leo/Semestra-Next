@@ -184,7 +184,7 @@ def _from_app(channel: AppChannel, request: Request, db: Session, now: datetime)
     if found is None:
         # The page's first requests arrive together; one of them makes the account.
         with channel.account_lock:
-            found = _app_session(db) or _new_app_session(channel, request, db, now)
+            found = _app_session(db) or _new_app_session(request, db, now)
             db.commit()
     session, user = found
     if now - session.last_used_at >= _RENEW_AFTER:
@@ -194,13 +194,11 @@ def _from_app(channel: AppChannel, request: Request, db: Session, now: datetime)
     return Identity(user, AuthInfo(kind="app", session_id=session.id, verified_at=now))
 
 
-def _new_app_session(
-    channel: AppChannel, request: Request, db: Session, now: datetime
-) -> tuple[AuthSession, AuthUser]:
+def _new_app_session(request: Request, db: Session, now: datetime) -> tuple[AuthSession, AuthUser]:
     user = _app_account(db)
     if user is None:
         user = AuthUser(
-            display_name=channel.user_name,
+            display_name="",  # onboarding asks for it
             locale=pick_locale(request.headers.get("accept-language")),
             created_at=now,
             updated_at=now,

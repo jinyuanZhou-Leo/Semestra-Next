@@ -17,7 +17,6 @@ module imports nothing of the application at its top."""
 import asyncio
 import contextlib
 import errno
-import getpass
 import json
 import os
 import socket
@@ -96,19 +95,6 @@ def environment(start: Start) -> dict[str, str]:
         "SEMESTRA_LOCAL_EMBEDDING": str(start.local_ai).lower(),
         "PADDLE_PDX_CACHE_HOME": str(data / "ocr-models"),
     }
-
-
-def _user_name() -> str:
-    try:
-        import pwd
-
-        full = pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0].strip()
-    except ImportError, KeyError:  # Windows, or a user the system does not list
-        full = ""
-    try:
-        return (full or getpass.getuser())[:60]
-    except OSError:
-        return "Semestra"
 
 
 class _InUse(Exception):
@@ -251,7 +237,7 @@ def _answer(pipe: _Pipe, app: _App, start: Start, db: Path) -> bool:
     from semestra.core.upgrade import confirm
     from semestra.main import create_app
 
-    api = create_app(channel=AppChannel(key=start.key, user_name=_user_name()))
+    api = create_app(channel=AppChannel(key=start.key))
     api.state.backups.on_done = lambda ok: pipe.say(backup="done" if ok else "failed")
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))

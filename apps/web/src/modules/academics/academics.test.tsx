@@ -197,6 +197,43 @@ test('/ without any Program starts onboarding', async () => {
   const { router } = mount('/')
   await waitFor(() => expect(router.state.location.pathname).toBe('/onboarding'))
   expect(await screen.findByRole('heading', { name: 'Welcome to Semestra' })).toBeInTheDocument()
+  // Signing up asked for the name.
+  expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+})
+
+test('onboarding asks an account made without signing up for its name', async () => {
+  world.programs = []
+  let me = { ...user, email: null, display_name: '', signs_in: false }
+  const saved: unknown[] = []
+  server.use(
+    http.get(`${API}/account/me`, () => HttpResponse.json(me)),
+    http.patch(`${API}/account/profile`, async ({ request }) => {
+      const body = (await request.json()) as { display_name: string }
+      saved.push(body)
+      me = { ...me, ...body }
+      return HttpResponse.json(me)
+    }),
+  )
+  const first = mount('/onboarding')
+  expect(await screen.findByLabelText('Name')).toHaveValue('')
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByText('Enter a name.')).toBeInTheDocument()
+  await userEvent.type(screen.getByLabelText('Name'), ' Sam ')
+  expect(screen.queryByText('Enter a name.')).not.toBeInTheDocument()
+
+  // Changing the language starts the page again; what was typed is still there.
+  first.unmount()
+  mount('/onboarding')
+  expect(await screen.findByLabelText('Name')).toHaveValue(' Sam ')
+  await userEvent.type(screen.getByLabelText('Name'), '{Enter}')
+  expect(await screen.findByRole('heading', { name: 'Program' })).toBeInTheDocument()
+
+  // Going back shows the name, and going on again has nothing to save.
+  await userEvent.click(await screen.findByRole('button', { name: 'Back' }))
+  await screen.findByRole('heading', { name: 'Welcome to Semestra' })
+  await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+  expect(await screen.findByRole('heading', { name: 'Program' })).toBeInTheDocument()
+  expect(saved).toEqual([{ display_name: 'Sam' }])
 })
 
 /** The button with the term's name above the sidebar's pages, which switches the term. */

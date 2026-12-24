@@ -30076,7 +30076,8 @@ export const UserOutSchema = {
         },
         display_name: {
             type: 'string',
-            title: 'Display Name'
+            title: 'Display Name',
+            description: 'Empty for the desktop app\'s account until onboarding has asked for it'
         },
         avatar_url: {
             anyOf: [

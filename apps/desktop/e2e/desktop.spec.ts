@@ -99,7 +99,11 @@ test('from the first download to a failed update', async () => {
 
   let term = ''
   await test.step('a term, a course and a file, also in a window of its own', async () => {
+    // Nothing is filled in, not even the name of the computer's user.
+    await expect(page.getByLabel('Name')).toHaveValue('')
+    await page.getByLabel('Name').fill('Ada')
     term = await onboard(page)
+    await expect(page.getByText('Ada', { exact: true }).first()).toBeVisible()
     await page
       .getByRole('link', { name: /APS105H1/ })
       .first()

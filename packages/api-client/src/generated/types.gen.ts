@@ -17098,6 +17098,8 @@ export type UserOut = {
     email: string | null;
     /**
      * Display Name
+     *
+     * Empty for the desktop app's account until onboarding has asked for it
      */
     display_name: string;
     /**

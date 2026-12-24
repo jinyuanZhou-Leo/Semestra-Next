@@ -10,6 +10,8 @@ export type Progress = {
   /** Progress of one user: another account signing in to the same tab starts over. */
   userId?: string
   step: string
+  /** What was typed as the user's name; changing the language starts the page again. */
+  name?: string
   /** The Program, once the Program step created it. */
   programId?: string
   /** What the Program form's setup rows were set to (they are not part of the Program). */

@@ -29,7 +29,7 @@ KEY = "a-key-made-for-this-start"
 
 @pytest.fixture
 def app(settings: Settings, clock: Clock) -> FastAPI:
-    app = create_app(settings, channel=AppChannel(key=KEY, user_name="Sam Lee"))
+    app = create_app(settings, channel=AppChannel(key=KEY))
     app.state.now = clock
     return app
 
@@ -62,7 +62,7 @@ async def test_the_window_is_signed_in_as_one_account_from_its_first_requests(
     answers = await asyncio.gather(*(window.get("/account/me") for _ in range(8)))
     [me] = {r.text for r in answers}
     user = json.loads(me)
-    assert (user["display_name"], user["email"]) == ("Sam Lee", None)
+    assert (user["display_name"], user["email"]) == ("", None)
     assert not user["signs_in"]
     assert not user["reachable"]
 

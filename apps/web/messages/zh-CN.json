@@ -575,7 +575,7 @@
   "academics_not_found": "这个学期或课程不存在。",
   "academics_onboarding_progress": "第 {current} 步，共 {total} 步",
   "academics_onboarding_welcome_title": "欢迎使用 Semestra",
-  "academics_onboarding_welcome_body": "选择界面语言与外观，接下来设置你的 Program 和第一个学期。",
+  "academics_onboarding_welcome_body": "先完成几项基本设置，再添加 Program 和第一个学期。",
   "academics_onboarding_program_title": "Program",
   "academics_onboarding_program_body": "Program 就是你的学位或学习计划，之后还可以再添加。",
   "academics_onboarding_term_title": "第一个学期",

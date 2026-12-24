@@ -23,8 +23,6 @@ HEADER = "x-semestra-channel"
 @dataclass(frozen=True)
 class AppChannel:
     key: str = field(repr=False)
-    # What the account is called when it is made: the name of the computer's user.
-    user_name: str
     account_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 

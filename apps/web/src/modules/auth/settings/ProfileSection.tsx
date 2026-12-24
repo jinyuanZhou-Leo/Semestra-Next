@@ -129,7 +129,9 @@ export function ProfileSection({ user }: { user: UserOut }) {
           note={
             emptyShown ? (
               <FieldError id={errorId}>
-                {m.auth_display_name_kept({ name: user.display_name })}
+                {user.display_name
+                  ? m.auth_display_name_kept({ name: user.display_name })
+                  : m.auth_display_name_required()}
               </FieldError>
             ) : null
           }

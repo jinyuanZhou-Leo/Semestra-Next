@@ -86,7 +86,7 @@ const SLIDE: Variants = {
 }
 
 /**
- * First run without a Program (M02 §5.7): language and appearance → Program → the steps other
+ * First run without a Program (M02 §5.7): name, language and appearance → Program → the steps other
  * modules add (setting up AI and the learning platform first, so the term wizard can use them)
  * → first term → notifications → done, then the tour. Every step can go back with what it was
  * given kept; steps that set something up can be skipped, and what needs them is left out.
@@ -152,7 +152,14 @@ export function Onboarding() {
 
   let body: ReactNode = null
   if (step.id === 'welcome') {
-    body = <WelcomeStep nav={nav} onLocaleChange={() => store(progress)} />
+    body = (
+      <WelcomeStep
+        progress={progress}
+        nav={nav}
+        onName={(name) => setProgress((current) => ({ ...current, name }))}
+        onLocaleChange={() => store(progress)}
+      />
+    )
   } else if (step.id === 'program') {
     body = (
       <ProgramStep
