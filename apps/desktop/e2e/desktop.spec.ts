@@ -390,10 +390,10 @@ test('from the first download to a failed update', async () => {
     await opened.evaluate(() => window.semestraDesktop!.restart())
     await expect.poll(() => main.evaluate((window) => window.isVisible())).toBe(true)
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
-    // It downloads a fresh copy, which takes Windows a while to unpack.
+    // It downloads a fresh copy, Python too, which takes Windows as long to unpack as at first.
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
-      timeout: 90_000,
+      timeout: 400_000,
     })
   })
 
