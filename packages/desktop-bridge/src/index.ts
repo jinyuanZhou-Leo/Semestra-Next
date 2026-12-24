@@ -152,8 +152,16 @@ export type DesktopSignIn = {
     }
 )
 
-/** How a sign-in ended: the address it was done at, or what `request` answered. */
-export type DesktopSignInResult = { url: string } | { status: number; body: string }
+/** How a sign-in ended. */
+export type DesktopSignInResult =
+  /** The address it was done at (`redirect`). */
+  | { url: string }
+  /** What `request` answered; status 0 when it did not answer. */
+  | { status: number; body: string }
+  /** `url` could not be opened. */
+  | { unreachable: true }
+  /** The user is signed in, but on this other site (`check`): `url` should name that one. */
+  | { movedTo: string }
 
 export interface DesktopBridge {
   protocol: number
@@ -174,6 +182,8 @@ export interface DesktopBridge {
   notify(notification: DesktopNotification): Promise<boolean>
   /** Null when the user closed the window first, or one is open already. Newer apps only. */
   signIn?(request: DesktopSignIn): Promise<DesktopSignInResult | null>
+  /** Closes the window `signIn` opened for this page, which then answers null. */
+  cancelSignIn?(): Promise<void>
   openWindow(window: DesktopWindow): Promise<void>
   /** From a window of its own: the page to open in the main one, which comes forward. */
   openInMain(url: string): Promise<void>

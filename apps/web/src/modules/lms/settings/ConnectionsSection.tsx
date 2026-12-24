@@ -46,11 +46,31 @@ import { daysLeft } from './expiry'
 /** Errors whose sentence needs parameters the connection does not keep: the badge says it all. */
 const NO_DETAIL = new Set(['lms.rate_limited'])
 
+/** A sign-in that ends on its own is said a week ahead. */
+const EXPIRY_NOTICE_DAYS = 7
+
+function Expiry({ days }: { days: number }) {
+  return (
+    <StatusText broken={days <= 0}>
+      {days <= 0
+        ? m.lms_connection_expired()
+        : days === 1
+          ? m.lms_connection_expires_soon()
+          : m.lms_connection_expires({ days })}
+    </StatusText>
+  )
+}
+
 export function ConnectionStatus({ connection }: { connection: Connection }) {
   const broken = connection.status === 'error' || !connection.has_credentials
   const code = broken
     ? (connection.last_error_code ?? 'lms.credentials_missing')
     : connection.last_error_code
+  // A sign-in that ran out explains the refused credentials; one about to does not hide an error.
+  const days = daysLeft(connection.credentials_hint.expires_at)
+  if (days !== null && (days <= 0 || (!broken && days <= EXPIRY_NOTICE_DAYS))) {
+    return <Expiry days={days} />
+  }
   if (!code) return <StatusText>{m.lms_connection_ok()}</StatusText>
   const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
   // A transient failure (unreachable, rate limited) keeps the connection usable.
@@ -121,40 +141,17 @@ function NameCell({ row }: CellProps) {
   )
 }
 
-/** A sign-in that ends on its own: said a week ahead, with the way to renew it. */
-const EXPIRY_NOTICE_DAYS = 7
-
-function Expiry({ days, onRenew }: { days: number; onRenew: () => void }) {
-  return (
-    <>
-      <StatusText broken={days <= 0}>
-        {days <= 0
-          ? m.lms_connection_expired()
-          : days === 1
-            ? m.lms_connection_expires_soon()
-            : m.lms_connection_expires({ days })}
-      </StatusText>
-      <Button size="xs" variant={days > 0 ? 'outline' : 'default'} onClick={onRenew}>
-        {m.lms_connection_sign_in_again()}
-      </Button>
-    </>
-  )
-}
-
 function StatusCell({ row }: CellProps) {
   const { checkingId, onEdit } = useRowHandlers()
   const connection = row.original
   const checking = checkingId === connection.id
   const days = daysLeft(connection.credentials_hint.expires_at)
-  if (!checking && days !== null && days <= EXPIRY_NOTICE_DAYS) {
-    return (
-      <div className="flex h-5 items-center gap-2">
-        <Expiry days={days} onRenew={() => onEdit(connection)} />
-      </div>
-    )
-  }
-  // One line: the badge (a spinner while checking), then how long ago it was last checked. The
-  // time stays while checking and the column has a fixed width, so nothing shifts.
+  const renew =
+    days !== null &&
+    (days <= 0 ||
+      (days <= EXPIRY_NOTICE_DAYS && connection.status !== 'error' && connection.has_credentials))
+  // One line: the state (a spinner while checking), then how long ago it was last checked, or
+  // the way to renew a sign-in. The time stays while checking and the column has a fixed width, so nothing shifts.
   return (
     <div className="flex h-5 items-center gap-2">
       {checking ? (
@@ -165,7 +162,15 @@ function StatusCell({ row }: CellProps) {
       ) : (
         <ConnectionStatus connection={connection} />
       )}
-      {connection.last_checked_at ? (
+      {!checking && renew ? (
+        <Button
+          size="xs"
+          variant={days > 0 ? 'outline' : 'default'}
+          onClick={() => onEdit(connection)}
+        >
+          {m.lms_connection_sign_in_again()}
+        </Button>
+      ) : connection.last_checked_at ? (
         <TimeAgo value={connection.last_checked_at} label={m.common_checked_ago} />
       ) : null}
     </div>

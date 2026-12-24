@@ -17,14 +17,25 @@ export function canvasBase(typed: string): URL | null {
   const value = typed.trim()
   if (!value) return null
   const url = URL.parse(value.includes('://') ? value : `https://${value}`)
-  return url && (url.protocol === 'https:' || url.protocol === 'http:') ? url : null
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) return null
+  // An address copied from a page inside Canvas means the site it is on.
+  url.pathname = url.pathname.replace(/\/(courses|login|profile|accounts)(\/.*)?$/, '')
+  url.search = ''
+  url.hash = ''
+  return url
 }
+
+/** The address as the connection keeps it. */
+export const canvasAddress = (base: URL) => `${base.origin}${base.pathname.replace(/\/+$/, '')}`
 
 export type TokenResult =
   | { status: 'made'; credentials: Record<string, string> }
   /** Canvas does not let this account create tokens. */
   | { status: 'refused' }
   | { status: 'failed' }
+  | { status: 'unreachable' }
+  /** Canvas is at this other address. */
+  | { status: 'moved'; to: string }
   | { status: 'closed' }
 
 /** The user signs in, and a token named "Semestra" is made for the account. */
@@ -48,6 +59,8 @@ export async function makeToken(
     },
   })
   if (!result) return { status: 'closed' }
+  if ('unreachable' in result) return { status: 'unreachable' }
+  if ('movedTo' in result) return { status: 'moved', to: result.movedTo }
   if (!('status' in result)) return { status: 'failed' }
   if (result.status === 401 || result.status === 403) return { status: 'refused' }
   if (result.status !== 200) return { status: 'failed' }
@@ -71,7 +84,7 @@ export async function makeToken(
 
 /**
  * The school sign-in (`sign_in`): the window takes back the address Canvas ends on, which the
- * user would otherwise copy. Null when the window was closed first.
+ * user would otherwise copy. Null when the window was closed first; throws if it did not open.
  */
 export async function takeCallback(
   signIn: SignInWindow,
@@ -80,5 +93,6 @@ export async function takeCallback(
   const redirect = new URL(authorizeUrl).searchParams.get('redirect_uri')
   if (!redirect) return null
   const result = await signIn({ url: authorizeUrl, redirect: `${redirect}?` })
+  if (result && 'unreachable' in result) throw new Error('unreachable')
   return result && 'url' in result ? result.url : null
 }

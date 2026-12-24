@@ -2,6 +2,7 @@
 saving and deleting them.
 """
 
+from datetime import datetime
 from typing import Any
 
 import structlog
@@ -171,11 +172,25 @@ async def _check(
         raise
 
 
+async def _check_new(
+    ctx: Ctx, provider: LmsProvider, cfg: BaseModel, creds: BaseModel
+) -> ConnectionSummary:
+    """`_check` for credentials about to be stored. Ones made for Semestra that the check
+    refuses are ended on the platform: nothing would ever end them otherwise."""
+    try:
+        return await _check(ctx, provider, cfg, creds)
+    except AppError:
+        support = sign_in_support(provider)
+        if support is not None and support.can_revoke(creds):
+            await _revoke(ctx.settings, support, cfg, creds, ctx.now)
+        raise
+
+
 async def create_connection(ctx: Ctx, inp: ConnectionCreateInput) -> Connection:
     provider = get_provider(inp.provider)
     cfg = provider.normalize_config(inp.config, ctx.settings)
     creds = await _new_credentials(ctx, provider, cfg, inp.credentials, inp.sign_in)
-    summary = await _check(ctx, provider, cfg, creds)
+    summary = await _check_new(ctx, provider, cfg, creds)
     row = LmsConnection(
         user_id=ctx.user_id,
         provider=provider.kind,
@@ -222,7 +237,8 @@ async def update_connection(ctx: Ctx, inp: ConnectionUpdateInput) -> Connection:
         creds = None
     checked = None
     if changed and creds is not None:
-        checked = (creds, await _check(ctx, provider, cfg, creds))
+        check = _check_new if inp.sign_in or inp.credentials else _check
+        checked = (creds, await check(ctx, provider, cfg, creds))
     return await ctx.run(_save_update, row, provider, inp, cfg, checked)
 
 
@@ -358,13 +374,20 @@ def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> Non
     settings, now = ctx.settings, ctx.now
 
     async def revoke() -> None:
-        try:
-            async with safe_client(settings) as client:
-                io_ = Io(client=client, settings=settings)
-                await support.revoke_credentials(io_, cfg, creds, now)
-        except AppError as exc:
-            log.warning("lms_sign_in_revoke_failed", error=exc.code, params=exc.params)
-        except Exception:
-            log.warning("lms_sign_in_revoke_failed", exc_info=True)
+        await _revoke(settings, support, cfg, creds, now)
 
     ctx.after_commit.append(revoke)
+
+
+async def _revoke(
+    settings: Settings, support: SignInProvider, cfg: BaseModel, creds: BaseModel, now: datetime
+) -> None:
+    """Best effort: a failure is only logged."""
+    try:
+        async with safe_client(settings) as client:
+            io_ = Io(client=client, settings=settings)
+            await support.revoke_credentials(io_, cfg, creds, now)
+    except AppError as exc:
+        log.warning("lms_sign_in_revoke_failed", error=exc.code, params=exc.params)
+    except Exception:
+        log.warning("lms_sign_in_revoke_failed", exc_info=True)

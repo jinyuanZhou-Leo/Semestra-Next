@@ -237,18 +237,18 @@ test('in the desktop app a token is made by signing in, unless the school refuse
   expect(
     await within(dialog).findByText("Your school doesn't allow creating access tokens"),
   ).toBeInTheDocument()
+  // Signed in, it is saved at once: the token exists on Canvas now.
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
-  expect(await within(dialog).findByText('Signed in')).toBeInTheDocument()
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(signIn).toHaveBeenLastCalledWith(
     expect.objectContaining({
       url: 'https://q.utoronto.ca/login',
       check: '/api/v1/users/self',
     }),
   )
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(created).toHaveBeenCalledWith(
     expect.objectContaining({
+      config: { base_url: 'https://q.utoronto.ca' },
       credentials: {
         access_token: '7~madeformexy',
         expires_at: '2027-03-01T00:00:00Z',
@@ -256,6 +256,84 @@ test('in the desktop app a token is made by signing in, unless the school refuse
       },
     }),
   )
+})
+
+test('closing the dialog during a sign-in closes its window and saves nothing', async () => {
+  const created = vi.fn<() => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections`, () => {
+      created()
+      return HttpResponse.json(connection())
+    }),
+    ...materialsHandlers(),
+  )
+  let answer: (result: null) => void = () => undefined
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(
+    () => new Promise((resolve) => (answer = resolve)),
+  )
+  // The app's window answers null once it is closed.
+  const cancelSignIn = vi.fn<NonNullable<DesktopBridge['cancelSignIn']>>(async () => answer(null))
+  Object.assign(installApp().bridge, { signIn, cancelSignIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  const address = await within(dialog).findByLabelText('Canvas address')
+  await userEvent.type(address, 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  // The address a token is being made for can't change under it.
+  expect(address).toBeDisabled()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(cancelSignIn).toHaveBeenCalled())
+  await whenIdle()
+  expect(created).not.toHaveBeenCalled()
+})
+
+test('a sign-in that ends elsewhere or nowhere says so, and an ending one can be renewed', async () => {
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          connection({ display_name: 'Ending', credentials_hint: { expires_at: soon } }),
+          // Refused for another reason: that is said, not when it ends.
+          connection({
+            id: 'k2',
+            display_name: 'Refused',
+            status: 'error',
+            last_error_code: 'lms.invalid_credentials',
+            credentials_hint: { expires_at: soon },
+          }),
+        ],
+      }),
+    ),
+    ...materialsHandlers(),
+  )
+  const answers = [{ unreachable: true as const }, { movedTo: 'https://canvas.example.org' }]
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => answers.shift()!)
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  expect(await screen.findByText('Sign-in expires in 3 days')).toBeInTheDocument()
+  expect(screen.getAllByRole('button', { name: 'Sign in again' })).toHaveLength(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Sign in again' }))
+  const dialog = await screen.findByRole('dialog')
+  const address = await within(dialog).findByLabelText('Canvas address')
+  // An address copied from inside Canvas opens the site's own sign-in.
+  await userEvent.clear(address)
+  await userEvent.type(address, 'q.utoronto.ca/courses/123')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expect(await within(dialog).findByText(/Couldn't open this address/)).toBeInTheDocument()
+  expect(signIn).toHaveBeenLastCalledWith(
+    expect.objectContaining({ url: 'https://q.utoronto.ca/login' }),
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await waitFor(() => expect(address).toHaveValue('https://canvas.example.org'))
 })
 
 test('in the desktop app the school sign-in takes the address back itself', async () => {
@@ -290,7 +368,6 @@ test('in the desktop app the school sign-in takes the address back itself', asyn
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
   await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
-  await userEvent.click(await within(dialog).findByRole('button', { name: 'Check and save' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   expect(signIn).toHaveBeenCalledWith({
     url: expect.stringContaining('/login/oauth2/auth'),

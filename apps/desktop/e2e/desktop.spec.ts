@@ -159,17 +159,24 @@ async function site(): Promise<{ url: string; server: Server; seen: string[] }> 
       response.setHeader('content-type', 'text/html')
       return response.end('<title>Not the address</title>Signed in')
     }
+    if (request.url === '/moved') {
+      const { port } = server.address() as AddressInfo
+      response.writeHead(302, { location: `http://localhost:${port}/login` })
+      return response.end()
+    }
     if (request.url === '/authorize') {
       response.writeHead(302, { location: 'https://sso.invalid/back?code=abc' })
       return response.end()
     }
     if (!cookie.includes('session=in')) return response.writeHead(401).end()
     const forged = request.method === 'POST' && request.headers['x-csrf'] !== 'a=='
+    if (request.url === '/api/cut') return request.socket.destroy()
     if (request.url === '/api/strict') {
       let body = ''
       request.on('data', (part) => (body += part))
       return request.on('end', () => response.writeHead(body === '"short"' ? 200 : 400).end(body))
     }
+    if (request.method !== 'POST') response.setHeader('content-type', 'application/json')
     response.writeHead(forged ? 422 : 200).end(request.method === 'POST' ? 'made' : '{}')
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
@@ -263,6 +270,15 @@ test('from the first download to a failed update', async () => {
       csrf: signedIn.request.csrf,
     }
     expect(await signIn({ ...signedIn, request: strict })).toEqual({ status: 200, body: '"short"' })
+    // No answer ends the sign-in, and the next one starts.
+    const cut = { ...signedIn, request: { ...signedIn.request, path: '/api/cut' } }
+    expect(await signIn(cut)).toEqual({ status: 0, body: '' })
+    // An address that does not open ends it, and so does being signed in somewhere else.
+    expect(await signIn({ ...signedIn, url: 'http://127.0.0.1:1/login' })).toEqual({
+      unreachable: true,
+    })
+    const elsewhere = url.replace('127.0.0.1', 'localhost')
+    expect(await signIn({ ...signedIn, url: `${url}/moved` })).toEqual({ movedTo: elsewhere })
     // The address it ends on is taken back without being loaded.
     expect(
       await signIn({ url: `${url}/authorize`, redirect: 'https://sso.invalid/back?' }),
@@ -291,6 +307,19 @@ test('from the first download to a failed update', async () => {
     await expect.poll(title).toBe(new URL(url).host)
     await foreign.close()
     await expect.poll(() => page.evaluate(() => (globalThis as { left?: unknown }).left)).toBe(null)
+
+    // The page can take its window back.
+    const [taken] = await Promise.all([
+      app.waitForEvent('window'),
+      (async () => {
+        void page.evaluate((to) => {
+          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' })
+        }, `${url}/login`)
+      })(),
+    ])
+    const closed = taken.waitForEvent('close')
+    await page.evaluate(() => window.semestraDesktop!.cancelSignIn!())
+    await closed
     server.closeAllConnections()
     server.close()
   })

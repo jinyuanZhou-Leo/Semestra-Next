@@ -393,3 +393,21 @@ async def test_only_a_token_made_for_semestra_is_deleted(
     assert deleted.called is issued
     if issued:
         assert deleted.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+async def test_a_made_token_the_check_refuses_is_deleted(api: Api, mock: respx.MockRouter):
+    mock.get(f"{CANVAS}/api/v1/users/self/profile").mock(return_value=Response(404))
+    deleted = mock.delete(f"{CANVAS}/login/oauth2/token").mock(return_value=Response(200, json={}))
+
+    await api.call(
+        "POST",
+        "/lms/connections",
+        422,
+        json={
+            "provider": "canvas",
+            "config": {"base_url": CANVAS},
+            "credentials": {"access_token": TOKEN, "issued": "window"},
+        },
+    )
+
+    assert deleted.called

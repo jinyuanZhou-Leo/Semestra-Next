@@ -604,6 +604,7 @@ class Semestra {
     page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
     page(PAGE.openInMain, (url: string) => this.#navigate(url))
     page(PAGE.signIn, (request: DesktopSignIn, window) => this.#signIn.run(request, window))
+    page(PAGE.cancelSignIn, (_value, window) => this.#signIn.cancel(window))
     main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
     main(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
     main(PAGE.showMenu, ({ x, y }: { x: number; y: number }, window) => {

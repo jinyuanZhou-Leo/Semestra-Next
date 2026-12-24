@@ -4293,7 +4293,6 @@
   "lms_canvas_window_sign_in": "Sign in to Canvas",
   "lms_canvas_window_waiting": "Finish signing in in the window…",
   "lms_canvas_window_note": "A window opens with your school's sign-in page. Semestra never sees your password.",
-  "lms_canvas_window_done": "Signed in",
   "lms_canvas_window_paste_token": "Paste an access token instead",
   "lms_canvas_window_refused": "Your school doesn't allow creating access tokens",
   "lms_canvas_window_refused_description": "Use another way to connect.",
@@ -4302,5 +4301,7 @@
   "lms_connection_expired": "Sign-in expired",
   "lms_connection_expires_soon": "Sign-in expires within a day",
   "lms_connection_expires": "Sign-in expires in {days} days",
-  "lms_connection_sign_in_again": "Sign in again"
+  "lms_connection_sign_in_again": "Sign in again",
+  "lms_canvas_window_unreachable": "Couldn't open this address. Check the Canvas address and your network.",
+  "lms_canvas_window_moved": "This Canvas is at {address}. The address is filled in; sign in again."
 }
