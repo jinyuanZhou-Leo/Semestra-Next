@@ -45,7 +45,9 @@ const replaced = {
 const en = JSON.parse(readFileSync(new URL('en.json', dir), 'utf8'))
 const zh = JSON.parse(readFileSync(new URL('zh-CN.json', dir), 'utf8'))
 const placeholders = (text) =>
-  [...new Set([...String(text).matchAll(/\{([a-zA-Z0-9_]+)(?:,[^}]*)?\}/g)].map((m) => m[1]))].sort()
+  [
+    ...new Set([...String(text).matchAll(/\{([a-zA-Z0-9_]+)(?:,[^}]*)?\}/g)].map((m) => m[1])),
+  ].sort()
 
 for (const [key, text] of Object.entries(zh)) {
   if (key.startsWith('$') || typeof text !== 'string') continue

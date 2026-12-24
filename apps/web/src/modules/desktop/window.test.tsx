@@ -1,4 +1,4 @@
-import { RESTART } from '@semestra/desktop-bridge'
+import { CHANGELOG, RESTART, SETTINGS } from '@semestra/desktop-bridge'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -65,6 +65,10 @@ afterEach(() => {
   removeApp()
   vi.unstubAllGlobals()
 })
+
+/** The page the app was last asked to open in a window of its own. */
+const opened = (bridge: ReturnType<typeof installApp>['bridge']) =>
+  bridge.openWindow.mock.lastCall?.[0].url
 
 function mount(path: string) {
   const queryClient = newQueryClient()
@@ -179,11 +183,46 @@ test('the app shows the changelog, starts again and follows the theme when it as
     expect(bridge.setAppearance).toHaveBeenLastCalledWith({ theme: 'system', locale: 'en' }),
   )
   await screen.findByText('Notes page')
-  act(() => choose('changelog'))
-  expect(await screen.findByRole('dialog', { name: 'Settings' })).toBeInTheDocument()
-  // Also over a dialog: the app asks after an update was downloaded.
+  // Also over a dialog: it has nothing to do with this page.
+  act(() => choose('new-term'))
+  await screen.findByRole('dialog', { name: 'New term' })
+  act(() => choose(CHANGELOG))
+  expect(opened(bridge)).toBe('/window/settings?program=p1&settings=account%2Fabout')
   act(() => choose(RESTART))
   await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
+})
+
+test('the settings open in a window of their own, also from a link, and leave the page as it is', async () => {
+  const { bridge, choose } = installApp()
+  const router = mount('/p/p1/c/c1?settings=course/general')
+  await waitFor(() =>
+    expect(opened(bridge)).toBe('/window/settings?program=p1&course=c1&settings=course%2Fgeneral'),
+  )
+  await waitFor(() => expect(router.state.location.href).toBe('/p/p1/c/c1'))
+  await waitFor(() => expect(bridge.setMenu).toHaveBeenCalled())
+  act(() => choose(SETTINGS))
+  expect(opened(bridge)).toBe('/window/settings?program=p1&course=c1&settings=account')
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+})
+
+test('a window of its own shows nothing but its page: the main window opens the others', async () => {
+  const { bridge, goTo } = installApp()
+  const router = mount('/window/settings?program=p1&settings=account/about')
+  await userEvent.click(await screen.findByRole('button', { name: 'Show again' }))
+  expect(bridge.openInMain).toHaveBeenCalledWith('/p/p1/today?tour=true')
+  expect(router.state.location.pathname).toBe('/window/settings')
+
+  // Opened again from another page, for something else.
+  act(() => goTo('/window/settings?program=p1&settings=program/general'))
+  expect(await screen.findByRole('heading', { name: 'General' })).toBeInTheDocument()
+  expect(router.history.length).toBe(1)
+  // The menus are the main window's.
+  expect(bridge.setMenu).not.toHaveBeenCalled()
+})
+
+test('a browser has no pages of windows: their address leads into Semestra', async () => {
+  const router = mount('/window/settings?settings=account')
+  await waitFor(() => expect(router.state.location.pathname).not.toContain('/window'))
 })
 
 test('a narrow window of the app keeps the desktop layout, with its menu and Back and Forward', async () => {

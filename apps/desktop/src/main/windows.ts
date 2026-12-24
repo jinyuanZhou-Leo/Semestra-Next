@@ -1,4 +1,5 @@
 import { join } from 'node:path'
+import type { DesktopWindow } from '@semestra/desktop-bridge'
 import {
   app,
   BrowserWindow,
@@ -69,6 +70,18 @@ export function createMainWindow(): BrowserWindow {
   })
 }
 
+/** For a page of its own (`own-windows.ts`). */
+export function createOwnWindow({ width, height, name }: DesktopWindow): BrowserWindow {
+  return new BrowserWindow({
+    ...shared(),
+    ...(name && { name, windowStatePersistence: true }),
+    width,
+    height,
+    minWidth: 640,
+    minHeight: 480,
+  })
+}
+
 export function createAboutWindow(title: string): BrowserWindow {
   return new BrowserWindow({
     ...shared(),
@@ -81,6 +94,13 @@ export function createAboutWindow(title: string): BrowserWindow {
     maximizable: false,
     fullscreenable: false,
   })
+}
+
+/** On macOS a window that is hidden while in full screen would leave its empty screen behind. */
+export function hide(window: BrowserWindow): void {
+  if (process.platform !== 'darwin' || !window.isFullScreen()) return window.hide()
+  window.once('leave-full-screen', () => window.hide())
+  window.setFullScreen(false)
 }
 
 function originOf(url: string): string | null {

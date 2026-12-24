@@ -4,6 +4,7 @@ import { keepPreviousData, useIsFetching, useQuery, useQueryClient } from '@tans
 import { ArrowUpRight, RefreshCw } from 'lucide-react'
 import { useState } from 'react'
 import { type PageProps, preload, preloadableNamed } from '@/app/extensions'
+import { desktopApp } from '@/lib/desktop'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatTimeAgo } from '@/lib/format'
@@ -56,7 +57,11 @@ import { OnDemand } from '@/components/OnDemand'
 
 // A file's preview (pdf.js, Markdown, KaTeX) opens on a click: it loads when the pointer or focus
 // comes into the tab, and mounts while a file is open.
-const FilePreviewDialog = preloadableNamed(() => import('./views/FilePreview'), 'FilePreviewDialog')
+// In the desktop app a file opens in a window of its own (M19 §6).
+const FilePreviewDialog = preloadableNamed(
+  () => (desktopApp() ? import('./views/FilePreviewOpener') : import('./views/FilePreview')),
+  'FilePreviewDialog',
+)
 
 /**
  * The Canvas tab of a linked course (M16): the course menu as Canvas has it on the left (a menu

@@ -1,4 +1,5 @@
 import { useLocation, useRouter } from '@tanstack/react-router'
+import { desktopApp } from '@/lib/desktop'
 import type { SettingsLevel } from '../extensions'
 
 /**
@@ -19,6 +20,34 @@ const LEVELS: readonly string[] = ['account', 'program', 'term', 'course']
 const PARAM = 'settings'
 const SCOPE_PARAM = 'scope'
 const ITEM_PARAM = 'item'
+
+/** The settings' own window in the desktop app (M19 §6). */
+export const SETTINGS_WINDOW = '/window/settings'
+
+/** The Program, term and course on screen where the settings were opened. */
+export type PageScope = { programId?: string; termId?: string; courseId?: string }
+
+const PAGE_PARAMS = { programId: 'program', termId: 'term', courseId: 'course' } as const
+const PAGE_KEYS = Object.keys(PAGE_PARAMS) as (keyof PageScope)[]
+
+/** The page the settings window was opened from, out of its address. */
+export function pageOfWindow(searchStr: string): PageScope {
+  const search = new URLSearchParams(searchStr)
+  return Object.fromEntries(
+    PAGE_KEYS.map((key) => [key, search.get(PAGE_PARAMS[key]) ?? undefined]),
+  )
+}
+
+function openSettingsWindow(target: SettingsTarget, page: PageScope) {
+  const search = new URLSearchParams()
+  for (const key of PAGE_KEYS) if (page[key]) search.set(PAGE_PARAMS[key], page[key])
+  void desktopApp()?.openWindow({
+    url: settingsHref({ pathname: SETTINGS_WINDOW, searchStr: search.toString() }, target),
+    width: 1120,
+    height: 740,
+    name: 'settings',
+  })
+}
 
 type Place = { pathname: string; searchStr: string }
 
@@ -71,6 +100,9 @@ export function settingsHref(place: Place, target?: SettingsTarget): string {
  * levels, and links inside the dialog that open other settings ("Add a provider" in AI models),
  * replace it, so one Close (or Back) always leaves the dialog instead of stepping to the
  * previous level.
+ *
+ * In the desktop app the settings have a window of their own instead (M19 §6), whose address says
+ * the same: opening them from any other page opens that window and leaves the page as it is.
  */
 export function useSettingsDialog() {
   const router = useRouter()
@@ -87,7 +119,9 @@ export function useSettingsDialog() {
 
   const open = (next: SettingsTarget) => {
     prefetcher?.(next)
-    if (target) router.history.replace(settingsHref(place, next), { settingsOpened: opened })
+    if (desktopApp() && pathname !== SETTINGS_WINDOW)
+      openSettingsWindow(next, (router.state.matches.at(-1)?.params ?? {}) as PageScope)
+    else if (target) router.history.replace(settingsHref(place, next), { settingsOpened: opened })
     else router.history.push(settingsHref(place, next), { settingsOpened: true })
   }
   const select = (group: string, section?: string) => {

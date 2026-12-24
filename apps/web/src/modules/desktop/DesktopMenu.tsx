@@ -1,4 +1,10 @@
-import { type DesktopMenu as Menu, type DesktopMenuItem, RESTART } from '@semestra/desktop-bridge'
+import {
+  CHANGELOG,
+  type DesktopMenu as Menu,
+  type DesktopMenuItem,
+  RESTART,
+  SETTINGS,
+} from '@semestra/desktop-bridge'
 import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
@@ -38,11 +44,11 @@ const toItem = ({ run, items, beside: _beside, ...item }: Command): DesktopMenuI
 
 /**
  * Whether a dialog keeps the user from the page, and so from its commands: they would take away
- * what is being filled in. Not the settings, which keep nothing back.
+ * what is being filled in.
  */
 const inDialog = () =>
   document.querySelector(
-    ':is([data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=sheet-content])[data-open]:not(:has([data-settings-nav-item]))',
+    ':is([data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=sheet-content])[data-open]',
   ) !== null
 
 /**
@@ -199,11 +205,13 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
         {
           id: 'help',
           label: m.desktop_menu_help(),
+          elsewhere: true,
           run: () => void window.open(docsUrl(), '_blank', 'noopener'),
         },
         {
-          id: 'changelog',
+          id: CHANGELOG,
           label: m.desktop_menu_changelog(),
+          elsewhere: true,
           run: () => settings.open({ level: 'account', group: 'about' }),
         },
       ],
@@ -226,13 +234,16 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
 
   const onCommand = useEffectEvent((id: string) => {
     if (id === RESTART) return void restart(queryClient)
-    if (inDialog()) return
+    if (id === SETTINGS) return settings.open({ level: 'account' })
     const chosen = Object.values(commands)
       .flat(2)
       .flatMap((item: Command) => [item, ...(item.items ?? [])])
       .find((item) => item.id === id)
     if (!chosen?.run) return
-    if (!chosen.beside) leaveEditing()
+    if (!chosen.elsewhere) {
+      if (inDialog()) return
+      if (!chosen.beside) leaveEditing()
+    }
     chosen.run()
   })
   useEffect(() => desktopApp()?.onCommand((id) => onCommand(id)), [])

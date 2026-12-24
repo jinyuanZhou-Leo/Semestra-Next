@@ -1,8 +1,10 @@
 import type { ItemOut } from '@semestra/api-client'
-import { useNavigate, useRouter, useSearch } from '@tanstack/react-router'
+import { useNavigate, useParams, useRouter, useSearch } from '@tanstack/react-router'
 import { useState } from 'react'
+import { desktopApp } from '@/lib/desktop'
 import { coursePath } from '@/modules/academics/paths'
 import type { PreviewTarget } from './preview'
+import { openPreviewWindow } from './preview-window'
 
 /**
  * Where a files page is, kept in its URL so that back, forward and reload return there and other
@@ -91,13 +93,15 @@ const samePreview = (a: PreviewTarget | null, b: PreviewTarget | null) =>
  * hit's page and words are not part of the address: they stay with the file they were opened for.
  * The file is kept while the dialog fades out after it has left the URL. Closing what this page
  * opened goes back the step opening it added, so back then leaves the page rather than reopening
- * the file; a preview that came with the address (a link, a reload) closes in place.
+ * the file; a preview that came with the address (a link, a reload) closes in place. In the desktop
+ * app a file opens in a window of its own (M19 §6), which is no step of this page's.
  */
 export function usePreviewLocation(location: FilesLocation) {
   const [opened, setOpened] = useState<PreviewTarget | null>(null)
   const [shown, setShown] = useState<PreviewTarget | null>(null)
   // The file whose preview this page added a history entry for.
   const [pushed, setPushed] = useState<string | null>(null)
+  const { programId } = useParams({ strict: false }) as { programId?: string }
   const linked = location.file
     ? opened?.itemId === location.file
       ? opened
@@ -111,6 +115,7 @@ export function usePreviewLocation(location: FilesLocation) {
   return {
     target,
     show: (next: PreviewTarget) => {
+      if (desktopApp()) return openPreviewWindow(next, programId)
       setOpened(next)
       setPushed(next.itemId)
       location.go({ file: next.itemId })

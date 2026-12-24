@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useNavigate, useSearch } from '@tanstack/react-router'
+import { useEffect, useEffectEvent, useState } from 'react'
 import type { Message } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { useAiStatus } from '@/hooks/use-ai-status'
@@ -181,12 +182,25 @@ function TourStep({
   )
 }
 
+function withoutTour({ tour: _tour, ...rest }: Record<string, string | undefined>) {
+  return rest
+}
+
 /**
  * The first-run tour (M02 §5.7), and again from Settings → About. Shows while
- * `onboarding.tour_done` is false.
+ * `onboarding.tour_done` is false; a link can ask for it (`tourHref`), and leaves the URL at once.
  */
 export function Tour() {
   const [stored, setDone, loaded] = useUiPref<boolean | null>(TOUR_DONE_KEY, null)
+  const navigate = useNavigate()
+  const asked = String((useSearch({ strict: false }) as { tour?: unknown }).tour) === 'true'
+  const begin = useEffectEvent(() => {
+    setDone(false)
+    void navigate({ to: '.', search: withoutTour, replace: true })
+  })
+  useEffect(() => {
+    if (asked) begin()
+  }, [asked])
   const done = loaded ? stored : null
   // Sem can do nothing until AI is connected (it may have been skipped in onboarding).
   const chat = useAiStatus('chat')

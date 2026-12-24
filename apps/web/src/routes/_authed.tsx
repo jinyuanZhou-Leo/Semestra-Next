@@ -2,7 +2,7 @@ import {
   pluginsCatalogListOptions,
   settingsPreferenceGetOptions,
 } from '@semestra/api-client/react-query'
-import { Outlet, createFileRoute } from '@tanstack/react-router'
+import { Outlet, createFileRoute, useLocation } from '@tanstack/react-router'
 import { CommandCenter } from '@/app/commands'
 import { PREFERENCES_STALE, PreferencesSync, applyFormatPreferences } from '@/app/preferences'
 import { useRealtime } from '@/app/realtime'
@@ -13,6 +13,7 @@ import { InstalledPluginsProvider, useOverlays } from '@/app/registry'
 import { SettingsDialog } from '@/app/settings/SettingsDialog'
 import { prefetchUiPrefs } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
+import { hasOwnWindow } from '@/lib/desktop'
 import { requireSignIn } from '@/modules/auth/redirect'
 
 /** Everything below requires a signed-in user; others are sent to /login?redirect=… */
@@ -57,12 +58,18 @@ export const Route = createFileRoute('/_authed')({
 
 function AuthedLayout() {
   useRealtime()
+  // The desktop app's windows of a page of their own: the palette and the settings are elsewhere.
+  const alone = useLocation({ select: (location) => hasOwnWindow(location.pathname) })
   return (
     <InstalledPluginsProvider>
       <PreferencesSync />
       <Outlet />
-      <CommandCenter />
-      <SettingsDialog />
+      {alone ? null : (
+        <>
+          <CommandCenter />
+          <SettingsDialog />
+        </>
+      )}
       <ModuleOverlays />
     </InstalledPluginsProvider>
   )

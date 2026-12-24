@@ -2,8 +2,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useRouterState } from '@tanstack/react-router'
 import { Suspense, useEffect, useEffectEvent } from 'react'
 import { m } from '@/paraglide/messages'
-import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/ui/dialog'
 import { Spinner } from '@/ui/spinner'
+import { desktopApp } from '@/lib/desktop'
 import { whenSettled } from '@/lib/when-settled'
 import { isPhone } from '@/app/device'
 import { OnDemand } from '@/components/OnDemand'
@@ -12,8 +13,8 @@ import { type Scope, type SettingsLevel, preload, preloadable } from '../extensi
 import { useAllSettingsSections, useModules } from '../registry'
 import { buildNavigation, resolveGroup } from './groups'
 import { loadSections } from './prefetch'
-import type { Params } from './SettingsBody'
 import {
+  type PageScope,
   type SettingsTarget,
   setSettingsPrefetcher,
   useSettingsDialog,
@@ -21,7 +22,7 @@ import {
 
 // The groups and their forms are not part of the first load: they load once the page has
 // settled (see `whenSettled`), or when settings open before that.
-const SettingsBody = preloadable<{ target: SettingsTarget; page: Params }>(() =>
+const SettingsBody = preloadable<{ target: SettingsTarget; page: PageScope }>(() =>
   import('./SettingsBody').then((mod) => ({ default: mod.SettingsBody })),
 )
 
@@ -31,7 +32,7 @@ const LEVELS: readonly SettingsLevel[] = ['account', 'program', 'term', 'course'
  * The scope `target` opens on, from its own id and the page's (what the dialog resolves once it
  * opens, minus the cases that need a request: a course of another Program, say).
  */
-function scopeOf(target: SettingsTarget, page: Params): Scope | undefined {
+function scopeOf(target: SettingsTarget, page: PageScope): Scope | undefined {
   const programId = target.level === 'program' ? (target.scope ?? page.programId) : page.programId
   if (!programId) return undefined
   const termId = target.level === 'term' ? (target.scope ?? page.termId) : page.termId
@@ -53,9 +54,31 @@ function scopeOf(target: SettingsTarget, page: Params): Scope | undefined {
  * course, which otherwise comes from the page.
  */
 export function SettingsDialog() {
+  return desktopApp() ? <SettingsWindowOpener /> : <SettingsInDialog />
+}
+
+/** In the desktop app, a link with `?settings=` opens the settings' window over the same page. */
+function SettingsWindowOpener() {
+  const { target, open, close } = useSettingsDialog()
+  useHostAction('settings.plugins', () => open({ level: 'account', group: 'plugins' }))
+  const linked = target !== undefined
+  const show = useEffectEvent(() => {
+    if (!target) return
+    open(target)
+    close()
+  })
+  useEffect(() => {
+    if (linked) show()
+  }, [linked])
+  return null
+}
+
+function SettingsInDialog() {
   const { target, open, close } = useSettingsDialog()
   // The dialog sits above the pages, so the page's scope comes from the deepest match.
-  const params = useRouterState({ select: (state) => state.matches.at(-1)?.params ?? {} }) as Params
+  const params = useRouterState({
+    select: (state) => state.matches.at(-1)?.params ?? {},
+  }) as PageScope
 
   // "Manage plugins" in the command palette opens the plugin group of the account settings.
   useHostAction('settings.plugins', () => open({ level: 'account', group: 'plugins' }))
@@ -104,12 +127,15 @@ export function SettingsDialog() {
           className="gap-0 overflow-hidden p-0 h-[min(46rem,calc(100svh-2rem))] md:w-[72rem] md:max-w-[calc(100%-2rem)]"
           showCloseButton
         >
+          <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
+          <DialogDescription className="sr-only">
+            {m.settings_dialog_description()}
+          </DialogDescription>
           {/* Its code failing to load (offline) closes the dialog and says so, not the page. */}
           <OnDemand open onFailed={close}>
             <Suspense
               fallback={
                 <div className="flex flex-1 items-center justify-center">
-                  <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
                   <Spinner />
                 </div>
               }

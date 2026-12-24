@@ -13,6 +13,8 @@ export const PAGE = {
   setAppearance: 'page:set-appearance',
   setMenu: 'page:set-menu',
   showMenu: 'page:show-menu',
+  openWindow: 'page:open-window',
+  openInMain: 'page:open-in-main',
   // From the app to the page.
   navigate: 'page:navigate',
   command: 'page:command',

@@ -18,7 +18,7 @@ export interface MenuActions {
   settings(): void
   openLogs(): void
   /** One of the page's commands. */
-  command(id: string): void
+  command(item: DesktopMenuItem): void
 }
 
 export function setMenu(
@@ -39,7 +39,7 @@ export function setMenu(
           // macOS registers every shortcut.
           click: (_item, _window, event) => {
             if (from.shortcutShownOnly && event.triggeredByAccelerator) return
-            actions.command(from.id)
+            actions.command(from)
           },
         }),
   })

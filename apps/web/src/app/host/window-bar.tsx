@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Menu } from 'lucide-react'
-import { type ReactNode, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
 import { isApple } from '@/app/hotkeys'
 import { IconAction } from '@/components/IconAction'
 import { desktopApp } from '@/lib/desktop'
@@ -75,4 +75,11 @@ export function HistoryButtons() {
       </IconAction>
     </>
   )
+}
+
+/** The name of a window of its own, where the system lists the open windows. */
+export function useWindowTitle(title: string) {
+  useEffect(() => {
+    document.title = title
+  }, [title])
 }

@@ -46,6 +46,7 @@ afterEach(() => {
   sessionStorage.clear()
   setLocale('en', { reload: false })
   document.documentElement.removeAttribute('data-remounting')
+  removeApp()
 })
 
 const preferences = {
@@ -826,7 +827,7 @@ const settingUp = () => ({ ...defaultWorld(), uiState: { 'onboarding.program_id'
  * index offers is there to open, and every row on screen is in the index (or says it is left
  * out). Returns the problems and the rows the index offered.
  */
-async function compareIndexWithPane(state: readonly HttpHandler[]) {
+async function compareIndexWithPane(state: readonly HttpHandler[], page = '/onboarding?') {
   const namespaces = await sectionNamespaces()
   // The namespaces the sections read: a form of one search is not told about has no schema
   // here and shows nothing, so it is caught by its read instead.
@@ -847,7 +848,7 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
     term: { kind: 'term', programId: 'p1', termId: 't2' },
     course: { kind: 'course', programId: 'p1', courseId: 'c1' },
   } as const
-  const router = mount('/onboarding?settings=account/account')
+  const router = mount(`${page}settings=account/account`)
   await screen.findByRole('navigation', { name: 'Settings' })
   const contributions = builtInModules
     .flatMap((module) => module.settingsSections ?? [])
@@ -865,7 +866,7 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
           : scope && (scope.kind === 'term' ? scope.termId : scope.courseId)
       await act(() =>
         router.history.replace(
-          `/onboarding?settings=${level}/${group.id}${scopeId ? `&scope=${scopeId}` : ''}`,
+          `${page}settings=${level}/${group.id}${scopeId ? `&scope=${scopeId}` : ''}`,
         ),
       )
       const pane = await waitFor(() => {
@@ -935,9 +936,11 @@ async function compareIndexWithPane(state: readonly HttpHandler[]) {
 test('in two states between them showing every row, the index offers exactly what the pane shows', async () => {
   const schemas = schemasFromTexts(await sectionNamespaces())
   const first = await compareIndexWithPane(boundToAPlatform(schemas))
+  // The desktop app, which shows the settings in a window of their own.
   installApp()
-  const second = await withNotifications(() => compareIndexWithPane(theOtherState()))
-  removeApp()
+  const second = await withNotifications(() =>
+    compareIndexWithPane(theOtherState(), '/window/settings?program=p1&'),
+  )
   expect(first.problems).toEqual([])
   expect(second.problems).toEqual([])
   // Every section and row that shows only in some states shows in one of the two, so each
