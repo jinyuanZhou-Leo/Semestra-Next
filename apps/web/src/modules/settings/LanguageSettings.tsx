@@ -2,6 +2,7 @@ import { useId } from 'react'
 import { usePreferences, useUpdatePreferences } from '@/app/preferences'
 import { type AppLocale, useLocale } from '@/app/locale'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
+import { desktopApp } from '@/lib/desktop'
 import { m } from '@/paraglide/messages'
 import { ChoiceControl, SettingRow, SettingsGroup } from '@/app/settings'
 
@@ -10,7 +11,11 @@ type WeekStart = '1' | '7'
 
 /** Language names are shown in their own language so they stay findable. */
 const LANGUAGES: readonly { value: AppLocale | 'browser'; label: () => string }[] = [
-  { value: 'browser', label: m.settings_language_browser },
+  {
+    value: 'browser',
+    // In the desktop app, the browser's language is the computer's.
+    label: () => (desktopApp() ? m.settings_language_system() : m.settings_language_browser()),
+  },
   { value: 'en', label: () => 'English' },
   { value: 'zh-CN', label: () => '简体中文' },
 ]

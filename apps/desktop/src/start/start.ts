@@ -13,8 +13,9 @@ function show({ title, hint, progress, failed, actions }: StartState): void {
   if (progress === null) bar.removeAttribute('value')
   else bar.value = progress
   element('actions').replaceChildren(
-    ...actions.map(({ call, label }) => {
+    ...actions.map(({ call, label }, index) => {
       const button = document.createElement('button')
+      button.classList.toggle('primary', index === 0)
       button.textContent = label
       button.addEventListener('click', () => void app.call(call))
       return button

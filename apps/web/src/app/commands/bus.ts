@@ -8,7 +8,8 @@ import { useEffect, useRef, useSyncExternalStore } from 'react'
  * possible. `header.shown` says a page header is on screen (it then hosts the board's edit
  * buttons); `board.editing`, `board.done` and `board.default.*` are what that header runs
  * while the board is being edited. `settings.plugins` opens the plugin group of the settings
- * dialog. A command is offered only while its action has a handler.
+ * dialog. `course.previous` and `course.next` switch to the course beside the one on screen.
+ * A command is offered only while its action has a handler.
  */
 export type HostAction =
   | 'board.edit'
@@ -23,6 +24,8 @@ export type HostAction =
   | 'nav.manage'
   | 'hotkeys.help'
   | 'settings.plugins'
+  | 'course.previous'
+  | 'course.next'
 
 const handlers = new Map<HostAction, (() => void)[]>()
 const handlerListeners = new Set<() => void>()

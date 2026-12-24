@@ -11,6 +11,9 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* In the desktop app, whose window has no title bar (below, and `public/theme-init.js`). */
+@custom-variant app-window (&:is([data-app-window] *));
+
 /*
  * Breakpoints for the content area (`@container/main` in the app shell), used as `@page-lg/main:`:
  * the window breakpoint less the open sidebar (16rem) and a classic scrollbar (1rem), so with
@@ -970,5 +973,43 @@
     );
     animation: scroll-fade linear both;
     animation-timeline: scroll(self);
+  }
+}
+
+/*
+ * The desktop app's window has no title bar (M19 §6): the page goes up to the top edge, where the
+ * system draws the window's buttons over it. CSS knows their place: `env(titlebar-area-x)` is
+ * where macOS's end (at the left), `--titlebar-right` is what those of Windows and Linux take (at
+ * the right). Both are 0 in full screen, without buttons. The top row is what the window is dragged
+ * by, on every page, but not by what can be used in it: the browser takes these regions in the
+ * order of the document, whatever lies on top.
+ */
+[data-app-window] {
+  --titlebar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0 0 auto;
+    height: 3rem;
+    pointer-events: none;
+    app-region: drag;
+  }
+
+  /* Only what is in that row (`data-window-bar`) or in a layer over it: the browser does not see
+     that a page's button scrolled up behind the row is out of sight. */
+  :is([data-window-bar], body > :not(#root))
+    :is(a, button, input, textarea, select, label, summary, [role], [contenteditable]):not(
+      [data-slot$='-overlay']
+    ) {
+    app-region: no-drag;
+  }
+
+  /* A dialog stays below the top row: the system draws its buttons over the dialog, too. */
+  :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+    max-height: calc(100dvh - 6rem);
+  }
+  [data-slot='dialog-content'][data-anchor='top'] {
+    top: max(5dvh, 3rem);
   }
 }

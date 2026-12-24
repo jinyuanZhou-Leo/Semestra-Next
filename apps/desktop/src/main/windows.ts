@@ -1,5 +1,14 @@
 import { join } from 'node:path'
-import { app, BrowserWindow, clipboard, Menu, session, shell, type WebContents } from 'electron'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  Menu,
+  nativeTheme,
+  session,
+  shell,
+  type WebContents,
+} from 'electron'
 import { ORIGIN } from './forward.ts'
 import type { Strings } from './strings.ts'
 
@@ -15,19 +24,62 @@ const locked = {
   plugins: true,
 }
 
-export function createMainWindow(dark: boolean): BrowserWindow {
+/**
+ * No title bar (M19 §6): the page goes up to the top edge and leaves room for the system's window
+ * buttons, whose place it knows from CSS (`env(titlebar-area-*)`). As high as the page's top row.
+ */
+const BAR = 48
+
+const look = () => ({
+  backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
+  titleBarOverlay: {
+    color: '#00000000',
+    symbolColor: nativeTheme.shouldUseDarkColors ? '#fafafa' : '#0a0a0a',
+    height: BAR,
+  },
+})
+
+/** Follows a change of the theme with what the system draws in the window. */
+export function followTheme(window: BrowserWindow): void {
+  const { backgroundColor, titleBarOverlay } = look()
+  window.setBackgroundColor(backgroundColor)
+  if (process.platform !== 'darwin') window.setTitleBarOverlay(titleBarOverlay)
+}
+
+const shared = () =>
+  ({
+    ...look(),
+    title: 'Semestra',
+    show: false,
+    titleBarStyle: 'hidden',
+    // The middle of the buttons in the middle of the row.
+    trafficLightPosition: { x: 18, y: 17 },
+    webPreferences: { ...locked, preload },
+  }) satisfies Electron.BrowserWindowConstructorOptions
+
+export function createMainWindow(): BrowserWindow {
   return new BrowserWindow({
+    ...shared(),
     name: 'main',
     windowStatePersistence: true,
     width: 1280,
     height: 840,
-    minWidth: 360,
-    minHeight: 480,
-    show: false,
-    title: 'Semestra',
-    backgroundColor: dark ? '#0a0a0a' : '#ffffff',
-    autoHideMenuBar: true,
-    webPreferences: { ...locked, preload },
+    minWidth: 800,
+    minHeight: 560,
+  })
+}
+
+export function createAboutWindow(title: string): BrowserWindow {
+  return new BrowserWindow({
+    ...shared(),
+    title,
+    width: 320,
+    height: 380,
+    useContentSize: true,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
   })
 }
 
@@ -51,7 +103,7 @@ function openOutside(url: string): void {
  * Only Semestra's own pages open in the app's windows; everything else goes to the browser (or
  * nowhere). So nothing foreign ever runs beside the page that can reach the data.
  */
-export function guard(contents: WebContents, strings: Strings): void {
+export function guard(contents: WebContents, texts: () => Strings): void {
   contents.setWindowOpenHandler(({ url }) => {
     if (!isOwnPage(url)) {
       openOutside(url)
@@ -71,6 +123,7 @@ export function guard(contents: WebContents, strings: Strings): void {
   contents.on('will-attach-webview', (event) => event.preventDefault())
   contents.on('context-menu', (_event, at) => {
     const { editFlags: can } = at
+    const strings = texts()
     const items: Electron.MenuItemConstructorOptions[] = []
     if (at.linkURL && !isOwnPage(at.linkURL)) {
       items.push({

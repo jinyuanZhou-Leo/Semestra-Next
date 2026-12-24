@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react'
 import { preload, preloadable } from '@/app/extensions'
 import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { useUiPref } from '@/app/ui-pref'
+import { cn } from '@/lib/utils'
 import { whenSettled } from '@/lib/when-settled'
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/ui/resizable'
 import { Spinner } from '@/ui/spinner'
@@ -40,7 +41,12 @@ export function AssistantDock({ children }: { children: ReactNode }) {
 
   return (
     <ResizablePanelGroup orientation="horizontal" className="min-w-0 flex-1">
-      <ResizablePanel id="content" minSize={320} className="flex min-w-0">
+      {/* Beside the panel, the window's buttons at the right are over that. */}
+      <ResizablePanel
+        id="content"
+        minSize={320}
+        className={cn('flex min-w-0', shown && '[--titlebar-right:0px]')}
+      >
         {children}
       </ResizablePanel>
       {shown ? <DockedPanel width={width} onWidth={setWidth} /> : null}

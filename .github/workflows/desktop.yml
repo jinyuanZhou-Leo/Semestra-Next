@@ -102,11 +102,14 @@ jobs:
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c e2e
         env:
           SEMESTRA_E2E_APP: ${{ github.workspace }}/apps/desktop/out/${{ matrix.app }}
-      - if: failure()
+      # What failed, and the screen with what the system draws, to look at.
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: desktop-e2e-${{ matrix.target }}
-          path: apps/desktop/out/e2e-results
+          path: |
+            apps/desktop/out/e2e-results
+            apps/desktop/out/e2e-screens
           if-no-files-found: ignore
 
   installers:

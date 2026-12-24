@@ -1,6 +1,31 @@
 import { useNavigate, useSearch } from '@tanstack/react-router'
 import { useEffect } from 'react'
 
+/**
+ * Opens a row for a new task on a tasks page: this one, or else the Program's. The value tells
+ * one request from the next.
+ */
+export function newTaskHref(programId: string, pathname: string): string {
+  const page = pathname.endsWith('/tasks') ? pathname : `/p/${programId}/tasks`
+  return `${page}?new=${Date.now()}`
+}
+
+function withoutNew(prev: Record<string, string | undefined>) {
+  const { new: _new, ...rest } = prev
+  return rest
+}
+
+/** What `newTaskHref` asks for; like a linked task's, the parameter leaves the URL at once. */
+export function useLinkedNewTask(): number | null {
+  const search = useSearch({ strict: false }) as { new?: unknown }
+  const navigate = useNavigate()
+  const key = typeof search.new === 'number' ? search.new : null
+  useEffect(() => {
+    if (key) void navigate({ to: '.', search: withoutNew, replace: true })
+  }, [key, navigate])
+  return key
+}
+
 function withoutTask(prev: Record<string, string | undefined>) {
   const { task: _task, ...rest } = prev
   return rest

@@ -10,8 +10,12 @@ export const PAGE = {
   restart: 'page:restart',
   localAi: 'page:local-ai',
   notify: 'page:notify',
+  setAppearance: 'page:set-appearance',
+  setMenu: 'page:set-menu',
+  showMenu: 'page:show-menu',
   // From the app to the page.
   navigate: 'page:navigate',
+  command: 'page:command',
 } as const
 
 export const START = {
@@ -19,6 +23,14 @@ export const START = {
   retry: 'start:retry',
   openLogs: 'start:open-logs',
   getInstaller: 'start:get-installer',
+} as const
+
+export const ABOUT = {
+  state: 'about:state',
+  check: 'about:check',
+  restart: 'about:restart',
+  getInstaller: 'about:get-installer',
+  changelog: 'about:changelog',
 } as const
 
 export type StartFailure =
@@ -43,4 +55,24 @@ export interface StartBridge {
   state(): Promise<StartState>
   onState(listener: (state: StartState) => void): void
   call(action: 'retry' | 'openLogs' | 'getInstaller'): Promise<void>
+}
+
+export type AboutAction = 'check' | 'restart' | 'getInstaller'
+
+/** What the About window shows below the name. */
+export interface AboutState {
+  title: string
+  version: string
+  /** What is known of a newer version. */
+  update: string
+  /** While it is downloaded, from 0 to 1. */
+  progress: number | null
+  action: { call: AboutAction; label: string; primary: boolean; enabled: boolean }
+  changelog: string | null
+}
+
+export interface AboutBridge {
+  state(): Promise<AboutState>
+  onState(listener: (state: AboutState) => void): void
+  call(action: AboutAction | 'changelog'): Promise<void>
 }

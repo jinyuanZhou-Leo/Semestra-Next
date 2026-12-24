@@ -1,8 +1,23 @@
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import {
+  _electron,
+  expect,
+  test,
+  type ElectronApplication,
+  type Locator,
+  type Page,
+} from '@playwright/test'
 import { inc } from 'semver'
 import { onboard } from '../../web/e2e/helpers.ts'
 import { Feed } from './feed.ts'
@@ -32,6 +47,8 @@ async function launch(): Promise<void> {
   app = await _electron.launch({
     executablePath: installed,
     args,
+    // The theme the app chose, instead of a light one.
+    colorScheme: null,
     env: {
       ...(process.env as Record<string, string>),
       SEMESTRA_DESKTOP_DATA: root,
@@ -68,6 +85,44 @@ const settings = async (group: string) => {
   return page.getByRole('dialog')
 }
 
+/** Chooses a command in the app's menus, once the page has put it there. */
+const choose = (menu: string, label: string) =>
+  expect
+    .poll(() =>
+      app.evaluate(
+        ({ Menu }, [menu, label]) => {
+          const items = (from: Electron.Menu | null | undefined, name: string) =>
+            from?.items.find((item) => item.label === name && item.enabled)
+          const item = items(items(Menu.getApplicationMenu(), menu)?.submenu, label)
+          item?.click()
+          return item !== undefined
+        },
+        [menu, label] as const,
+      ),
+    )
+    .toBe(true)
+
+async function openAbout(): Promise<Page> {
+  const [about] = await Promise.all([
+    app.waitForEvent('window'),
+    choose('Semestra', 'About Semestra'),
+  ])
+  return about
+}
+
+/** Keeps what the screen shows, with what the system draws, for people to look at (M19 §7). */
+async function look(name: string): Promise<void> {
+  await page.waitForTimeout(1000)
+  const png = await app.evaluate(async ({ desktopCapturer }) => {
+    const size = { width: 1920, height: 1200 }
+    const [screen] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size })
+    return screen?.thumbnail.toPNG().toString('base64')
+  })
+  const folder = join(import.meta.dirname, '../out/e2e-screens')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, `${process.platform}-${name}.png`), png ?? '', 'base64')
+}
+
 /** Updates to what was just published, from the settings. */
 async function update(): Promise<void> {
   const dialog = await settings('desktop')
@@ -86,11 +141,17 @@ test('from the first download to a failed update', async () => {
   const broken = inc(next, 'patch')!
 
   await test.step('the first start says when it fails; then it opens, without signing in', async () => {
-    await feed.publish('0.0.1', breakIt)
     await launch()
+    await expect(page.getByText('Couldn’t download Semestra')).toBeVisible({ timeout: 60_000 })
+    await feed.publish('0.0.1', breakIt)
+    const about = await openAbout()
+    await expect(about.getByText('Couldn’t download Semestra')).toBeVisible()
+    await about.getByRole('button', { name: 'Check for Updates' }).click()
     await expect(page.getByText('Semestra couldn’t start')).toBeVisible({
       timeout: 400_000,
     })
+    await expect(about.getByText('Semestra couldn’t start')).toBeVisible()
+    await about.close()
     expect(feed.asked.map((name) => name.split('-')[0])).toEqual(['app', 'runtime'])
     await feed.publish(feed.version)
     await page.getByRole('button', { name: 'Try again' }).click()
@@ -127,6 +188,49 @@ test('from the first download to a failed update', async () => {
     await expect.poll(() => window.frames().length).toBeGreaterThan(1)
     expect(await window.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
     await window.close()
+  })
+
+  await test.step('the page leaves room for the window buttons and has its commands in the menus', async () => {
+    await page.goto(`app://semestra${term}`)
+    const sidebar = page.getByRole('button', { name: 'Collapse sidebar' })
+    await expect(sidebar).toBeVisible()
+    // Where the system leaves the window's top row to the page.
+    const free = await page.evaluate(() => {
+      const probe = document.createElement('div')
+      probe.style.cssText =
+        'position:fixed;left:env(titlebar-area-x);width:env(titlebar-area-width);height:1px'
+      document.body.append(probe)
+      const { left, right } = probe.getBoundingClientRect()
+      probe.remove()
+      return { left, right: window.innerWidth - right }
+    })
+    expect(process.platform === 'darwin' ? free.left : free.right).toBeGreaterThan(40)
+    expect((await sidebar.boundingBox())!.x).toBeGreaterThan(free.left)
+    await look('window')
+
+    await choose('File', 'New Task')
+    await expect(page.getByRole('textbox', { name: 'New task' })).toBeFocused()
+    await choose('Go', 'Back')
+    await expect(page).toHaveURL(`app://semestra${term}`)
+
+    // Only what is in the top row is kept from dragging the window: a page scrolls under it.
+    const region = (of: Locator) =>
+      of.evaluate((el) => getComputedStyle(el).getPropertyValue('app-region'))
+    expect(await region(sidebar)).toBe('no-drag')
+    expect(await region(page.getByRole('link', { name: /APS105H1/ }).first())).toBe('none')
+
+    const about = await openAbout()
+    await expect(about.getByText(`Version ${feed.version}`)).toBeVisible()
+    await expect(about.getByRole('button', { name: 'Check for Updates' })).toBeEnabled()
+    await look('about')
+    await about.getByRole('button', { name: 'Changelog' }).click()
+    await expect(page.getByRole('dialog').getByText('Full changelog')).toBeVisible()
+    await about.close()
+
+    const general = await settings('preferences')
+    await general.getByRole('radio', { name: 'Dark' }).click()
+    await expect.poll(() => app.evaluate(({ nativeTheme }) => nativeTheme.themeSource)).toBe('dark')
+    await look('settings-dark')
   })
 
   await test.step('a backup is saved to a file', async () => {
@@ -185,5 +289,23 @@ test('from the first download to a failed update', async () => {
     await launch()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+  })
+
+  await test.step('a page that crashed comes back', async () => {
+    const crashed = page.waitForEvent('crash')
+    // Playwright has no use for a page after that: the app says what its window shows.
+    const inWindow = <T>(script: string) =>
+      app.evaluate(
+        ({ BrowserWindow }, code) =>
+          BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code) as Promise<T>,
+        script,
+      )
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer(),
+    )
+    await crashed
+    await expect
+      .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
+      .toContain('APS105H1')
   })
 })
