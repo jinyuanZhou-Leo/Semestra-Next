@@ -1,6 +1,5 @@
 import type { DesktopMenu, DesktopMenuItem } from '@semestra/desktop-bridge'
-import { app, Menu, nativeImage, Tray, type MenuItemConstructorOptions } from 'electron'
-import { join } from 'node:path'
+import { Menu, type MenuItemConstructorOptions } from 'electron'
 import type { Strings } from './strings.ts'
 
 /**
@@ -122,26 +121,6 @@ export function setMenu(
         ...menu(s.help, page?.help, [{ label: s.openLogs, click: actions.openLogs }]),
         role: 'help',
       },
-    ]),
-  )
-}
-
-/** Windows and Linux: how to get back to Semestra while its window is closed (macOS: the Dock). */
-export function createTray(open: () => void): Tray | null {
-  if (mac) return null
-  const icon = nativeImage.createFromPath(join(import.meta.dirname, 'tray.png'))
-  const tray = new Tray(icon)
-  tray.setToolTip(app.name)
-  tray.on('click', open)
-  return tray
-}
-
-export function setTrayMenu(tray: Tray, s: Strings, open: () => void): void {
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: s.open, click: open },
-      separator,
-      { role: 'quit', label: s.quit },
     ]),
   )
 }

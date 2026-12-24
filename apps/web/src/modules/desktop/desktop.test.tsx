@@ -52,6 +52,18 @@ test('the settings follow the app, which does what is asked', async () => {
   await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
 })
 
+test('the icon in the tray or menu bar can be hidden, in an app that has the choice', async () => {
+  const { bridge, become } = installApp()
+  show()
+  const icon = await screen.findByRole('switch', { name: 'Show in the system tray' })
+  expect(icon).toBeChecked()
+  await userEvent.click(icon)
+  expect(bridge.change).toHaveBeenCalledWith({ trayIcon: false })
+  await waitFor(() => expect(icon).not.toBeChecked())
+  act(() => become({ settings: { openAtLogin: false, keepRunning: true } }))
+  expect(icon).not.toBeInTheDocument()
+})
+
 test('an update that did not start is explained', async () => {
   installApp({ rolledBack: '2.21.0' })
   show()

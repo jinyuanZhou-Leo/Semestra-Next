@@ -5,15 +5,13 @@ import type { CardProps } from '@/app/extensions'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
-import { countdown } from '../countdown'
+import { countdown, SOON } from '../countdown'
 import { useNow } from '@/hooks/use-now'
 import { useProgramTimezone } from '@/modules/academics/queries'
 import { dayLabel, timeParts } from '../labels'
 import { useOpenOccurrence } from '../open'
 import { nextParams, useOccurrences } from '../queries'
 import { useTodayIn, wallDate } from '../time'
-
-const SOON = 60 * 60_000
 
 /**
  * When and where this course meets next (M04 §5.5), looking two weeks ahead. The start time is

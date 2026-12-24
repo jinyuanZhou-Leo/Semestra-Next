@@ -14,6 +14,8 @@ export const PAGE = {
   setAppearance: 'page:set-appearance',
   setMenu: 'page:set-menu',
   showMenu: 'page:show-menu',
+  setTray: 'page:set-tray',
+  fitPanel: 'page:fit-panel',
   openWindow: 'page:open-window',
   openInMain: 'page:open-in-main',
   signIn: 'page:sign-in',

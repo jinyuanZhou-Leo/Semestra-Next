@@ -7,7 +7,8 @@ const initial: DesktopState = {
   version: '2.20.0',
   shellVersion: '2.20.0',
   newShell: null,
-  settings: { openAtLogin: false, keepRunning: true },
+  settings: { openAtLogin: false, keepRunning: true, trayIcon: true },
+  tray: 'panel',
   update: { status: 'none' },
   rolledBack: null,
   localAi: { status: 'off', bytes: 140_000_000 },
@@ -53,6 +54,8 @@ export function installApp(start: Partial<DesktopState> = {}) {
     setAppearance: vi.fn<DesktopBridge['setAppearance']>(async () => undefined),
     setMenu: vi.fn<DesktopBridge['setMenu']>(async () => undefined),
     showMenu: vi.fn<DesktopBridge['showMenu']>(async () => undefined),
+    setTray: vi.fn<NonNullable<DesktopBridge['setTray']>>(async () => undefined),
+    fitPanel: vi.fn<NonNullable<DesktopBridge['fitPanel']>>(async () => undefined),
     onCommand: (listener) => {
       command = listener
       return () => undefined

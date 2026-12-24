@@ -39,6 +39,8 @@ if (location.host === 'semestra') {
     setAppearance: (appearance) => ipcRenderer.invoke(PAGE.setAppearance, appearance),
     setMenu: (menu) => ipcRenderer.invoke(PAGE.setMenu, menu),
     showMenu: (at) => ipcRenderer.invoke(PAGE.showMenu, at),
+    setTray: (tray) => ipcRenderer.invoke(PAGE.setTray, tray),
+    fitPanel: (height) => ipcRenderer.invoke(PAGE.fitPanel, height),
     onCommand: (listener) => listen(PAGE.command, listener),
     onSave: (listener) => {
       save = listener

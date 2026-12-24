@@ -23,6 +23,8 @@ export function loadDesktopState(): Promise<void> {
   return loading
 }
 
+export const desktopState = () => loadDesktopState().then(() => state)
+
 function subscribe(listener: () => void) {
   listeners.add(listener)
   void loadDesktopState()
