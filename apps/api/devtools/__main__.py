@@ -8,6 +8,7 @@
     CANVAS_TOKEN=... uv run python -m devtools record-canvas --base-url URL --course ID [--item ...]
     uv run python -m devtools bench [--scenario large] [--compare OLD.json]   backend benchmark
     uv run python -m devtools search-eval sample|embed|score   file-search quality (docs or --db)
+    uv run python -m devtools windows-dlls PROGRAM_FOLDER [FOLDER ...]   for the desktop packs
 
 `pnpm dev:demo` at the repository root runs `demo`, `pnpm bench:api` runs `bench`.
 """
@@ -146,10 +147,14 @@ def main() -> None:
     )
     evaluate.add_argument("-n", type=int, default=80, help="sample: how many passages")
     evaluate.add_argument(
-        "--model", action="append", help="embed: a local model preset (default: e5-small, bge-m3)"
+        "--model", action="append", help="embed: a local model preset (default: both)"
     )
     evaluate.add_argument("--semantic", help="score: nearest chunks from `embed`")
     evaluate.add_argument("--out", help="embed: where to write them")
+    dlls = sub.add_parser(
+        "windows-dlls", help="check that programs for Windows have the C++ runtime beside them"
+    )
+    dlls.add_argument("folders", type=Path, nargs="+", help="first the one of the program itself")
     args = parser.parse_args()
 
     match args.command:
@@ -186,6 +191,10 @@ def main() -> None:
             from devtools.search_eval import run as run_eval
 
             run_eval(args)
+        case "windows-dlls":
+            from devtools.windows_dlls import check
+
+            check(args.folders[0], args.folders)
         case "demo":
             from devtools.demo import run
 

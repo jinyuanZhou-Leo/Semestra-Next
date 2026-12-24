@@ -151,10 +151,9 @@ jobs:
         run: docker image ls semestra-allinone:ci-local
 
       # The image has no model (each one downloads at run time, into the data volume): it serves,
-      # PaddleOCR, onnxruntime and tokenizers load, and every model users can pick is still on
-      # Hugging Face (each embedding preset with an ONNX file and a tokenizer). Nothing is
-      # downloaded here.
-      - name: Serves, loads PaddleOCR and finds every model
+      # PaddleOCR and onnxruntime load, every model users can pick is still on Hugging Face, and
+      # the smaller search model downloads and answers.
+      - name: Serves, loads PaddleOCR, finds every model and embeds with one
         run: |
           docker run -d --name ocr -e SEMESTRA_AUTO_SECRETS=true semestra-allinone:ci-local
           for _ in $(seq 1 60); do
@@ -176,12 +175,29 @@ jobs:
                   size = sum(s.size or 0 for s in info.siblings or [])
                   assert size, part
                   print(part, size // 1_000_000, 'MB')
+          import asyncio
           from semestra.core.config import get_settings
           from semestra.modules.ai import local_embedding
-          assert local_embedding._installed()
-          for model in local_embedding.PRESETS:
-              plan = local_embedding.plan(get_settings(), model)
-              print(model, plan.onnx, plan.total // 1_000_000, 'MB')
+          from semestra.modules.ai.engine import Engine
+          settings = get_settings()
+          assert local_embedding.available(settings)
+          for preset in local_embedding.PRESETS.values():
+              (found,) = api.get_paths_info(preset.repo, preset.file, revision=preset.revision)
+              assert (found.size, found.lfs.sha256) == (preset.size, preset.sha256), preset.repo
+          async def embed():
+              engine, model = Engine(), local_embedding.DEFAULT
+              await local_embedding.download(settings, model)
+              ask = lambda text, query: local_embedding.embed(
+                  engine, settings, model, [text], query=query)
+              (question,), (near,), (far,) = (
+                  await ask('When is the exam?', True),
+                  await ask('The final examination takes place on December 12.', False),
+                  await ask('Mitochondria produce most of the energy of a cell.', False))
+              await engine.stop_all()
+              score = lambda text: sum(a * b for a, b in zip(question, text))
+              print(score(near), score(far))
+              assert score(near) > score(far)
+          asyncio.run(embed())
           "
           docker rm -f ocr
 

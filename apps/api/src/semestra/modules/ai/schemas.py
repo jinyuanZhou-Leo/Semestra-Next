@@ -203,8 +203,7 @@ class LocalModels(BaseModel):
     """Models a self-hosted server runs itself for one purpose (local OCR, local embedding)."""
 
     purpose: Literal["ocr", "embedding"]
-    # What a user can pick: the built-in models, then (embedding) Hugging Face models already on
-    # this server or picked by this user, by repository name.
+    # What a user can pick, smallest first.
     models: list[str]
     # The one used when the user picks nothing.
     default: str
@@ -216,8 +215,6 @@ class LocalModels(BaseModel):
     # The user's download of the model this purpose uses (a `core.job`, while it runs or after
     # it failed).
     download_job: str | None
-    # Whether the user may add a Hugging Face model by its repository name.
-    custom: bool = False
 
 
 class UsageLimit(BaseModel):

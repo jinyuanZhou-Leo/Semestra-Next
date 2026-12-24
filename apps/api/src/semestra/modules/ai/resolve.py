@@ -139,6 +139,15 @@ def resolve(
             "assignment",
         )
 
+    # Images are read by the model chosen for reading files: both pull the same details out of what
+    # the user hands in, so one choice covers them. Only with a provider whose models all see
+    # images; elsewhere a capability says what some model there can do, not this one.
+    if purpose == "vision":
+        reading = resolve(settings, config, "extraction", with_key=with_key)
+        fixed = reading and catalog.KIND_INFO[reading.endpoint.kind].capabilities  # pyright: ignore[reportArgumentType]
+        if reading and fixed and can_serve(fixed, purpose):
+            return replace(reading, purpose=purpose, params=params)
+
     # 2. Any enabled provider that can do it, with that provider's recommended model.
     for row in config.providers:
         model = catalog.default_model(row.kind, purpose)

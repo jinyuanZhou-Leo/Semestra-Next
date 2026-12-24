@@ -15,8 +15,8 @@ that file and, if `page` is given, covers it. `sample` writes random passages fr
 to `local/sample.json` to write the questions from. A real library and questions about it are
 personal: they stay in `data/` (not committed), and so does everything derived from them.
 
-`embed` embeds the corpus and the questions with local models (needs the `embedding` extra and
-Hugging Face, so not in the cloud sandbox) and writes each question's 300 nearest chunks to
+`embed` embeds the corpus and the questions with local models (needs numpy, from the `ocr` extra,
+and Hugging Face, so not in the cloud sandbox) and writes each question's 300 nearest chunks to
 `semantic.json`. `score` builds a database at the migration head, indexes the corpus with this
 checkout's keyword rule, and scores keyword, meaning and hybrid search with the real ranking
 code (`search._keyword`, `reciprocal_rank_fusion`, `merge_adjacent`), reading meaning from that
@@ -48,7 +48,7 @@ API_DIR = Path(__file__).resolve().parents[2]
 REPO = API_DIR.parents[1]
 OUT_DIR = API_DIR / "data" / "search-eval"
 DOCS = REPO / "apps/docs/content/docs"
-MODELS = ("multilingual-e5-small", "bge-m3")
+MODELS = ("multilingual-e5-small", "qwen3-embedding-0.6b")
 NEAREST = 300
 TOP_K = 8
 KINDS = ("para-en", "para-zh", "exact")
@@ -211,22 +211,23 @@ async def _embed(models: list[str], ev: Eval) -> dict[str, Any]:
     import numpy as np
 
     from semestra.core.config import Settings
-    from semestra.modules.ai import local_embedding, local_embedding_runtime
+    from semestra.modules.ai import local_embedding
+    from semestra.modules.ai.engine import Engine
     from semestra.modules.files.embeddings import embedding_text
 
     settings = Settings(data_dir=OUT_DIR / "models")
     ids = [cid for item in ev.items for cid, _ in item.chunks]
     texts = [embedding_text(c.heading_path, c.text) for item in ev.items for _, c in item.chunks]
+    engine = Engine()
     result: dict[str, Any] = {"chunks": len(ids), "models": {}}
     try:
         for model in models:
-            await asyncio.to_thread(local_embedding.download_blocking, settings, model)
-            folder = local_embedding.model_dir(settings, model)
+            await local_embedding.download(settings, model)
             start = time.monotonic()
             vectors: list[list[float]] = []
             for n in range(0, len(texts), 32):
                 batch = texts[n : n + 32]
-                vectors += await local_embedding_runtime.embed(folder, settings, batch, "passage")
+                vectors += await local_embedding.embed(engine, settings, model, batch, query=False)
                 done = len(vectors)
                 if done == len(texts) or done // 32 % 20 == 0:
                     rate = done / (time.monotonic() - start)
@@ -240,7 +241,9 @@ async def _embed(models: list[str], ev: Eval) -> dict[str, Any]:
             matrix /= np.linalg.norm(matrix, axis=1, keepdims=True)
             nearest: dict[str, list[tuple[str, float]]] = {}
             for query, _, _ in ev.queries:
-                (vector,) = await local_embedding_runtime.embed(folder, settings, [query], "query")
+                (vector,) = await local_embedding.embed(
+                    engine, settings, model, [query], query=True
+                )
                 q = np.array(vector, dtype=np.float32)
                 distance = 1 - matrix @ (q / np.linalg.norm(q))
                 order = np.argsort(distance)[:NEAREST]
@@ -248,7 +251,7 @@ async def _embed(models: list[str], ev: Eval) -> dict[str, Any]:
             result["models"][model] = {"embed_seconds": round(seconds, 1), "nearest": nearest}
             print(f"{model}: embedded {len(ids)} chunks in {seconds:.0f} s", flush=True)
     finally:
-        local_embedding_runtime.close()
+        await engine.stop_all()
     return result
 
 

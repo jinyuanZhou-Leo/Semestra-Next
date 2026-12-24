@@ -15649,11 +15649,6 @@ export const LocalModelsSchema = {
                 }
             ],
             title: 'Download Job'
-        },
-        custom: {
-            type: 'boolean',
-            title: 'Custom',
-            default: false
         }
     },
     type: 'object',

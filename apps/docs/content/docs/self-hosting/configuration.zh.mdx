@@ -86,7 +86,7 @@ description: 所有设置都是 deploy/selfhost/.env 里的环境变量。
 | 变量                       | 默认值              | 含义                                                         |
 | -------------------------- | ------------------- | ------------------------------------------------------------ |
 | `SEMESTRA_LOCAL_OCR`       | `-local` 镜像里为 `true` | 在服务器上识别扫描页                                      |
-| `SEMESTRA_LOCAL_OCR_MODEL` | `PP-OCRv6_medium`   | 默认模型：`PP-OCRv6_tiny`、`_small`、`_medium`、`PP-OCRv5_mobile`、`PP-OCRv5_server` |
+| `SEMESTRA_LOCAL_OCR_MODEL` | `PP-OCRv6_medium`   | 默认模型：`PP-OCRv6_small` 或 `PP-OCRv6_medium` |
 | `SEMESTRA_LOCAL_OCR_PAGE_TIMEOUT_SECONDS` | `60` | 每页允许的时间（另加两分钟加载模型）；CPU 很慢时调大 |
 
 ## 本机 embedding
@@ -96,12 +96,9 @@ description: 所有设置都是 deploy/selfhost/.env 里的环境变量。
 | 变量                              | 默认值                   | 含义                                            |
 | --------------------------------- | ------------------------ | ----------------------------------------------- |
 | `SEMESTRA_LOCAL_EMBEDDING`        | `-local` 镜像里为 `true` | 在服务器上计算搜索用的向量                      |
-| `SEMESTRA_LOCAL_EMBEDDING_MODEL`  | `multilingual-e5-small`  | 默认模型（预设名或 Hugging Face 模型名）        |
-| `SEMESTRA_LOCAL_EMBEDDING_CUSTOM` | `true`                   | 允许用户添加 Hugging Face 模型；多人共用的服务器可关掉以节省磁盘 |
-| `SEMESTRA_LOCAL_EMBEDDING_MAX_GB` | `3`                      | 用户可添加的模型大小上限                        |
+| `SEMESTRA_LOCAL_EMBEDDING_MODEL`  | `multilingual-e5-small`  | 默认模型：`multilingual-e5-small` 或 `qwen3-embedding-0.6b` |
 | `SEMESTRA_LOCAL_EMBEDDING_THREADS` | `0`                     | CPU 线程数（0：一半核心）                       |
-| `SEMESTRA_LOCAL_EMBEDDING_IDLE_SECONDS` | `600`              | 这么久没用就卸载模型                            |
-| `SEMESTRA_LOCAL_EMBEDDING_MAX_LOADED` | `2`                | 同时保留加载的模型数（每个各占一份内存）        |
+| `SEMESTRA_LOCAL_EMBEDDING_IDLE_SECONDS` | `600`              | 这么久没用就释放模型占用的内存                  |
 
 ## 后台任务与备份
 
