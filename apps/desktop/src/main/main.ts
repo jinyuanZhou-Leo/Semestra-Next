@@ -40,12 +40,18 @@ import { createMainWindow, guard, isOwnPage, lockSession } from './windows.ts'
  */
 
 // Set by `build.mjs`.
-declare const FEED: string
+/** Where releases are published; null for a packed development build. */
+declare const FEED: string | null
 declare const PUBLIC_KEY: string
 /** The repository, when the app runs from it (`pnpm dev`): its server and web build, no updates. */
 declare const REPOSITORY: string | null
+/** A development build with its own release inside (`pack/installer.ts`): which one it is. */
+declare const PACKED: string | null
 
-const APP_ID = 'cc.jyleo.semestra'
+/** Not a release: apart from the installed Semestra in everything the system sees. */
+const DEVELOPMENT = REPOSITORY !== null || PACKED !== null
+const NAME = DEVELOPMENT ? 'Semestra Dev' : 'Semestra'
+const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 
@@ -65,9 +71,7 @@ protocol.registerSchemesAsPrivileged([
 function chooseUserData(): string {
   // On Windows the default roams between computers with the account; this can be gigabytes.
   const base = process.platform === 'win32' ? process.env.LOCALAPPDATA : undefined
-  const folder =
-    process.env.SEMESTRA_DESKTOP_DATA ??
-    join(base ?? app.getPath('appData'), REPOSITORY ? 'Semestra Dev' : 'Semestra')
+  const folder = process.env.SEMESTRA_DESKTOP_DATA ?? join(base ?? app.getPath('appData'), NAME)
   mkdirSync(folder, { recursive: true })
   app.setPath('userData', folder)
   app.setPath('sessionData', join(folder, 'browser'))
@@ -101,11 +105,14 @@ class Semestra {
     this.#settings = new SettingsFile(join(root, 'settings.json'))
     this.#logToFile()
     // Chromium's network, which follows the system's proxy settings.
-    const fetch = (url: string, init?: RequestInit) => net.fetch(url, init)
-    this.#feed = new Feed(FEED, PUBLIC_KEY, fetch, `${process.platform}-${process.arch}`)
+    const fetch = (url: string, init?: RequestInit) =>
+      // Without `Range` for the release inside: a file answers it with a part, called the whole.
+      net.fetch(url, PACKED ? { signal: init?.signal ?? null } : init)
+    const url = FEED ?? pathToFileURL(join(process.resourcesPath, 'release')).href
+    this.#feed = new Feed(url, PUBLIC_KEY, fetch, `${process.platform}-${process.arch}`)
     const settings = this.#settings
     this.#runner = new Runner(
-      new Components(join(root, 'components')),
+      new Components(join(root, 'components'), PACKED),
       this.#feed,
       {
         get localAi() {
@@ -150,7 +157,7 @@ class Semestra {
     protocol.handle('app', (request) => this.#answer(request))
     lockSession()
     app.on('web-contents-created', (_event, contents) => guard(contents, this.#strings))
-    setMenu(this.#strings, () => this.#navigate('?settings=account/desktop'))
+    setMenu(this.#strings, () => this.#navigate('?settings=account/desktop'), DEVELOPMENT)
     this.#listen()
     this.#window = createMainWindow(nativeTheme.shouldUseDarkColors)
     if (!startedAtLogin()) this.#window.once('ready-to-show', () => this.show())
@@ -415,7 +422,7 @@ function newestBackup(folder: string): string | null {
   }
 }
 
-app.setName('Semestra')
+app.setName(NAME)
 app.setAppUserModelId(APP_ID)
 const root = chooseUserData()
 if (!app.requestSingleInstanceLock()) app.exit()

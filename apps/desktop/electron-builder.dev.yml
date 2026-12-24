@@ -1,0 +1,15 @@
+# "Semestra Dev" (`pack/installer.ts`): installed beside Semestra, never in its place. It carries
+# the release it runs, so it needs no connection and nothing that was published.
+extends: electron-builder.yml
+appId: cc.jyleo.semestra.dev
+productName: Semestra Dev
+directories: { output: out/dev }
+artifactName: Semestra-Dev-${os}-${arch}.${ext}
+extraResources: [{ from: out/dev/release, to: release }]
+compression: store # what is large in it is compressed already
+electronFuses: { enableNodeCliInspectArguments: true }
+linux:
+  executableName: semestra-dev
+  desktop:
+    entry: { StartupWMClass: Semestra Dev }
+  target: AppImage # a .deb this large takes minutes

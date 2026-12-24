@@ -168,6 +168,18 @@ test('a new version waits for the restart and shares what did not change', async
   expect(folders('app')).toHaveLength(1)
 })
 
+test('a development build starts with its own code, though another build had the same version', async () => {
+  const runner = await running('1.0.0', new Components(root, 'one'))
+  await runner.close()
+  const files = { 'web/index.html': 'changed code' }
+  const app = await releases.pack('1.0.0', 'app-two.tar.zst', files)
+  await releases.publish('1.0.0', { app })
+  await newRunner(new Components(root, 'two')).launch()
+  expect(started).toEqual(['changed code'])
+  // The Python is the one that was here.
+  expect(downloads()).toEqual(['/download/v1.0.0/app-two.tar.zst'])
+})
+
 test('nothing is downloaded again when this is the latest version, or an older one is published', async () => {
   const runner = await running('1.1.0')
   await runner.check()

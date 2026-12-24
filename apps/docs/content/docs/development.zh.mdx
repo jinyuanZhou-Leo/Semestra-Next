@@ -91,6 +91,20 @@ uv run python -m devtools search-eval score
 
 要在真实的资料库上衡量，用 `--db` 传入一份 Semestra 数据库的副本（用 `sqlite3 semestra.db ".backup copy.db"` 复制，评测只读它）。这时语料是段落最多的那个用户处理好的文件（`--user` 可指定别的用户）。`sample` 随机取一些段落存到 `apps/api/data/search-eval/local/sample.json`，照着它出题；问题写进 `local/queries.json`，是 `{"query", "kind", "targets": [{"item_id", "page"}]}` 的列表（`page` 可省，`kind` 取 `para-en`、`para-zh`、`exact`、`none`），再照上面跑 `embed --db …` 和 `score --db …`。资料库和据此写的问题是个人数据，只放在不提交的 `apps/api/data/` 下。
 
+## 桌面版
+
+```bash
+pnpm desktop:dev           # 用仓库里的后端和网页运行桌面版
+pnpm desktop:pack          # 用当前代码打出这台电脑能装的安装包
+pnpm desktop:pack --dir    # 只要应用，不要安装包
+```
+
+两个命令运行的都是 “Semestra Dev”，和正式的 Semestra 分开，可以装在同一台电脑上。平时改代码用 `desktop:dev`；要检查安装、系统通知、登录时打开这类只有装好的应用才有的行为，用 `desktop:pack`。
+
+`desktop:pack` 把结果放在 `apps/desktop/out/dev`：macOS 是 `.dmg`，Windows 是 `.exe`，Linux 是 `.AppImage`。打包要联网下载 Python、依赖库和 Electron，打好的应用不需要：它用到的内容都在里面，也不检查正式版的更新。改了代码就重新打包、重新安装，打开就是新代码，数据还在。
+
+两个命令共用一个数据文件夹：macOS 是 `~/Library/Application Support/Semestra Dev`，Windows 是 `%LOCALAPPDATA%\Semestra Dev`，Linux 是 `~/.config/Semestra Dev`。退出应用后删掉它，就回到第一次打开的样子。
+
 ## 推送前检查
 
 ```bash

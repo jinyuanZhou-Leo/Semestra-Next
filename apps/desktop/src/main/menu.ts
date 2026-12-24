@@ -2,7 +2,7 @@ import { app, Menu, Tray, nativeImage, type MenuItemConstructorOptions } from 'e
 import { join } from 'node:path'
 import type { Strings } from './strings.ts'
 
-export function setMenu(s: Strings, openSettings: () => void): void {
+export function setMenu(s: Strings, openSettings: () => void, development: boolean): void {
   const mac = process.platform === 'darwin'
   const settings: MenuItemConstructorOptions = {
     label: s.settings,
@@ -47,7 +47,7 @@ export function setMenu(s: Strings, openSettings: () => void): void {
         label: s.view,
         submenu: [
           { role: 'reload', label: s.reload },
-          ...(app.isPackaged ? [] : [{ role: 'toggleDevTools' } as const]),
+          ...(development ? [{ role: 'toggleDevTools' } as const] : []),
           separator,
           { role: 'resetZoom', label: s.actualSize },
           { role: 'zoomIn', label: s.zoomIn },
@@ -73,7 +73,7 @@ export function createTray(s: Strings, open: () => void): Tray | null {
   if (process.platform === 'darwin') return null
   const icon = nativeImage.createFromPath(join(import.meta.dirname, 'tray.png'))
   const tray = new Tray(icon)
-  tray.setToolTip('Semestra')
+  tray.setToolTip(app.name)
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: s.open, click: open },

@@ -17,6 +17,7 @@
     "check": "uv run --project apps/api --no-sync python scripts/check.py",
     "gen:api": "pnpm --filter @semestra/api openapi && pnpm --filter @semestra/api-client generate",
     "desktop:dev": "pnpm --filter @semestra/desktop dev",
+    "desktop:pack": "pnpm --filter @semestra/desktop installer:dev",
     "site:dev": "pnpm --filter @semestra/site dev",
     "site:build": "pnpm --filter @semestra/site build",
     "changeset": "changeset",

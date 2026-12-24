@@ -1,10 +1,11 @@
 /**
- * Builds the app's own code into `dist/`: `node build.mjs [--test | --dev]`.
+ * Builds the app's own code into `dist/`: `node build.mjs [--test | --dev | --packed]`.
  *
  * - nothing: what is released; updates come from the project's releases.
  * - `--test`: the same code, with the place and key of its updates taken from the environment
  *   when it runs (`e2e/`).
  * - `--dev`: runs the server and the web build of this repository (`dev.mjs`).
+ * - `--packed`: for `pack/installer.ts`, which says what: carries the one release it runs.
  */
 import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
@@ -18,11 +19,21 @@ const RELEASES = 'https://github.com/jinyuanZhou-Leo/Semestra-Next/releases'
 
 async function constants() {
   const repository = JSON.stringify(mode === '--dev' ? resolve(here, '../..') : null)
+  const { PACKED_BUILD, PACKED_KEY } = process.env
+  if (mode === '--packed') {
+    return {
+      FEED: 'null',
+      PUBLIC_KEY: JSON.stringify(PACKED_KEY),
+      REPOSITORY: repository,
+      PACKED: JSON.stringify(PACKED_BUILD),
+    }
+  }
   if (mode === '--test') {
     return {
       FEED: 'process.env.SEMESTRA_TEST_FEED',
       PUBLIC_KEY: 'process.env.SEMESTRA_TEST_KEY',
       REPOSITORY: repository,
+      PACKED: 'null',
     }
   }
   const key = mode === '--dev' ? '' : await readFile(join(here, 'release-key.pub'), 'utf8')
@@ -30,6 +41,7 @@ async function constants() {
     FEED: JSON.stringify(RELEASES),
     PUBLIC_KEY: JSON.stringify(key),
     REPOSITORY: repository,
+    PACKED: 'null',
   }
 }
 

@@ -112,6 +112,20 @@ questions in `local/queries.json` as a list of `{"query", "kind", "targets": [{"
 `embed --db …` and `score --db …` as above. A library and questions about it are personal: they
 stay under `apps/api/data/`, which isn't committed.
 
+## Desktop app
+
+```bash
+pnpm desktop:dev           # run the desktop app with the backend and web app of the repository
+pnpm desktop:pack          # make an installer for this computer from the current code
+pnpm desktop:pack --dir    # only the app, without an installer
+```
+
+Both run "Semestra Dev", which is separate from the released Semestra, so the two can be on one computer. Use `desktop:dev` for everyday changes, and `desktop:pack` to check what only an installed app does, such as installing, system notifications and opening at login.
+
+`desktop:pack` puts its result in `apps/desktop/out/dev`: a `.dmg` on macOS, an `.exe` on Windows, an `.AppImage` on Linux. Packing needs a connection to download Python, the libraries and Electron. The app it makes doesn't: everything it uses is inside, and it doesn't look for released updates. After a change, pack and install again: it opens with the new code and keeps its data.
+
+Both commands share one data folder: `~/Library/Application Support/Semestra Dev` on macOS, `%LOCALAPPDATA%\Semestra Dev` on Windows, `~/.config/Semestra Dev` on Linux. Quit the app and delete the folder to start from the first launch again.
+
 ## Checks before you push
 
 ```bash
