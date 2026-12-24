@@ -298,8 +298,19 @@ test('from the first download to a failed update', async () => {
           ?.click(),
       )
     } else {
-      await app.evaluate(() => void (globalThis as { held?: Held }).held?.icon?.emit('click'))
+      const mouse = (event: string) =>
+        app.evaluate((_app, name) => {
+          ;(globalThis as { held?: Held }).held?.icon?.emit(name)
+        }, event)
+      // Once the main window's page, which opening the settings loaded anew, has said what to show.
+      await expect
+        .poll(async () => {
+          await mouse('mouse-enter')
+          return app.windows().some((one) => one.url().includes('/window/today/'))
+        })
+        .toBe(true)
       const panel = await windowAt('/window/today/')
+      await mouse('click')
       await expect(panel.getByRole('button', { name: 'Read chapter 5' })).toBeVisible()
       const window = await app.browserWindow(panel)
       const height = () =>
