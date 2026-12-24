@@ -4289,5 +4289,18 @@
   "notifications_app_enabled_title": "通知已打开",
   "notifications_app_enabled_body": "之后的提醒会这样显示。",
   "error_auth_no_email": "这个账户没有邮箱。",
-  "error_notifications_app_only": "只能在桌面应用中使用。"
+  "error_notifications_app_only": "只能在桌面应用中使用。",
+  "lms_canvas_window_sign_in": "登录 Canvas",
+  "lms_canvas_window_waiting": "请在登录窗口中完成登录…",
+  "lms_canvas_window_note": "会打开学校的登录窗口，Semestra 看不到你的密码。",
+  "lms_canvas_window_done": "已登录",
+  "lms_canvas_window_paste_token": "手动粘贴访问令牌",
+  "lms_canvas_window_refused": "学校不允许创建访问令牌",
+  "lms_canvas_window_refused_description": "请改用其他连接方式。",
+  "lms_canvas_window_failed": "没能完成登录，请重试。",
+  "lms_canvas_method_token_window_description": "登录后自动创建访问令牌。",
+  "lms_connection_expired": "登录已过期",
+  "lms_connection_expires_soon": "登录 1 天内过期",
+  "lms_connection_expires": "登录 {days} 天后过期",
+  "lms_connection_sign_in_again": "重新登录"
 }

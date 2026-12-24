@@ -16,6 +16,7 @@ export const PAGE = {
   showMenu: 'page:show-menu',
   openWindow: 'page:open-window',
   openInMain: 'page:open-in-main',
+  signIn: 'page:sign-in',
   // From the app to the page.
   navigate: 'page:navigate',
   command: 'page:command',

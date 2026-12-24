@@ -417,6 +417,15 @@ async def _check_host(settings: Settings, url: str) -> None:
         raise lms_error("lms.blocked_address")
 
 
+def _issued_expiry(value: object) -> datetime | None:
+    """When a token made in the sign-in window expires, as Canvas answered it."""
+    try:
+        at = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
+
+
 class CanvasProvider:
     kind: ClassVar[str] = "canvas"
     display_name: ClassVar[str] = "Canvas"
@@ -431,12 +440,23 @@ class CanvasProvider:
 
     def normalize_credentials(self, raw: dict[str, Any]) -> BaseModel:
         value = raw.get("access_token")
-        return CanvasCredentials.model_validate({"access_token": normalize_token(str(value or ""))})
+        issued = raw.get("issued") == "window"
+        return CanvasCredentials.model_validate(
+            {
+                "access_token": normalize_token(str(value or "")),
+                "expires_at": _issued_expiry(raw.get("expires_at")) if issued else None,
+                "issued": issued,
+            }
+        )
 
     def mask_credentials(self, creds: BaseModel) -> dict[str, str]:
         if sign_in.refreshable(_creds(creds)):
             return {"method": "sign_in"}
-        return {"access_token": mask_token(_token(creds))}
+        hint = {"access_token": mask_token(_token(creds))}
+        expires_at = _creds(creds).expires_at
+        if expires_at is not None:
+            hint["expires_at"] = expires_at.isoformat()
+        return hint
 
     # --- signing in on the school's page (self-hosting, `sign_in.py`) ----------------------
 
@@ -456,6 +476,9 @@ class CanvasProvider:
     def can_refresh(self, creds: BaseModel) -> bool:
         return sign_in.refreshable(_creds(creds))
 
+    def can_revoke(self, creds: BaseModel) -> bool:
+        return _creds(creds).issued or self.can_refresh(creds)
+
     async def refresh_credentials(
         self, io: Io, cfg: BaseModel, creds: BaseModel, now: datetime
     ) -> BaseModel:
@@ -464,7 +487,10 @@ class CanvasProvider:
     async def revoke_credentials(
         self, io: Io, cfg: BaseModel, creds: BaseModel, now: datetime
     ) -> None:
-        await sign_in.revoke(io, _cfg(cfg), _creds(creds), now)
+        if _creds(creds).issued:
+            await sign_in.delete_issued(io, _cfg(cfg), _creds(creds))
+        else:
+            await sign_in.revoke(io, _cfg(cfg), _creds(creds), now)
 
     def web_base(self, cfg: BaseModel) -> str:
         return f"{_cfg(cfg).base_url}/"

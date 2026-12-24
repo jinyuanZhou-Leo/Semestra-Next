@@ -8,6 +8,8 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -18,6 +20,7 @@ import {
   type Locator,
   type Page,
 } from '@playwright/test'
+import type { DesktopSignIn } from '@semestra/desktop-bridge'
 import { inc } from 'semver'
 import { onboard } from '../../web/e2e/helpers.ts'
 import { Feed } from './feed.ts'
@@ -145,6 +148,30 @@ const breakIt = (api: string) => {
   writeFileSync(join(api, 'src/semestra/desktop.py'), 'raise SystemExit("broken")\n')
 }
 
+/** A site to sign in to: `/login` signs in at once, as a school that already knows the user. */
+async function site(): Promise<{ url: string; server: Server; seen: string[] }> {
+  const seen: string[] = []
+  const server = createServer((request, response) => {
+    const cookie = request.headers.cookie ?? ''
+    if (request.url === '/login') {
+      seen.push(cookie)
+      response.setHeader('set-cookie', ['session=in; HttpOnly', 'csrf=a%3D%3D'])
+      response.setHeader('content-type', 'text/html')
+      return response.end('<title>Not the address</title>Signed in')
+    }
+    if (request.url === '/authorize') {
+      response.writeHead(302, { location: 'https://sso.invalid/back?code=abc' })
+      return response.end()
+    }
+    if (!cookie.includes('session=in')) return response.writeHead(401).end()
+    const forged = request.method === 'POST' && request.headers['x-csrf'] !== 'a=='
+    response.writeHead(forged ? 422 : 200).end(request.method === 'POST' ? 'made' : '{}')
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  const { port } = server.address() as AddressInfo
+  return { url: `http://127.0.0.1:${port}`, server, seen }
+}
+
 test('from the first download to a failed update', async () => {
   const next = inc(feed.version, 'patch')!
   const broken = inc(next, 'patch')!
@@ -208,6 +235,51 @@ test('from the first download to a failed update', async () => {
     })
     // Its page has a moment to save.
     await expect.poll(() => preview.isClosed(), { timeout: 15_000 }).toBe(true)
+  })
+
+  await test.step('a sign-in on another site, in a window that cannot reach the app', async () => {
+    const { url, server, seen } = await site()
+    const signIn = (request: object) =>
+      page.evaluate((request) => window.semestraDesktop!.signIn!(request as DesktopSignIn), request)
+    const signedIn = {
+      url: `${url}/login`,
+      check: '/api/self',
+      request: { path: '/api/token', body: {}, csrf: { cookie: 'csrf', header: 'x-csrf' } },
+    }
+    expect(await signIn(signedIn)).toEqual({ status: 200, body: 'made' })
+    // Nothing is kept for the next one.
+    expect(await signIn(signedIn)).toEqual({ status: 200, body: 'made' })
+    expect(seen).toEqual(['', ''])
+    // The address it ends on is taken back without being loaded.
+    expect(
+      await signIn({ url: `${url}/authorize`, redirect: 'https://sso.invalid/back?' }),
+    ).toEqual({ url: 'https://sso.invalid/back?code=abc' })
+
+    const [foreign] = await Promise.all([
+      app.waitForEvent('window'),
+      (async () => {
+        void page.evaluate((to) => {
+          const scope = globalThis as { left?: unknown }
+          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' }).then((result) => {
+            scope.left = result
+          })
+        }, `${url}/login`)
+      })(),
+    ])
+    await expect(foreign.getByText('Signed in')).toBeVisible()
+    expect(await foreign.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
+    // The title says which site it is, whatever the page calls itself.
+    const title = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((one) => one.webContents.getURL().startsWith('http://'))
+          ?.getTitle(),
+      )
+    await expect.poll(title).toBe(new URL(url).host)
+    await foreign.close()
+    await expect.poll(() => page.evaluate(() => (globalThis as { left?: unknown }).left)).toBe(null)
+    server.closeAllConnections()
+    server.close()
   })
 
   await test.step('the page leaves room for the window buttons and has its commands in the menus', async () => {

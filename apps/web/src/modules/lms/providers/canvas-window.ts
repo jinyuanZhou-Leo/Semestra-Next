@@ -1,0 +1,78 @@
+import type { DesktopBridge } from '@semestra/desktop-bridge'
+
+/**
+ * Canvas sign-in in the desktop app's own window (M09 §7.1, M19 §4). The app only opens the
+ * window and makes the requests; what they are is Canvas' business, and so it is here.
+ */
+export type SignInWindow = NonNullable<DesktopBridge['signIn']>
+
+/** The longest a student's token may last on Canvas is 120 days. */
+const TOKEN_DAYS = 119
+
+/** The school's Canvas as typed, with https when no scheme was given; null if unreadable. */
+export function canvasBase(typed: string): URL | null {
+  const value = typed.trim()
+  if (!value) return null
+  const url = URL.parse(value.includes('://') ? value : `https://${value}`)
+  return url && (url.protocol === 'https:' || url.protocol === 'http:') ? url : null
+}
+
+export type TokenResult =
+  | { status: 'made'; credentials: Record<string, string> }
+  /** Canvas does not let this account create tokens. */
+  | { status: 'refused' }
+  | { status: 'failed' }
+  | { status: 'closed' }
+
+/** The user signs in, and a token named "Semestra" is made for the account. */
+export async function makeToken(
+  signIn: SignInWindow,
+  base: URL,
+  now = Date.now(),
+): Promise<TokenResult> {
+  const path = base.pathname.replace(/\/+$/, '')
+  const expires = new Date(now + TOKEN_DAYS * 86_400_000).toISOString()
+  const result = await signIn({
+    url: `${base.origin}${path}/login`,
+    check: `${path}/api/v1/users/self`,
+    request: {
+      path: `${path}/api/v1/users/self/tokens`,
+      body: { token: { purpose: 'Semestra', expires_at: expires } },
+      csrf: { cookie: '_csrf_token', header: 'X-CSRF-Token' },
+    },
+  })
+  if (!result) return { status: 'closed' }
+  if (!('status' in result)) return { status: 'failed' }
+  if (result.status === 401 || result.status === 403) return { status: 'refused' }
+  if (result.status !== 200) return { status: 'failed' }
+  let token: { visible_token?: string; expires_at?: string | null }
+  try {
+    // Canvas puts this before JSON it answers to a browser session.
+    token = JSON.parse(result.body.replace(/^while\(1\);/, ''))
+  } catch {
+    return { status: 'failed' }
+  }
+  if (!token.visible_token) return { status: 'failed' }
+  return {
+    status: 'made',
+    credentials: {
+      access_token: token.visible_token,
+      expires_at: token.expires_at ?? '',
+      issued: 'window',
+    },
+  }
+}
+
+/**
+ * The school sign-in (`sign_in`): the window takes back the address Canvas ends on, which the
+ * user would otherwise copy. Null when the window was closed first.
+ */
+export async function takeCallback(
+  signIn: SignInWindow,
+  authorizeUrl: string,
+): Promise<string | null> {
+  const redirect = new URL(authorizeUrl).searchParams.get('redirect_uri')
+  if (!redirect) return null
+  const result = await signIn({ url: authorizeUrl, redirect: `${redirect}?` })
+  return result && 'url' in result ? result.url : null
+}

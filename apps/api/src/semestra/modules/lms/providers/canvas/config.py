@@ -26,6 +26,9 @@ class CanvasCredentials(BaseModel):
     client_id: str | None = None
     client_secret: SecretStr | None = None
     expires_at: datetime | None = None
+    # The token was made for Semestra when the user signed in from the desktop app (M19 §4): it
+    # expires, and deleting the connection deletes it on Canvas.
+    issued: bool = False
 
 
 def normalize_base_url(raw: str, settings: Settings) -> str:

@@ -218,3 +218,11 @@ async def revoke(io: Io, cfg: CanvasConfig, creds: CanvasCredentials, now: datet
         raise
     if response.status_code >= 300:
         raise lms_error("lms.unreachable", upstream_status=response.status_code)
+
+
+async def delete_issued(io: Io, cfg: CanvasConfig, creds: CanvasCredentials) -> None:
+    """Deletes a token made for Semestra, which may delete itself. One Canvas no longer takes
+    (expired, or deleted by the user) is gone already."""
+    response = await _delete_token(io, cfg, creds)
+    if response.status_code >= 300 and response.status_code != 401:
+        raise lms_error("lms.unreachable", upstream_status=response.status_code)

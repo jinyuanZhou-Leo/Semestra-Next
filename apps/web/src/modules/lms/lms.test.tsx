@@ -5,13 +5,15 @@ import type {
   ExternalCourse,
   ImportSessionDetail,
 } from '@semestra/api-client'
+import type { DesktopBridge } from '@semestra/desktop-bridge'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
@@ -203,6 +205,100 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     config: { base_url: 'q.utoronto.ca' },
     sign_in: 'https://sso.canvaslms.com/canvas/login?code=abc',
   })
+})
+
+test('in the desktop app a token is made by signing in, unless the school refuses', async () => {
+  const created = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections`, async ({ request }) => {
+      created(await request.json())
+      return HttpResponse.json(connection())
+    }),
+    ...materialsHandlers(),
+  )
+  const answers = [
+    { status: 401, body: '{}' },
+    {
+      status: 200,
+      body: 'while(1);{"visible_token":"7~madeformexy","expires_at":"2027-03-01T00:00:00Z"}',
+    },
+  ]
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => answers.shift()!)
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(await within(dialog).findByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expect(
+    await within(dialog).findByText("Your school doesn't allow creating access tokens"),
+  ).toBeInTheDocument()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expect(await within(dialog).findByText('Signed in')).toBeInTheDocument()
+  expect(signIn).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      url: 'https://q.utoronto.ca/login',
+      check: '/api/v1/users/self',
+    }),
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(created).toHaveBeenCalledWith(
+    expect.objectContaining({
+      credentials: {
+        access_token: '7~madeformexy',
+        expires_at: '2027-03-01T00:00:00Z',
+        issued: 'window',
+      },
+    }),
+  )
+})
+
+test('in the desktop app the school sign-in takes the address back itself', async () => {
+  const created = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () =>
+      HttpResponse.json({ items: [{ ...PROVIDERS.items[0], sign_in: true }] }),
+    ),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections:sign-in`, () =>
+      HttpResponse.json({
+        authorize_url:
+          'https://q.utoronto.ca/login/oauth2/auth?redirect_uri=https%3A%2F%2Fsso.example%2Fback',
+      }),
+    ),
+    http.post(`${API}/lms/connections`, async ({ request }) => {
+      created(await request.json())
+      return HttpResponse.json(connection({ credentials_hint: { method: 'sign_in' } }))
+    }),
+    ...materialsHandlers(),
+  )
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => ({
+    url: 'https://sso.example/back?code=abc',
+  }))
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
+  await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'Check and save' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(signIn).toHaveBeenCalledWith({
+    url: expect.stringContaining('/login/oauth2/auth'),
+    redirect: 'https://sso.example/back?',
+  })
+  expect(created).toHaveBeenCalledWith(
+    expect.objectContaining({ sign_in: 'https://sso.example/back?code=abc' }),
+  )
 })
 
 test('school sign-in errors mark the field they are about', async () => {

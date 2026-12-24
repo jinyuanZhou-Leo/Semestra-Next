@@ -33,6 +33,7 @@ if (location.host === 'semestra') {
     notify: (notification) => ipcRenderer.invoke(PAGE.notify, notification),
     openWindow: (window) => ipcRenderer.invoke(PAGE.openWindow, window),
     openInMain: (url) => ipcRenderer.invoke(PAGE.openInMain, url),
+    signIn: (request) => ipcRenderer.invoke(PAGE.signIn, request),
     onNavigate: (listener) => listen(PAGE.navigate, listener),
     setAppearance: (appearance) => ipcRenderer.invoke(PAGE.setAppearance, appearance),
     setMenu: (menu) => ipcRenderer.invoke(PAGE.setMenu, menu),

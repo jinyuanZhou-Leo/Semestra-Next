@@ -91,6 +91,8 @@ def environment(start: Start) -> dict[str, str]:
         "SEMESTRA_USER_STORAGE_QUOTA_BYTES": "0",
         "SEMESTRA_ALLOW_PRIVATE_EGRESS": "true",
         "SEMESTRA_BACKUP_DIR": start.backup_dir,
+        # The app's sign-in window takes the address back by itself (M19 §4).
+        "SEMESTRA_LMS_CANVAS_SIGN_IN": "true",
         "SEMESTRA_LOCAL_OCR": str(start.local_ai).lower(),
         "SEMESTRA_LOCAL_EMBEDDING": str(start.local_ai).lower(),
         "PADDLE_PDX_CACHE_HOME": str(data / "ocr-models"),

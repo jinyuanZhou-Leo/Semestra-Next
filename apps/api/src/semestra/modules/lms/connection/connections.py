@@ -340,8 +340,9 @@ async def _check_saved(ctx: Ctx, b: calls.Bound) -> ConnectionSummary:
 
 
 def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> None:
-    """Ends a sign-in on the platform once the connection dropping it is committed: the user
-    no longer sees it listed under the platform's approved integrations. Best effort, so a
+    """Ends a sign-in, or a token made for Semestra, on the platform once the connection
+    dropping it is committed: the user no longer sees it listed under the platform's approved
+    integrations. Best effort, so a
     failure is only logged."""
     support = sign_in_support(provider)
     if support is None or not row.credentials_encrypted:
@@ -352,7 +353,7 @@ def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> Non
         cfg = calls.config_of(provider, row)
     except AppError:
         return
-    if not support.can_refresh(creds):
+    if not support.can_revoke(creds):
         return
     settings, now = ctx.settings, ctx.now
 

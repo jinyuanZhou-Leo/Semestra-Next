@@ -8,7 +8,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { ChevronRight, Link2, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react'
-import { createContext, use, useEffect, useState } from 'react'
+import { createContext, use, useEffect, useState, type ComponentProps } from 'react'
 import { toast } from 'sonner'
 import { preload } from '@/app/extensions'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
@@ -18,8 +18,8 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { TimeAgo } from '@/components/TimeAgo'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage, toastError } from '@/lib/errors'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -41,6 +41,7 @@ import { invalidateLms } from '../queries'
 import { operation, removeFromLists } from '@/app/cache-lists'
 import type { LmsLogo, LmsProviderUi } from '../types'
 import { ConnectionForm } from './ConnectionForm'
+import { daysLeft } from './expiry'
 
 /** Errors whose sentence needs parameters the connection does not keep: the badge says it all. */
 const NO_DETAIL = new Set(['lms.rate_limited'])
@@ -50,20 +51,28 @@ export function ConnectionStatus({ connection }: { connection: Connection }) {
   const code = broken
     ? (connection.last_error_code ?? 'lms.credentials_missing')
     : connection.last_error_code
-  if (!code) return <Badge variant="secondary">{m.lms_connection_ok()}</Badge>
-  // A transient failure (unreachable, rate limited) keeps the connection usable.
-  const variant = broken ? 'destructive' : 'outline'
+  if (!code) return <StatusText>{m.lms_connection_ok()}</StatusText>
   const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
-  if (NO_DETAIL.has(code)) return <Badge variant={variant}>{label}</Badge>
-  // The badge names the problem; the full sentence is its tooltip.
+  // A transient failure (unreachable, rate limited) keeps the connection usable.
+  if (NO_DETAIL.has(code)) return <StatusText broken={broken}>{label}</StatusText>
+  // The text names the problem; the full sentence is its tooltip.
   return (
     <Tooltip>
-      <TooltipTrigger render={<Badge variant={variant} tabIndex={0} />}>{label}</TooltipTrigger>
+      <TooltipTrigger render={<StatusText broken={broken} tabIndex={0} />}>{label}</TooltipTrigger>
       <TooltipContent className="max-w-64">
         {errorMessage({ error: { code, params: {} } })}
       </TooltipContent>
     </Tooltip>
   )
+}
+
+/** A state is plain text: only what can be pressed looks like a button. */
+function StatusText({
+  broken,
+  className,
+  ...props
+}: ComponentProps<'span'> & { broken?: boolean }) {
+  return <span className={cn('text-sm', broken && 'text-destructive', className)} {...props} />
 }
 
 /** A platform's mark in the same tile as the AI providers'. */
@@ -112,10 +121,38 @@ function NameCell({ row }: CellProps) {
   )
 }
 
+/** A sign-in that ends on its own: said a week ahead, with the way to renew it. */
+const EXPIRY_NOTICE_DAYS = 7
+
+function Expiry({ days, onRenew }: { days: number; onRenew: () => void }) {
+  return (
+    <>
+      <StatusText broken={days <= 0}>
+        {days <= 0
+          ? m.lms_connection_expired()
+          : days === 1
+            ? m.lms_connection_expires_soon()
+            : m.lms_connection_expires({ days })}
+      </StatusText>
+      <Button size="xs" variant={days > 0 ? 'outline' : 'default'} onClick={onRenew}>
+        {m.lms_connection_sign_in_again()}
+      </Button>
+    </>
+  )
+}
+
 function StatusCell({ row }: CellProps) {
-  const { checkingId } = useRowHandlers()
+  const { checkingId, onEdit } = useRowHandlers()
   const connection = row.original
   const checking = checkingId === connection.id
+  const days = daysLeft(connection.credentials_hint.expires_at)
+  if (!checking && days !== null && days <= EXPIRY_NOTICE_DAYS) {
+    return (
+      <div className="flex h-5 items-center gap-2">
+        <Expiry days={days} onRenew={() => onEdit(connection)} />
+      </div>
+    )
+  }
   // One line: the badge (a spinner while checking), then how long ago it was last checked. The
   // time stays while checking and the column has a fixed width, so nothing shifts.
   return (

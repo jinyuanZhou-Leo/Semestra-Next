@@ -2,6 +2,7 @@ import { lmsConnectionSignInStartMutation } from '@semestra/api-client/react-que
 import { useMutation } from '@tanstack/react-query'
 import {
   ArrowUpRight,
+  Check,
   ChevronRight,
   ExternalLink,
   GraduationCap,
@@ -10,6 +11,7 @@ import {
   TriangleAlert,
 } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
+import { desktopApp } from '@/lib/desktop'
 import { errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
@@ -17,14 +19,16 @@ import { Button } from '@/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/ui/item'
+import { Spinner } from '@/ui/spinner'
 import type { LmsConfigFormProps } from '../types'
+import { canvasBase, makeToken, takeCallback, type SignInWindow } from './canvas-window'
 
 type Method = 'sign_in' | 'token'
 /**
  * The school sign-in, one thing at a time, after a notice of what the user takes on. `saved` is
  * an existing sign-in that can just stay: its owner has seen the notice.
  */
-type SignInStep = 'saved' | 'notice' | 'address' | 'login' | 'paste'
+type SignInStep = 'saved' | 'notice' | 'address' | 'login' | 'paste' | 'signed_in'
 
 /** The school's Canvas host from what was typed ("q.utoronto.ca"), or null while it is unclear. */
 function canvasHost(value: string | undefined): string | null {
@@ -77,6 +81,45 @@ function MethodOption({
   )
 }
 
+/** Why the sign-in window did not end in a connection. */
+type WindowProblem = 'refused' | 'failed' | null
+
+function WindowButton({ waiting, onClick }: { waiting: boolean; onClick: () => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Button type="button" size="lg" className="w-full" disabled={waiting} onClick={onClick}>
+        {waiting ? <Spinner aria-hidden /> : <GraduationCap aria-hidden />}
+        {waiting ? m.lms_canvas_window_waiting() : m.lms_canvas_window_sign_in()}
+      </Button>
+      <p className="text-center text-xs text-muted-foreground">{m.lms_canvas_window_note()}</p>
+    </div>
+  )
+}
+
+function SignedIn() {
+  return (
+    <Alert>
+      <Check aria-hidden />
+      <AlertTitle>{m.lms_canvas_window_done()}</AlertTitle>
+    </Alert>
+  )
+}
+
+function Problem({ problem }: { problem: WindowProblem }) {
+  if (!problem) return null
+  return (
+    <Alert variant="destructive">
+      <TriangleAlert aria-hidden />
+      <AlertTitle>
+        {problem === 'refused' ? m.lms_canvas_window_refused() : m.lms_canvas_window_failed()}
+      </AlertTitle>
+      {problem === 'refused' ? (
+        <AlertDescription>{m.lms_canvas_window_refused_description()}</AlertDescription>
+      ) : null}
+    </Alert>
+  )
+}
+
 function StepHeading({ step, title }: { step: number; title: string }) {
   return (
     <div>
@@ -114,6 +157,11 @@ export default function CanvasForm({
   const [step, setStep] = useState<SignInStep>(savedSignIn ? 'saved' : 'notice')
   const start = useMutation(lmsConnectionSignInStartMutation())
   const address = config.base_url?.trim() ?? ''
+  // The desktop app signs in in a window of its own; an older one has none.
+  const signInWindow: SignInWindow | undefined = desktopApp()?.signIn
+  const [pasteToken, setPasteToken] = useState(false)
+  const [waiting, setWaiting] = useState(false)
+  const [problem, setProblem] = useState<WindowProblem>(null)
   // A real link, opened by the user's own click: browsers block a tab opened after a request.
   const loginUrl = start.data?.authorize_url
 
@@ -122,7 +170,30 @@ export default function CanvasForm({
     setPicked(next)
     if (next === 'token') onSignIn('')
     else onCredentials({})
+    setProblem(null)
     start.reset()
+  }
+
+  const signInForToken = async (open: SignInWindow) => {
+    const base = canvasBase(address)
+    if (!base || waiting) return
+    setWaiting(true)
+    setProblem(null)
+    const result = await makeToken(open, base).catch(() => ({ status: 'failed' }) as const)
+    setWaiting(false)
+    if (result.status === 'made') onCredentials(result.credentials)
+    else if (result.status !== 'closed') setProblem(result.status)
+  }
+
+  const signInOnSchoolPage = async (open: SignInWindow, authorizeUrl: string) => {
+    const callback = await takeCallback(open, authorizeUrl).catch(() => {
+      setProblem('failed')
+      return null
+    })
+    setWaiting(false)
+    if (!callback) return
+    onSignIn(callback)
+    setStep('signed_in')
   }
 
   const addressField = ({
@@ -145,6 +216,8 @@ export default function CanvasForm({
           onConfig({ ...config, base_url: e.target.value })
           // What came from the old address is no use for the new one.
           onSignIn('')
+          if (credentials.issued) onCredentials({})
+          setProblem(null)
           start.reset()
         }}
         onKeyDown={(e) => {
@@ -170,11 +243,50 @@ export default function CanvasForm({
         <MethodOption
           icon={<KeyRound aria-hidden className="size-5" />}
           title={m.lms_canvas_method_token()}
-          description={m.lms_canvas_method_token_description()}
+          description={
+            signInWindow
+              ? m.lms_canvas_method_token_window_description()
+              : m.lms_canvas_method_token_description()
+          }
           onPick={() => pick('token')}
         />
       </ItemGroup>,
       { noAction: true },
+    )
+  }
+
+  if (method === 'token' && signInWindow && !pasteToken) {
+    const made = credentials.issued !== undefined
+    return frame(
+      <>
+        {addressField(editing ? { description: m.lms_canvas_sign_in_keep() } : {})}
+        {made ? (
+          <SignedIn />
+        ) : (
+          <WindowButton waiting={waiting} onClick={() => void signInForToken(signInWindow)} />
+        )}
+        <Problem problem={problem} />
+        <div className="flex justify-center">
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            onClick={() => {
+              setPasteToken(true)
+              onCredentials({})
+              setProblem(null)
+            }}
+          >
+            {m.lms_canvas_window_paste_token()}
+          </Button>
+        </div>
+      </>,
+      {
+        ...(signInEnabled ? { back: toMethods } : {}),
+        // Signing in comes first: until then there is nothing to save, unless a saved
+        // connection only changes its name.
+        ...(made || editing ? {} : { noAction: true }),
+      },
     )
   }
 
@@ -239,10 +351,30 @@ export default function CanvasForm({
 
   if (step === 'address') {
     const getLink = () => {
-      if (!address || start.isPending) return
+      if (!address || start.isPending || waiting) return
+      setProblem(null)
       start.mutate(
         { body: { provider: kind, config: { base_url: address } } },
-        { onSuccess: () => setStep('login') },
+        {
+          onSuccess: ({ authorize_url }) => {
+            if (!signInWindow) return setStep('login')
+            setWaiting(true)
+            void signInOnSchoolPage(signInWindow, authorize_url)
+          },
+        },
+      )
+    }
+    if (signInWindow) {
+      return frame(
+        <>
+          {addressField({
+            onEnter: getLink,
+            error: start.error ? errorMessage(start.error) : undefined,
+          })}
+          <WindowButton waiting={waiting || start.isPending} onClick={getLink} />
+          <Problem problem={problem} />
+        </>,
+        { back: () => setStep(savedSignIn ? 'saved' : 'notice'), noAction: true },
       )
     }
     return frame(
@@ -263,6 +395,16 @@ export default function CanvasForm({
           onClick: getLink,
         },
       },
+    )
+  }
+
+  if (step === 'signed_in') {
+    return frame(
+      <>
+        <SignedIn />
+        <FieldError>{saveError}</FieldError>
+      </>,
+      { back: () => setStep('address'), showsSaveError: true },
     )
   }
 
