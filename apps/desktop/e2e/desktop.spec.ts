@@ -1,3 +1,4 @@
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -177,8 +178,10 @@ test('from the first download to a failed update', async () => {
     await expect(dialog.getByText(new RegExp(`^${next} ·`))).toBeVisible()
   })
 
-  await test.step('it comes back where it was after closing', async () => {
-    await app.close()
+  await test.step('it ends when the page closes itself, and comes back where it was', async () => {
+    const ended = once(app.process(), 'exit')
+    await page.evaluate(() => void setTimeout(() => window.close()))
+    expect(await ended).toEqual([0, null])
     await launch()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)

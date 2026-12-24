@@ -149,6 +149,8 @@ class Semestra {
     const log = createWriteStream(join(this.#logs, 'app.log'), { flags: 'a' })
     console.error = (...values: unknown[]) =>
       log.write(`${new Date().toISOString()} ${format(...values)}\n`)
+    // Electron still tells the user; this is for finding out why.
+    process.on('uncaughtExceptionMonitor', (error) => console.error('uncaught', error))
   }
 
   // --- the window ---------------------------------------------------------------------------
@@ -166,6 +168,11 @@ class Semestra {
       event.preventDefault()
       if (this.#settings.values.keepRunning) this.#window?.hide()
       else app.quit()
+    })
+    // A page that closes itself takes the window along, without asking above.
+    this.#window.on('closed', () => {
+      this.#window = null
+      app.quit()
     })
     createTray(this.#strings, () => this.show())
     void this.#runner.launch()
@@ -186,7 +193,7 @@ class Semestra {
   }
 
   #send(channel: string, value: unknown): void {
-    if (this.#window && !this.#window.isDestroyed()) this.#window.webContents.send(channel, value)
+    this.#window?.webContents.send(channel, value)
   }
 
   async #answer(request: Request): Promise<Response> {
