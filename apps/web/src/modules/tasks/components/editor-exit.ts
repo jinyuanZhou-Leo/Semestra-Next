@@ -20,7 +20,7 @@ const openRows = new Set<() => void>()
 
 /**
  * Leaves what is being edited, which saves it, as a click elsewhere on the page does: for a command
- * from outside the page (the desktop app's menus), which neither clicks nor moves the focus in it.
+ * from outside the page (the desktop app's menus and notifications), which neither clicks nor moves the focus in it.
  */
 export function leaveEditing() {
   for (const leave of [...openRows]) leave()

@@ -106,7 +106,7 @@ test('the menus of the app hold the commands of the page on screen, and do them'
   await waitFor(() => expect(item('sidebar')?.label).toBe('Show Sidebar'))
 })
 
-test('a command of the menus that leaves a new task half typed saves it, like a click elsewhere', async () => {
+test('a command of the app that leaves a new task half typed saves it, like a click elsewhere', async () => {
   const added: unknown[] = []
   server.use(
     http.get(`${API}/me/settings/tasks`, () =>
@@ -129,7 +129,7 @@ test('a command of the menus that leaves a new task half typed saves it, like a 
       return HttpResponse.json(task, { status: 201 })
     }),
   )
-  const { choose, bridge } = installApp()
+  const { choose, bridge, goTo } = installApp()
   const router = mount('/p/p1/tasks?new=1')
   const row = () => screen.findByRole('textbox', { name: 'New task' })
   await userEvent.type(await row(), 'Read chapter 3')
@@ -147,10 +147,17 @@ test('a command of the menus that leaves a new task half typed saves it, like a 
   await waitFor(() => expect(added).toEqual(['Read chapter 3', 'Lab report']))
 
   act(() => choose('new-task'))
+  await userEvent.type(await row(), 'Email the TA')
+  // A clicked notification.
+  act(() => goTo('/p/p1/notes'))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/notes'))
+  await waitFor(() => expect(added).toEqual(['Read chapter 3', 'Lab report', 'Email the TA']))
+
+  act(() => choose('new-task'))
   await userEvent.type(await row(), 'Pay fees')
   act(() => choose(RESTART))
   await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
-  expect(added).toEqual(['Read chapter 3', 'Lab report', 'Pay fees'])
+  expect(added).toEqual(['Read chapter 3', 'Lab report', 'Email the TA', 'Pay fees'])
 })
 
 test('a command of the menus does not take the page away from under an open dialog', async () => {

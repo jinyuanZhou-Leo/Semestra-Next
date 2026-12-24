@@ -116,6 +116,8 @@ class Semestra {
 
   #start: StartState
   #crashedAt = 0
+  /** Loads the page again after a crash, unless something else loads one first. */
+  #reload: ReturnType<typeof setTimeout> | undefined
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -358,6 +360,7 @@ class Semestra {
 
   async #load(page: 'start' | 'semestra'): Promise<void> {
     this.#shown = page
+    clearTimeout(this.#reload)
     const left = this.#window?.webContents.getURL() ?? ''
     if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
@@ -371,7 +374,8 @@ class Semestra {
     this.#setMenu(null)
     const again = Date.now() - this.#crashedAt < CRASHED_AGAIN_MS
     this.#crashedAt = Date.now()
-    setTimeout(
+    clearTimeout(this.#reload)
+    this.#reload = setTimeout(
       () => {
         if (this.#quitting === 'no' && this.#shown) void this.#load(this.#shown)
       },

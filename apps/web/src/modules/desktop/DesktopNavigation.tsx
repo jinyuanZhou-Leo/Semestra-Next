@@ -2,6 +2,7 @@ import { useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { preloadableNamed } from '@/app/extensions'
 import { desktopApp } from '@/lib/desktop'
+import { leaveEditing } from '@/modules/tasks/components/editor-exit'
 
 const DesktopMenu = preloadableNamed(() => import('./DesktopMenu'), 'DesktopMenu')
 
@@ -17,6 +18,7 @@ export function DesktopNavigation() {
       desktopApp()?.onNavigate((href) => {
         const url = new URL(href, window.location.href)
         if (url.origin !== window.location.origin) return
+        leaveEditing()
         void router.navigate({ href: url.pathname + url.search + url.hash })
       }),
     [router],
