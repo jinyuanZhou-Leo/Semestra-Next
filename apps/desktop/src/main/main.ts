@@ -4,7 +4,6 @@ import { pathToFileURL } from 'node:url'
 import { format } from 'node:util'
 import {
   CHANGELOG,
-  RESTART,
   SETTINGS,
   type DesktopAppearance,
   type DesktopFolder,
@@ -48,6 +47,8 @@ import {
   hide,
   isOwnPage,
   lockSession,
+  reloadAfterCrash,
+  saved,
 } from './windows.ts'
 
 /**
@@ -72,8 +73,6 @@ const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const ABOUT_PAGE = 'app://about/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
-/** A page that crashes again within this time is loaded again only after it. */
-const CRASHED_AGAIN_MS = 10_000
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -124,9 +123,6 @@ class Semestra {
   #shown: 'start' | 'semestra' | null = null
 
   #start: StartState
-  #crashedAt = 0
-  /** Loads the page again after a crash, unless something else loads one first. */
-  #reload: ReturnType<typeof setTimeout> | undefined
   #quitting: 'no' | 'stopping' | 'now' = 'no'
 
   constructor(root: string) {
@@ -207,9 +203,13 @@ class Semestra {
     this.#window = createMainWindow()
     // Its commands go with the page, whichever way it goes; the next one brings its own.
     this.#window.webContents.on('did-navigate', () => this.#setMenu(null))
-    this.#window.webContents.on('render-process-gone', (_event, { reason }) =>
-      this.#crashed(reason),
-    )
+    this.#window.webContents.on('render-process-gone', (_event, { reason }) => {
+      console.error('the page is gone:', reason)
+      this.#setMenu(null)
+    })
+    reloadAfterCrash(this.#window, () => {
+      if (this.#quitting === 'no' && this.#shown) void this.#loadMain(this.#shown)
+    })
     if (!startedAtLogin()) this.#window.once('ready-to-show', () => this.show())
     this.#window.on('close', (event) => {
       if (this.#quitting !== 'no') return
@@ -376,34 +376,20 @@ class Semestra {
   }
 
   async #load(page: 'start' | 'semestra'): Promise<void> {
+    if (this.#quitting !== 'no') return
     this.#shown = page
-    if (page === 'start') this.#own.suspend()
-    else this.#own.resume()
+    if (page === 'semestra') this.#own.resume()
+    // The user was in one of them: how starting goes shows in the main window.
+    else if (this.#own.suspend()) this.show()
     await this.#loadMain(page)
   }
 
   async #loadMain(page: 'start' | 'semestra'): Promise<void> {
-    clearTimeout(this.#reload)
     const left = this.#window?.webContents.getURL() ?? ''
     if (isOwnPage(left)) this.#page = left
     // Rejects when another page is loaded meanwhile, which is then the one to show.
     const url = page === 'start' ? START_PAGE : this.#page
     await this.#window?.loadURL(url).catch(() => undefined)
-  }
-
-  /** Without its process the window stays empty. */
-  #crashed(reason: string): void {
-    console.error('the page is gone:', reason)
-    this.#setMenu(null)
-    const again = Date.now() - this.#crashedAt < CRASHED_AGAIN_MS
-    this.#crashedAt = Date.now()
-    clearTimeout(this.#reload)
-    this.#reload = setTimeout(
-      () => {
-        if (this.#quitting === 'no' && this.#shown) void this.#loadMain(this.#shown)
-      },
-      again ? CRASHED_AGAIN_MS : 0,
-    )
   }
 
   /** The page shows at once and waits for the server itself, unless there is more to wait for. */
@@ -425,11 +411,13 @@ class Semestra {
       this.#quitting = 'stopping'
       this.#window?.hide()
       this.#own.suspend()
-      void this.#runner.close().finally(() => {
-        this.#quitting = 'now'
-        this.#own.destroy()
-        app.quit()
-      })
+      void this.#saved()
+        .then(() => this.#runner.close())
+        .finally(() => {
+          this.#quitting = 'now'
+          this.#own.destroy()
+          app.quit()
+        })
     }
     return false
   }
@@ -527,11 +515,16 @@ class Semestra {
     } else if (status === 'none' || status === 'failed') void this.#runner.check()
   }
 
-  /** From outside the main page, which saves what is not saved yet and then restarts. */
-  #restart(): void {
+  /** Every page saves what was changed last. */
+  async #saved(): Promise<void> {
+    const windows = [this.#window, ...this.#own.all()].filter((window) => window !== null)
+    await Promise.all(windows.map(saved))
+  }
+
+  async #restart(): Promise<void> {
     this.#about?.close()
-    if (this.#menu) this.#send(PAGE.command, RESTART)
-    else void this.#runner.restart()
+    await this.#saved()
+    await this.#runner.restart()
   }
 
   async #chooseBackupFolder(window: BrowserWindow): Promise<void> {
@@ -594,10 +587,8 @@ class Semestra {
     page(PAGE.resetBackupFolder, () => this.#moveBackups(null))
     page(PAGE.openFolder, (folder: DesktopFolder) => this.#openFolder(folder))
     page(PAGE.check, () => this.#runner.check())
-    // The main page is asked first, which saves; it goes before an answer would come.
-    page(PAGE.restart, (_value, window) =>
-      window === this.#window ? void this.#runner.restart() : this.#restart(),
-    )
+    // The page goes before an answer would come.
+    page(PAGE.restart, () => void this.#restart())
     page(PAGE.localAi, (on: boolean) => void this.#runner.setLocalAi(on))
     page(PAGE.notify, (message: DesktopNotification) => this.#notify(message))
     page(PAGE.openWindow, (window: DesktopWindow) => this.#own.open(window))
@@ -614,7 +605,7 @@ class Semestra {
     })
     handle('about', ABOUT.state, () => this.#aboutState())
     handle('about', ABOUT.check, () => this.#checkForUpdate())
-    handle('about', ABOUT.restart, () => this.#restart())
+    handle('about', ABOUT.restart, () => void this.#restart())
     handle('about', ABOUT.getInstaller, () => shell.openExternal(this.#feed.installerUrl))
     handle('about', ABOUT.changelog, () => this.#send(PAGE.command, CHANGELOG))
     handle('start', START.state, () => this.#start)

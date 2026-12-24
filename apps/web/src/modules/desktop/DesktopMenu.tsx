@@ -2,10 +2,8 @@ import {
   CHANGELOG,
   type DesktopMenu as Menu,
   type DesktopMenuItem,
-  RESTART,
   SETTINGS,
 } from '@semestra/desktop-bridge'
-import { useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect, useEffectEvent, useSyncExternalStore } from 'react'
 import { openCommandPalette, runHostAction, useHasHostAction } from '@/app/commands/bus'
@@ -26,7 +24,7 @@ import { leaveEditing } from '@/modules/tasks/components/editor-exit'
 import { newTaskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
-import { restart } from './restart'
+import { inDialog } from './in-dialog'
 
 /** A command, and what choosing it does; one without is not to be chosen now. */
 type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & {
@@ -41,15 +39,6 @@ const toItem = ({ run, items, beside: _beside, ...item }: Command): DesktopMenuI
   items: items?.map(toItem),
   enabled: run !== undefined || (items?.length ?? 0) > 0,
 })
-
-/**
- * Whether a dialog keeps the user from the page, and so from its commands: they would take away
- * what is being filled in.
- */
-const inDialog = () =>
-  document.querySelector(
-    ':is([data-slot=dialog-content], [data-slot=alert-dialog-content], [data-slot=sheet-content])[data-open]',
-  ) !== null
 
 /**
  * Gives the desktop app its page's commands for the menus (M19 §6), in the interface's language,
@@ -167,7 +156,6 @@ function useAssistantCommand(ctx: ReturnType<typeof useCommandContext>): Command
 
 /** The commands every page has around those of the Program on screen. */
 function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>) {
-  const queryClient = useQueryClient()
   const settings = useSettingsDialog()
   const can = useCanNavigate()
   const { theme } = useTheme()
@@ -233,7 +221,6 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
   useEffect(() => void desktopApp()?.setAppearance({ theme, locale }), [theme, locale])
 
   const onCommand = useEffectEvent((id: string) => {
-    if (id === RESTART) return void restart(queryClient)
     if (id === SETTINGS) return settings.open({ level: 'account' })
     const chosen = Object.values(commands)
       .flat(2)

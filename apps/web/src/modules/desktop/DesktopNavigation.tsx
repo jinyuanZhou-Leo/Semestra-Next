@@ -1,10 +1,14 @@
+import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { preloadableNamed } from '@/app/extensions'
+import { isSettingsAtAll } from '@/app/settings/use-settings-dialog'
 import { desktopApp, hasOwnWindow } from '@/lib/desktop'
 import { leaveEditing } from '@/modules/tasks/components/editor-exit'
+import { inDialog } from './in-dialog'
 
 const DesktopMenu = preloadableNamed(() => import('./DesktopMenu'), 'DesktopMenu')
+const save = (queryClient: QueryClient) => import('./save').then((s) => s.save(queryClient))
 
 /** The address in the app that `href` names; undefined for anything else. */
 function within(href: string): string | undefined {
@@ -20,12 +24,15 @@ function within(href: string): string | undefined {
  */
 export function DesktopNavigation() {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const beside = useLocation({ select: (location) => hasOwnWindow(location.pathname) })
   useEffect(
     () =>
       desktopApp()?.onNavigate((href) => {
         const to = within(href)
-        if (!to) return
+        // The app has brought this window forward. What is being filled in stays, and so does the
+        // group on screen when only the settings were asked for.
+        if (!to || inDialog() || (beside && isSettingsAtAll(to))) return
         leaveEditing()
         void router.navigate({ href: to, replace: beside })
       }),
@@ -43,5 +50,6 @@ export function DesktopNavigation() {
       },
     })
   }, [router, beside])
+  useEffect(() => desktopApp()?.onSave(() => save(queryClient)), [queryClient])
   return desktopApp() && !beside ? <DesktopMenu /> : null
 }

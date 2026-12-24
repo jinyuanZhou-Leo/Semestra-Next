@@ -134,11 +134,9 @@ async function look(name: string): Promise<void> {
 }
 
 /** Updates to what was just published, from the settings. */
-async function update(): Promise<Page> {
-  const opened = await settings('desktop')
+async function update(opened: Page): Promise<void> {
   await opened.getByRole('button', { name: 'Check for updates' }).click()
   await opened.getByRole('button', { name: 'Restart' }).click({ timeout: 60_000 })
-  return opened
 }
 
 /** Code that cannot start. */
@@ -288,7 +286,8 @@ test('from the first download to a failed update', async () => {
   await test.step('an update keeps the data and downloads only what changed', async () => {
     await feed.publish(next)
     feed.asked.length = 0
-    const opened = await update()
+    const opened = await settings('desktop')
+    await update(opened)
     await expect(opened.getByText(new RegExp(`^${next} ·`))).toBeVisible({ timeout: 90_000 })
     expect(feed.asked).toEqual([`app-${next}.tar.zst`])
     await page.goto(`app://semestra${term}`)
@@ -297,18 +296,54 @@ test('from the first download to a failed update', async () => {
 
   await test.step('a version that cannot start gives way to the one before', async () => {
     await feed.publish(broken, breakIt)
-    const opened = await update()
+    const opened = await settings('desktop')
+    await update(opened)
     await expect(opened.getByText(`${broken} couldn’t start here`)).toBeVisible({ timeout: 90_000 })
     await expect(opened.getByText(new RegExp(`^${next} ·`))).toBeVisible()
   })
 
+  await test.step('starting that fails shows, also with the main window closed', async () => {
+    const opened = await settings('desktop')
+    const main = await app.browserWindow(page)
+    await main.evaluate((window) => window.close())
+    expect(await main.evaluate((window) => window.isVisible())).toBe(false)
+    const components = join(root, 'components')
+    for (const name of readdirSync(components).filter((entry) => entry.startsWith('app-')))
+      rmSync(join(components, name, 'api/src/semestra/desktop.py'), { force: true })
+    await opened.evaluate(() => window.semestraDesktop!.restart())
+    await expect.poll(() => main.evaluate((window) => window.isVisible())).toBe(true)
+    await expect(page.getByText('Semestra couldn’t start')).toBeVisible({ timeout: 60_000 })
+    // It downloads a fresh copy.
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+  })
+
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
+    // Typed just before: saved all the same.
+    const opened = await settings('account')
+    await opened.getByLabel('Name').fill('Ada Lovelace')
     const ended = once(app.process(), 'exit')
     await page.evaluate(() => void setTimeout(() => window.close()))
     expect(await ended).toEqual([0, null])
     await launch()
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+  })
+
+  await test.step('with the account every other window goes', async () => {
+    const opened = await settings('account')
+    await page.evaluate(() =>
+      window.semestraDesktop!.openWindow({ url: '/window/file/gone', width: 800, height: 600 }),
+    )
+    await windowAt('/window/file/')
+    await opened.getByRole('button', { name: 'Delete account' }).click()
+    const dialog = opened.getByRole('alertdialog')
+    await dialog.getByRole('textbox').fill('delete my account')
+    await dialog.getByRole('checkbox').click()
+    await dialog.getByRole('button', { name: 'Delete account' }).click()
+    await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 })
+    await expect.poll(() => app.windows().length).toBe(1)
   })
 
   await test.step('a page that crashed comes back', async () => {
@@ -326,6 +361,6 @@ test('from the first download to a failed update', async () => {
     await crashed
     await expect
       .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
-      .toContain('APS105H1')
+      .toContain('Welcome to Semestra')
   })
 })

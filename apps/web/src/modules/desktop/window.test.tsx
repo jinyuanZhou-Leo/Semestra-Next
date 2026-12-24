@@ -1,4 +1,4 @@
-import { CHANGELOG, RESTART, SETTINGS } from '@semestra/desktop-bridge'
+import { CHANGELOG, SETTINGS } from '@semestra/desktop-bridge'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
 import { act, render, screen, waitFor } from '@testing-library/react'
@@ -10,7 +10,7 @@ import { defineModule } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
 import academics from '@/modules/academics/manifest'
 import { closeNewTerm } from '@/modules/academics/new-term'
-import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
+import { academicsHandlers, defaultWorld, program } from '@/modules/academics/test-data'
 import settings from '@/modules/settings/manifest'
 import tasks from '@/modules/tasks/manifest'
 import { routeTree } from '@/routeTree.gen'
@@ -133,7 +133,7 @@ test('a command of the app that leaves a new task half typed saves it, like a cl
       return HttpResponse.json(task, { status: 201 })
     }),
   )
-  const { choose, bridge, goTo } = installApp()
+  const { choose, goTo, save } = installApp()
   const router = mount('/p/p1/tasks?new=1')
   const row = () => screen.findByRole('textbox', { name: 'New task' })
   await userEvent.type(await row(), 'Read chapter 3')
@@ -159,24 +159,26 @@ test('a command of the app that leaves a new task half typed saves it, like a cl
 
   act(() => choose('new-task'))
   await userEvent.type(await row(), 'Pay fees')
-  act(() => choose(RESTART))
-  await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
+  // The window closes, or the app restarts or quits.
+  await act(save)
   expect(added).toEqual(['Read chapter 3', 'Lab report', 'Email the TA', 'Pay fees'])
 })
 
-test('a command of the menus does not take the page away from under an open dialog', async () => {
-  const { bridge, choose } = installApp()
+test('nothing from outside the page takes it away from under an open dialog', async () => {
+  const { bridge, choose, goTo } = installApp()
   const router = mount('/p/p1/notes')
   await screen.findByText('Notes page')
   await waitFor(() => expect(bridge.setMenu).toHaveBeenCalled())
   act(() => choose('new-term'))
   await screen.findByRole('dialog', { name: 'New term' })
   act(() => choose('new-task'))
+  // A clicked notification, or a link in the settings window.
+  act(() => goTo('/p/p1/c/c1'))
   expect(router.state.location.pathname).toBe('/p/p1/notes')
   expect(screen.getByRole('dialog', { name: 'New term' })).toBeInTheDocument()
 })
 
-test('the app shows the changelog, starts again and follows the theme when it asks the page to', async () => {
+test('the app shows the changelog and follows the theme when it asks the page to', async () => {
   const { bridge, choose } = installApp()
   mount('/p/p1/notes')
   await waitFor(() =>
@@ -188,8 +190,6 @@ test('the app shows the changelog, starts again and follows the theme when it as
   await screen.findByRole('dialog', { name: 'New term' })
   act(() => choose(CHANGELOG))
   expect(opened(bridge)).toBe('/window/settings?program=p1&settings=account%2Fabout')
-  act(() => choose(RESTART))
-  await waitFor(() => expect(bridge.restart).toHaveBeenCalled())
 })
 
 test('the settings open in a window of their own, also from a link, and leave the page as it is', async () => {
@@ -218,6 +218,51 @@ test('a window of its own shows nothing but its page: the main window opens the 
   expect(router.history.length).toBe(1)
   // The menus are the main window's.
   expect(bridge.setMenu).not.toHaveBeenCalled()
+})
+
+test('the settings asked for again stay as they are, and nothing takes them from under a dialog', async () => {
+  // Two: the last Program cannot be deleted.
+  const world = { ...defaultWorld(), programs: [program(), program({ id: 'p2', name: 'Minor' })] }
+  server.use(...academicsHandlers(world))
+  const { goTo } = installApp()
+  const router = mount('/window/settings?program=p1&settings=program/general&scope=p1')
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  const dialog = await screen.findByRole('alertdialog')
+  await act(async () => goTo('/window/settings?program=p1&settings=account/about'))
+  expect(dialog).toBeInTheDocument()
+
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(dialog).not.toBeInTheDocument())
+  // The app's own Settings item, chosen on another page.
+  await act(async () => goTo('/window/settings?program=p2&settings=account'))
+  expect(router.state.location.search).toMatchObject({ settings: 'program/general' })
+  act(() => goTo('/window/settings?program=p1&settings=account/about'))
+  expect(await screen.findByRole('heading', { name: 'About' })).toBeInTheDocument()
+})
+
+test('the settings of a Program that is gone go on with another one', async () => {
+  installApp()
+  const router = mount('/window/settings?program=gone&settings=program/general&scope=gone')
+  expect(await screen.findByDisplayValue(program().name)).toBeInTheDocument()
+  expect(router.state.location.search).toMatchObject({ scope: 'p1' })
+})
+
+test('a setting changed just before the page goes is saved', async () => {
+  const names: unknown[] = []
+  server.use(
+    http.patch(`${API}/programs/p1`, async ({ request }) => {
+      const body = (await request.json()) as { name: string }
+      names.push(body.name)
+      return HttpResponse.json(program(body))
+    }),
+  )
+  const { save } = installApp()
+  mount('/window/settings?program=p1&settings=program/general&scope=p1')
+  const name = await screen.findByDisplayValue(program().name)
+  await userEvent.clear(name)
+  await userEvent.type(name, 'Physics')
+  await act(save)
+  expect(names).toEqual(['Physics'])
 })
 
 test('a browser has no pages of windows: their address leads into Semestra', async () => {

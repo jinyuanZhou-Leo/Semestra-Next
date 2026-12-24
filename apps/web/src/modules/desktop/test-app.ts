@@ -20,6 +20,7 @@ export function installApp(start: Partial<DesktopState> = {}) {
   let hear: (state: DesktopState) => void = () => undefined
   let command: (id: string) => void = () => undefined
   let navigate: (url: string) => void = () => undefined
+  let saves: () => Promise<void> = async () => undefined
   const become = (change: Partial<DesktopState>) => {
     state = { ...state, ...change }
     hear(state)
@@ -54,13 +55,18 @@ export function installApp(start: Partial<DesktopState> = {}) {
       command = listener
       return () => undefined
     },
+    onSave: (listener) => {
+      saves = listener
+    },
   } satisfies DesktopBridge
   window.semestraDesktop = bridge
   /** Chooses a command in the menus. */
   const choose = (id: string) => command(id)
   /** Asks the page to go somewhere, as a notification or another window does. */
   const goTo = (url: string) => navigate(url)
-  return { bridge, become, choose, goTo }
+  /** Has the page save, as before it goes. */
+  const save = () => saves()
+  return { bridge, become, choose, goTo, save }
 }
 
 export function removeApp() {

@@ -8,6 +8,7 @@ export const PAGE = {
   openFolder: 'page:open-folder',
   check: 'page:check',
   restart: 'page:restart',
+  saved: 'page:saved',
   localAi: 'page:local-ai',
   notify: 'page:notify',
   setAppearance: 'page:set-appearance',
@@ -18,6 +19,7 @@ export const PAGE = {
   // From the app to the page.
   navigate: 'page:navigate',
   command: 'page:command',
+  save: 'page:save',
 } as const
 
 export const START = {

@@ -2,10 +2,8 @@ import { OWN_WINDOW, type DesktopWindow } from '@semestra/desktop-bridge'
 import type { BrowserWindow, WebContents } from 'electron'
 import { PAGE } from '../ipc.ts'
 import { ORIGIN } from './forward.ts'
-import { createOwnWindow, hide, isOwnPage } from './windows.ts'
+import { createOwnWindow, hide, isOwnPage, reloadAfterCrash, saved } from './windows.ts'
 
-/** How long the page of a closed window goes on, to save what was changed last. */
-const SAVING_MS = 5000
 /** How far a window opens from the one before it. */
 const STEP = 24
 
@@ -21,7 +19,7 @@ function ownPage(url: string): URL | null {
 export class OwnWindows {
   readonly #windows = new Map<string, BrowserWindow>()
   /** Closed by the user, their pages still saving. */
-  readonly #closing = new Map<BrowserWindow, NodeJS.Timeout>()
+  readonly #closing = new Set<BrowserWindow>()
   readonly #loadInMain: (url: string) => void
 
   constructor(loadInMain: (url: string) => void) {
@@ -45,28 +43,24 @@ export class OwnWindows {
       if (this.#closing.has(window)) return
       event.preventDefault()
       hide(window)
-      this.#closing.set(
-        window,
-        setTimeout(() => window.close(), SAVING_MS),
-      )
+      this.#closing.add(window)
+      // Unless it was opened again meanwhile.
+      void saved(window).then(() => {
+        if (this.#closing.has(window)) window.close()
+      })
     })
     window.on('closed', () => {
-      clearTimeout(this.#closing.get(window))
       this.#closing.delete(window)
       this.#windows.delete(to.pathname)
     })
-    let crashed = false
-    window.webContents.on('render-process-gone', () => {
-      if (crashed) return window.destroy()
-      crashed = true
-      window.reload()
-    })
-    // Leaving Semestra as it is (signed out, the account deleted): that is for the main window.
+    reloadAfterCrash(window, () => window.reload())
+    // Leaving Semestra as it is (signed out, the account deleted): the main window goes there, and
+    // what the others show is of an account that is gone.
     window.webContents.on('will-frame-navigate', (event) => {
       if (!event.isMainFrame || !isOwnPage(event.url) || ownPage(event.url)) return
       event.preventDefault()
       this.#loadInMain(event.url)
-      window.destroy()
+      this.destroy()
     })
     void window.loadURL(to.href).catch(() => undefined)
   }
@@ -79,9 +73,14 @@ export class OwnWindows {
     return [...this.#windows.values()]
   }
 
-  /** While Semestra starts there is nothing to show in them; then they are as they were. */
-  suspend(): void {
+  /**
+   * While Semestra starts there is nothing to show in them; then they are as they were. Whether
+   * the user had any of them on screen.
+   */
+  suspend(): boolean {
+    const seen = this.all().some((window) => window.isVisible())
     for (const window of this.all()) hide(window)
+    return seen
   }
 
   resume(): void {
@@ -92,13 +91,12 @@ export class OwnWindows {
     }
   }
 
-  /** The app quits: they go at once. */
+  /** They go at once. */
   destroy(): void {
     for (const window of this.all()) window.destroy()
   }
 
   #show(window: BrowserWindow): void {
-    clearTimeout(this.#closing.get(window))
     this.#closing.delete(window)
     if (window.isMinimized()) window.restore()
     window.show()

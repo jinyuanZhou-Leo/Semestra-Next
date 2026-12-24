@@ -135,7 +135,7 @@ export interface DesktopBridge {
   resetBackupFolder(): Promise<void>
   openFolder(folder: DesktopFolder): Promise<void>
   checkForUpdate(): Promise<void>
-  /** Restarts Semestra, which applies what was downloaded. The page is loaded again. */
+  /** Restarts Semestra, which applies what was downloaded; every page saves first (`onSave`). */
   restart(): Promise<void>
   /** Downloads the local AI libraries, or removes them. */
   setLocalAi(on: boolean): Promise<void>
@@ -153,10 +153,10 @@ export interface DesktopBridge {
   showMenu(at: { x: number; y: number }): Promise<void>
   /** A command chosen in the menus (`DesktopMenuItem.id`), or one of those below. */
   onCommand(listener: (id: string) => void): () => void
+  /** Before the page goes (its window closes, the app restarts or quits): `save` what is not yet. */
+  onSave(save: () => Promise<void>): void
 }
 
-/** The command for a restart asked for outside the page, which first saves what is not saved yet. */
-export const RESTART = 'restart'
 /** The commands of the app's own Settings item and of its About window. */
 export const SETTINGS = 'settings'
 export const CHANGELOG = 'changelog'

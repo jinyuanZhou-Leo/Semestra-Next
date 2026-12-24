@@ -1,11 +1,13 @@
 import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { useUiPref } from '@/app/ui-pref'
 import { API, renderWithRouter, server, user } from '@/test-utils'
 import { AuthProvider } from './AuthProvider'
 import { useAuth } from './useAuth'
+
+afterEach(() => void vi.restoreAllMocks())
 
 function Probe() {
   const { signOut } = useAuth()
@@ -41,4 +43,25 @@ test('interface state changed just before signing out is saved while the session
   await userEvent.click(await screen.findByRole('button', { name: /sort by name/ }))
   await userEvent.click(screen.getByRole('button', { name: 'leave' }))
   await waitFor(() => expect(calls).toEqual(['put {"value":"name"}', 'logout']))
+})
+
+test('a window of its own leaves by loading the page, which the desktop app takes to the main window', async () => {
+  const assign = vi.fn<(url: string) => void>()
+  vi.spyOn(window, 'location', 'get').mockReturnValue({
+    ...window.location,
+    pathname: '/window/settings',
+    assign,
+  })
+  server.use(
+    http.get(`${API}/account/me`, () => HttpResponse.json(user)),
+    http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items: {} })),
+    http.post(`${API}/auth/logout`, () => HttpResponse.json({ ok: true })),
+  )
+  renderWithRouter(
+    <AuthProvider>
+      <Probe />
+    </AuthProvider>,
+  )
+  await userEvent.click(await screen.findByRole('button', { name: 'leave' }))
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('/login'))
 })

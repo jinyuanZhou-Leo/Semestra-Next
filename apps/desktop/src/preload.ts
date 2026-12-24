@@ -12,6 +12,13 @@ function listen<T>(channel: string, listener: (value: T) => void): () => void {
 }
 
 if (location.host === 'semestra') {
+  let save: () => Promise<void> = async () => undefined
+  // Always answered: a page with nothing to save does not hold up the app.
+  ipcRenderer.on(PAGE.save, () => {
+    void save()
+      .catch(() => undefined)
+      .then(() => ipcRenderer.send(PAGE.saved))
+  })
   const bridge: DesktopBridge = {
     protocol: BRIDGE_PROTOCOL,
     state: () => ipcRenderer.invoke(PAGE.state),
@@ -31,6 +38,9 @@ if (location.host === 'semestra') {
     setMenu: (menu) => ipcRenderer.invoke(PAGE.setMenu, menu),
     showMenu: (at) => ipcRenderer.invoke(PAGE.showMenu, at),
     onCommand: (listener) => listen(PAGE.command, listener),
+    onSave: (listener) => {
+      save = listener
+    },
   }
   contextBridge.exposeInMainWorld('semestraDesktop', bridge)
 }

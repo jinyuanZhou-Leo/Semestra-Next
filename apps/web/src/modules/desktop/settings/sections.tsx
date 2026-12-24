@@ -1,5 +1,4 @@
 import type { LocalAiState, UpdateState } from '@semestra/desktop-bridge'
-import { useQueryClient } from '@tanstack/react-query'
 import { ExternalLink, FolderOpen, RotateCw } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings/rows'
@@ -9,7 +8,6 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
-import { restart } from '../restart'
 import { useDesktopState } from '../state'
 
 // What the desktop app does on this computer (M19 §4). The dialog waits for the app's state
@@ -48,7 +46,6 @@ export function RunningSection() {
 }
 
 function RestartButton() {
-  const queryClient = useQueryClient()
   const [restarting, setRestarting] = useState(false)
   return (
     <Button
@@ -56,7 +53,7 @@ function RestartButton() {
       disabled={restarting}
       onClick={() => {
         setRestarting(true)
-        void restart(queryClient)
+        void desktopApp()?.restart()
       }}
     >
       {restarting ? <Spinner /> : <RotateCw aria-hidden />}

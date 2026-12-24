@@ -49,6 +49,12 @@ function openSettingsWindow(target: SettingsTarget, page: PageScope) {
   })
 }
 
+/** Whether an address of the settings window asks for the settings as such, not for a part of them. */
+export function isSettingsAtAll(href: string): boolean {
+  const { pathname, searchParams } = new URL(href, window.location.href)
+  return pathname === SETTINGS_WINDOW && searchParams.get(PARAM) === 'account'
+}
+
 type Place = { pathname: string; searchStr: string }
 
 let prefetcher: ((target: SettingsTarget) => void) | undefined
