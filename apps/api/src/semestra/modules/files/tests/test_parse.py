@@ -2,6 +2,7 @@
 
 import io
 import itertools
+import multiprocessing
 import subprocess
 import sys
 from contextlib import aclosing
@@ -532,6 +533,44 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
     with pytest.raises(ParseError) as late:  # the deadline holds even while pages arrive
         await isolated.render_isolated(data, pdf=True, pages=2, time_limit=0, memory_limit=2**31)
     assert late.value.code == "files.too_complex"
+
+
+def _exits_when_asked(conn: Any, *_args: object) -> None:
+    conn.recv()
+    sys.exit(1)
+
+
+async def test_a_child_already_gone_when_its_pipe_is_checked_is_reported(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    # On Windows, checking the pipe of a child that has ended raises, where elsewhere it says
+    # there is something to read. Neither child here sends anything, so ready means ended.
+    from semestra.modules.files.parse import isolated
+
+    ours, theirs = multiprocessing.Pipe()
+    connection = type(ours)
+    ours.close()
+    theirs.close()
+    check = connection.poll
+
+    def poll(self: Any, timeout: float = 0.0) -> bool:
+        if check(self, timeout):
+            raise BrokenPipeError
+        return False
+
+    monkeypatch.setattr(connection, "poll", poll)
+    async with aclosing(isolated._run(_exits, (), 60)) as messages:  # pyright: ignore[reportPrivateUsage]
+        with pytest.raises(ParseError) as parsing:
+            await anext(messages)
+    assert parsing.value.code == "files.parse_failed"
+    monkeypatch.setattr(isolated, "_ocr_child", _exits_when_asked)
+    async with isolated.ocr_session("PP-OCRv6_tiny", b"", pdf=True, load_limit=60) as session:
+        with pytest.raises(ParseError) as reading:
+            await session.digests([0], page_limit=60)
+        assert reading.value.code == "files.parse_failed"
+        with pytest.raises(ParseError) as asking:  # nobody is left to ask
+            await session.digests([0], page_limit=60)
+        assert asking.value.code == "files.parse_failed"
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS enforces no memory limit")
