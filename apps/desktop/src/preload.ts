@@ -45,6 +45,8 @@ if (location.host === 'semestra') {
     onSave: (listener) => {
       save = listener
     },
+    onWake: (listener) => listen(PAGE.woke, listener),
+    setProgress: (share) => ipcRenderer.invoke(PAGE.setProgress, share),
     files: {
       prepareDrag: (files) => ipcRenderer.invoke(PAGE.prepareDrag, files),
       drag: (prepared) => ipcRenderer.invoke(PAGE.drag, prepared),

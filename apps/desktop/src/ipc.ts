@@ -26,8 +26,10 @@ export const PAGE = {
   openFile: 'page:open-file',
   hasOpened: 'page:has-opened',
   takeOpened: 'page:take-opened',
+  setProgress: 'page:set-progress',
   // From the app to the page.
   opened: 'page:opened',
+  woke: 'page:woke',
   navigate: 'page:navigate',
   command: 'page:command',
   save: 'page:save',

@@ -24,6 +24,7 @@ import {
   nativeImage,
   nativeTheme,
   net,
+  powerMonitor,
   protocol,
   shell,
   BrowserWindow,
@@ -80,6 +81,8 @@ const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const ABOUT_PAGE = 'app://about/'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
+/** A computer that wakes up takes a few seconds to be on its network again. */
+const AWAKE_MS = 5000
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -125,6 +128,8 @@ class Semestra {
     openPage: (url) => this.#navigate(url),
   })
   readonly #signIn = new SignIn()
+  /** How far the page's work is. */
+  #work: number | null = null
   /** The page's commands in the menus, while it is there. */
   #menu: DesktopMenu | null = null
 
@@ -221,7 +226,7 @@ class Semestra {
       window.on('focus', () => this.#showMenu())
     })
     this.#window = createMainWindow()
-    // Its commands go with the page, whichever way it goes; the next one brings its own.
+    // Its commands and work go with the page, whichever way it goes; the next one brings its own.
     this.#window.webContents.on('did-navigate', () => this.#forgetPage())
     this.#window.webContents.on('render-process-gone', (_event, { reason }) => {
       console.error('the page is gone:', reason)
@@ -241,6 +246,13 @@ class Semestra {
     this.#window.on('closed', () => {
       this.#window = null
       app.quit()
+    })
+    // The taskbar has a new button for it.
+    this.#window.on('show', () => this.#showProgress())
+    let awake: NodeJS.Timeout | undefined
+    powerMonitor.on('resume', () => {
+      clearTimeout(awake)
+      awake = setTimeout(() => this.#send(PAGE.woke, null), AWAKE_MS)
     })
     this.#showTray()
     this.#showMenu()
@@ -279,6 +291,8 @@ class Semestra {
   #forgetPage(): void {
     this.#setMenu(null)
     this.#tray.setContent(null)
+    this.#work = null
+    this.#showProgress()
   }
 
   /** Shows the menus as they are to be now, and what else says the same. */
@@ -402,6 +416,7 @@ class Semestra {
     this.#start = state
     this.#send(START.state, state)
     this.#about?.webContents.send(ABOUT.state, this.#aboutState())
+    this.#showProgress()
     if (this.#shown !== 'start') void this.#load('start')
   }
 
@@ -489,6 +504,21 @@ class Semestra {
     this.#send(PAGE.state, this.#state())
     for (const { webContents } of this.#own.all()) webContents.send(PAGE.state, this.#state())
     this.#about?.webContents.send(ABOUT.state, this.#aboutState())
+    this.#showProgress()
+  }
+
+  /**
+   * On the app's icon in the Dock or the taskbar: what the user waits for, one bar for all of it.
+   * An update is not among it, it comes by itself.
+   */
+  #showProgress(): void {
+    const { localAi } = this.#runner
+    const shares = [
+      this.#shown === 'semestra' ? this.#work : this.#start.progress,
+      localAi.status === 'downloading' ? localAi.progress : null,
+    ].filter((share) => share !== null)
+    const sum = shares.reduce((all, share) => all + share, 0)
+    this.#window?.setProgressBar(shares.length > 0 ? sum / shares.length : -1)
   }
 
   // --- the About window ---------------------------------------------------------------------
@@ -674,6 +704,10 @@ class Semestra {
     main(PAGE.takeOpened, () => this.#opened.take())
     page(PAGE.signIn, (request: DesktopSignIn, window) => this.#signIn.run(request, window))
     page(PAGE.cancelSignIn, (_value, window) => this.#signIn.cancel(window))
+    main(PAGE.setProgress, (share: number | null) => {
+      this.#work = share
+      this.#showProgress()
+    })
     main(PAGE.setAppearance, (appearance: DesktopAppearance) => this.#setAppearance(appearance))
     main(PAGE.setMenu, (menu: DesktopMenu | null) => this.#setMenu(menu))
     main(PAGE.setTray, (tray: DesktopTray | null) => this.#tray.setContent(tray))
@@ -718,6 +752,9 @@ function newestBackup(folder: string): string | null {
 
 app.setName(NAME)
 app.setAppUserModelId(APP_ID)
+// The name of the installed `.desktop` file, by which Linux knows whose progress it is.
+if (process.platform === 'linux')
+  app.setDesktopName(DEVELOPMENT ? 'semestra-dev.desktop' : 'semestra.desktop')
 const root = chooseUserData()
 /** Opened with Semestra before it is ready to take them. */
 const early = filesIn(process.argv.slice(1), process.cwd())

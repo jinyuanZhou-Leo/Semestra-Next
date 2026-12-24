@@ -272,6 +272,10 @@ export interface DesktopBridge {
   onSave(save: () => Promise<void>): void
   /** Not there in an app from before it was added. */
   files?: DesktopFiles
+  /** The computer woke up, a moment ago: its network is on its way back. Newer than `files`. */
+  onWake?(listener: () => void): () => void
+  /** How far (0 to 1) the page's work is, for the app's icon; null when there is none. */
+  setProgress?(share: number | null): Promise<void>
 }
 
 /** The commands of the app's own Settings item and of its About window. */

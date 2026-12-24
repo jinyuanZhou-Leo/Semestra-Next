@@ -24,6 +24,7 @@ import { leaveEditing } from '@/modules/tasks/components/editor-exit'
 import { newTaskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
+import { IconProgress } from './IconProgress'
 import { inDialog } from './in-dialog'
 import { OpenedFiles, useOpenedWait } from './OpenedFiles'
 import { DesktopTray } from './today/DesktopTray'
@@ -56,6 +57,7 @@ export function DesktopMenu() {
       <ProgramMenu programId={programId} />
       <OpenedFiles programId={programId} />
       <DesktopTray programId={programId} />
+      <IconProgress programId={programId} />
     </>
   )
 }
