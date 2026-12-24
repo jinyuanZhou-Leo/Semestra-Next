@@ -30,7 +30,7 @@ type Command = Omit<DesktopMenuItem, 'items' | 'enabled'> & {
   beside?: boolean
 }
 
-const toItem = ({ run, items, beside: _, ...item }: Command): DesktopMenuItem => ({
+const toItem = ({ run, items, beside: _beside, ...item }: Command): DesktopMenuItem => ({
   ...item,
   items: items?.map(toItem),
   enabled: run !== undefined || (items?.length ?? 0) > 0,
@@ -227,13 +227,13 @@ function MenuBar({ file, view, go }: Record<'file' | 'view' | 'go', Command[][]>
   const onCommand = useEffectEvent((id: string) => {
     if (id === RESTART) return void restart(queryClient)
     if (inDialog()) return
-    const command = Object.values(commands)
+    const chosen = Object.values(commands)
       .flat(2)
-      .flatMap((command: Command) => [command, ...(command.items ?? [])])
-      .find((command) => command.id === id)
-    if (!command?.run) return
-    if (!command.beside) leaveEditing()
-    command.run()
+      .flatMap((item: Command) => [item, ...(item.items ?? [])])
+      .find((item) => item.id === id)
+    if (!chosen?.run) return
+    if (!chosen.beside) leaveEditing()
+    chosen.run()
   })
   useEffect(() => desktopApp()?.onCommand((id) => onCommand(id)), [])
   return null

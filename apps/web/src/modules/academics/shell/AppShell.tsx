@@ -26,10 +26,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
     // Pages lay out by this width (`@page-lg/main:`), not the window's: the sidebar and the
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
     <SidebarInset className="@container/main relative h-full min-w-0 overflow-hidden">
-      <header
-        data-window-bar
-        className="group/shell-header flex h-12 shrink-0 items-center gap-2"
-      >
+      <header data-window-bar className="group/shell-header flex h-12 shrink-0 items-center gap-2">
         <div
           className={cn(
             'flex min-w-0 items-center gap-2 px-4 app-window:gap-1',
