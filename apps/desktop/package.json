@@ -16,7 +16,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run src pack",
     "e2e": "node build.mjs --test && playwright test -c e2e",
-    "installer": "node build.mjs && electron-builder --publish never"
+    "installer": "node build.mjs && electron-builder --publish never",
+    "installer:dev": "node pack/installer.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",

@@ -17,21 +17,25 @@ interface State {
   next: Release | null
   /** A version that did not start here: not downloaded again. */
   refused: string | null
+  /** The development build it is of (`pack/installer.ts`); null for releases. */
+  build: string | null
 }
 
 export type Kind = 'app' | 'runtime' | 'localAi'
 
-const NO_STATE: State = { current: null, next: null, refused: null }
+const NO_STATE: State = { current: null, next: null, refused: null, build: null }
 
 export class Components {
   readonly #root: string
   readonly #statePath: string
   #state: State
 
-  constructor(root: string) {
+  /** Builds of the same version differ, so another `build` begins anew with its own release. */
+  constructor(root: string, build: string | null = null) {
     this.#root = root
     this.#statePath = join(root, 'state.json')
-    this.#state = { ...NO_STATE, ...(readJson(this.#statePath) as Partial<State> | null) }
+    const saved = { ...NO_STATE, ...(readJson(this.#statePath) as Partial<State> | null) }
+    this.#state = saved.build === build ? saved : { ...NO_STATE, build }
   }
 
   get current(): Release | null {

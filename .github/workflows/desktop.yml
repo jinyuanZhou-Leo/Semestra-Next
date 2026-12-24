@@ -55,6 +55,13 @@ jobs:
       - run: uv run --project apps/api python apps/desktop/pack/packs.py ${{ !inputs.release && '--quick' || '' }} packs ${{ matrix.part }}
         env:
           PYTHONWARNINGS: ignore::SyntaxWarning
+      # Apps download again what changed: the same code has to give the same bytes.
+      - if: ${{ !inputs.release }}
+        run: |
+          uv run --project apps/api python apps/desktop/pack/packs.py --quick again ${{ matrix.part }}
+          diff -r packs again
+        env:
+          PYTHONWARNINGS: ignore::SyntaxWarning
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-pack-${{ matrix.part }}

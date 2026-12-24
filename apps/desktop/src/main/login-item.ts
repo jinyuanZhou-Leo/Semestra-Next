@@ -10,7 +10,7 @@ const windows = { args: [HIDDEN] }
 /** Linux has no call for it: a desktop entry in the user's autostart folder. */
 function autostartEntry(): string {
   const config = process.env.XDG_CONFIG_HOME || join(app.getPath('home'), '.config')
-  return join(config, 'autostart', 'semestra.desktop')
+  return join(config, 'autostart', `${app.name}.desktop`)
 }
 
 export function opensAtLogin(): boolean {
@@ -32,7 +32,7 @@ export function setOpensAtLogin(on: boolean): void {
   const program = process.env.APPIMAGE ?? process.execPath
   writeFileSync(
     entry,
-    `[Desktop Entry]\nType=Application\nName=Semestra\nExec="${program}" ${HIDDEN}\n`,
+    `[Desktop Entry]\nType=Application\nName=${app.name}\nExec="${program}" ${HIDDEN}\n`,
   )
 }
 

@@ -8,11 +8,9 @@ machine: nothing here runs what it packs, and everything compiled comes as ready
 input gives the same bytes: the app downloads only the parts whose hash changed. `--quick`
 compresses less, for tests."""
 
-import compileall
 import importlib.metadata
 import os
 import platform
-import py_compile
 import re
 import shutil
 import subprocess
@@ -81,6 +79,9 @@ def python(target: str, into: Path, scratch: Path) -> None:
     for program in (into / "bin").iterdir():
         if not re.fullmatch(r"python3(\.\d+)?", program.name):
             program.unlink()
+    # uv notes where it put Python, here a temporary folder: back to what the build itself says.
+    for note in into.glob("lib/python3.*/_sysconfigdata_*.py"):
+        note.write_text(note.read_text().replace(str(scratch / name), "/install"))
 
 
 def requirements(*extras: str) -> dict[str, str]:
@@ -115,15 +116,25 @@ def install(packages: Iterable[str], target: str, into: Path, scratch: Path) -> 
 
 def compile_all(folder: Path, *, beside: bool = False) -> None:
     """Bytecode that is never checked against its source, nor written again when it is used;
-    `beside` puts it where Python finds it without the source."""
-    compileall.compile_dir(
-        folder,
-        quiet=2,
-        stripdir=str(folder),
-        workers=os.cpu_count() or 1,
-        legacy=beside,
-        invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
-    )
+    `beside` puts it where Python finds it without the source.
+
+    Each package in a process of its own: a few files come out differently after others were
+    compiled in the same one, and a pack that changes is one that every app downloads again."""
+    options = ["-qq", "--invalidation-mode", "unchecked-hash", "-s", folder]
+    if beside:
+        options.append("-b")
+
+    def compile_one(package: Path) -> None:
+        # Some libraries carry templates that only look like Python: what fails keeps its source.
+        subprocess.run(
+            [sys.executable, "-P", "-m", "compileall", *options, package],
+            env=os.environ | {"PYTHONHASHSEED": "0"},
+            check=False,
+        )
+
+    with ThreadPoolExecutor(os.cpu_count()) as pool:
+        for _ in pool.map(compile_one, sorted(folder.iterdir())):
+            pass
 
 
 def without_source(folder: Path) -> None:
@@ -157,6 +168,8 @@ def pack(folder: Path, archive: Path) -> None:
         tarfile.open(fileobj=out, mode="w|", format=tarfile.PAX_FORMAT) as tar,
     ):
         for path in sorted(folder.rglob("*")):
+            if path.suffix == ".py" and str(folder.parent).encode() in path.read_bytes():
+                sys.exit(f"{path} names the folder it was made in: it would differ every time")
             tar.add(path, path.relative_to(folder).as_posix(), recursive=False, filter=plain)
     print(f"{archive.name}: {archive.stat().st_size / 1e6:.1f} MB", flush=True)
 
@@ -189,7 +202,7 @@ def platform_packs(target: str, out: Path) -> None:
     if changed:
         sys.exit(f"the local AI packages need others of: {changed}")
     with tempfile.TemporaryDirectory() as temporary:
-        scratch = Path(temporary)
+        scratch = Path(temporary).resolve()
         runtime = scratch / "runtime"
         python(target, runtime, scratch / "python")
         library = runtime / ("Lib" if target.startswith("win32") else "lib/python3.14")
