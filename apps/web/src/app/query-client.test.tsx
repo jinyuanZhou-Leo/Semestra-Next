@@ -127,9 +127,8 @@ test('a request stops when its query leaves the cache', async () => {
   release()
 })
 
-/** Reads and saves something while the computer is offline; how far each request got. */
-function offline() {
-  programs()
+/** Saves something while the computer is offline. */
+function saveOffline() {
   server.use(http.patch(`${API}/account/profile`, () => HttpResponse.json(user)))
   onTestFinished(() => onlineManager.setOnline(true))
   onlineManager.setOnline(false)
@@ -137,28 +136,30 @@ function offline() {
   queryClient.mount()
   onTestFinished(() => queryClient.unmount())
   const save = new MutationObserver(queryClient, accountProfileUpdateMutation())
-  const { queryKey } = academicsProgramListOptions()
-  void queryClient.prefetchQuery(academicsProgramListOptions())
   void save.mutate({ body: { display_name: 'Ada' } })
-  return {
-    read: () => queryClient.getQueryState(queryKey),
-    saved: () => save.getCurrentResult(),
-  }
+  return { queryClient, saved: () => save.getCurrentResult() }
 }
 
-test('without a network the desktop app, whose server is on the computer, still reads and saves', async () => {
+test('offline, the desktop app still saves, and a read that failed is tried again', async () => {
   installApp()
   onTestFinished(removeApp)
-  const { read, saved } = offline()
-  await waitFor(() => expect(read()?.status).toBe('success'))
+  const { queryClient, saved } = saveOffline()
   await waitFor(() => expect(saved().status).toBe('success'))
+
+  let reads = 0
+  server.use(
+    http.get(`${API}/programs`, () => {
+      reads += 1
+      return reads === 1 ? HttpResponse.error() : HttpResponse.json({ items: [] })
+    }),
+  )
+  await queryClient.fetchQuery({ ...academicsProgramListOptions(), retry: 1, retryDelay: 0 })
+  expect(reads).toBe(2)
 })
 
-test('in a browser, reading and saving wait for the network to come back', async () => {
-  const { read, saved } = offline()
+test('offline, a save in a browser waits for the network to come back', async () => {
+  const { saved } = saveOffline()
   await waitFor(() => expect(saved().isPaused).toBe(true))
-  expect(read()?.fetchStatus).toBe('paused')
   onlineManager.setOnline(true)
-  await waitFor(() => expect(read()?.status).toBe('success'))
   await waitFor(() => expect(saved().status).toBe('success'))
 })

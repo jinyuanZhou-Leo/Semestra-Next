@@ -94,19 +94,21 @@ export function readQuery<T>(
  * that changes without an event (AI usage, say) sets `refetchOnMount: 'always'` and
  * `refetchOnWindowFocus: true`.
  *
- * TanStack Query holds requests back while the computer is offline. The desktop app's server is on
- * the same computer, so there they are always sent (M19 §4).
+ * While the computer is offline, TanStack Query holds back saves, and the retries of a read that
+ * failed. The desktop app's server is on the same computer, so there nothing waits (M19 §4). In a
+ * browser `networkMode` stays unset: naming the default for saves would also hold back the first
+ * try of a read, which is what shows the copy kept from the last visit.
  */
 export function queryDefaults() {
-  const networkMode = desktopApp() ? 'always' : 'online'
+  const network = desktopApp() ? ({ networkMode: 'always' } as const) : {}
   return {
     queries: {
       staleTime: 30_000,
       refetchOnWindowFocus: false,
       retry: retryable,
       persister: readQuery,
-      networkMode,
+      ...network,
     },
-    mutations: { networkMode },
+    mutations: network,
   } satisfies DefaultOptions
 }
