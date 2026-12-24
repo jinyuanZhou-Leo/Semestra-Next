@@ -23,6 +23,7 @@ export function installApp(start: Partial<DesktopState> = {}) {
   let navigate: (url: string) => void = () => undefined
   let opened: { name: string; data: Uint8Array | null }[] = []
   let hearOpened: () => void = () => undefined
+  let wake: () => void = () => undefined
   let saves: () => Promise<void> = async () => undefined
   const become = (change: Partial<DesktopState>) => {
     state = { ...state, ...change }
@@ -63,6 +64,11 @@ export function installApp(start: Partial<DesktopState> = {}) {
     onSave: (listener) => {
       saves = listener
     },
+    onWake: (listener) => {
+      wake = listener
+      return () => undefined
+    },
+    setProgress: vi.fn<NonNullable<DesktopBridge['setProgress']>>(async () => undefined),
     files: {
       prepareDrag: vi.fn<DesktopFiles['prepareDrag']>(async () => ({
         id: 'copies',
@@ -94,7 +100,9 @@ export function installApp(start: Partial<DesktopState> = {}) {
     )
     hearOpened()
   }
-  return { bridge, become, choose, goTo, save, openFiles }
+  /** The computer wakes up. */
+  const wakeUp = () => wake()
+  return { bridge, become, choose, goTo, save, openFiles, wakeUp }
 }
 
 export function removeApp() {
