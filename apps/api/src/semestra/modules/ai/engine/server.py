@@ -4,9 +4,11 @@ Embedding happens for every search as well as for every new document, so a serve
 is started: a query takes milliseconds then. After `local_embedding_idle_seconds` without a
 request it lets go of the model's memory by itself and loads it again for the next one.
 
-It listens on this computer only and answers only to a key made up for it. A server that ends by
-itself is started again on the next request; when it was using the graphics card, that may be
-why (a driver that cannot do what it says), so from then on it runs on the CPU.
+It listens on this computer only and answers only to a key made up for it.
+
+A graphics card can fail in many ways: the server ends, answers with an error or with vectors
+that are no numbers, or takes forever. All of them mean the same (`_Failed`): that server is
+ended and the CPU does the work, from then on. Only when the CPU fails too is it an error.
 """
 
 import asyncio
@@ -16,8 +18,8 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
@@ -39,10 +41,13 @@ type Pooling = Literal["mean", "last"]
 BATCH = 8
 # Room for one text of `Model.max_tokens` in each place of a batch.
 CONTEXT = 576
-# A model loads from disk within this; the first time on a graphics card, its programs are made.
+# These only catch a stuck server. On the CPU, a slow computer takes a minute for a batch of the
+# larger model.
 START_SECONDS = 300
-# Only catches a stuck server: a slow computer takes a minute for a batch of the larger model.
 BATCH_SECONDS = 600
+# On a graphics card, to start (the first time, its programs are made) and for a batch: one that
+# takes longer is no faster than the CPU.
+GRAPHICS_SECONDS = 120
 
 
 @dataclass(frozen=True)
@@ -54,8 +59,13 @@ class Model:
     max_tokens: int  # of a text, with what the model puts around it
 
 
-class _Ended(Exception):
-    """The server is not running any more."""
+class _Failed(Exception):
+    """A server did not do its work; `code` is the error when the CPU did not either."""
+
+    def __init__(self, reason: str, *, cpu: bool, code: str = "ai.local_model_failed") -> None:
+        super().__init__(reason)
+        self.cpu = cpu
+        self.code = code
 
 
 def _threads(setting: int) -> int:
@@ -72,8 +82,9 @@ def _free_port() -> int:
 class _Server:
     process: subprocess.Popen[bytes]
     client: httpx.AsyncClient
+    cpu: bool
     stopped: bool = False
-    deleted: bool = False  # stopped because its model is going away
+    _ending: asyncio.Lock = field(default_factory=asyncio.Lock)
 
     @property
     def running(self) -> bool:
@@ -89,34 +100,39 @@ class _Server:
             self.process.wait()
 
     async def stop(self) -> None:
-        if self.stopped:
-            return
+        """Returns once the process has ended, also when another caller is ending it."""
         self.stopped = True
         with anyio.CancelScope(shield=True):
-            await anyio.to_thread.run_sync(self._end)
-            await self.client.aclose()
+            async with self._ending:
+                await anyio.to_thread.run_sync(self._end)
+                await self.client.aclose()
+
+    def _failed(self, reason: str, code: str = "ai.local_model_failed") -> _Failed:
+        return _Failed(reason, cpu=self.cpu, code=code)
 
     async def ready(self) -> None:
-        deadline = time.monotonic() + START_SECONDS
+        deadline = time.monotonic() + (START_SECONDS if self.cpu else GRAPHICS_SECONDS)
         while time.monotonic() < deadline:
             if not self.running:
-                raise _Ended
+                raise self._failed("ended while starting")
             try:
                 if (await self.client.get("/health")).status_code == 200:
                     return
             except httpx.TransportError:
                 pass
             await asyncio.sleep(0.05)
-        raise TimeoutError
+        raise self._failed("did not start in time", "ai.timeout")
 
     async def _ask(self, path: str, body: dict[str, Any]) -> Any:
         try:
             answer = await self.client.post(path, json=body)
         except httpx.TimeoutException as exc:
-            raise TimeoutError from exc
+            raise self._failed("did not answer in time", "ai.timeout") from exc
         except httpx.TransportError as exc:
-            raise _Ended from exc
-        if answer.status_code != 200:
+            raise self._failed("ended") from exc
+        if answer.status_code >= 500:
+            raise self._failed(f"{path} answered {answer.status_code}: {answer.text[:300]}")
+        if answer.status_code != 200:  # what was asked is wrong, wherever it runs
             raise AppError("ai.local_model_failed", 500) from RuntimeError(
                 f"{path} answered {answer.status_code}: {answer.text[:300]}"
             )
@@ -134,7 +150,11 @@ class _Server:
             inputs.append(tokens)
         answer = await self._ask("/v1/embeddings", {"input": inputs})
         rows = sorted(answer["data"], key=lambda row: row["index"])
-        return [row["embedding"] for row in rows]
+        vectors: list[list[float | None]] = [row["embedding"] for row in rows]
+        numbers = [[x for x in vector if x is not None] for vector in vectors]
+        if any(len(n) != len(v) for n, v in zip(numbers, vectors, strict=True)):
+            raise self._failed("a vector is no numbers")
+        return numbers
 
 
 async def _start(program: Path, model: Model, settings: Settings, *, cpu: bool) -> _Server:
@@ -166,10 +186,10 @@ async def _start(program: Path, model: Model, settings: Settings, *, cpu: bool) 
     client = httpx.AsyncClient(
         base_url=f"http://127.0.0.1:{port}",
         headers={"Authorization": f"Bearer {key}"},
-        timeout=httpx.Timeout(BATCH_SECONDS, connect=5),
+        timeout=httpx.Timeout(BATCH_SECONDS if cpu else GRAPHICS_SECONDS, connect=5),
         trust_env=False,  # never through a proxy
     )
-    server = _Server(process, client)
+    server = _Server(process, client, cpu)
     try:
         await server.ready()
     except BaseException:
@@ -187,11 +207,16 @@ class Engine:
         self._starting = asyncio.Lock()
         self._documents = asyncio.Lock()
         self._cpu = False  # after the graphics card failed
+        self._closed = False
 
     async def _server(self, program: Path, model: Model, settings: Settings) -> _Server:
         async with self._starting:
             server = self._servers.get(model.path)
             if server is None or not server.running:
+                if self._closed:
+                    raise AppError("ai.local_model_failed", 500)
+                if not await anyio.to_thread.run_sync(model.path.is_file):  # deleted meanwhile
+                    raise AppError("ai.local_model_missing", 409, model=model.path.stem)
                 server = await _start(program, model, settings, cpu=self._cpu)
                 self._servers[model.path] = server
             return server
@@ -200,26 +225,22 @@ class Engine:
         self, program: Path, model: Model, settings: Settings, texts: Sequence[str]
     ) -> list[list[float]]:
         while True:
-            cpu = self._cpu
             server = None
             try:
                 server = await self._server(program, model, settings)
                 return await server.embed(texts, model.max_tokens)
-            except TimeoutError:
+            except _Failed as exc:
+                if not exc.cpu:
+                    self._cpu = True  # before others see that it stopped, and start another
                 if server is not None:
+                    if server.stopped:
+                        continue  # another request ended it: this one was not the reason
                     await server.stop()
-                raise AppError("ai.timeout", 504) from None
-            except _Ended as exc:
-                if server is not None and server.deleted:
-                    raise AppError("ai.local_model_missing", 409, model=model.path.stem) from exc
-                if server is not None and server.stopped:
-                    continue  # another request saw it end first: this one was not the reason
-                self._cpu = True
-                if server is not None:
-                    await server.stop()  # its process may be a moment behind
-                log.warning("local_engine_ended", model=model.path.name, cpu=cpu)
-                if cpu:
-                    raise AppError("ai.local_model_failed", 500) from exc
+                log.warning(
+                    "local_engine_failed", model=model.path.name, cpu=exc.cpu, reason=str(exc)
+                )
+                if exc.cpu:
+                    raise AppError(exc.code, 504 if exc.code == "ai.timeout" else 500) from exc
 
     async def embed(
         self, program: Path, model: Model, settings: Settings, texts: Sequence[str], *, query: bool
@@ -234,14 +255,19 @@ class Engine:
                 vectors += await self._batch(program, model, settings, texts[start : start + BATCH])
         return vectors
 
-    async def stop(self, path: Path) -> None:
-        """Ends the server of the model at `path`, which lets go of the file."""
+    async def remove(self, path: Path, remove: Callable[[], None]) -> None:
+        """Ends the server of the model at `path`, which lets go of the file, and calls `remove`
+        (blocking), with no new server able to start in between."""
         async with self._starting:
             server = self._servers.pop(path, None)
             if server is not None:
-                server.deleted = True
                 await server.stop()
+            await anyio.to_thread.run_sync(remove)
 
     async def stop_all(self) -> None:
-        for path in list(self._servers):
-            await self.stop(path)
+        """Ends every server, for good."""
+        self._closed = True
+        async with self._starting:
+            for server in self._servers.values():
+                await server.stop()
+            self._servers.clear()

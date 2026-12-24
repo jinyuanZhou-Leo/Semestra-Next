@@ -298,7 +298,8 @@ async def test_images_are_read_by_the_model_that_reads_files(ai: Ai, mock: respx
     models_ok(mock)
     mock.get(f"{COMPAT}/models").mock(return_value=Response(200, json={"data": [{"id": "m"}]}))
     anthropic = await ai.provider("anthropic")
-    other = await ai.provider("openai_compatible", capabilities=["chat"])
+    # It can see with some of its models; whether this one can, nobody said.
+    other = await ai.provider("openai_compatible", capabilities=["chat", "vision"])
 
     async def choose(purpose: str, provider: dict[str, Any] | None, model: str | None = None):
         body = {"purpose": purpose, "provider_id": provider and provider["id"], "model": model}
@@ -312,12 +313,24 @@ async def test_images_are_read_by_the_model_that_reads_files(ai: Ai, mock: respx
     # What the settings say Auto uses is what serves.
     assert await choose("extraction", anthropic, "claude-haiku-5-5") == "claude-haiku-5-5"
     assert await serving() == "claude-haiku-5-5"
-    # A provider that cannot see leaves images to one that can.
+    # One that may not see leaves images to a model that can.
     assert await choose("extraction", other, "m") == await serving() == "claude-sonnet-5-5"
     # A model of its own wins.
     await choose("extraction", None)
     await choose("vision", anthropic, "claude-opus-5-5")
     assert await serving() == "claude-opus-5-5"
+
+
+async def test_images_need_a_model_known_to_see_them(ai: Ai, mock: respx.MockRouter):
+    # Reading files works with a text model of such a provider; images would only fail with it.
+    mock.get(f"{COMPAT}/models").mock(return_value=Response(200, json={"data": [{"id": "m"}]}))
+    other = await ai.provider("openai_compatible", capabilities=["chat", "vision"])
+    body = {"purpose": "extraction", "provider_id": other["id"], "model": "m"}
+    await ai.call("PUT", "/ai/assignments", json=body)
+    status = {s["purpose"]: s for s in (await ai.call("GET", "/ai/status"))["items"]}
+    assert status["extraction"]["model"] == "m"
+    assert not status["vision"]["available"]
+    assert not status["ocr"]["available"]
 
 
 async def test_test_and_models_endpoints(ai: Ai, mock: respx.MockRouter):

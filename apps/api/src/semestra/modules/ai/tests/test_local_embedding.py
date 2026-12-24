@@ -103,10 +103,13 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
 ):
     stopped: list[bool] = []
 
-    async def stop(self: Engine, path: Path) -> None:
-        stopped.append(path.exists())  # noqa: ASYNC240
+    real = Engine.remove
 
-    monkeypatch.setattr(Engine, "stop", stop)
+    async def remove(self: Engine, path: Path, remove: Callable[[], None]) -> None:
+        stopped.append(path.exists())  # noqa: ASYNC240
+        await real(self, path, remove)
+
+    monkeypatch.setattr(Engine, "remove", remove)
     async with ai.ctx() as ctx:
         await ctx.run(ai_module.local_jobs.prepare_embedding)
         await ctx.commit()
@@ -121,8 +124,7 @@ async def test_a_deleted_model_is_gone_until_it_is_needed_again(
     monkeypatch.setattr(local_embedding, "downloading", lambda: [])
 
     await ai.call("POST", "/ai/local-models/delete", json=body)
-    # The server let go of the model before its file went.
-    assert stopped == [True]
+    assert stopped == [True]  # through the engine, which has its server let go of the file
     assert not local_embedding.model_dir(ai.app.state.settings, model).exists()
     entry = _entry(await ai.call("GET", "/ai/status"))
     assert (entry["downloaded"], entry["sizes"]) == ([], {})
@@ -184,7 +186,8 @@ async def test_an_update_of_the_engine_is_fetched_for_a_model_that_is_here(
     await ai.call("POST", "/ai/local-models/download", json={"purpose": "embedding"})
     await run_jobs()
     builds.program(ai.app.state.settings).unlink()
-    assert _entry(await ai.call("GET", "/ai/status"))["downloaded"] == [model]
+    # It cannot be used, so the settings offer the download, which brings what is missing.
+    assert _entry(await ai.call("GET", "/ai/status"))["downloaded"] == []
     async with ai.ctx() as ctx:
         assert not await ctx.run(ai_module.available, "embedding")
         await ctx.run(ai_module.local_jobs.restore_embedding)
@@ -193,6 +196,7 @@ async def test_an_update_of_the_engine_is_fetched_for_a_model_that_is_here(
     async with ai.ctx() as ctx:
         assert await ctx.run(ai_module.available, "embedding")
     assert local["fetched"] == [model]  # the engine alone
+    assert _entry(await ai.call("GET", "/ai/status"))["downloaded"] == [model]
 
 
 async def test_onnx_models_of_earlier_versions_go(ai: Ai, local: dict[str, Any]):

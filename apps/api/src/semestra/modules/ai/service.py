@@ -550,7 +550,7 @@ async def status(ctx: Ctx) -> AiStatusGet:
                 purpose="embedding",
                 models=models,
                 default=local_embedding.default_model(settings),
-                downloaded=(done := [m for m in models if local_embedding.downloaded(settings, m)]),
+                downloaded=(done := [m for m in models if local_embedding.ready(settings, m)]),
                 sizes=await anyio.to_thread.run_sync(
                     lambda: {m: local_embedding.size(settings, m) for m in done}
                 ),

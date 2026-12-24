@@ -10,6 +10,7 @@ on:
       - apps/desktop/**
       - packages/desktop-bridge/**
       - apps/api/src/semestra/modules/ai/engine/**
+      - apps/api/src/semestra/modules/ai/local_download.py
       - .github/workflows/desktop.yml
   workflow_dispatch:
   workflow_call:

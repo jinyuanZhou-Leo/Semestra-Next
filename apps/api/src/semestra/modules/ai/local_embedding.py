@@ -158,8 +158,8 @@ def size(settings: Settings, model: str) -> int:
 
 async def delete(engine: Engine, settings: Settings, model: str) -> None:
     """Removes the model. Its server is ended first, as it holds the file."""
-    await engine.stop(_file(settings, model))
-    await anyio.to_thread.run_sync(local_download.remove, model_dir(settings, model))
+    folder = model_dir(settings, model)
+    await engine.remove(_file(settings, model), lambda: local_download.remove(folder))
 
 
 def remove_onnx_models(settings: Settings) -> None:

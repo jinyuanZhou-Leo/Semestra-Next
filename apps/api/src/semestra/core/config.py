@@ -99,7 +99,7 @@ class Settings(BaseSettings):
     # CPU threads (0 = half the cores, leaving the rest to the API).
     local_embedding_threads: int = 0
     # A model gives its memory back after this long without a request.
-    local_embedding_idle_seconds: float = 600
+    local_embedding_idle_seconds: float = Field(default=600, ge=1)
     # A llama.cpp that is already here (the `-local` image has one); otherwise the build for this
     # computer is downloaded into `<DATA_DIR>/engine` with the first model.
     local_engine_dir: Path | None = None

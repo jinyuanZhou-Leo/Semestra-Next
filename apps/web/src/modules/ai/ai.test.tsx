@@ -791,6 +791,10 @@ test('tasks beyond the everyday ones are under More, unless one has a model of i
   await user.click(modelBox('Reading images'))
   await user.click(await screen.findByRole('option', { name: /Claude Haiku 5.5/ }))
   await waitFor(() => expect(modelBox('Reading images')).toHaveTextContent('Claude Haiku 5.5'))
+  // What Auto would go back to is still named by what it does.
+  await user.click(modelBox('Reading images'))
+  await screen.findByRole('option', { name: /^Same as “Reading files”/ })
+  await user.keyboard('{Escape}')
   await user.click(screen.getByRole('button', { name: 'More' }))
   expect(screen.queryByRole('combobox', { name: 'Model for Reading images' })).toBeNull()
 })

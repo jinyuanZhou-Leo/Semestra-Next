@@ -7,7 +7,6 @@ import {
   filesOutdatedRereadMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useLocation } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
 import { type ReactElement, useState } from 'react'
 import { preload } from '@/app/extensions'
@@ -98,17 +97,10 @@ function OutputLimitsRow({ assignments }: { assignments: readonly Assignment[] }
   )
 }
 
-/** The tasks most people never change, folded away; a search result in it unfolds it. */
+/** The tasks most people never change, folded away. */
 function More({ children }: { children: readonly ReactElement[] }) {
-  const hash = useLocation({ select: (location) => location.hash })
-  const [open, setOpen] = useState(false)
-  const [followed, setFollowed] = useState('')
-  if (hash !== followed) {
-    setFollowed(hash)
-    if (hash.startsWith('ai-models.')) setOpen(true)
-  }
   return (
-    <Collapsible open={open} onOpenChange={setOpen}>
+    <Collapsible>
       <CollapsibleTrigger
         render={
           <Button
@@ -124,8 +116,8 @@ function More({ children }: { children: readonly ReactElement[] }) {
         />
         <span className="font-medium">{m.ai_models_more()}</span>
       </CollapsibleTrigger>
-      {/* Kept in the page, so that a search result finds its row. */}
-      <CollapsibleContent keepMounted>
+      {/* A settings search result in it opens it (`revealTarget`), as does find in page. */}
+      <CollapsibleContent hiddenUntilFound>
         <div className="mt-2">
           <SettingsGroup>{children}</SettingsGroup>
         </div>
@@ -165,11 +157,16 @@ function Purposes({ assignments, stale }: { assignments: readonly Assignment[]; 
   )
   const statusOf = (purpose: string) => status.data?.items.find((s) => s.purpose === purpose)
   const reading = statusOf('extraction')
+  // What Auto means for images, also while a model of their own is chosen.
   const vision = statusOf('vision')
+  const autoVision =
+    vision?.source === 'assignment'
+      ? assignments.find((a) => a.purpose === 'vision')?.recommended
+      : vision
   const sameAsReading =
-    vision?.available === true &&
-    vision.provider_id === reading?.provider_id &&
-    vision.model === reading.model
+    !!autoVision?.model &&
+    autoVision.provider_id === reading?.provider_id &&
+    autoVision.model === reading.model
 
   const rows = (shown: readonly Assignment[]) =>
     shown.flatMap((assignment) => {

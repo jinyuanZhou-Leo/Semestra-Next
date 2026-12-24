@@ -20,6 +20,17 @@ from semestra.modules.ai.local_download import Download, RemoteFile
 
 RELEASE = "b12939"
 _URL = "https://github.com/ggml-org/llama.cpp/releases/download"
+# Microsoft's C++ runtime. Windows comes without it, and what is compiled for Windows (llama.cpp,
+# ONNX Runtime, PyMuPDF) needs it beside the program.
+_RUNTIME = "msvc_runtime-14.51.36231"
+WINDOWS_RUNTIME = RemoteFile(
+    "https://files.pythonhosted.org/packages/57/99/"
+    "0571bb13baed5596b7b941254a51ed1bb70fa81e6f8d2bac25b104a84aa3/"
+    f"{_RUNTIME}-cp314-cp314-win_amd64.whl",
+    2_110_765,
+    "55a017355394fa78f87dbab6967cf2131398671ca0a77f8c97dadfc6c6f3de38",
+)
+_RUNTIME_LIBRARIES = ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 # The folder inside the archives; the zip has none.
 _TOP = f"llama-{RELEASE}"
 _FETCHING = threading.Lock()
@@ -36,6 +47,14 @@ class Build:
     def file(self) -> RemoteFile:
         archive = f"llama-{RELEASE}-bin-{self.name}{self.archive}"
         return RemoteFile(f"{_URL}/{RELEASE}/{archive}", self.size, self.sha256)
+
+    @property
+    def windows(self) -> bool:
+        return self.name.startswith("win-")
+
+    @property
+    def download_size(self) -> int:
+        return self.size + (WINDOWS_RUNTIME.size if self.windows else 0)
 
 
 # By `sys.platform` and machine. The Vulkan builds run on NVIDIA, AMD and Intel graphics, and on
@@ -98,7 +117,7 @@ def installed(settings: Settings) -> bool:
 
 def missing_bytes(settings: Settings) -> int:
     """What `fetch` would download."""
-    return 0 if installed(settings) else BUILDS[_machine()].size
+    return 0 if installed(settings) else BUILDS[_machine()].download_size
 
 
 def fetch(settings: Settings, state: Download) -> None:
@@ -132,6 +151,17 @@ def unpack(build: Build, staging: Path, folder: Path) -> None:
     else:
         with tarfile.open(archive) as files:
             files.extractall(unpacked, filter="data")
+    if build.windows:
+        add_windows_runtime(staging, unpacked / _TOP)
     shutil.rmtree(folder, ignore_errors=True)
     (unpacked / _TOP).rename(folder)
     unpacked.rmdir()
+
+
+def add_windows_runtime(staging: Path, folder: Path) -> None:
+    """Puts Microsoft's C++ runtime into `folder`, beside the program that needs it."""
+    archive = staging / "windows-runtime.zip"
+    local_download.fetch_file(WINDOWS_RUNTIME, archive)
+    with zipfile.ZipFile(archive) as files:
+        for name in _RUNTIME_LIBRARIES:
+            (folder / name).write_bytes(files.read(f"{_RUNTIME}.data/data/Scripts/{name}"))

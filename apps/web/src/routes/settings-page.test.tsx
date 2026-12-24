@@ -474,6 +474,24 @@ test('opening a result shows its group, then highlights and focuses its row; the
   )
 })
 
+test('a result folded away under More is unfolded, also when it is opened a second time', async () => {
+  server.use(...theOtherState())
+  mount('/?settings=account/account')
+  const search = await screen.findByRole('searchbox', { name: 'Search settings' })
+  await userEvent.type(search, 'small tasks')
+  const result = await within(results()).findByRole('button', { name: /^Small tasks/ })
+  const box = { name: 'Model for Small tasks' }
+  await userEvent.click(result)
+  expect(await screen.findByRole('combobox', box)).toBeVisible()
+  await userEvent.click(screen.getByRole('button', { name: 'More' }))
+  await waitFor(() => expect(screen.queryByRole('combobox', box)).not.toBeInTheDocument())
+  await userEvent.click(result)
+  expect(await screen.findByRole('combobox', box)).toBeVisible()
+  // React knows as well: it folds again.
+  await userEvent.click(screen.getByRole('button', { name: 'More' }))
+  await waitFor(() => expect(screen.queryByRole('combobox', box)).not.toBeInTheDocument())
+})
+
 test('the arrow keys move from the search box through the results, Enter opens one', async () => {
   const router = mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })

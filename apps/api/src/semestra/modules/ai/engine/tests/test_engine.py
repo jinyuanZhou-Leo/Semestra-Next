@@ -11,7 +11,9 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from pydantic import ValidationError
 
+from devtools import windows_dlls
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
 from semestra.modules.ai import local_download
@@ -22,7 +24,8 @@ from semestra.modules.ai.local_download import Download, RemoteFile
 TINY = Path(__file__).with_name("tiny.gguf")
 
 # Answers as `llama-server` does. A token is a letter's code, between 1 and 2. Next to the model,
-# `events` gets what happened, and the texts "crash" and "hang" do that.
+# `events` gets what happened. A text that names a failure has it on the graphics card, and after
+# "always" on the CPU too.
 STAND_IN = """
 import json, os, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -31,6 +34,8 @@ from pathlib import Path
 args = sys.argv[1:]
 option = lambda name: args[args.index(name) + 1] if name in args else None
 events = Path(option("--model")).with_name("events")
+
+graphics = option("--device") != "none"
 
 def note(*event):
     with events.open("a") as out:
@@ -45,20 +50,25 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
     def do_GET(self):
-        self.answer({"status": "ok"})
+        never = graphics and "slow start" in option("--model")
+        self.answer({}, 503 if never else 200)
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         if self.headers["Authorization"] != "Bearer " + os.environ["LLAMA_API_KEY"]:
             return self.answer({}, 401)
         if self.path == "/tokenize":
             text = body["content"]
-            if text == "crash" and option("--device") != "none": os._exit(1)
-            if text == "always crash": os._exit(1)
-            if text == "hang": time.sleep(60)
-            return self.answer({"tokens": [1, *map(ord, text), 2]})
+            failure = text.removeprefix("always ") if graphics or "always" in text else ""
+            if failure == "crash": os._exit(1)
+            if failure == "hang": time.sleep(60)
+            if failure == "error": return self.answer({}, 500)
+            if failure == "refuse": return self.answer({}, 400)
+            tokens = [1, *map(ord, text), 2]
+            return self.answer({"tokens": [0] if failure == "nan" else tokens})
         note("embed", body["input"])
         sizes = enumerate(map(len, body["input"]))
         rows = [{"index": n, "embedding": [float(size), 0.0]} for n, size in sizes]
+        if body["input"] == [[0]]: rows[0]["embedding"] = [None, None]
         self.answer({"data": rows[::-1]})
 
 if "broken" in option("--model"): sys.exit(1)
@@ -76,6 +86,7 @@ class Rig:
         self.program.write_text(f"#!{sys.executable}\n{STAND_IN}")
         self.program.chmod(0o755)
         self.engine = Engine()
+        self.made: set[str] = set()
         self.settings = Settings(env="dev", data_dir=folder)
 
     def events(self) -> list[list[object]]:
@@ -85,7 +96,11 @@ class Rig:
     async def embed(
         self, *texts: str, query: bool = True, model: str = "model.gguf"
     ) -> list[list[float]]:
-        used = Model(self.folder / model, "mean", 8)
+        path = self.folder / model
+        if model not in self.made:
+            self.made.add(model)
+            path.touch()
+        used = Model(path, "mean", 8)
         return await self.engine.embed(self.program, used, self.settings, texts, query=query)
 
 
@@ -121,43 +136,101 @@ async def test_a_search_goes_between_the_batches_of_a_document(rig: Rig) -> None
     await document
 
 
+def _starts(rig: Rig) -> list[object]:
+    """The `--device` of each server started."""
+    return [device for what, device in rig.events() if what == "start"]
+
+
 @stand_in
-async def test_after_a_crash_on_the_graphics_card_the_cpu_takes_over(rig: Rig) -> None:
+@pytest.mark.parametrize("failure", ["crash", "hang", "error", "nan"])
+async def test_when_the_graphics_card_fails_the_cpu_takes_over(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    monkeypatch.setattr(server, "GRAPHICS_SECONDS", 1)
+    monkeypatch.setattr(server, "BATCH_SECONDS", 1)
     await rig.embed("ab")
     # The callers notice nothing, nor does one that only shared the server.
-    answers = await asyncio.gather(rig.embed("crash"), rig.embed("ab"))
-    assert answers == [[[7.0, 0.0]], [[4.0, 0.0]]]
-    starts = [e for e in rig.events() if e[0] == "start"]
-    assert starts == [["start", None], ["start", "none"]]
+    answers = await asyncio.gather(rig.embed(failure), rig.embed("ab"))
+    assert answers == [[[float(min(len(failure) + 2, 8)), 0.0]], [[4.0, 0.0]]]
+    assert _starts(rig) == [None, "none"]
+    # Only when the CPU fails as well is it an error, and the next one has a new server.
     with pytest.raises(AppError) as failed:
-        await rig.embed("always crash")
-    assert failed.value.code == "ai.local_model_failed"
-    assert await rig.embed("ab") == [[4.0, 0.0]]  # the next one has a new server
+        await rig.embed(f"always {failure}")
+    assert failed.value.code == ("ai.timeout" if failure == "hang" else "ai.local_model_failed")
+    assert await rig.embed("ab") == [[4.0, 0.0]]
+    assert _starts(rig) == [None, "none", "none"]
+
+
+@stand_in
+async def test_a_graphics_card_that_never_gets_ready_leaves_it_to_the_cpu(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "GRAPHICS_SECONDS", 1)
+    assert await rig.embed("ab", model="slow start.gguf") == [[4.0, 0.0]]
+    assert _starts(rig) == [None, "none"]
+
+
+@stand_in
+async def test_what_the_server_refuses_says_nothing_about_the_graphics_card(rig: Rig) -> None:
+    with pytest.raises(AppError) as refused:
+        await rig.embed("refuse")
+    assert refused.value.code == "ai.local_model_failed"
+    assert await rig.embed("ab") == [[4.0, 0.0]]
+    assert _starts(rig) == [None]
+
+
+@stand_in
+async def test_a_program_that_does_not_start_is_an_error(rig: Rig) -> None:
     with pytest.raises(AppError) as broken:
         await rig.embed("ab", model="broken.gguf")
     assert broken.value.code == "ai.local_model_failed"
 
 
 @stand_in
-async def test_a_server_that_hangs_is_replaced(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(server, "BATCH_SECONDS", 0.5)
-    with pytest.raises(AppError) as hung:
-        await rig.embed("hang")
-    assert hung.value.code == "ai.timeout"
-    assert await rig.embed("ab") == [[4.0, 0.0]]
-    assert [e[0] for e in rig.events()].count("start") == 2
+async def test_a_search_while_the_model_is_deleted_starts_nothing(rig: Rig) -> None:
+    await rig.embed("ab")
+    model = rig.folder / "model.gguf"
+    process = rig.engine._servers[model].process  # pyright: ignore[reportPrivateUsage]
+    waiting = asyncio.create_task(rig.embed("hang"))
+    while model not in rig.engine._servers or len(rig.events()) < 2:  # noqa: ASYNC110  # pyright: ignore[reportPrivateUsage]
+        await asyncio.sleep(0.01)
+    removing, go = threading.Event(), threading.Event()
+
+    def remove() -> None:
+        assert process.poll() is not None  # it holds the file no more
+        removing.set()
+        go.wait(10)
+        model.unlink()
+
+    deleting = asyncio.create_task(rig.engine.remove(model, remove))
+    await asyncio.to_thread(removing.wait, 10)
+    late = asyncio.create_task(rig.embed("ab"))  # between the end of the server and of the file
+    await asyncio.sleep(0.05)
+    go.set()
+    await deleting
+    for asked in (waiting, late):
+        with pytest.raises(AppError) as gone:
+            await asked
+        assert gone.value.code == "ai.local_model_missing"
+    assert _starts(rig) == [None]
 
 
 @stand_in
-async def test_deleting_the_model_ends_what_is_asked_of_it(rig: Rig) -> None:
+async def test_ending_a_server_twice_waits_for_its_end_twice(rig: Rig) -> None:
     await rig.embed("ab")
-    waiting = asyncio.create_task(rig.embed("hang"))
-    await asyncio.sleep(0.2)
-    await rig.engine.stop(rig.folder / "model.gguf")
-    with pytest.raises(AppError) as gone:
-        await waiting
-    assert gone.value.code == "ai.local_model_missing"
-    assert [e[0] for e in rig.events()].count("start") == 1  # not started again
+    (running,) = rig.engine._servers.values()  # pyright: ignore[reportPrivateUsage]
+
+    async def stop() -> bool:
+        await running.stop()
+        return running.process.poll() is not None
+
+    assert await asyncio.gather(stop(), stop()) == [True, True]
+
+
+def test_the_time_until_a_model_gives_its_memory_back_is_at_least_a_second() -> None:
+    # The server takes whole seconds, and does not start with 0.
+    with pytest.raises(ValidationError):
+        Settings(env="dev", local_embedding_idle_seconds=0.5)
 
 
 def test_the_server_ends_with_the_api(tmp_path: Path) -> None:
@@ -210,6 +283,30 @@ def test_two_models_downloading_at_once_bring_one_engine(
     assert len(unpacked) == 1
     assert builds.installed(settings)
     assert not old.exists()  # the release before
+
+
+# Parts of Windows itself.
+WINDOWS = {
+    *("advapi32.dll", "bcrypt.dll", "bcryptprimitives.dll", "crypt32.dll", "iphlpapi.dll"),
+    *("kernel32.dll", "ntdll.dll", "psapi.dll", "ws2_32.dll"),
+}
+
+
+@pytest.mark.live
+def test_the_windows_build_has_beside_it_what_windows_lacks(tmp_path: Path) -> None:
+    folder = tmp_path / "engine"
+    builds.unpack(builds.BUILDS["win32", "x86_64"], tmp_path, folder)
+    here = windows_dlls.names(folder)
+    found = windows_dlls.programs(folder)
+    assert "llama-server.exe" in here
+    for program in found:
+        lacking = {
+            name
+            for name in windows_dlls.imports(program) - here - WINDOWS
+            if not name.startswith("api-ms-win-")
+        }
+        # Comes with the driver of a graphics card; without one, the CPU does the work.
+        assert lacking <= ({"vulkan-1.dll"} if program.name == "ggml-vulkan.dll" else set())
 
 
 @pytest.mark.live

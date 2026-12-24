@@ -79,6 +79,7 @@ module-name = "semestra"
 [dependency-groups]
 dev = [
     "hypothesis>=6.170.29",
+    "pefile>=2024.8.26",
     "pyright>=1.1.414",
     "pytest>=9.1.1",
     "pytest-asyncio>=1.5.0",
