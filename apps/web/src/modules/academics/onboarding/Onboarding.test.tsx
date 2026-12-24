@@ -81,6 +81,7 @@ let world: World
 let created: unknown[]
 let updated: unknown[]
 beforeEach(() => {
+  toastError.mockClear()
   world = { ...defaultWorld(), programs: [], terms: [], courses: [] }
   created = []
   updated = []
@@ -271,6 +272,142 @@ test('a backup restored from the first step ends onboarding when the settings cl
   expect(router.state.location.pathname).toBe('/onboarding')
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+test('moving about in the settings after a restore does not end onboarding under them', async () => {
+  world.uiState['onboarding.progress'] = { step: 'welcome', program: { name: 'Physics' } }
+  const { router, queryClient } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  await press('Have a backup? Restore from it')
+  await screen.findByRole('dialog')
+  world.programs = [program({ name: 'From the backup' })]
+  await act(() => queryClient.refetchQueries({ queryKey: academicsProgramListQueryKey() }))
+  await act(() => router.navigate({ to: '.', search: { settings: 'account/general' } }))
+  expect(router.state.location.pathname).toBe('/onboarding')
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+  // Nothing of the first run stays behind.
+  await waitFor(() => expect(world.uiState['onboarding.progress']).toBeNull())
+})
+
+test('a backup is not offered once there is a Program to finish setting up', async () => {
+  underWay('welcome')
+  mount('/onboarding')
+  await heading('Welcome to Semestra')
+  expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: /backup/ })).not.toBeInTheDocument()
+})
+
+test('the Program is taken up when the answer to creating it was lost', async () => {
+  mount('/onboarding', { [ONBOARDING_STEPS]: [tools] })
+  await fillProgram()
+  server.use(
+    http.post(`${API}/programs`, () => {
+      world.programs.push(program({ name: 'Physics' }))
+      return HttpResponse.error()
+    }),
+  )
+  await press('Continue')
+  await waitFor(() => expect(toastError).toHaveBeenCalled())
+  await press('Continue')
+  await heading('Connect tools')
+  expect(world.programs).toHaveLength(1)
+  await waitFor(() => expect(world.uiState['onboarding.program_id']).toBe('creating'))
+})
+
+test('without a way to note that it is being created, no Program is; trying again goes on', async () => {
+  const noted: unknown[] = []
+  let failing = true
+  server.use(
+    http.put(`${API}/me/ui-state/:key`, async ({ params, request }) => {
+      const { value } = (await request.json()) as { value: unknown }
+      if (params.key === 'onboarding.program_id') noted.push([value, created.length])
+      if (failing) return HttpResponse.error()
+      world.uiState[String(params.key)] = value
+      return HttpResponse.json({ key: params.key, value })
+    }),
+  )
+  mount('/onboarding', { [ONBOARDING_STEPS]: [tools] })
+  await fillProgram()
+  await press('Continue')
+  await waitFor(() => expect(toastError).toHaveBeenCalled())
+  expect(await heading('Program')).toBeInTheDocument()
+  expect(created).toEqual([])
+
+  failing = false
+  await press('Continue')
+  await heading('Connect tools')
+  await waitFor(() => expect(world.uiState['onboarding.program_id']).toBe('p1'))
+  expect(noted).toEqual([
+    ['creating', 0],
+    ['creating', 0],
+    ['p1', 1],
+  ])
+})
+
+test('it carries on when only the note that the Program is being created was saved', async () => {
+  underWay('tools')
+  world.uiState['onboarding.program_id'] = 'creating'
+  const { router } = mount('/', { [ONBOARDING_STEPS]: [tools] })
+  await heading('Connect tools')
+  expect(router.state.location.pathname).toBe('/onboarding')
+})
+
+test('a restored backup is not taken for a Program that was never created', async () => {
+  world.uiState['onboarding.program_id'] = 'creating'
+  const { router, queryClient } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  await press('Have a backup? Restore from it')
+  await waitFor(() => expect(world.uiState['onboarding.program_id']).toBeNull())
+  await screen.findByRole('dialog')
+  world.programs = [program({ name: 'From the backup' })]
+  await act(() => queryClient.refetchQueries({ queryKey: academicsProgramListQueryKey() }))
+  await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+test('nothing is concluded when the note cannot be read: the Program step stays and says so', async () => {
+  const { router } = mount('/onboarding')
+  await fillProgram()
+  world.programs = [program({ name: 'From another tab' })]
+  server.use(http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.error()))
+  await press('Continue')
+  await waitFor(() => expect(toastError).toHaveBeenCalled())
+  expect(router.state.location.pathname).toBe('/onboarding')
+  expect(created).toEqual([])
+  expect(updated).toEqual([])
+})
+
+test('a step that turns out not to be offered makes way for the next one, not the term', async () => {
+  underWay('welcome')
+  let answers = false
+  const ai: OnboardingStep = {
+    ...tools,
+    id: 'ai',
+    order: 50,
+    title: () => 'Connect AI',
+    status: {
+      queries: () => [
+        {
+          queryKey: ['ai-status'],
+          queryFn: () => {
+            if (!answers) throw new Error('500')
+            return { offered: false }
+          },
+          retry: false,
+        },
+      ],
+      read: ([status]) => ({ offered: (status as { offered: boolean }).offered, provides: [] }),
+    },
+  }
+  world.uiState['onboarding.progress'] = { step: 'program', order: 10 }
+  const { queryClient } = mount('/onboarding', { [ONBOARDING_STEPS]: [ai, tools] })
+  await heading('Program')
+  await press('Continue')
+  await heading('Connect AI')
+  answers = true
+  await act(() => queryClient.refetchQueries({ queryKey: ['ai-status'] }))
+  expect(await heading('Connect tools')).toBeInTheDocument()
 })
 
 test('the end offers a way back to what was skipped, and "Back" from there returns to it', async () => {

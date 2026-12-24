@@ -4,7 +4,14 @@ import { http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { beforeEach, expect, test } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
-import { flushUiPrefs, prefetchUiPrefs, refreshUiPrefs, resetUiPrefs, useUiPref } from './ui-pref'
+import {
+  flushUiPrefs,
+  prefetchUiPrefs,
+  refreshUiPrefs,
+  resetUiPrefs,
+  saveUiPref,
+  useUiPref,
+} from './ui-pref'
 
 let queryClient: QueryClient
 beforeEach(() => {
@@ -168,6 +175,19 @@ test('a failed save does not break the page and keeps the value in this tab', as
   act(() => result.current[1]('closed'))
   await flushUiPrefs(queryClient)
   await waitFor(() => expect(result.current[0]).toBe('closed'))
+})
+
+test('saveUiPref shows a value once it is saved, and says when it could not be', async () => {
+  const log = backend({ note: 'old' })
+  const { result } = renderHook(() => useUiPref('note', ''), { wrapper })
+  await waitFor(() => expect(result.current[0]).toBe('old'))
+  await act(() => saveUiPref(queryClient, 'note', 'new'))
+  expect(log.writes).toEqual([['note', 'new']])
+  await waitFor(() => expect(result.current[0]).toBe('new'))
+
+  server.use(http.put(`${API}/me/ui-state/:key`, () => HttpResponse.error()))
+  await expect(saveUiPref(queryClient, 'note', 'lost')).rejects.toBeDefined()
+  expect(result.current[0]).toBe('new')
 })
 
 test('a mounted component that switches key shows (and writes) that key, not the previous one', async () => {

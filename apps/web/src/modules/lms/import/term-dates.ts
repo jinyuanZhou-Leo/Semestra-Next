@@ -49,12 +49,13 @@ export async function termDates(
   queryClient: QueryClient,
 ): Promise<SuggestedDates | null> {
   const path = { program_id: program.id }
-  const binding = await queryClient.ensureQueryData(lmsProgramBindingGetOptions({ path }))
+  // `fetchQuery`: another connection chosen meanwhile makes these stale, and its dates count.
+  const binding = await queryClient.fetchQuery(lmsProgramBindingGetOptions({ path }))
   if (!binding.connection) return null
   const { provider } = binding.connection
   // The same read as the course picker's, which is often opened next.
   const [courses, platforms] = await Promise.all([
-    queryClient.ensureQueryData(lmsCourseListOptions({ path, query: { include_past: false } })),
+    queryClient.fetchQuery(lmsCourseListOptions({ path, query: { include_past: false } })),
     queryClient.ensureQueryData(lmsProviderListOptions()),
   ])
   const dates = platformTermDates(courses.items, program.timezone, todayIn(program.timezone))

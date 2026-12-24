@@ -170,7 +170,9 @@ export function useTermWizard({
     queryKey: ['academics', 'term-wizard-dates', programId, dateSource?.id],
     queryFn: () => dateSource?.termDates?.(program!, queryClient) ?? null,
     enabled: program !== undefined && dateSource !== undefined && termList?.length === 0,
+    // Read once each time the wizard opens: the platform may be another one by then.
     staleTime: Infinity,
+    gcTime: 0,
     retry: false,
   })
   const undated = !typed.start && !typed.end

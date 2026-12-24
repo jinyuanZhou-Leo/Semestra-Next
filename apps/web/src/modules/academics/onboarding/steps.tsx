@@ -1,4 +1,4 @@
-import type { Program, Term } from '@semestra/api-client'
+import type { Term } from '@semestra/api-client'
 import {
   academicsProgramCreateMutation,
   academicsProgramListOptions,
@@ -10,7 +10,7 @@ import { ProfileUpdateInputBodySchema } from '@semestra/api-client/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { CalendarRange, GraduationCap } from 'lucide-react'
-import { Fragment, type SubmitEvent, useId, useState } from 'react'
+import { type SubmitEvent, useId, useState } from 'react'
 import { serverQueryData } from '@/app/kept-queries'
 import { type AppLocale, useLocale } from '@/app/locale'
 import { useSetTheme, useUpdatePreferences } from '@/app/preferences'
@@ -20,7 +20,7 @@ import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { useTheme } from '@/app/theme'
 import { THEME_OPTIONS } from '@/app/theme-options'
-import { flushUiPrefs, refreshUiPrefs, useUiPref } from '@/app/ui-pref'
+import { cachedUiPref, flushUiPrefs, refetchUiPrefs, saveUiPref, useUiPref } from '@/app/ui-pref'
 import { toastError } from '@/lib/errors'
 import { focusOnMount } from '@/lib/focus'
 import { formatDate } from '@/lib/format'
@@ -41,7 +41,7 @@ import {
 } from '../types'
 import { useTermWizard, useWizardDraft } from '../wizard/useTermWizard'
 import type { WizardDraft } from '../wizard/draft'
-import { FIRST_PROGRAM_KEY, unfinishedProgram, useProgress } from './progress'
+import { CREATING, FIRST_PROGRAM_KEY, firstRunOf, useProgress } from './progress'
 import { StepFrame, SummaryIcon, SummaryRow } from './StepFrame'
 
 const NAME_MAX = ProfileUpdateInputBodySchema.properties.display_name.anyOf[0].maxLength
@@ -52,7 +52,8 @@ const RESTORE = { level: 'account', group: 'data', section: 'restore' } as const
  * Language and appearance, the same controls as in settings; both apply at once. An account made
  * without signing up is asked for its name here, as signing up asks everyone else.
  */
-export function WelcomeStep({ nav }: OnboardingStepProps) {
+export function WelcomeStep({ programId, nav }: OnboardingStepProps) {
+  const [firstProgram, setFirstProgram] = useUiPref<string | null>(FIRST_PROGRAM_KEY, null)
   const [progress, setProgress] = useProgress()
   const settings = useSettingsDialog()
   const { locale, changeLocale } = useLocale()
@@ -146,30 +147,27 @@ export function WelcomeStep({ nav }: OnboardingStepProps) {
             )}
           </SettingRow>
         </SettingsGroup>
-        {/* An account that had Semestra before: its backup brings the Program, and ends onboarding. */}
-        <Button
-          type="button"
-          variant="link"
-          className="self-center text-muted-foreground"
-          onPointerEnter={() => settings.prepare(RESTORE)}
-          onFocus={() => settings.prepare(RESTORE)}
-          onClick={() => settings.open(RESTORE)}
-        >
-          {m.academics_onboarding_restore()}
-        </Button>
+        {/* An account that had Semestra before: its backup brings the Program, and ends onboarding.
+            With a Program made here there is one to finish, so it is no longer offered. */}
+        {programId ? null : (
+          <Button
+            type="button"
+            variant="link"
+            className="self-center text-muted-foreground"
+            onPointerEnter={() => settings.prepare(RESTORE)}
+            onFocus={() => settings.prepare(RESTORE)}
+            onClick={() => {
+              // No Program came of an attempt to create one: the next is the backup's.
+              if (firstProgram === CREATING) setFirstProgram(null)
+              settings.open(RESTORE)
+            }}
+          >
+            {m.academics_onboarding_restore()}
+          </Button>
+        )}
       </StepFrame>
     </form>
   )
-}
-
-/** The Program the account got in another tab since this one opened the step, if any. */
-async function programFromElsewhere(
-  queryClient: ReturnType<typeof useQueryClient>,
-): Promise<{ ours: Program | undefined; any: boolean }> {
-  const programs = await serverQueryData(queryClient, academicsProgramListOptions())
-  if (programs.items.length === 0) return { ours: undefined, any: false }
-  await refreshUiPrefs(queryClient, [FIRST_PROGRAM_KEY])
-  return { ours: await unfinishedProgram(queryClient, programs.items), any: true }
 }
 
 /**
@@ -193,12 +191,20 @@ export function ProgramStep({ programId, nav }: OnboardingStepProps) {
       const values = setup ?? {}
       let id = programId
       if (!id) {
-        // Another tab may have come past this step: its Program is the first one, not a second.
-        const elsewhere = await programFromElsewhere(queryClient)
-        if (elsewhere.any && !elsewhere.ours) return false
-        id = elsewhere.ours?.id ?? ''
+        // The first run may have its Program already: another tab came past this step, or the
+        // answer to creating it was lost. It is the first one then, not a second.
+        const listed = (await serverQueryData(queryClient, academicsProgramListOptions())).items
+        if (listed.length > 0) await refetchUiPrefs(queryClient, [FIRST_PROGRAM_KEY])
+        const firstRun = firstRunOf(
+          listed,
+          cachedUiPref<string | null>(queryClient, FIRST_PROGRAM_KEY),
+        )
+        if (firstRun.state === 'finished') return false
+        id = firstRun.program?.id ?? ''
       }
       if (!id) {
+        // Said, and saved, before there is a Program: one without it would count as finished.
+        await saveUiPref(queryClient, FIRST_PROGRAM_KEY, CREATING)
         const created = await create.mutateAsync({ body: { ...fields, setup: values } })
         putProgram(queryClient, created)
         setFirstProgram(created.id)
@@ -209,7 +215,7 @@ export function ProgramStep({ programId, nav }: OnboardingStepProps) {
         const saved = await update.mutateAsync({ path: { program_id: programId }, body: fields })
         putProgram(queryClient, saved)
         const changed = setupFields.filter((f) => values[f.id] !== progress.appliedSetup?.[f.id])
-        await Promise.all(changed.map((f) => f.apply(programId, values[f.id])))
+        await Promise.all(changed.map((f) => f.apply(programId, values[f.id], queryClient)))
       }
       setProgress({ appliedSetup: values })
       return true
@@ -338,7 +344,6 @@ const day = (iso: string) => formatDate(`${iso}T00:00`)
 /** The Program and the first term on the done step; the steps between add their own rows. */
 export function ProgramSummary({ programId, onOpen }: OnboardingSummaryProps) {
   const program = usePrograms().data?.items.find((p) => p.id === programId)
-  const [progress] = useProgress()
   const setupFields = useExtensions<ProgramSetupField>(PROGRAM_SETUP_FIELDS)
   return (
     <SummaryRow
@@ -348,12 +353,7 @@ export function ProgramSummary({ programId, onOpen }: OnboardingSummaryProps) {
         <>
           {[program?.name, program?.institution].filter(Boolean).join(' · ')}
           {setupFields.map(({ id, Summary }) =>
-            Summary ? (
-              <Fragment key={id}>
-                {' · '}
-                <Summary value={progress.appliedSetup?.[id]} />
-              </Fragment>
-            ) : null,
+            Summary ? <Summary key={id} programId={programId} /> : null,
           )}
         </>
       }

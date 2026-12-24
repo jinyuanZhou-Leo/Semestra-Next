@@ -5,7 +5,7 @@ import {
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { serverQueryData } from '@/app/kept-queries'
 import { reloadOnceIfMissing } from '@/app/reload-once'
-import { unfinishedProgram } from '@/modules/academics/onboarding/progress'
+import { readFirstRun } from '@/modules/academics/onboarding/progress'
 import { pickProgram } from '@/modules/academics/queries'
 import { requireSignIn } from '@/modules/auth/redirect'
 
@@ -52,8 +52,8 @@ export const Route = createFileRoute('/_authed/')({
     // `?settings=` and `#section` ride along, so old settings links still open the dialog.
     const carried = `${withoutLaunchMark(location.searchStr)}${location.hash ? `#${location.hash}` : ''}`
     // What this browser remembers of it will do: `/onboarding` asks the server.
-    const unfinished = await unfinishedProgram(queryClient, programs.items, { displayOnly: true })
-    if (programs.items.length === 0 || unfinished) {
+    const firstRun = await readFirstRun(queryClient, programs.items, { displayOnly: true })
+    if (firstRun.state === 'under-way') {
       throw redirect({ href: `/onboarding${carried}`, replace: true })
     }
     const program = pickProgram(programs.items, (await preferences)?.active_program_id)

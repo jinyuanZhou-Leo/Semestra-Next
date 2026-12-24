@@ -1,6 +1,5 @@
 import { academicsProgramListOptions } from '@semestra/api-client/react-query'
 import { useQueries, useQuery } from '@tanstack/react-query'
-import { useRouter } from '@tanstack/react-router'
 import {
   CalendarRange,
   ChevronDown,
@@ -11,10 +10,9 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AnimatePresence, MotionConfig, type Variants, motion } from 'motion/react'
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useState } from 'react'
 import { usePhone } from '@/app/device'
 import { useExtensions } from '@/app/registry'
-import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { useMotionPreference } from '@/app/theme'
 import { useUiPref } from '@/app/ui-pref'
 import { SignOutDialog } from '@/modules/auth/components/SignOutDialog'
@@ -30,7 +28,7 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { ONBOARDING_STEPS, type OnboardingNav, type OnboardingStep } from '../types'
-import { FIRST_PROGRAM_KEY, useClearProgress, useProgress } from './progress'
+import { FIRST_PROGRAM_KEY, firstRunOf, useProgress } from './progress'
 import { DoneStep } from './DoneStep'
 import { StepFrame } from './StepFrame'
 import { ProgramStep, ProgramSummary, TermStep, TermSummary, WelcomeStep } from './steps'
@@ -113,36 +111,23 @@ function useSteps(programId: string | undefined) {
  * closing the tab carries on here next time (`progress.ts`).
  */
 export function Onboarding() {
-  const router = useRouter()
-  const settings = useSettingsDialog()
   const [progress, setProgress] = useProgress()
-  const clearProgress = useClearProgress()
   const [firstProgram] = useUiPref<string | null>(FIRST_PROGRAM_KEY, null)
   const programs = useQuery(academicsProgramListOptions()).data?.items ?? []
-  const programId = programs.find((program) => program.id === firstProgram)?.id
+  const firstRun = firstRunOf(programs, firstProgram)
+  const programId = firstRun.state === 'under-way' ? firstRun.program?.id : undefined
   // Which way the steps last moved; 0 until they have.
   const [direction, setDirection] = useState(0)
   // A step opened from the summary goes back to it.
   const [fromSummary, setFromSummary] = useState(false)
   const { steps, provides } = useSteps(programId)
 
-  // Programs that did not come from here: a backup was restored (in the settings the first step
-  // opens). There is nothing left to set up once those settings are closed.
-  const restored = programs.length > 0 && !programId
-  const settingsOpen = settings.target !== null
-  const [sawSettings, setSawSettings] = useState(false)
-  if (settingsOpen && !sawSettings) setSawSettings(true)
-  const leave = restored && sawSettings && !settingsOpen
-  useEffect(() => {
-    if (!leave) return
-    clearProgress()
-    router.history.replace('/')
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, when the settings close
-  }, [leave])
-
   const ids = [...steps.map((step) => step.id), DONE_STEP]
-  // A step no longer offered (it was on an earlier visit): carry on where its Program is.
-  const wanted = ids.includes(progress.step) ? progress.step : programId ? TERM_STEP : ids[0]!
+  // A step no longer offered (it was on an earlier visit, or until its status was read): the next
+  // one that is.
+  const wanted = ids.includes(progress.step)
+    ? progress.step
+    : (steps.find((candidate) => candidate.order > (progress.order ?? 0))?.id ?? DONE_STEP)
   // Every step after the Program's belongs to it: without one, the Program step comes first.
   const index = programId
     ? ids.indexOf(wanted)
@@ -153,7 +138,7 @@ export function Onboarding() {
   const goTo = (id: string) => {
     setDirection(ids.indexOf(id) < index ? -1 : 1)
     setFromSummary(false)
-    setProgress({ step: id })
+    setProgress({ step: id, order: steps.find((target) => target.id === id)?.order })
   }
   const open = (id: string) => {
     goTo(id)

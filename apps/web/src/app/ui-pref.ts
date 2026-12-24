@@ -136,6 +136,9 @@ async function sendBatch(queryClient: QueryClient) {
           found: key in data.items,
           value: data.items[key],
         }
+        // A kept value this read replaces: the readers it was good enough for see the answer too.
+        if (queryClient.getQueryData<Entry>(queryKeyFor(key))?.kept)
+          queryClient.setQueryData<Entry>(queryKeyFor(key), entry)
         for (const w of waiters) w.resolve(entry)
       }
     } catch (error) {
@@ -328,7 +331,13 @@ export function flushUiPrefs(queryClient: QueryClient): Promise<void[]> {
  * Re-reads keys from the server, for state that other tabs or devices may have changed (a timer
  * shown in two tabs). A value this tab changed and has not saved yet is kept.
  */
-export async function refreshUiPrefs(
+export function refreshUiPrefs(queryClient: QueryClient, keys: readonly string[]): Promise<void> {
+  // The cached value stays; the next focus tries again.
+  return refetchUiPrefs(queryClient, keys).catch(() => undefined)
+}
+
+/** `refreshUiPrefs` for what must not go on with an old value: rejects when the read fails. */
+export async function refetchUiPrefs(
   queryClient: QueryClient,
   keys: readonly string[],
 ): Promise<void> {
@@ -336,18 +345,32 @@ export async function refreshUiPrefs(
   const stale = keys.filter((key) => !store.pending.has(key))
   if (stale.length === 0) return
   const before = writesOf(store, stale)
-  try {
-    const { data } = await settingsUiStateGetMany({ body: { keys: stale }, throwOnError: true })
-    for (const key of stale) {
-      if (newerHere(queryClient, key, before)) continue
-      const found = key in data.items
-      const entry = { found, value: found ? data.items[key] : undefined }
-      queryClient.setQueryData<Entry>(queryKeyFor(key), entry)
-      remember(store, key, entry)
-    }
-  } catch {
-    // The cached value stays; the next focus tries again.
+  const { data } = await settingsUiStateGetMany({ body: { keys: stale }, throwOnError: true })
+  for (const key of stale) {
+    if (newerHere(queryClient, key, before)) continue
+    const found = key in data.items
+    const entry = { found, value: found ? data.items[key] : undefined }
+    queryClient.setQueryData<Entry>(queryKeyFor(key), entry)
+    remember(store, key, entry)
   }
+}
+
+/**
+ * Saves a value that something else depends on: resolves once the server has it, and rejects
+ * (leaving the value as it was) when it could not be saved.
+ */
+export async function saveUiPref(
+  queryClient: QueryClient,
+  key: string,
+  value: JsonValue,
+): Promise<void> {
+  const store = storeOf(queryClient)
+  // After what is still on its way for the key, so that this value is the one that stays.
+  await save(queryClient, key)
+  await settingsUiStateSet({ path: { key }, body: { value }, throwOnError: true })
+  store.writes.set(key, (store.writes.get(key) ?? 0) + 1)
+  queryClient.setQueryData<Entry>(queryKeyFor(key), { found: true, value })
+  remember(store, key, { found: true, value })
 }
 
 function write(queryClient: QueryClient, key: string, value: unknown) {

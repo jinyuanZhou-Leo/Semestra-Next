@@ -8,13 +8,18 @@ import type {
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
+import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
-import { course as academicsCourse } from '@/modules/academics/test-data'
+import {
+  academicsHandlers,
+  course as academicsCourse,
+  defaultWorld,
+} from '@/modules/academics/test-data'
 import { groupByTerm } from './external'
 import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
@@ -24,6 +29,7 @@ import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { MaterialsSection } from './settings/MaterialsSection'
+import { TermStep } from '@/modules/academics/onboarding/steps'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
 
 const PROVIDERS = {
@@ -431,6 +437,50 @@ test('onboarding: the connection can be changed for another until a course is li
   renderWithRouter(step)
   expect(await screen.findByText('Other school')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Change' })).not.toBeInTheDocument()
+})
+
+test("onboarding: after changing the connection, the first term takes the new one's dates", async () => {
+  let bound = 'k1'
+  const both = [connection(), connection({ id: 'k2', display_name: 'Other school' })]
+  const binding = () => ({
+    program_id: 'p1',
+    connection_id: bound,
+    connection: both.find((c) => c.id === bound),
+    link_count: 0,
+  })
+  server.use(
+    ...materialsHandlers(),
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: both })),
+    http.get(`${API}/programs/p1/lms-binding`, () => HttpResponse.json(binding())),
+    http.put(`${API}/programs/p1/lms-binding`, async ({ request }) => {
+      bound = ((await request.json()) as { connection_id: string }).connection_id
+      return HttpResponse.json(binding())
+    }),
+    http.get(`${API}/programs/p1/lms/courses`, () =>
+      HttpResponse.json({
+        items: [
+          bound === 'k1'
+            ? { start_at: '2099-01-10T17:00:00Z', end_at: '2099-04-20T17:00:00Z' }
+            : { start_at: '2099-09-10T17:00:00Z', end_at: '2099-12-20T17:00:00Z' },
+        ],
+      }),
+    ),
+    ...academicsHandlers({ ...defaultWorld(), terms: [], courses: [] }),
+  )
+  function Steps() {
+    const [term, setTerm] = useState(true)
+    const Step = term ? TermStep : ConnectLmsStep
+    const nav = { back: () => setTerm(false), next: () => setTerm(true) }
+    return <Step programId="p1" nav={nav} provides={new Set(['lms'])} />
+  }
+  renderWithRouter(<Steps />)
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Winter 2099'))
+  await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Change' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Use' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Continue' }))
+  await waitFor(() => expect(screen.getByLabelText('Name')).toHaveValue('Fall 2099'))
 })
 
 test('materials left after turning the sync off can be removed', async () => {

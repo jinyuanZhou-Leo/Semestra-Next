@@ -1,7 +1,12 @@
-import { presetOptions } from '../presets'
-import { DEFAULT_PRESET } from './scale-preset'
+import { m } from '@/paraglide/messages'
+import { presetOf, presetOptions } from '../presets'
+import { useGradingScale, useScalePresets } from '../queries'
 
-/** The grade scale chosen on the Program form, by name (the end of onboarding). */
-export default function ScalePresetSummary({ value }: { value: unknown }) {
-  return presetOptions([typeof value === 'string' ? value : DEFAULT_PRESET])[0]?.label
+/** The Program's grade scale by name (the end of onboarding). */
+export default function ScalePresetSummary({ programId }: { programId: string }) {
+  const scale = useGradingScale(programId).data
+  const presets = useScalePresets().data?.items
+  if (!scale || !presets) return null
+  const preset = presetOf(scale, presets)
+  return ` · ${preset ? presetOptions([preset])[0]!.label : m.grading_preset_modified()}`
 }

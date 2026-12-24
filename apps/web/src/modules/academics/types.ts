@@ -164,9 +164,12 @@ export type ProgramSetupField = {
   id: string
   order: number
   component: ComponentType<{ value: unknown; onChange: (value: unknown) => void }>
-  /** The value in a few words, for the summary at the end of onboarding. */
-  Summary?: ComponentType<{ value: unknown }>
-  apply: (programId: string, value: unknown) => Promise<void>
+  /**
+   * What the Program has, in a few words after " · ", for the summary at the end of onboarding;
+   * nothing until it is read.
+   */
+  Summary?: ComponentType<{ programId: string }>
+  apply: (programId: string, value: unknown, queryClient: QueryClient) => Promise<void>
 }
 
 /**

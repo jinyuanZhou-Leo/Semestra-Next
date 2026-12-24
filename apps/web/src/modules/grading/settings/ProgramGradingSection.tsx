@@ -35,7 +35,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { categoryColorValue } from '../display'
-import { presetOptions } from '../presets'
+import { presetOf, presetOptions } from '../presets'
 import { invalidateGrading, putScale, useGradingScale, useScalePresets } from '../queries'
 import { forecastOptions } from './forecast-options'
 import { OnDemand } from '@/components/OnDemand'
@@ -162,21 +162,6 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
   )
 }
 
-/** Whether two tables convert the same, however their numbers were typed. */
-const sameTable = (
-  a: { bands: readonly ScaleBand[]; max_points: number },
-  b: { bands: readonly ScaleBand[]; max_points: number },
-): boolean => {
-  const key = (t: typeof a) =>
-    JSON.stringify([
-      t.max_points,
-      t.bands
-        .toSorted((x, y) => x.min - y.min)
-        .map((band) => [band.min, band.max, band.points, band.letter ?? null]),
-    ])
-  return key(a) === key(b)
-}
-
 /** The picker's value when the table matches no preset; shown, never picked. */
 const MODIFIED = 'modified'
 
@@ -276,7 +261,7 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
     strength: bandStrength(band, scale.max_points),
   }))
   // Unknown until the presets load, so the picker never shows a table that is not the one in use.
-  const presetId = presets && (presets.find((p) => sameTable(p, scale))?.id ?? MODIFIED)
+  const presetId = presets && (presetOf(scale, presets) ?? MODIFIED)
   const switchingName = presetOptions(switching ? [switching.id] : [])[0]?.label ?? ''
   // Hovering the button has usually loaded the dialog already; it opens once its code is in.
   const edit = async () => {
