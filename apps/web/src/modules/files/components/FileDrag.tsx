@@ -1,4 +1,4 @@
-import type { FolderOut } from '@semestra/api-client'
+import type { FolderOut, ItemOut } from '@semestra/api-client'
 import {
   DndContext,
   type DragEndEvent,
@@ -18,6 +18,7 @@ import { FolderInput } from 'lucide-react'
 import { type ReactNode, createContext, use, useState } from 'react'
 import { m } from '@/paraglide/messages'
 import { useMoveTargets } from '../actions'
+import { useDragOut } from '../drag-out'
 import { type Target, canMoveInto, folderTree, targetKey, targetName } from '../folders'
 
 type DropData = { folderId: string | null; name: string }
@@ -37,17 +38,20 @@ const MODIFIERS = [besidePointer]
 
 /**
  * Files and folders of one course can be dragged onto its folders and breadcrumbs to move
- * them there (M07 §6.1). Dragging a selected entry takes the whole selection with it.
+ * them there (M07 §6.1), and out of the window of the desktop app. Dragging a selected entry
+ * takes the whole selection with it.
  */
 export function FileDragArea({
   courseId,
   folders,
+  items,
   selected,
   onMoved,
   children,
 }: {
   courseId: string
   folders: readonly FolderOut[]
+  items: readonly ItemOut[]
   /** The selected entries, in the order shown, read when a drag starts. */
   selected: () => readonly Target[]
   onMoved: () => void
@@ -65,6 +69,8 @@ export function FileDragArea({
       ? [null, ...tree.byId.keys()].filter((id) => canMoveInto(dragged, id, tree))
       : [],
   )
+
+  useDragOut(courseId, dragged, tree, items)
 
   const start = ({ active }: DragStartEvent) => {
     const target = active.data.current?.target as Target | undefined

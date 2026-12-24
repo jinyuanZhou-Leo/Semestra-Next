@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopState } from '@semestra/desktop-bridge'
+import type { DesktopBridge, DesktopFiles, DesktopState } from '@semestra/desktop-bridge'
 import { vi } from 'vitest'
 import { forgetDesktopState } from './state'
 
@@ -21,6 +21,8 @@ export function installApp(start: Partial<DesktopState> = {}) {
   let hear: (state: DesktopState) => void = () => undefined
   let command: (id: string) => void = () => undefined
   let navigate: (url: string) => void = () => undefined
+  let opened: { name: string; data: Uint8Array | null }[] = []
+  let hearOpened: () => void = () => undefined
   let saves: () => Promise<void> = async () => undefined
   const become = (change: Partial<DesktopState>) => {
     state = { ...state, ...change }
@@ -61,6 +63,22 @@ export function installApp(start: Partial<DesktopState> = {}) {
     onSave: (listener) => {
       saves = listener
     },
+    files: {
+      prepareDrag: vi.fn<DesktopFiles['prepareDrag']>(async () => ({
+        id: 'copies',
+        missing: [],
+      })),
+      drag: vi.fn<DesktopFiles['drag']>(async () => true),
+      areCopies: vi.fn<DesktopFiles['areCopies']>(async () => false),
+      opens: ['pdf', 'docx'],
+      open: vi.fn<DesktopFiles['open']>(async () => true),
+      hasOpened: async () => opened.length > 0,
+      takeOpened: async () => opened.splice(0),
+      onOpened: (listener) => {
+        hearOpened = listener
+        return () => undefined
+      },
+    },
   } satisfies DesktopBridge
   window.semestraDesktop = bridge
   /** Chooses a command in the menus. */
@@ -69,7 +87,14 @@ export function installApp(start: Partial<DesktopState> = {}) {
   const goTo = (url: string) => navigate(url)
   /** Has the page save, as before it goes. */
   const save = () => saves()
-  return { bridge, become, choose, goTo, save }
+  /** Opens files with the app; one without contents cannot be read. */
+  const openFiles = (...files: (string | { name: string; data: null })[]) => {
+    opened = files.map((file) =>
+      typeof file === 'string' ? { name: file, data: new TextEncoder().encode(file) } : file,
+    )
+    hearOpened()
+  }
+  return { bridge, become, choose, goTo, save, openFiles }
 }
 
 export function removeApp() {

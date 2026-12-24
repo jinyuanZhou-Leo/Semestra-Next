@@ -29,6 +29,10 @@ mac:
   hardenedRuntime: true
   notarize: false
   target: [{ target: dmg, arch: arm64 }]
+  # What starts an import (M19 §6). Never the app they open in by themselves.
+  fileAssociations:
+    - { ext: pdf, name: PDF, role: Viewer, rank: Alternate }
+    - { ext: ics, name: Calendar, role: Viewer, rank: Alternate }
 
 win:
   icon: assets/icon.png
@@ -38,6 +42,7 @@ nsis:
   oneClick: true
   perMachine: false
   deleteAppDataOnUninstall: false
+  include: assets/installer.nsh # the same for Windows
 
 linux:
   icon: assets/icon.png
@@ -45,6 +50,7 @@ linux:
   synopsis: Courses, grades, schedule and tasks for students
   maintainer: Semestra
   executableName: semestra
+  mimeTypes: [application/pdf, text/calendar]
   desktop:
     entry: { StartupWMClass: Semestra }
   target:
