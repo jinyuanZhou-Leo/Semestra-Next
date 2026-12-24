@@ -81,7 +81,7 @@ It builds the same demo account as `pnpm dev:demo` in a temporary data directory
 
 ```bash
 cd apps/api
-uv run python -m devtools search-eval embed    # needs the embedding extra and Hugging Face
+uv run python -m devtools search-eval embed    # downloads the models from Hugging Face
 uv run python -m devtools search-eval score
 ```
 
@@ -92,7 +92,7 @@ Chinese questions, terms the docs use, and questions unrelated to the docs (idea
 up). A result is right when its page range covers the section that answers the question.
 
 `embed` embeds the corpus and the questions with local embedding models (multilingual-e5-small and
-bge-m3 by default, `--model` to choose) and saves each question's 300 nearest chunks to
+qwen3-embedding-0.6b by default, `--model` to choose) and saves each question's 300 nearest chunks to
 `apps/api/data/search-eval/semantic.json`. `score` indexes the corpus with this checkout's keyword
 rule in a temporary database at the migration head and scores keyword, meaning and hybrid search
 with the real ranking code (keyword search, RRF fusion, merging neighbouring chunks), reading

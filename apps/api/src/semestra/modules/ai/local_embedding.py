@@ -1,4 +1,4 @@
-"""Local search models (M06 §8, used by M07 for vector search): which there are, who uses which,
+"""Local search models (M06, used by M07 for vector search): which there are, who uses which,
 and having them here. `ai.engine` runs them.
 
 A model is one file, downloaded the first time it is needed into `<DATA_DIR>/models/embedding`

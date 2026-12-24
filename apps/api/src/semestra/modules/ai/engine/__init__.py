@@ -1,4 +1,4 @@
-"""The program that runs local search models: llama.cpp's `llama-server` (M06 §8).
+"""The program that runs local search models: llama.cpp's `llama-server` (M06).
 
 - `builds`: which build this machine takes, and fetching it (or finding the one an image has).
 - `server`: starting it, asking it for vectors, stopping it.
