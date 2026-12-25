@@ -1,6 +1,5 @@
 import { once } from 'node:events'
 import { join } from 'node:path'
-import type { DesktopWindow } from '@semestra/desktop-bridge'
 import {
   app,
   BrowserWindow,
@@ -74,13 +73,10 @@ export function createMainWindow(): BrowserWindow {
   })
 }
 
-/** For a page of its own (`own-windows.ts`). */
-export function createOwnWindow({ width, height, name }: DesktopWindow): BrowserWindow {
+/** For a page of its own (`own-windows.ts`), which also says where it goes. */
+export function createOwnWindow(): BrowserWindow {
   return new BrowserWindow({
     ...shared(),
-    ...(name && { name, windowStatePersistence: true }),
-    width,
-    height,
     minWidth: 640,
     minHeight: 480,
   })

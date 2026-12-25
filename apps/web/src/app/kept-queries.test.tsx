@@ -3,6 +3,7 @@ import {
   academicsCourseGetOptions,
   academicsCourseListOptions,
   calendarTodayGetOptions,
+  layoutsBoardGetOptions,
   lmsCourseLinkListOptions,
   pluginsCatalogListOptions,
 } from '@semestra/api-client/react-query'
@@ -28,7 +29,9 @@ import {
   localQueryData,
 } from './kept-queries'
 import { HOST_KEPT_QUERIES } from './host/kept'
-import { keptQueries } from './registry'
+import { Board } from './board/on-demand'
+import { type ModuleManifest, preload, preloadable } from './extensions'
+import { keptQueries, preloadPage } from './registry'
 import { prefetchUiPrefs, useUiPref } from './ui-pref'
 
 afterEach(async () => {
@@ -285,6 +288,50 @@ describe('what this browser has for a read, without the server (route loaders)',
     await waitFor(() =>
       expect(queryClient.getQueryData(COURSE_READ.queryKey)).toEqual({ code: 'Algebra 2' }),
     )
+  })
+
+  it('has a board page wait for its cards, however fast the code of the page is there', async () => {
+    const layout = layoutsBoardGetOptions({ path: { scope_type: 'term', scope_id: 't1' } })
+    server.use(
+      http.get(`${API}/layouts/boards/term/t1`, () =>
+        HttpResponse.json({ cards: [{ card_id: 'demo-card' }] }),
+      ),
+    )
+    let loaded = () => {}
+    const load = vi.fn<() => Promise<never>>(
+      () => new Promise((resolve) => (loaded = () => resolve({ default: () => null } as never))),
+    )
+    const demo = {
+      id: 'demo',
+      pages: [{ id: 'overview', scopes: ['term'], board: 'scope' }],
+      cards: [{ id: 'demo-card', scopes: ['term'], component: preloadable(load) }],
+    } as unknown as ModuleManifest
+    const first = newQueryClient()
+    installKeptQueries(first, ['layoutsBoardGet'])
+    void loadKeptQueries()
+    await claimKeptQueries('u1', first)
+    await first.fetchQuery(layout)
+    const store = createStore('semestra-kept-queries', 'queries')
+    await waitFor(async () =>
+      expect((await keys(store)).some((key) => String(key).includes('layoutsBoardGet'))).toBe(true),
+    )
+
+    // Opened again: the code is there at once, the kept layout has yet to be read.
+    server.use(http.get(`${API}/layouts/boards/term/t1`, () => new Promise<never>(() => {})))
+    await preload(Board)
+    const again = newQueryClient()
+    installKeptQueries(again, ['layoutsBoardGet'])
+    void loadKeptQueries()
+    void claimKeptQueries('u1', again)
+    let done = false
+    const page = preloadPage({ kind: 'term', programId: 'p1', termId: 't1' }, 'overview', again, {
+      modules: [demo],
+    }).then(() => (done = true))
+    await waitFor(() => expect(load).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(done).toBe(false)
+    loaded()
+    await page
   })
 
   it('is nothing on a first visit, without waiting for the server', async () => {

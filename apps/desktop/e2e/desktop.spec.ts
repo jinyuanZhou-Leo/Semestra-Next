@@ -1,3 +1,4 @@
+import type { BrowserWindow } from 'electron'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
@@ -84,18 +85,25 @@ test.afterEach(async ({}, info) => {
   }
 })
 
-/** The window of its own whose address begins with this, once it is there. */
-async function windowAt(path: string): Promise<Page> {
-  const find = () => app.windows().find((one) => one.url().startsWith(`app://semestra${path}`))
+/**
+ * The window whose address begins with this, once it is there. Not the next one to appear: that
+ * may be the hidden one the app keeps ready (M19 §6).
+ */
+async function windowAt(address: string): Promise<Page> {
+  const from = new URL(address, 'app://semestra/').href
+  const find = () => app.windows().find((one) => one.url().startsWith(from))
   await expect.poll(find).toBeDefined()
   return find()!
 }
 
 /** Opens the settings at a group, as a link does; they have a window of their own. */
 const settings = async (group: string) => {
+  // The page loads again: what a test does with it next is for the new one.
+  const loaded = page.waitForEvent('load')
   await page.evaluate((to) => {
     location.search = `?settings=account/${to}`
   }, group)
+  await loaded
   const window = await windowAt('/window/settings')
   await expect(window).toHaveURL(new RegExp(`settings=account(/|%2F)${group}`))
   return window
@@ -119,11 +127,8 @@ const choose = (menu: string, label: string) =>
     .toBe(true)
 
 async function openAbout(): Promise<Page> {
-  const [about] = await Promise.all([
-    app.waitForEvent('window'),
-    choose('Semestra', 'About Semestra'),
-  ])
-  return about
+  await choose('Semestra', 'About Semestra')
+  return windowAt('app://about/')
 }
 
 /** Keeps what the screen shows, with what the system draws, for people to look at (M19 §7). */
@@ -252,10 +257,8 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await look('file')
     await preview.getByRole('button', { name: 'Open in…' }).click()
-    const [window] = await Promise.all([
-      app.waitForEvent('window'),
-      preview.getByRole('menuitem', { name: 'Open in new tab' }).click(),
-    ])
+    await preview.getByRole('menuitem', { name: 'Open in new tab' }).click()
+    const window = await windowAt('/files/')
     await expect(window).toHaveURL(/^app:\/\/semestra\/files\/.+\/content/)
     // Chromium's PDF viewer, an extension of its own in the page.
     await expect.poll(() => window.frames().length).toBeGreaterThan(1)
@@ -311,17 +314,13 @@ test('from the first download to a failed update', async () => {
       await signIn({ url: `${url}/authorize`, redirect: 'https://sso.invalid/back?' }),
     ).toEqual({ url: 'https://sso.invalid/back?code=abc' })
 
-    const [foreign] = await Promise.all([
-      app.waitForEvent('window'),
-      (async () => {
-        void page.evaluate((to) => {
-          const scope = globalThis as { left?: unknown }
-          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' }).then((result) => {
-            scope.left = result
-          })
-        }, `${url}/login`)
-      })(),
-    ])
+    await page.evaluate((to) => {
+      const scope = globalThis as { left?: unknown }
+      void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' }).then((result) => {
+        scope.left = result
+      })
+    }, `${url}/login`)
+    const foreign = await windowAt(url)
     await expect(foreign.getByText('Signed in')).toBeVisible()
     expect(await foreign.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
     // The title says which site it is, whatever the page calls itself.
@@ -336,14 +335,10 @@ test('from the first download to a failed update', async () => {
     await expect.poll(() => page.evaluate(() => (globalThis as { left?: unknown }).left)).toBe(null)
 
     // The page can take its window back.
-    const [taken] = await Promise.all([
-      app.waitForEvent('window'),
-      (async () => {
-        void page.evaluate((to) => {
-          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' })
-        }, `${url}/login`)
-      })(),
-    ])
+    await page.evaluate((to) => {
+      void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' })
+    }, `${url}/login`)
+    const taken = await windowAt(url)
     const closed = taken.waitForEvent('close')
     await page.evaluate(() => window.semestraDesktop!.cancelSignIn!())
     await closed
@@ -354,13 +349,17 @@ test('from the first download to a failed update', async () => {
   await test.step('files go to other apps, and come from them', async () => {
     const row = page.getByRole('row', { name: /讲义/ })
     // What the system would do with them, kept to look at.
-    await app.evaluate(({ BrowserWindow, shell }) => {
+    await app.evaluate(({ shell }) => {
       const kept = globalThis as { given?: string[] }
       shell.openPath = async (path) => {
         kept.given = [path]
         return ''
       }
-      BrowserWindow.getAllWindows()[0]!.webContents.startDrag = ({ files, icon }) => {
+    })
+    const main = await app.browserWindow(page)
+    await main.evaluate((window: BrowserWindow) => {
+      const kept = globalThis as { given?: string[] }
+      window.webContents.startDrag = ({ files, icon }) => {
         if (typeof icon === 'string' || icon.isEmpty()) throw new Error('macOS needs an icon')
         kept.given = files
       }
@@ -655,10 +654,99 @@ test('from the first download to a failed update', async () => {
     })
   })
 
+  await test.step('a window is ready before it is asked for, and opens where it was left', async () => {
+    const shown = (path: string) =>
+      app.evaluate(({ BrowserWindow }, part) => {
+        const window = BrowserWindow.getAllWindows().find((one) =>
+          one.webContents.getURL().includes(part),
+        )
+        return window && { visible: window.isVisible(), bounds: window.getBounds() }
+      }, path)
+    const close = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((one) => one.webContents.getURL().includes('/window/settings'))
+          ?.close(),
+      )
+    // As the page asks for it. Not `settings`: that loads the main page again, and the spare window
+    // goes with the commands of the page before.
+    const open = async () => {
+      await page.evaluate(() =>
+        window.semestraDesktop!.openWindow({
+          url: '/window/settings?settings=account/preferences',
+          width: 900,
+          height: 700,
+          name: 'settings',
+        }),
+      )
+      return windowAt('/window/settings')
+    }
+    let opened!: Page
+    // One still loading is not used: then another try has it ready.
+    await expect(async () => {
+      const spare = await windowAt('/window/spare')
+      expect((await shown('/window/spare'))!.visible).toBe(false)
+      opened = await open()
+      if (opened === spare) return
+      await close()
+      await expect.poll(() => opened.isClosed(), { timeout: 15_000 }).toBe(true)
+      throw new Error('the settings opened in a new window')
+    }).toPass({ timeout: 60_000 })
+    await expect(opened.getByRole('radio', { name: 'Dark' })).toBeVisible()
+    await expect.poll(async () => (await shown('/window/settings'))?.visible).toBe(true)
+    const left = await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((one) =>
+        one.webContents.getURL().includes('/window/settings'),
+      )!
+      window.setBounds({ x: 60, y: 80, width: 820, height: 610 })
+      return window.getBounds()
+    })
+    await close()
+    await expect.poll(() => opened.isClosed(), { timeout: 15_000 }).toBe(true)
+    // And there is another one for the next.
+    await windowAt('/window/spare')
+    await open()
+    await expect.poll(async () => (await shown('/window/settings'))?.bounds).toEqual(left)
+
+    // Its page goes just as the window is taken: it is loaded again, not left empty.
+    await close()
+    await expect.poll(() => app.windows().some((one) => /settings/.test(one.url()))).toBe(false)
+    const taken = await app.browserWindow(await windowAt('/window/spare'))
+    await taken.evaluate((window: BrowserWindow) => window.webContents.forcefullyCrashRenderer())
+    await page.evaluate(() =>
+      window.semestraDesktop!.openWindow({
+        url: '/window/settings?settings=account/preferences',
+        width: 900,
+        height: 700,
+        name: 'settings',
+      }),
+    )
+    await expect
+      .poll(() =>
+        app.evaluate(async ({ BrowserWindow }) => {
+          const seen = BrowserWindow.getAllWindows().filter(
+            (one) => one.isVisible() && one.webContents.getURL().includes('/window/'),
+          )
+          const texts = seen.map((one) =>
+            one.webContents.executeJavaScript('document.body.innerText').catch(() => ''),
+          )
+          return (await Promise.all(texts)).join() as string
+        }),
+      )
+      .toContain('Dark')
+    await close()
+    await expect.poll(() => shown('/window/settings')).toBeUndefined()
+  })
+
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
     // Typed just before: saved all the same.
     const opened = await settings('account')
     await opened.getByLabel('Name').fill('Ada Lovelace')
+    // Where a window still open was left counts too.
+    const left = { x: 90, y: 70, width: 840, height: 620 }
+    await (
+      await app.browserWindow(opened)
+    ).evaluate((window: BrowserWindow, bounds) => window.setBounds(bounds), left)
     const ended = once(app.process(), 'exit')
     await page.evaluate(() => void setTimeout(() => window.close()))
     expect(await ended).toEqual([0, null])
@@ -666,6 +754,10 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
     await expect(page.getByText('Ada Lovelace').first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+    const again = await app.browserWindow(await settings('account'))
+    await expect
+      .poll(() => again.evaluate((window: BrowserWindow) => window.getBounds()))
+      .toEqual(left)
   })
 
   await test.step('with the account every other window goes', async () => {
@@ -680,21 +772,21 @@ test('from the first download to a failed update', async () => {
     await dialog.getByRole('checkbox').click()
     await dialog.getByRole('button', { name: 'Delete account' }).click()
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 })
-    await expect.poll(() => app.windows().length).toBe(1)
+    const others = () =>
+      app.windows().filter((one) => /\/window\/(settings|file)/.test(one.url())).length
+    await expect.poll(others).toBe(0)
   })
 
+  const main = await app.browserWindow(page)
   await test.step('a page that crashed comes back', async () => {
     const crashed = page.waitForEvent('crash')
     // Playwright has no use for a page after that: the app says what its window shows.
     const inWindow = <T>(script: string) =>
-      app.evaluate(
-        ({ BrowserWindow }, code) =>
-          BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code) as Promise<T>,
+      main.evaluate(
+        (window: BrowserWindow, code) => window.webContents.executeJavaScript(code) as Promise<T>,
         script,
       )
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer(),
-    )
+    await main.evaluate((window: BrowserWindow) => window.webContents.forcefullyCrashRenderer())
     await crashed
     await expect
       .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
@@ -705,10 +797,10 @@ test('from the first download to a failed update', async () => {
     const ended = once(app.process(), 'exit')
     // Else it would stay for good.
     const late = setTimeout(() => app.process().kill('SIGKILL'), 30_000)
-    await app.evaluate(({ app, BrowserWindow }) => {
-      void BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript('for (;;);')
-      app.quit()
+    await main.evaluate((window: BrowserWindow) => {
+      void window.webContents.executeJavaScript('for (;;);')
     })
+    await app.evaluate(({ app }) => app.quit())
     expect(await ended).toEqual([0, null])
     clearTimeout(late)
   })

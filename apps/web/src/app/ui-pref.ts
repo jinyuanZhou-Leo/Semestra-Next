@@ -60,7 +60,8 @@ type Store = {
 
 const stores = new WeakMap<QueryClient, Store>()
 
-function storeOf(queryClient: QueryClient): Store {
+/** Only for `ui-pref-reload.ts`, which the sign-in page does without. */
+export function storeOf(queryClient: QueryClient): Store {
   let store = stores.get(queryClient)
   if (!store) {
     store = {

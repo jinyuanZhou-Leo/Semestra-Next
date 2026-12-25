@@ -189,6 +189,12 @@ export interface DesktopFiles {
 export const OWN_WINDOW = '/window/'
 
 /**
+ * The page of a window made before it is asked for: Semestra without anything to see. The app
+ * sends it to the page the window is then opened for (`onNavigate`).
+ */
+export const SPARE_WINDOW = '/window/spare'
+
+/**
  * A sign-in on another site, in a window of its own that the page cannot see into: the page
  * never sees what is typed there, and the window starts with no sign-in and forgets it when it
  * closes.
