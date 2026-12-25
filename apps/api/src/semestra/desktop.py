@@ -17,6 +17,7 @@ module imports nothing of the application at its top."""
 import asyncio
 import contextlib
 import errno
+import gc
 import json
 import os
 import socket
@@ -233,6 +234,9 @@ def _serve(pipe: _Pipe, app: _App, start: Start) -> str | None:
 
 def _answer(pipe: _Pipe, app: _App, start: Start, db: Path) -> bool:
     """Serves until the app is gone; false when it never came to answering."""
+    # Until it answers: starting makes half a million objects that all stay, and looking through
+    # them for garbage again and again took a quarter of the time.
+    gc.disable()
     import uvicorn
 
     from semestra.core.app_channel import AppChannel
@@ -248,6 +252,9 @@ def _answer(pipe: _Pipe, app: _App, start: Start, db: Path) -> bool:
         async def startup(self, sockets: list[socket.socket] | None = None) -> None:
             await super().startup(sockets)
             if self.started:
+                # What starting made stays until the end: later collections leave it out.
+                gc.freeze()
+                gc.enable()
                 confirm(db)
                 app.serve(api, self, asyncio.get_running_loop())
                 pipe.say(port=listener.getsockname()[1])

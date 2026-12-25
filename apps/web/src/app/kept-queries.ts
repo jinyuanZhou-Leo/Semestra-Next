@@ -7,6 +7,7 @@ import type {
   QueryFunctionContext,
   QueryKey,
 } from '@tanstack/react-query'
+import { accountProfileGetOptions } from '@semestra/api-client/react-query'
 import type { KeptQueryMatch } from './extensions'
 import type { KeepOptions } from './kept-store'
 import { readQuery } from './query-client'
@@ -158,6 +159,28 @@ export async function serverQueryData<TQueryFnData, TError, TQueryKey extends Qu
     { throwOnError: true },
   )
   return queryClient.getQueryData(options.queryKey) as TQueryFnData
+}
+
+/**
+ * The read as it is now, for deciding where the app opens. For most accounts that is the server's
+ * answer (`serverQueryData`): another device or program may have changed the data since the last
+ * visit. When nothing but this app reaches the server (`reachable`), what this browser kept is how
+ * the app left it, so until the server first answers (one that starts with the app takes seconds)
+ * the kept copy decides, and the answer follows behind it. Whatever is gone all the same is left
+ * like anything deleted while shown (`useLeaveDeletedScope`): the server has answered by then, so
+ * that is not decided by the same copy again.
+ */
+export async function currentQueryData<TQueryFnData, TError, TQueryKey extends QueryKey = QueryKey>(
+  queryClient: QueryClient,
+  options: FetchQueryOptions<TQueryFnData, TError, TQueryFnData, TQueryKey>,
+): Promise<TQueryFnData> {
+  const account = accountProfileGetOptions()
+  const profile = await localQueryData(queryClient, account)
+  if (profile?.reachable === false && isKeptCopy(queryClient, account.queryKey)) {
+    const kept = await localQueryData(queryClient, options)
+    if (kept !== undefined) return kept
+  }
+  return serverQueryData(queryClient, options)
 }
 
 /** Called at startup, before any query runs, with the host's own kept reads. */

@@ -21,7 +21,8 @@ import { Route } from './_authed.index'
 import { Route as OnboardingRoute } from './_authed.onboarding'
 
 // `/` decides where to go by the server's answers, never by what the browser kept of them from
-// the last visit (`app/kept-queries.ts`): a Program deleted or switched elsewhere meanwhile.
+// the last visit (`app/kept-queries.ts`): a Program deleted or switched elsewhere meanwhile. Only
+// an account no other device or program reaches opens by the kept copies.
 
 afterEach(async () => {
   await forgetKeptQueries()
@@ -69,15 +70,13 @@ async function startAgain(): Promise<string> {
 }
 
 /** The last visit: Programs p1 and p2, p1 the one last opened. */
-async function lastVisit() {
+async function lastVisit(account = user) {
   const world = defaultWorld()
   world.programs = [program({ id: 'p1' }), program({ id: 'p2', name: 'Minor' })]
   world.activeProgramId = 'p1'
-  server.use(
-    http.get(`${API}/account/me`, () => HttpResponse.json(user)),
-    ...academicsHandlers(world),
-  )
+  serve(world, account)
   const queryClient = await open()
+  await prefetchUiPrefs(queryClient, ['onboarding.'])
   expect(await start(queryClient)).toBe('/p/p1')
   await keptFor(queryClient, 'academicsProgramList')
   return world
@@ -93,9 +92,9 @@ async function keptFor(queryClient: QueryClient, operation: string) {
 }
 
 /** Answers as `world` says from now on. */
-function serve(world: ReturnType<typeof defaultWorld>) {
+function serve(world: ReturnType<typeof defaultWorld>, account = user) {
   server.use(
-    http.get(`${API}/account/me`, () => HttpResponse.json(user)),
+    http.get(`${API}/account/me`, () => HttpResponse.json(account)),
     ...academicsHandlers(world),
   )
 }
@@ -184,4 +183,53 @@ test('the start page goes by the UI state kept from the last visit, without wait
   void prefetchUiPrefs(queryClient, ['academics.'])
   expect(await startPagePath(queryClient, 'p1', 'last')).toBe('/p/p1/t/t1/calendar')
   expect(await startPagePath(queryClient, 'p1', 'grades')).toBe('/p/p1/t/t1/grades')
+})
+
+/** An account kept on this computer: only this app reaches its server, which starts with it. */
+const own = { ...user, signs_in: false, reachable: false }
+
+/** Holds every request until the returned function is called: the server is still starting. */
+function starting() {
+  let answer = () => {}
+  const started = new Promise<void>((resolve) => (answer = resolve))
+  server.use(
+    http.all(`${API}/*`, async () => {
+      await started
+    }),
+  )
+  return answer
+}
+
+test('an account only this app reaches opens where it was, before its server answers', async () => {
+  const world = await lastVisit(own)
+  serve(world, own)
+  const started = starting()
+  const queryClient = await open()
+  expect(await start(queryClient)).toBe('/p/p1')
+  started()
+  await settled(queryClient)
+})
+
+test('such an account opened for the first time waits for its server', async () => {
+  serve(defaultWorld(), own)
+  const started = starting()
+  const queryClient = await open()
+  const to = start(queryClient)
+  started()
+  expect(await to).toBe('/p/p1')
+  await settled(queryClient)
+})
+
+test('such an account goes by its server once that has answered', async () => {
+  const world = await lastVisit(own)
+  world.programs = [program({ id: 'p2', name: 'Minor' })]
+  world.activeProgramId = null
+  serve(world, own)
+  const started = starting()
+  const queryClient = await open()
+  expect(await start(queryClient)).toBe('/p/p1')
+  started()
+  await settled(queryClient)
+  // What `useLeaveDeletedScope` does once p1 is found gone.
+  expect(await start(queryClient)).toBe('/p/p2')
 })

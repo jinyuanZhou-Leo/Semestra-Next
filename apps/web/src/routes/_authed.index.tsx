@@ -3,7 +3,7 @@ import {
   settingsPreferenceGetOptions,
 } from '@semestra/api-client/react-query'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { serverQueryData } from '@/app/kept-queries'
+import { currentQueryData } from '@/app/kept-queries'
 import { reloadOnceIfMissing } from '@/app/reload-once'
 import { readFirstRun } from '@/modules/academics/onboarding/progress'
 import { pickProgram } from '@/modules/academics/queries'
@@ -39,13 +39,13 @@ export const Route = createFileRoute('/_authed/')({
       reloadOnceIfMissing(error)
     })
     const signedIn = requireSignIn(queryClient, location.href)
-    // The server's answers, never the copies kept from the last visit (`serverQueryData`): a
-    // Program deleted a moment ago, or on another device, must not be opened again, and the one
-    // last opened on another device is the one to open.
-    const preferences = serverQueryData(queryClient, settingsPreferenceGetOptions()).catch(
+    // As they are now (`currentQueryData`), not merely the copies kept from the last visit: a
+    // Program deleted on another device must not be opened again, and the one last opened on
+    // another device is the one to open.
+    const preferences = currentQueryData(queryClient, settingsPreferenceGetOptions()).catch(
       () => undefined,
     )
-    const listing = serverQueryData(queryClient, academicsProgramListOptions())
+    const listing = currentQueryData(queryClient, academicsProgramListOptions())
     listing.catch(() => undefined)
     await signedIn
     const programs = await listing

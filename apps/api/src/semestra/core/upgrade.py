@@ -10,12 +10,13 @@ from collections.abc import Callable
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
-
-from alembic import command
-from alembic.config import Config
-from alembic.script import ScriptDirectory
+from typing import TYPE_CHECKING
 
 from semestra.core.backup import snapshot
+
+# Alembic is imported where it is needed: most starts of the app find the data up to date.
+if TYPE_CHECKING:
+    from alembic.config import Config
 
 # `apps/api`: where the migrations are, in the repository and in a release.
 API_ROOT = Path(__file__).resolve().parents[3]
@@ -26,7 +27,16 @@ class DataTooNew(Exception):
     """The database was written by a newer version: this one would misread or damage it."""
 
 
+def newest_revision() -> str:
+    """The migration this version ends at, by the number its file begins with. Asking Alembic
+    means loading every migration, on every start of the app."""
+    files = (API_ROOT / "migrations" / "versions").glob("[0-9]*_*.py")
+    return max(file.name.partition("_")[0] for file in files)
+
+
 def alembic_config(database_url: str | None = None) -> Config:
+    from alembic.config import Config
+
     attributes = {} if database_url is None else {"database_url": database_url}
     # Not from `alembic.ini`: it cannot be read in a folder with a `%` in its name.
     config = Config(attributes=attributes)
@@ -116,18 +126,22 @@ def upgrade(db: Path, copies: Path, *, on_step: Callable[[str], None] = lambda _
     `on_step` hears `preparing` for a new database, `backing_up` and `upgrading` for an old one
     as they start, nothing when `db` is up to date."""
     undo(db)
+    current = _revisions(db) if db.exists() else None
+    if current == {newest_revision()}:
+        return
+
+    from alembic import command
+    from alembic.script import ScriptDirectory
+
     config = alembic_config(f"sqlite:///{db.as_posix()}")
-    script = ScriptDirectory.from_config(config)
-    if not db.exists():
+    if current is None:
         on_step("preparing")
         db.parent.mkdir(parents=True, exist_ok=True)
         _write_note(db, None)
         command.upgrade(config, "head")
         return
-    current = _revisions(db)
-    if current == set(script.get_heads()):
-        return
-    if current - {s.revision for s in script.walk_revisions()}:
+    known = {s.revision for s in ScriptDirectory.from_config(config).walk_revisions()}
+    if current - known:
         raise DataTooNew
     on_step("backing_up")
     copies.mkdir(parents=True, exist_ok=True)
