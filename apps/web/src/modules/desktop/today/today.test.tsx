@@ -172,6 +172,24 @@ test('the panel shows what is next today and the tasks due soon, and opens them 
   expect(router.state.location.pathname).toBe(PANEL)
 })
 
+test('nothing in the panel has a tooltip, and its marks are still named', async () => {
+  installApp()
+  ahead = [occurrence({ id: 'next', meta: { conflicts_with: ['other'] } })]
+  coming = [
+    task({
+      id: 't2',
+      title: 'Problem set 4',
+      due_date: '2026-01-13',
+      repeat: { frequency: 'weekly' },
+    }),
+  ]
+  mount(PANEL)
+  await screen.findByText('Problem set 4')
+  expect(screen.getByText('Time conflict')).toBeInTheDocument()
+  expect(screen.getByText(/week/i, { selector: '.sr-only' })).toBeInTheDocument()
+  expect(document.querySelector('[data-slot="tooltip-trigger"]')).toBeNull()
+})
+
 test('a task is checked off in the panel', async () => {
   installApp()
   const done: unknown[] = []

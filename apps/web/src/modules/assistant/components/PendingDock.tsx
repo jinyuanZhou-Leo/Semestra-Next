@@ -23,6 +23,8 @@ import { Kbd } from '@/ui/kbd'
 import { Label } from '@/ui/label'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
+import { IconAction } from '@/components/IconAction'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { capabilityTitle } from '../labels'
 import { ASK_USER } from '../transcript'
 import type { Decision } from '../use-chat'
@@ -202,16 +204,15 @@ function QuestionPanel({
       title={<p className="font-medium">{question}</p>}
       pager={pager}
       end={
-        <Button
-          variant="ghost"
+        <IconAction
           size="icon-xs"
           className="-my-1"
-          aria-label={m.assistant_question_skip()}
+          label={m.assistant_question_skip()}
           disabled={disabled}
           onClick={() => onDecide({ proposalId: proposal.id, decision: 'reject' })}
         >
           <X />
-        </Button>
+        </IconAction>
       }
       reply={{
         value: text,
@@ -331,6 +332,8 @@ function GroupRows({
                 ) : null}
                 <RowAction
                   label={left ? m.assistant_proposal_put_back() : m.assistant_proposal_leave_out()}
+                  // An X alone reads as "close".
+                  hint={!left}
                   disabled={disabled}
                   onClick={() => onToggle(proposal.id)}
                 >
@@ -350,6 +353,7 @@ function RowAction({
   disabled,
   onClick,
   onPrepare,
+  hint = false,
   children,
 }: {
   label: string
@@ -357,20 +361,29 @@ function RowAction({
   onClick: () => void
   /** Starts loading what the click opens, on hover or focus. */
   onPrepare?: () => void
+  /** The icon alone does not say what it does: named in a tooltip. */
+  hint?: boolean
   children: ReactNode
 }) {
   return (
-    <Button
-      variant="ghost"
-      size="icon-xs"
-      aria-label={label}
-      disabled={disabled}
-      onClick={onClick}
-      onPointerEnter={onPrepare}
-      onFocus={onPrepare}
-    >
-      {children}
-    </Button>
+    <Tooltip disabled={!hint}>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={label}
+            disabled={disabled}
+            onClick={onClick}
+            onPointerEnter={onPrepare}
+            onFocus={onPrepare}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   )
 }
 

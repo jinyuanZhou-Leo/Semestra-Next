@@ -209,7 +209,7 @@ export function FilePreviewDialog({
               aria-label={m.canvas_tab_file_download_short()}
               nativeButton={false}
               render={
-                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
+                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
                 <a href={fileContentUrl(courseId, shown, true)} download={name || undefined} />
               }
             >

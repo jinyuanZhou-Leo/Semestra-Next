@@ -151,7 +151,7 @@ export function OpenOnPlatformIcon({ href }: { href: string }) {
       aria-label={m.lms_open_in({ provider })}
       className="shrink-0"
       nativeButton={false}
-      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `label`
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
       render={<a href={href} target="_blank" rel="noopener noreferrer" />}
     >
       <ExternalLink aria-hidden />

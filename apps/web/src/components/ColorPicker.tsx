@@ -214,7 +214,6 @@ export function ColorPickerButton(props: Props) {
         </span>
         <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
       </PopoverTrigger>
-
       <PopoverContent align="start" className="w-[17.5rem] p-3">
         <ColorPicker {...props} />
       </PopoverContent>

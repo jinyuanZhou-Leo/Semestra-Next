@@ -101,12 +101,13 @@ function CompactTask({
       {...presence}
       data-completing={completing ?? undefined}
       data-just-added={justAdded || undefined}
-      className={cn('flex items-center gap-2 px-2 py-1.5', CARD_ROW_HOVER)}
+      className={cn('flex items-center gap-2 px-2 py-1.5', onOpen && 'relative', CARD_ROW_HOVER)}
     >
       <Checkbox
         checked={done}
         aria-label={m.tasks_complete({ title: task.title })}
-        className="task-check size-4.5 rounded-full"
+        // Above the title's button, which is stretched over the row.
+        className={cn('task-check size-4.5 rounded-full', onOpen && 'z-10')}
         onCheckedChange={(checked) => void actions.complete(task.id, checked)}
       />
       {course ? (
@@ -118,7 +119,8 @@ function CompactTask({
         {onOpen ? (
           <button
             type="button"
-            className="block w-full truncate rounded-sm text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            // The whole row opens the task, and shows the focus.
+            className="block w-full truncate text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset"
             onClick={() => onOpen(task)}
           >
             <span className="task-title">{task.title}</span>

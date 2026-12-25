@@ -7,6 +7,7 @@ import {
 } from '@tanstack/react-table'
 import { Repeat, Trash2 } from 'lucide-react'
 import { createContext, use } from 'react'
+import { IconAction } from '@/components/IconAction'
 import { formatCredits } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
@@ -176,14 +177,10 @@ function RemoveCell({ row }: CellProps) {
   if (r.kind === 'continue') {
     const label = m.academics_wizard_continue_skip({ name: r.course.code || r.course.title })
     return (
-      <Button
-        variant="destructive"
-        size="icon-sm"
-        aria-label={label}
-        onClick={() => onUncontinue(r.course.id)}
-      >
+      // A tooltip: the course is not deleted, only not continued.
+      <IconAction variant="destructive" label={label} onClick={() => onUncontinue(r.course.id)}>
         <Trash2 aria-hidden />
-      </Button>
+      </IconAction>
     )
   }
   return (

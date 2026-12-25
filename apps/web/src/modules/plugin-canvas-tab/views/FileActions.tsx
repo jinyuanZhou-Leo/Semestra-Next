@@ -52,7 +52,7 @@ export function FileActions({ fileId, name }: { fileId: string; name: string }) 
         size="icon-sm"
         aria-label={m.canvas_tab_file_download({ name })}
         nativeButton={false}
-        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `label`
+        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
         render={<a href={fileContentUrl(courseId, fileId, true)} download={name} />}
       >
         <Download aria-hidden />
