@@ -25,6 +25,7 @@ export function CompactTasks({
   tasks,
   actions,
   emptyTitle,
+  empty,
   newRow,
   courses,
   onOpen,
@@ -34,6 +35,8 @@ export function CompactTasks({
   tasks: readonly Task[]
   actions: TaskActions
   emptyTitle: string
+  /** Shown instead of the card's empty state where there is no room for it. */
+  empty?: ReactNode
   newRow?: ReactNode
   /** Marks each task of a course with the course's dot. */
   courses?: readonly Course[]
@@ -45,14 +48,16 @@ export function CompactTasks({
   const today = useProgramToday(programId)
   if (tasks.length === 0 && !newRow) {
     return (
-      <Empty className="border-0 p-0">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <CircleCheck aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>{emptyTitle}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
+      empty ?? (
+        <Empty className="border-0 p-0">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CircleCheck aria-hidden />
+            </EmptyMedia>
+            <EmptyTitle>{emptyTitle}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      )
     )
   }
   return (
