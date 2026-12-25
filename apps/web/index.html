@@ -44,10 +44,15 @@
       #boot .toolbar .bar { width: 16px; height: 16px; border-radius: 4px; background: color-mix(in oklch, var(--foreground) 7%, transparent); }
       :root[data-app-window] #boot .side { padding-top: 48px; }
       :root[data-app-window][data-boot='rail'] #boot .toolbar { padding-left: max(20px, calc(env(titlebar-area-x, 0px) - 3rem + 4px)); }
-      :root[data-app-window='mac'][data-boot='rail'] #boot .side { position: relative; }
+      /* On the rail the top row is the content's, across the whole window, as the loaded shell draws
+         it; on macOS a line closes it under the window's buttons. */
+      :root[data-app-window][data-boot='rail'] #boot .side { position: relative; }
+      :root[data-app-window][data-boot='rail'] #boot .side::before { content: ''; position: absolute; top: 0; left: 0; width: calc(100% + 1px); height: 48px; box-sizing: border-box; background: var(--background); }
+      :root[data-app-window='mac'][data-boot='rail'] #boot .side::before { border-bottom: 1px solid var(--border); }
       :root[data-app-window='mac'][data-boot='rail'] #boot .toolbar { border-bottom: 1px solid var(--border); }
-      :root[data-app-window='mac'][data-boot='rail'] #boot .side::before { content: ''; position: absolute; top: 47px; left: 0; width: calc(100% + 1px); height: 1px; background: var(--border); }
       :root[data-app-window='mac'][data-boot='rail'] #boot .head:first-child { margin-top: 8px; }
+      /* The rail's switcher is as high as its other entries are wide. */
+      :root[data-boot='rail'] #boot .head:first-child { height: 32px; }
       #boot .mark { margin: auto; display: flex; align-items: center; gap: 10px; color: var(--foreground); font: 600 22px/1 'Figtree Variable', system-ui, sans-serif; }
       #boot .mark svg { width: 30px; height: 30px; color: var(--primary); }
       #boot .pulse { animation: boot-pulse 1.6s ease-in-out infinite; }
