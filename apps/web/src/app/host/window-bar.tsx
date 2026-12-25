@@ -12,7 +12,8 @@ import { Button } from '@/ui/button'
 /**
  * The top of the sidebar, as high as the content's top row beside it: the window's buttons on
  * macOS, elsewhere the button that opens the menus, and `children` at its end. Over the icon rail,
- * which is narrower than macOS's buttons, it looks like a part of that row.
+ * which is narrower than macOS's buttons, it looks like a part of that row; on macOS a line under
+ * both closes the bar, and the rail starts below it.
  */
 export function SidebarWindowBar({ children }: { children: ReactNode }) {
   const app = desktopApp()
@@ -20,7 +21,7 @@ export function SidebarWindowBar({ children }: { children: ReactNode }) {
   return (
     <div
       data-window-bar
-      className="flex h-12 shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background"
+      className="flex h-12 shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background mac-window:group-data-[collapsible=icon]:border-b"
     >
       {isApple() ? (
         <span />

@@ -453,6 +453,19 @@ test('from the first download to a failed update', async () => {
     expect((await sidebar.boundingBox())!.x).toBeGreaterThan(free.left)
     await look('window')
 
+    // macOS's buttons are wider than the icon rail: a line closes the row under them, and the
+    // rail starts below it.
+    if (process.platform === 'darwin') {
+      const top = page.locator('[data-slot="sidebar-container"] [data-window-bar]')
+      const header = page.locator('[data-slot="sidebar-inset"] > header')
+      await sidebar.click()
+      await expect(header).toHaveCSS('border-bottom-width', '1px')
+      await expect(top).toHaveCSS('border-bottom-width', '1px')
+      await look('window-collapsed')
+      await page.getByRole('button', { name: 'Expand sidebar' }).click()
+      await expect(header).toHaveCSS('border-bottom-width', '0px')
+    }
+
     await choose('File', 'New Task')
     await expect(page.getByRole('textbox', { name: 'New task' })).toBeFocused()
     await choose('Go', 'Back')

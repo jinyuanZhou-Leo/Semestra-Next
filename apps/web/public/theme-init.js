@@ -22,7 +22,9 @@
   if (motion === 'on' || motion === 'off') root.setAttribute('data-reduce-motion', motion)
   // The desktop app's window (M19 §6): it has no title bar, so the page makes room for the
   // window's buttons and is what it is dragged by (theme.css). Its panel has neither.
-  if (window.semestraDesktop && !location.pathname.startsWith('/window/today/')) root.setAttribute('data-app-window', '')
+  // On macOS those buttons are at the left and wider than the sidebar's icon rail.
+  if (window.semestraDesktop && !location.pathname.startsWith('/window/today/'))
+    root.setAttribute('data-app-window', /^Mac/.test(navigator.platform) ? 'mac' : '')
   // The boot screen in index.html: the shell's frame on `/` and a Program's pages when this
   // browser has shown the shell before (the app mirrors its collapsed sidebar here and removes
   // the value on sign-out) on a desktop-sized window; the brand mark otherwise.
