@@ -1,6 +1,6 @@
 import type { Course, Occurrence } from '@semestra/api-client'
 import { Link, useRouter } from '@tanstack/react-router'
-import { CalendarCheck, Settings } from 'lucide-react'
+import { Settings } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { CARD_LABEL, CARD_ROW } from '@/app/board/card-ui'
 import { useWindowTitle } from '@/app/host/window-bar'
@@ -18,7 +18,6 @@ import { CompactTasks } from '@/modules/tasks/components/CompactTasks'
 import { taskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Separator } from '@/ui/separator'
 import { Skeleton } from '@/ui/skeleton'
 import { type Agenda, nextLabel, nextWhen, useAgenda } from './agenda'
@@ -129,14 +128,7 @@ function Content({
         </Section>
       ) : (
         <Section title={m.schedule_card_next()}>
-          <Empty className="border-0 p-0 py-2">
-            <EmptyHeader>
-              <EmptyMedia variant="icon">
-                <CalendarCheck aria-hidden />
-              </EmptyMedia>
-              <EmptyTitle>{m.schedule_next_none()}</EmptyTitle>
-            </EmptyHeader>
-          </Empty>
+          <Nothing>{m.schedule_next_none()}</Nothing>
         </Section>
       )}
       {later.length > 0 ? (
@@ -155,6 +147,7 @@ function Content({
           tasks={shown}
           actions={actions}
           emptyTitle={m.mobile_today_no_tasks()}
+          empty={<Nothing>{m.mobile_today_no_tasks()}</Nothing>}
           courses={courses}
           onOpen={(task) => router.history.push(taskHref(task))}
           hints={false}
@@ -171,6 +164,11 @@ function Content({
       </Section>
     </>
   )
+}
+
+/** An empty part of the panel: one quiet line, as in other small places. */
+function Nothing({ children }: { children: ReactNode }) {
+  return <p className="px-2 py-1 text-sm text-muted-foreground">{children}</p>
 }
 
 function Section({
