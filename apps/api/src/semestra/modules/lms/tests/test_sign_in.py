@@ -368,3 +368,46 @@ async def test_fresh_renews_stale_credentials(
         "POST", "/lms/connections:validate", json={"connection_id": connection_id}
     )
     assert check["ok"] is True
+
+
+@pytest.mark.parametrize("issued", [True, False])
+async def test_only_a_token_made_for_semestra_is_deleted(
+    api: Api, mock: respx.MockRouter, issued: bool
+):
+    canvas_api(mock)
+    deleted = mock.delete(f"{CANVAS}/login/oauth2/token").mock(return_value=Response(200, json={}))
+    credentials = {"access_token": TOKEN}
+    if issued:
+        credentials |= {"expires_at": "2027-03-01T12:00:00Z", "issued": "window"}
+
+    created = await api.call(
+        "POST",
+        "/lms/connections",
+        json={"provider": "canvas", "config": {"base_url": CANVAS}, "credentials": credentials},
+    )
+    assert created["credentials_hint"].get("expires_at") == (
+        "2027-03-01T12:00:00+00:00" if issued else None
+    )
+    await api.call("DELETE", f"/lms/connections/{created['id']}?detach_all=true")
+
+    assert deleted.called is issued
+    if issued:
+        assert deleted.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+async def test_a_made_token_the_check_refuses_is_deleted(api: Api, mock: respx.MockRouter):
+    mock.get(f"{CANVAS}/api/v1/users/self/profile").mock(return_value=Response(404))
+    deleted = mock.delete(f"{CANVAS}/login/oauth2/token").mock(return_value=Response(200, json={}))
+
+    await api.call(
+        "POST",
+        "/lms/connections",
+        422,
+        json={
+            "provider": "canvas",
+            "config": {"base_url": CANVAS},
+            "credentials": {"access_token": TOKEN, "issued": "window"},
+        },
+    )
+
+    assert deleted.called

@@ -2,7 +2,7 @@ import { m } from '@/paraglide/messages'
 
 /**
  * Short words for a connection's last error, like the AI providers' (M09 §7.1): the settings'
- * badges and the sync panel's reasons. A file of its own, so the sync panel (loaded whenever the
+ * labels and the sync panel's reasons. A file of its own, so the sync panel (loaded whenever the
  * Program is bound) does not bring the settings' code with it.
  */
 export const CONNECTION_ERROR_LABEL: Record<string, () => string> = {

@@ -7,19 +7,29 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { ChevronRight, Link2, Pencil, PlugZap, Plus, Trash2 } from 'lucide-react'
-import { createContext, use, useEffect, useState } from 'react'
+import {
+  ChevronRight,
+  Clock,
+  Link2,
+  Pencil,
+  PlugZap,
+  Plus,
+  Trash2,
+  TriangleAlert,
+} from 'lucide-react'
+import { createContext, use, useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { preload } from '@/app/extensions'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { BrandTile } from '@/components/BrandLogo'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { TimeAgo } from '@/components/TimeAgo'
 import { useDialogTarget } from '@/lib/dialog-target'
+import { desktopApp } from '@/lib/desktop'
 import { errorMessage, toastError } from '@/lib/errors'
+import { formatTimeAgo } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
@@ -41,29 +51,46 @@ import { invalidateLms } from '../queries'
 import { operation, removeFromLists } from '@/app/cache-lists'
 import type { LmsLogo, LmsProviderUi } from '../types'
 import { ConnectionForm } from './ConnectionForm'
+import { connectionState } from './connection-state'
 
-/** Errors whose sentence needs parameters the connection does not keep: the badge says it all. */
+/** Errors whose sentence needs parameters the connection does not keep: the label says it all. */
 const NO_DETAIL = new Set(['lms.rate_limited'])
 
+const expiringText = (days: number) =>
+  days === 1 ? m.lms_connection_expires_soon() : m.lms_connection_expires({ days })
+
+const errorLabel = (code: string) => CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
+
+/** The full sentence behind a short label, where the connection keeps enough to write it. */
+const errorDetail = (code: string) =>
+  NO_DETAIL.has(code) ? undefined : errorMessage({ error: { code, params: {} } })
+
 export function ConnectionStatus({ connection }: { connection: Connection }) {
-  const broken = connection.status === 'error' || !connection.has_credentials
-  const code = broken
-    ? (connection.last_error_code ?? 'lms.credentials_missing')
-    : connection.last_error_code
-  if (!code) return <Badge variant="secondary">{m.lms_connection_ok()}</Badge>
+  const state = connectionState(connection)
+  if (state.kind === 'ok') return <StatusText>{m.lms_connection_ok()}</StatusText>
+  if (state.kind === 'expired') return <StatusText broken>{m.lms_connection_expired()}</StatusText>
+  if (state.kind === 'expiring') return <StatusText>{expiringText(state.days)}</StatusText>
+  const { code, broken } = state
+  const label = errorLabel(code)
+  const detail = errorDetail(code)
   // A transient failure (unreachable, rate limited) keeps the connection usable.
-  const variant = broken ? 'destructive' : 'outline'
-  const label = CONNECTION_ERROR_LABEL[code]?.() ?? m.lms_status_error()
-  if (NO_DETAIL.has(code)) return <Badge variant={variant}>{label}</Badge>
-  // The badge names the problem; the full sentence is its tooltip.
+  if (!detail) return <StatusText broken={broken}>{label}</StatusText>
+  // The text names the problem; the full sentence is its tooltip.
   return (
     <Tooltip>
-      <TooltipTrigger render={<Badge variant={variant} tabIndex={0} />}>{label}</TooltipTrigger>
-      <TooltipContent className="max-w-64">
-        {errorMessage({ error: { code, params: {} } })}
-      </TooltipContent>
+      <TooltipTrigger render={<StatusText broken={broken} tabIndex={0} />}>{label}</TooltipTrigger>
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
     </Tooltip>
   )
+}
+
+/** A state is plain text: only what can be pressed looks like a button. */
+function StatusText({
+  broken,
+  className,
+  ...props
+}: ComponentProps<'span'> & { broken?: boolean }) {
+  return <span className={cn('text-sm', broken && 'text-destructive', className)} {...props} />
 }
 
 /** A platform's mark in the same tile as the AI providers'. */
@@ -92,45 +119,138 @@ function useRowHandlers(): RowHandlers {
 
 type CellProps = CellContext<typeof settingsTableFeatures, Connection>
 
+/** Errors that only new credentials get past, and those that only a new address does. */
+const ERROR_ACTION: Record<string, 'sign_in' | 'edit'> = {
+  'lms.invalid_credentials': 'sign_in',
+  'lms.credentials_missing': 'sign_in',
+  'lms.invalid_config': 'edit',
+  'lms.blocked_address': 'edit',
+}
+
+/**
+ * What a row of the list says under the name, and the one thing to do about it, if any. A
+ * connection that works says so quietly and asks for nothing.
+ */
+function rowState(connection: Connection): {
+  tone: 'quiet' | 'warning' | 'broken'
+  text: string
+  action?: 'sign_in' | 'edit' | 'retry'
+  detail?: string
+} {
+  const state = connectionState(connection)
+  if (state.kind === 'expired') {
+    return { tone: 'broken', text: m.lms_connection_expired_stopped(), action: 'sign_in' }
+  }
+  if (state.kind === 'expiring') {
+    return { tone: 'warning', text: expiringText(state.days), action: 'sign_in' }
+  }
+  const checked = connection.last_checked_at ? formatTimeAgo(connection.last_checked_at) : null
+  if (state.kind === 'error') {
+    const label = errorLabel(state.code)
+    return {
+      tone: state.broken ? 'broken' : 'warning',
+      text: checked ? m.lms_connection_last_checked({ state: label, ago: checked }) : label,
+      action: ERROR_ACTION[state.code] ?? 'retry',
+      detail: errorDetail(state.code),
+    }
+  }
+  const connected = m.lms_connection_connected()
+  return {
+    tone: 'quiet',
+    text: checked ? `${connected} · ${m.common_checked_ago({ ago: checked })}` : connected,
+  }
+}
+
+function StateLine({ icon, className, ...props }: ComponentProps<'div'> & { icon?: ReactNode }) {
+  return (
+    <div className={cn('flex min-w-0 items-center gap-1.5 text-xs', className)} {...props}>
+      {icon}
+      <span className="truncate">{props.children}</span>
+    </div>
+  )
+}
+
+function RowState({ connection, checking }: { connection: Connection; checking: boolean }) {
+  if (checking) {
+    return (
+      <StateLine
+        className="text-muted-foreground"
+        icon={<Spinner aria-hidden className="size-3.5" />}
+      >
+        {m.lms_connection_checking()}
+      </StateLine>
+    )
+  }
+  const { tone, text, detail, action } = rowState(connection)
+  if (tone === 'quiet') return <StateLine className="text-muted-foreground">{text}</StateLine>
+  const Icon = action === 'sign_in' && tone === 'warning' ? Clock : TriangleAlert
+  const line = (
+    <StateLine
+      // The warning color alone is too light for small text.
+      className={
+        tone === 'broken'
+          ? 'text-destructive'
+          : 'text-[color-mix(in_oklab,var(--warning),var(--foreground)_30%)]'
+      }
+      icon={<Icon aria-hidden className="size-3.5 shrink-0" />}
+      tabIndex={detail ? 0 : undefined}
+    >
+      {text}
+    </StateLine>
+  )
+  if (!detail) return line
+  return (
+    <Tooltip>
+      <TooltipTrigger render={line} />
+      <TooltipContent className="max-w-64">{detail}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 function NameCell({ row }: CellProps) {
+  const { checkingId } = useRowHandlers()
   const connection = row.original
   const ui = useProviderUis().get(connection.provider)
-  const providerName = useProviderName(connection.provider)
-  const details = [
-    providerName,
-    ui?.summary?.(connection.config) ?? null,
-    connection.account_name,
-  ].filter(Boolean)
+  const address = ui?.summary?.(connection.config)
   return (
     <div className="flex min-w-0 items-center gap-3">
       <LogoTile logo={ui?.logo ?? Link2} />
       <div className="min-w-0">
-        <div className="truncate font-medium">{connection.display_name}</div>
-        <div className="truncate text-xs text-muted-foreground">{details.join(' · ')}</div>
+        <div className="flex min-w-0 items-baseline gap-2">
+          <span className="truncate font-medium">{connection.display_name}</span>
+          {address ? (
+            <span className="truncate text-xs text-muted-foreground">{address}</span>
+          ) : null}
+        </div>
+        <RowState connection={connection} checking={checkingId === connection.id} />
       </div>
     </div>
   )
 }
 
-function StatusCell({ row }: CellProps) {
-  const { checkingId } = useRowHandlers()
+function ActionCell({ row }: CellProps) {
+  const { checkingId, onCheck, onEdit } = useRowHandlers()
   const connection = row.original
-  const checking = checkingId === connection.id
-  // One line: the badge (a spinner while checking), then how long ago it was last checked. The
-  // time stays while checking and the column has a fixed width, so nothing shifts.
+  const { action } = rowState(connection)
+  // Nothing to press while it is being checked.
+  if (!action || checkingId === connection.id) return null
+  // Signing in happens in the app's own window, or on the school's page for that method; a
+  // pasted token is replaced.
+  const signsIn = desktopApp()?.signIn || connection.credentials_hint.method === 'sign_in'
+  const label = {
+    sign_in: signsIn ? m.lms_connection_sign_in_again : m.lms_sync_reconnect,
+    edit: m.common_edit,
+    retry: m.common_retry,
+  }[action]
   return (
-    <div className="flex h-5 items-center gap-2">
-      {checking ? (
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <Spinner aria-hidden className="size-3.5" />
-          {m.lms_connection_checking()}
-        </span>
-      ) : (
-        <ConnectionStatus connection={connection} />
-      )}
-      {connection.last_checked_at ? (
-        <TimeAgo value={connection.last_checked_at} label={m.common_checked_ago} />
-      ) : null}
+    <div className="flex justify-end">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => (action === 'retry' ? onCheck(connection) : onEdit(connection))}
+      >
+        {label()}
+      </Button>
     </div>
   )
 }
@@ -167,7 +287,11 @@ const columns = column.columns([
     header: () => m.lms_connection_name(),
     cell: NameCell,
   }),
-  column.display({ id: 'status', header: () => m.lms_connection_status(), cell: StatusCell }),
+  column.display({
+    id: 'action',
+    header: () => <span className="sr-only">{m.common_actions()}</span>,
+    cell: ActionCell,
+  }),
   column.display({
     id: 'actions',
     header: () => <span className="sr-only">{m.common_actions()}</span>,
@@ -176,7 +300,7 @@ const columns = column.columns([
 ])
 
 const COLUMN_CLASS: Record<string, string> = {
-  status: 'w-56 whitespace-nowrap',
+  action: 'w-24',
   actions: 'w-10',
 }
 
@@ -364,6 +488,7 @@ export function ConnectionsSection() {
               </Button>
             </SectionAction>
             <SettingsTable
+              hideHeader
               fill="name"
               label={m.lms_settings_connections()}
               data={data.items}

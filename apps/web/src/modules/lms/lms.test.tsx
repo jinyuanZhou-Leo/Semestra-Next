@@ -5,13 +5,15 @@ import type {
   ExternalCourse,
   ImportSessionDetail,
 } from '@semestra/api-client'
+import type { DesktopBridge } from '@semestra/desktop-bridge'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
 import { useState } from 'react'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { API, apiError, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
 import AnnouncementsCard from './cards/AnnouncementsCard'
 import CourseLinks from './components/CourseLinks'
 import CourseInfoCard from '@/modules/academics/cards/CourseInfoCard'
@@ -24,7 +26,7 @@ import { groupByTerm } from './external'
 import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
 import { SyllabusPicker } from './import/SyllabusPicker'
-import { ConnectionsSection } from './settings/ConnectionsSection'
+import { ConnectionStatus, ConnectionsSection } from './settings/ConnectionsSection'
 import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
@@ -152,7 +154,7 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
     credentials: { access_token: '7~abcdefghxy' },
   })
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()
-  expect(screen.getByText(/Canvas · q\.utoronto\.ca/)).toBeInTheDocument()
+  expect(screen.getByText('q.utoronto.ca')).toBeInTheDocument()
   expect(screen.queryByText(/abcdefgh/)).toBeNull()
 })
 
@@ -203,6 +205,249 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     config: { base_url: 'q.utoronto.ca' },
     sign_in: 'https://sso.canvaslms.com/canvas/login?code=abc',
   })
+})
+
+test('in the desktop app a token is made by signing in, unless the school refuses', async () => {
+  const created = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections`, async ({ request }) => {
+      created(await request.json())
+      return HttpResponse.json(connection())
+    }),
+    ...materialsHandlers(),
+  )
+  const answers = [
+    { status: 401, body: '{}' },
+    {
+      status: 200,
+      body: 'while(1);{"visible_token":"7~madeformexy","expires_at":"2027-03-01T00:00:00Z"}',
+    },
+  ]
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => answers.shift()!)
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(await within(dialog).findByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expect(
+    await within(dialog).findByText("Your school doesn't allow creating access tokens"),
+  ).toBeInTheDocument()
+  // Signed in, it is saved at once: the token exists on Canvas now.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(signIn).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      url: 'https://q.utoronto.ca/login',
+      check: '/api/v1/users/self',
+    }),
+  )
+  expect(created).toHaveBeenCalledWith(
+    expect.objectContaining({
+      config: { base_url: 'https://q.utoronto.ca' },
+      credentials: {
+        access_token: '7~madeformexy',
+        expires_at: '2027-03-01T00:00:00Z',
+        issued: 'window',
+      },
+    }),
+  )
+})
+
+test('closing the dialog during a sign-in closes its window and saves nothing', async () => {
+  const created = vi.fn<() => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections`, () => {
+      created()
+      return HttpResponse.json(connection())
+    }),
+    ...materialsHandlers(),
+  )
+  let answer: (result: null) => void = () => undefined
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(
+    () => new Promise((resolve) => (answer = resolve)),
+  )
+  // The app's window answers null once it is closed.
+  const cancelSignIn = vi.fn<NonNullable<DesktopBridge['cancelSignIn']>>(async () => answer(null))
+  Object.assign(installApp().bridge, { signIn, cancelSignIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  const address = await within(dialog).findByLabelText('Canvas address')
+  await userEvent.type(address, 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  // The address a token is being made for can't change under it.
+  expect(address).toBeDisabled()
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(cancelSignIn).toHaveBeenCalled())
+  await whenIdle()
+  expect(created).not.toHaveBeenCalled()
+})
+
+test('a sign-in that ends elsewhere or nowhere says so, and an ending one can be renewed', async () => {
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          connection({ display_name: 'Ending', credentials_hint: { expires_at: soon } }),
+          // Refused for another reason: that is said, not when it ends.
+          connection({
+            id: 'k2',
+            display_name: 'Refused',
+            status: 'error',
+            last_error_code: 'lms.invalid_credentials',
+            credentials_hint: { expires_at: soon },
+          }),
+        ],
+      }),
+    ),
+    ...materialsHandlers(),
+  )
+  const answers = [{ unreachable: true as const }, { movedTo: 'https://canvas.example.org' }]
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => answers.shift()!)
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  expect(await screen.findByText('Sign-in expires in 3 days')).toBeInTheDocument()
+  // Refused credentials need signing in too.
+  const renew = screen.getAllByRole('button', { name: 'Sign in again' })
+  expect(renew).toHaveLength(2)
+  await userEvent.click(renew[0]!)
+  const dialog = await screen.findByRole('dialog')
+  const address = await within(dialog).findByLabelText('Canvas address')
+  // An address copied from inside Canvas opens the site's own sign-in.
+  await userEvent.clear(address)
+  await userEvent.type(address, 'q.utoronto.ca/courses/123')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expect(await within(dialog).findByText(/Couldn't open this address/)).toBeInTheDocument()
+  expect(signIn).toHaveBeenLastCalledWith(
+    expect.objectContaining({ url: 'https://q.utoronto.ca/login' }),
+  )
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await waitFor(() => expect(address).toHaveValue('https://canvas.example.org'))
+})
+
+test('a connection that works asks for nothing, one that cannot be reached can be retried', async () => {
+  const checked = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          connection({ display_name: 'Fine' }),
+          connection({ id: 'k2', display_name: 'Away', last_error_code: 'lms.unreachable' }),
+        ],
+      }),
+    ),
+    http.post(`${API}/lms/connections:validate`, async ({ request }) => {
+      checked(await request.json())
+      return HttpResponse.json({ ok: true })
+    }),
+    ...materialsHandlers(),
+  )
+  renderWithRouter(<ConnectionsSection />)
+  expect(await screen.findByText(/^Connected · Checked/)).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(checked).toHaveBeenCalledWith({ connection_id: 'k2' }))
+  expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull()
+})
+
+test('a wrong address is edited, and both places say the same about one connection', async () => {
+  const soon = new Date(Date.now() + 2 * 86_400_000).toISOString()
+  // Unreachable last time and about to run out: what the user can do comes first.
+  const both = connection({
+    display_name: 'Both',
+    last_error_code: 'lms.unreachable',
+    credentials_hint: { expires_at: soon },
+  })
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () =>
+      HttpResponse.json({
+        items: [
+          both,
+          connection({
+            id: 'k2',
+            display_name: 'Typo',
+            status: 'error',
+            last_error_code: 'lms.invalid_config',
+          }),
+        ],
+      }),
+    ),
+    ...materialsHandlers(),
+  )
+  await import('./providers/CanvasForm')
+  renderWithRouter(
+    <>
+      <ConnectionsSection />
+      <div data-testid="elsewhere">
+        <ConnectionStatus connection={both} />
+      </div>
+    </>,
+  )
+  // Without a sign-in window a pasted token is replaced, not signed in with.
+  expect(await screen.findByRole('button', { name: 'Reconnect' })).toBeInTheDocument()
+  expect(screen.getAllByText('Sign-in expires in 2 days')).toHaveLength(2)
+  expect(
+    within(screen.getByTestId('elsewhere')).getByText('Sign-in expires in 2 days'),
+  ).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  await userEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  expect(await screen.findByRole('dialog')).toBeInTheDocument()
+})
+
+test('in the desktop app the school sign-in takes the address back itself', async () => {
+  const created = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/lms/providers`, () =>
+      HttpResponse.json({ items: [{ ...PROVIDERS.items[0], sign_in: true }] }),
+    ),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections:sign-in`, () =>
+      HttpResponse.json({
+        authorize_url:
+          'https://q.utoronto.ca/login/oauth2/auth?redirect_uri=https%3A%2F%2Fsso.example%2Fback',
+      }),
+    ),
+    http.post(`${API}/lms/connections`, async ({ request }) => {
+      created(await request.json())
+      return HttpResponse.json(connection({ credentials_hint: { method: 'sign_in' } }))
+    }),
+    ...materialsHandlers(),
+  )
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => ({
+    url: 'https://sso.example/back?code=abc',
+  }))
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
+  await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  expect(signIn).toHaveBeenCalledWith({
+    url: expect.stringContaining('/login/oauth2/auth'),
+    redirect: 'https://sso.example/back?',
+  })
+  expect(created).toHaveBeenCalledWith(
+    expect.objectContaining({ sign_in: 'https://sso.example/back?code=abc' }),
+  )
 })
 
 test('school sign-in errors mark the field they are about', async () => {
@@ -289,10 +534,10 @@ test('a failed check that keeps the connection usable still shows on its row', a
     ),
   )
   renderWithRouter(<ConnectionsSection />)
-  // A short badge, like the AI providers'; the sentence is on hover.
-  await userEvent.hover(await screen.findByText('Unreachable'))
+  // A short label under the name; the sentence is on hover.
+  await userEvent.hover(await screen.findByText(/^Unreachable · last checked/))
   expect(await screen.findByText("The LMS can't be reached right now")).toBeInTheDocument()
-  expect(screen.queryByText('Working')).not.toBeInTheDocument()
+  expect(screen.queryByText(/^Connected/)).not.toBeInTheDocument()
 })
 
 test('deleting a connection in use says what it unlinks and detaches everything', async () => {

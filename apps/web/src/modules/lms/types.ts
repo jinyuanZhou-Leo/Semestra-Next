@@ -63,6 +63,17 @@ export type LmsConfigFormProps = {
   editing: boolean
   hints: Record<string, string>
   kind: string
+  /**
+   * Saves at once with what a sign-in just gave, at the config it was given for: something that
+   * exists on the platform already must not wait for another click, or go to another address.
+   */
+  onSignedIn: (values: {
+    config: Record<string, string>
+    credentials: Record<string, string>
+    signIn: string
+  }) => void
+  /** A save is in progress. */
+  saving: boolean
   /** Why the last save failed, in words. */
   saveError: string | null
   /** Lays out the form's fields with the rest of the form; what the provider's form returns. */

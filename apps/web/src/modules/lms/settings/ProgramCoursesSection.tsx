@@ -40,7 +40,6 @@ import { toastError } from '@/lib/errors'
 import { courseColor } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/ui/alert'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
@@ -330,8 +329,8 @@ function SyncCell({ row }: CellProps) {
     return <span className="text-xs text-muted-foreground">{m.lms_links_sync_off()}</span>
   }
   if (link.sync_state === 'failed')
-    return <Badge variant="destructive">{m.lms_link_failed()}</Badge>
-  if (link.sync_state === 'stale') return <Badge variant="secondary">{m.lms_link_stale()}</Badge>
+    return <span className="text-sm text-destructive">{m.lms_link_failed()}</span>
+  if (link.sync_state === 'stale') return <span className="text-sm">{m.lms_link_stale()}</span>
   return link.synced_at ? (
     <span className="text-xs text-muted-foreground">{syncedAgo(link.synced_at, now)}</span>
   ) : null

@@ -250,7 +250,6 @@ export default defineModule({
       level: 'account',
       group: 'lms',
       title: m.lms_settings_connections,
-      description: m.lms_settings_connections_description,
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.ConnectionsSection }))),

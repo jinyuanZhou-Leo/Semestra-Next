@@ -61,15 +61,13 @@ export function ConnectionForm({
   const saved = connection ? strings(connection.config) : null
   const complete = ui ? ui.isComplete({ config, credentials, signIn }, saved) : false
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    if (!ui || !complete || pending) return
+  const send = async (values: { config: Strings; credentials: Strings; signIn: string }) => {
     const filled = Object.fromEntries(
-      Object.entries(credentials).filter(([, v]) => v.trim() !== ''),
+      Object.entries(values.credentials).filter(([, v]) => v.trim() !== ''),
     )
-    const trimmed = Object.fromEntries(Object.entries(config).map(([k, v]) => [k, v.trim()]))
+    const trimmed = Object.fromEntries(Object.entries(values.config).map(([k, v]) => [k, v.trim()]))
     const displayName = name.trim() || null
-    const pasted = signIn.trim()
+    const pasted = values.signIn.trim()
     const save = connection
       ? update.mutateAsync({
           path: { id: connection.id },
@@ -96,6 +94,11 @@ export function ConnectionForm({
     putInLists(queryClient, operation('lmsConnectionList'), [result])
     invalidateLms(queryClient)
     onSaved(result)
+  }
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    if (!ui || !complete || pending) return
+    void send({ config, credentials, signIn })
   }
 
   const Form = ui?.ConfigForm
@@ -150,7 +153,7 @@ export function ConnectionForm({
   }
 
   return (
-    <form onSubmit={(e) => void submit(e)} noValidate>
+    <form onSubmit={submit} noValidate>
       <fieldset disabled={pending}>
         {Form ? (
           // Preloaded by the connections section; this only shows if the code is still on its way.
@@ -167,6 +170,8 @@ export function ConnectionForm({
               hints={connection?.credentials_hint ?? {}}
               kind={kind}
               saveError={saveError}
+              onSignedIn={(values) => void send(values)}
+              saving={pending}
               frame={frame}
             />
           </Suspense>

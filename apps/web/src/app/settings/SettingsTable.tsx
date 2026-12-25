@@ -79,6 +79,8 @@ type Props<T extends RowData> = {
    * columns are cut off.
    */
   fill: string | null
+  /** For rows that read by themselves: the column names are kept for screen readers only. */
+  hideHeader?: boolean
   /** Classes per column id, applied to the header and every cell of that column. */
   columnClassName?: Partial<Record<string, string>>
   /**
@@ -112,6 +114,7 @@ export function SettingsTable<T extends RowData>({
   getRowId,
   fill,
   columnClassName: classes = {},
+  hideHeader,
   onReorder,
   rowName,
   footer,
@@ -182,7 +185,7 @@ export function SettingsTable<T extends RowData>({
   const frame = (
     <div data-settings-rows className="w-full overflow-hidden rounded-2xl border">
       <Table aria-label={label}>
-        <TableHeader>
+        <TableHeader className={hideHeader ? 'sr-only' : undefined}>
           {table.getHeaderGroups().map((group) => (
             <TableRow key={group.id} className="hover:bg-transparent">
               {sortable ? (

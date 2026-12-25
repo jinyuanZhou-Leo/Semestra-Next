@@ -30,7 +30,6 @@ import { errorMessage, toastError } from '@/lib/errors'
 import { useNow } from '@/hooks/use-now'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/ui/alert'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import {
@@ -275,11 +274,11 @@ function LinkedCourse({
               {broken ? (
                 <ConnectionStatus connection={broken} />
               ) : link.sync_state === 'failed' ? (
-                <Badge variant="destructive">{m.lms_link_failed()}</Badge>
+                <span className="text-sm text-destructive">{m.lms_link_failed()}</span>
               ) : link.sync_state === 'stale' ? (
-                <Badge variant="secondary">{m.lms_link_stale()}</Badge>
+                <span className="text-sm text-foreground">{m.lms_link_stale()}</span>
               ) : (
-                <Badge variant="secondary">{m.lms_connection_ok()}</Badge>
+                <span className="text-sm text-foreground">{m.lms_connection_ok()}</span>
               )}
               {/* When it last synced: next to a problem it would read as when it broke. */}
               {link.synced_at && link.sync_state === 'ok' && !broken

@@ -325,6 +325,10 @@ class SignInProvider(Protocol):
         """Renewed credentials; `lms.invalid_credentials` once the sign-in was revoked."""
         ...
 
+    def can_revoke(self, creds: BaseModel) -> bool:
+        """Whether dropping these credentials should end them on the platform too."""
+        ...
+
     async def revoke_credentials(
         self, io: Io, cfg: BaseModel, creds: BaseModel, now: datetime
     ) -> None:

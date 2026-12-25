@@ -188,6 +188,45 @@ export interface DesktopFiles {
 /** Where the addresses of the pages with a window of their own begin. */
 export const OWN_WINDOW = '/window/'
 
+/**
+ * A sign-in on another site, in a window of its own that the page cannot see into: the page
+ * never sees what is typed there, and the window starts with no sign-in and forgets it when it
+ * closes.
+ */
+export type DesktopSignIn = {
+  /** Where the window opens. */
+  url: string
+} & (
+  | {
+      /** Done when the window is about to go to an address beginning with this, never loaded. */
+      redirect: string
+    }
+  | {
+      /** Done when a GET of this path on the site of `url` answers 200: then `request` is made. */
+      check: string
+      /** Made once, as the signed-in user, on the site of `url`. */
+      request: {
+        path: string
+        body: unknown
+        /** Sent instead when the site answers 400 to `body`: a stricter one refused it. */
+        fallback?: unknown
+        /** A header that takes the (URL-encoded) value of a cookie, against forged requests. */
+        csrf?: { cookie: string; header: string }
+      }
+    }
+)
+
+/** How a sign-in ended. */
+export type DesktopSignInResult =
+  /** The address it was done at (`redirect`). */
+  | { url: string }
+  /** What `request` answered; status 0 when it did not answer. */
+  | { status: number; body: string }
+  /** `url` could not be opened. */
+  | { unreachable: true }
+  /** The user is signed in, but on this other site (`check`): `url` should name that one. */
+  | { movedTo: string }
+
 export interface DesktopBridge {
   protocol: number
   state(): Promise<DesktopState>
@@ -205,6 +244,10 @@ export interface DesktopBridge {
   setLocalAi(on: boolean): Promise<void>
   /** False when the system refused to show it. */
   notify(notification: DesktopNotification): Promise<boolean>
+  /** Null when the user closed the window first, or one is open already. Newer apps only. */
+  signIn?(request: DesktopSignIn): Promise<DesktopSignInResult | null>
+  /** Closes the window `signIn` opened for this page, which then answers null. */
+  cancelSignIn?(): Promise<void>
   openWindow(window: DesktopWindow): Promise<void>
   /**
    * From a window of its own: the page to open in the main one, which comes forward. Without one

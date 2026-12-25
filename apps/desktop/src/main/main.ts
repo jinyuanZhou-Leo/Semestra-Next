@@ -11,6 +11,7 @@ import {
   type DesktopMenu,
   type DesktopNotification,
   type DesktopSettings,
+  type DesktopSignIn,
   type DesktopState,
   type DesktopTray,
   type DesktopWindow,
@@ -43,6 +44,7 @@ import { OwnWindows } from './own-windows.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
 import { SettingsFile } from './settings.ts'
+import { SignIn } from './sign-in.ts'
 import { stringsFor, type Strings } from './strings.ts'
 import { TrayIcon } from './tray.ts'
 import {
@@ -125,6 +127,7 @@ class Semestra {
     show: () => this.show(),
     openPage: (url) => this.#navigate(url),
   })
+  readonly #signIn = new SignIn()
   /** How far the page's work is. */
   #work: number | null = null
   /** The page's commands in the menus, while it is there. */
@@ -205,7 +208,10 @@ class Semestra {
   open(): void {
     protocol.handle('app', (request) => this.#answer(request))
     lockSession()
-    app.on('web-contents-created', (_event, contents) => guard(contents, () => this.#strings))
+    // The sign-in window shows another site, with rules of its own (`sign-in.ts`).
+    app.on('web-contents-created', (_event, contents) => {
+      if (!this.#signIn.has(contents.session)) guard(contents, () => this.#strings)
+    })
     this.#listen()
     nativeTheme.themeSource = this.#settings.values.theme
     nativeTheme.on('updated', () => {
@@ -696,6 +702,8 @@ class Semestra {
     page(PAGE.openFile, (url: string) => this.#openFile(url))
     main(PAGE.hasOpened, () => this.#opened.any)
     main(PAGE.takeOpened, () => this.#opened.take())
+    page(PAGE.signIn, (request: DesktopSignIn, window) => this.#signIn.run(request, window))
+    page(PAGE.cancelSignIn, (_value, window) => this.#signIn.cancel(window))
     main(PAGE.setProgress, (share: number | null) => {
       this.#work = share
       this.#showProgress()

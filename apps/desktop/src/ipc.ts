@@ -18,6 +18,8 @@ export const PAGE = {
   fitPanel: 'page:fit-panel',
   openWindow: 'page:open-window',
   openInMain: 'page:open-in-main',
+  signIn: 'page:sign-in',
+  cancelSignIn: 'page:cancel-sign-in',
   prepareDrag: 'page:prepare-drag',
   drag: 'page:drag',
   areCopies: 'page:are-copies',
