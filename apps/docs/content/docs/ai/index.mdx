@@ -19,28 +19,23 @@ restoring one.
 
 ## Choose models
 
-In Settings → **AI → Models → Models in use**, choose a model for each purpose. The first three rows are
-the ones people change most; the rest are under **More**:
+In Settings → **AI → Models → Model for each task**, choose a model for each purpose:
 
 | Purpose           | Used for                                                   |
 | ----------------- | ---------------------------------------------------------- |
 | Sem               | Conversations with Sem                                     |
-| Reading files     | Course details, deadlines and grade breakdowns from syllabi |
-| Search            | Finding passages in your course files by meaning           |
+| Reading documents | Course details, deadlines and grade breakdowns from syllabi |
 | Reading images    | Timetable screenshots                                      |
 | Reading scans     | Text in scans, handwritten notes and photos                |
+| Search            | Finding passages in your course files by meaning           |
 | Small tasks       | Conversation titles, suggested questions and tidying Sem's memory |
 
 Each purpose lists, as far as Semestra can tell, only the models that fit it: Search lists embedding models, and the other
 purposes list models that answer. Models the provider says nothing about, and that Semestra
 doesn't know, are listed too.
 
-Leave a purpose on **Auto** to use the recommended model of a provider you added. Reading images on
-**Auto** uses the model that reads your files if it comes from Anthropic, OpenAI or Google Gemini.
-When no model can serve a purpose, the features that need it ask you to add a provider.
-
-The [desktop app](/docs/desktop) and some self-hosted servers can also search files and read scans
-with [models of their own](#local-models).
+Leave a purpose on **Auto** to use the recommended model of a provider you added. When no model can
+serve a purpose, the features that need it ask you to add a provider.
 
 ## Text recognition
 
@@ -48,8 +43,8 @@ The **Reading scans** row takes one of two kinds of model:
 
 - **Vision models**: a provider's models. They read handwriting, formulas and figures, and use
   credits. Recommended for handwritten notes.
-- **Local models**: run by the desktop app or a self-hosted server at no cost. They suit printed
-  text, but read handwriting poorly.
+- **Classic OCR**: included with some self-hosted servers. It runs on the server at no cost and
+  suits printed text, but reads handwriting poorly.
 
 Handwritten notes on typed slides are recognized too, and so is any page where pictures or
 drawings cover about a third of the page or more. The result is added after the page's text. With
@@ -58,22 +53,6 @@ credits.
 
 PDFs read before are not recognized again on their own. The **Reading scans** row shows how many PDFs were read
 by an earlier version; click **Read again** to update them.
-
-## Local models
-
-In the desktop app and on self-hosted servers that include them, **Search** and **Reading scans** also list
-**Local** models. They cost nothing and need no provider. Each comes in a small and a more accurate
-version:
-
-| Purpose       | Model         | Download | Suits                                       |
-| ------------- | ------------- | -------- | ------------------------------------------- |
-| Search        | Standard      | 126 MB   | Searching in English                        |
-| Search        | More accurate | 610 MB   | Finding English material from Chinese searches too |
-| Reading scans | Faster        | 30 MB    | Many pages, or an older computer            |
-| Reading scans | More accurate | 133 MB   | Fewer mistakes                              |
-
-A model downloads when it is first needed. Under **Local models** on the same page, click **Manage** to
-download one ahead of time or to delete one and free its space.
 
 ## File indexing
 

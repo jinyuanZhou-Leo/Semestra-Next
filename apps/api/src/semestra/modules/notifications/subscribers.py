@@ -8,7 +8,7 @@ from semestra.modules.notifications.service import Message
 
 JOB_FINISHED = "core.job.finished"
 
-_MODELS = "/?settings=account/ai-models#local-models"
+_MODELS = "/?settings=account/data#local-models"
 
 # Background jobs worth a notification: kind → (on success, on failure, page to open).
 _JOBS: dict[str, tuple[str | None, str | None, str]] = {

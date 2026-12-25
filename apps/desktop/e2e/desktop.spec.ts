@@ -583,7 +583,7 @@ test('from the first download to a failed update', async () => {
     })
     const opened = await settings('ai-models')
     await opened
-      .getByRole('switch', { name: 'Search file contents and read scans on this computer' })
+      .getByRole('switch', { name: 'Read scans and search files on this computer' })
       .click()
     await opened.getByRole('button', { name: 'Restart' }).click({ timeout: 400_000 })
     await expect(opened.getByText('Works offline')).toBeVisible({
