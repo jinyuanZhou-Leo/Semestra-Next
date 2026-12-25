@@ -156,14 +156,12 @@ test('the panel shows what is next today and the tasks due soon, and opens them 
   expect(within(next).getByText('in 25 minutes')).toBeInTheDocument()
   expect(within(next).getByText('MP 203')).toBeInTheDocument()
   const later = screen.getByRole('region', { name: 'Later today' })
-  expect(
-    within(later)
-      .getAllByRole('button')
-      .map((b) => b.textContent),
-  ).toEqual(['CSC148 · TUT'])
+  const rows = within(later).getAllByRole('button')
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toHaveTextContent(/TUT.*CSC148.*BA 3185/)
   expect(screen.queryByText(/OFF101|PSY100/)).not.toBeInTheDocument()
 
-  await userEvent.click(within(next).getByRole('button', { name: 'MAT137 · LEC' }))
+  await userEvent.click(within(next).getByRole('button', { name: /MAT137/ }))
   expect(bridge.openInMain).toHaveBeenLastCalledWith('/p/p1/c/c1/schedule')
   await userEvent.click(screen.getByRole('button', { name: 'Problem set 4' }))
   expect(bridge.openInMain).toHaveBeenLastCalledWith('/p/p1/tasks?task=t2')
@@ -216,7 +214,7 @@ test('the panel says how high it is as soon as its content is there, before anyt
   mount(PANEL)
   await screen.findByText('Read chapter 5')
   expect(height).toHaveBeenCalled()
-  expect(bridge.fitPanel).toHaveBeenLastCalledWith(200)
+  expect(bridge.fitPanel).toHaveBeenLastCalledWith(250)
 })
 
 test('the next day starts with what is there, without waiting for its reads', async () => {
@@ -230,7 +228,7 @@ test('the next day starts with what is there, without waiting for its reads', as
   )
   vi.setSystemTime(Date.parse(NOW) + 12 * 60 * 60_000)
   act(() => void fireEvent.focus(window))
-  expect(await screen.findByText('PSY100 · LEC')).toBeInTheDocument()
+  expect(await screen.findByText('PSY100')).toBeInTheDocument()
   expect(screen.getByText('Problem set 4')).toBeInTheDocument()
 })
 

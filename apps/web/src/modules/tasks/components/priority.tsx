@@ -60,7 +60,7 @@ export function PriorityMarks({
   )
 }
 
-/** A task's priority marks before its title, with the level as a tooltip; nothing for none. */
+/** A task's priority marks before its title, named after the level; nothing for none. */
 export function TaskPriority({ priority }: { priority: Priority }) {
   if (priority === 'none') return null
   const label = m.tasks_priority_label({ priority: PRIORITY_NAMES[priority]() })
