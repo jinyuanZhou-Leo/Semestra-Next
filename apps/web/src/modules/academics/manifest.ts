@@ -9,9 +9,11 @@ import {
   Palette,
   Trash2,
 } from 'lucide-react'
+import type { CalendarInfo, TermList } from '@semestra/api-client'
 import { defineModule, preloadable } from '@/app/extensions'
 import TermsActions from './cards/TermsActions'
 import { m } from '@/paraglide/messages'
+import { termsOn, weeksOn } from './by-date'
 import { addCourseCommand, academicsNavigation, newTermCommand } from './commands'
 import { AddCourseHost } from './components/AddCourseHost'
 import { NewTermHost } from './components/NewTermHost'
@@ -236,8 +238,12 @@ export default defineModule({
       'academicsCourseList',
       'academicsCourseGet',
     ],
-    // The current term and its week.
-    sameDay: ['academicsTermList', 'academicsTermGet', 'academicsTermGetWeeks'],
+    // The current term and its week. One term alone does not tell which is the current one.
+    sameDay: ['academicsTermGet'],
+    byDate: {
+      academicsTermList: (data, today) => termsOn(data as TermList, today),
+      academicsTermGetWeeks: (data, today) => weeksOn(data as CalendarInfo, today),
+    },
   },
   realtimeInvalidations: {
     ...Object.fromEntries(EVENTS.map((event) => [event, ACADEMICS_QUERIES])),

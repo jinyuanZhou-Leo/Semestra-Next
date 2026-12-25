@@ -15,7 +15,7 @@ import { type UseStore, clear, createStore, del, get, promisifyRequest } from 'i
 import type { Program } from '@semestra/api-client'
 import { ApiError, operationIdOf } from './api'
 import { SHORT_WAIT_MS, atMost } from '@/lib/short-wait'
-import type { KeptQueryMatch } from './extensions'
+import type { KeptByDate, KeptQueryMatch } from './extensions'
 
 /**
  * The store behind `kept-queries.ts` (see there), loaded with the signed-in layout: TanStack's
@@ -153,14 +153,15 @@ const storage: AsyncStorage<KeptCopy> = {
 }
 
 /**
- * A kept read as stored. `day`, on a read that depends on today's date (`KeptQueries.sameDay`):
- * the date it was read on where its Program is (the browser's time zone when nothing names one).
- * The copy is shown on that date only. It is written into the copy when the read is kept: by then
- * the modules have named their reads (a read is kept only once named, and `sameDay` is named with
- * it), whereas the copy may be read back before they have (the Program route's loader runs
- * alongside the module registry's download).
+ * A kept read as stored. `day`, on a read that depends on today's date (`KeptQueries.sameDay` and
+ * `byDate`): the date it was read on where its Program is (the browser's time zone when nothing
+ * names one). On another date the copy is not shown, or, with `byDate`, shown as worked out for
+ * that date. It is written into the copy when the read is kept: by then the modules have named
+ * their reads (a read is kept only once named, and how it depends on the date is named with it),
+ * whereas the copy may be read back before they have (the Program route's loader runs alongside
+ * the module registry's download).
  */
-type KeptCopy = PersistedQuery & { day?: { timeZone: string; date: string } }
+type KeptCopy = PersistedQuery & { day?: { timeZone: string; date: string; byDate: boolean } }
 
 const persister = experimental_createQueryPersister<KeptCopy>({
   storage: typeof indexedDB === 'undefined' ? null : storage,
@@ -176,18 +177,25 @@ const persister = experimental_createQueryPersister<KeptCopy>({
       // Only the data and when it was read: a failed refetch is not worth keeping.
       state: { ...query.state, error: null, fetchFailureReason: null, fetchMeta: null },
     }
-    if (sameDay.has(operationIdOf(query.queryKey))) {
+    const id = operationIdOf(query.queryKey)
+    if (sameDay.has(id) || byDate.has(id)) {
       const timeZone = timeZoneOf(query.queryKey, query.state.data)
-      copy.day = { timeZone, date: dateIn(timeZone, query.state.dataUpdatedAt) }
+      const date = dateIn(timeZone, query.state.dataUpdatedAt)
+      copy.day = { timeZone, date, byDate: byDate.has(id) }
     }
     return copy
   },
-  deserialize: (copy) => {
+  deserialize: async (copy) => {
+    if (!copy.day) return copy
+    const today = dateIn(copy.day.timeZone, Date.now())
+    if (today === copy.day.date) return copy
+    // The module registry may still be loading. It is as good as there: a copy only outlives its
+    // day in the version that kept it, whose code this browser has.
+    if (copy.day.byDate && !complete) await atMost(completed)
+    const on = copy.day.byDate ? byDate.get(operationIdOf(copy.queryKey)) : undefined
     // Throwing drops the copy (the persister deletes what it cannot read).
-    if (copy.day && dateIn(copy.day.timeZone, Date.now()) !== copy.day.date) {
-      throw new Error('read on an earlier day')
-    }
-    return copy
+    if (!on) throw new Error('read on an earlier day')
+    return { ...copy, state: { ...copy.state, data: on(copy.state.data, today) } }
   },
 })
 
@@ -236,6 +244,8 @@ let client: QueryClient | null = null
 const kept = new Set<string>()
 /** Of those, the ones that depend on today's date (`KeptQueries.sameDay`). */
 const sameDay = new Set<string>()
+/** And the ones worked out again for another date (`KeptQueries.byDate`). */
+const byDate = new Map<string, KeptByDate>()
 
 function isKept(query: Query): boolean {
   return kept.has(operationIdOf(query.queryKey))
@@ -246,6 +256,9 @@ const unconfirmed = new WeakSet<Query>()
 
 /** Whether the modules have named their kept reads yet (`keepQueries` with `complete`). */
 let complete = false
+let markComplete = () => {}
+/** Resolves once they have. */
+const completed = new Promise<void>((resolve) => (markComplete = resolve))
 
 /** Shows a kept copy until the server answers: it is always read again, however recent. */
 function restored(query: Query) {
@@ -268,6 +281,7 @@ export function keptQueryFn<T>(
   if (query.meta?.fresh) {
     unconfirmed.delete(query)
     return Promise.resolve(queryFn(context)).then((data) => {
+      unconfirmed.delete(query) // a copy shown meanwhile (`showKeptCopy`)
       // Once the answer is in the cache, as the persister does it.
       if (isKept(query))
         notifyManager.schedule(() => void persister.persistQuery(query).catch(() => undefined))
@@ -301,17 +315,53 @@ export function keptQueryFn<T>(
     })
 }
 
+/**
+ * Shows the query's kept copy while its read is on its way to the server (a `fresh` one never looks
+ * for it). Resolves to what the query shows then: undefined without a copy.
+ */
+export async function showKeptCopy(query: Query): Promise<unknown> {
+  if (query.state.data !== undefined) return query.state.data
+  const data = await persister.retrieveQuery(query.queryHash, (copy) => {
+    if (unconfirmed.has(query)) query.setState({ dataUpdatedAt: copy.state.dataUpdatedAt })
+  })
+  // The server may have answered meanwhile.
+  if (data === undefined || query.state.data !== undefined) return query.state.data
+  query.setState({ data, status: 'success', error: null })
+  // Read again when the read failed before the copy was there.
+  if (query.state.fetchStatus === 'idle') restored(query)
+  else unconfirmed.add(query)
+  return data
+}
+
+/** Keeps what this page shows of the kept reads, as far as the server has answered for it. */
+function keepConfirmed(): void {
+  for (const query of client?.getQueryCache().findAll({ predicate: isKept }) ?? []) {
+    if (query.state.status === 'success' && !unconfirmed.has(query))
+      void persister.persistQuery(query).catch(() => undefined)
+  }
+}
+
 /** See `keepQueries` in `kept-queries.ts`. */
 export function keepQueries(
   operations: readonly string[],
-  { sameDay: daily = [], complete: last = false }: KeepOptions = {},
+  { sameDay: daily = [], byDate: dated = {}, complete: last = false }: KeepOptions = {},
 ): void {
   for (const id of operations) kept.add(id)
   for (const id of daily) sameDay.add(id)
-  if (last) complete = true
+  for (const [id, on] of Object.entries(dated)) byDate.set(id, on)
+  if (last) {
+    complete = true
+    markComplete()
+    // The ones the server answered before they were named.
+    keepConfirmed()
+  }
 }
 
-export type KeepOptions = { sameDay?: readonly string[]; complete?: boolean }
+export type KeepOptions = {
+  sameDay?: readonly string[]
+  byDate?: Readonly<Record<string, KeptByDate>>
+  complete?: boolean
+}
 
 /** Whether the query shows a kept copy the server has not answered for yet. */
 export function isKeptCopy(queryClient: QueryClient, queryKey: QueryKey): boolean {

@@ -1,11 +1,12 @@
 import type { UserOut } from '@semestra/api-client'
+import { academicsProgramListOptions } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { fireEvent, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { afterEach, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
-import { installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
+import { currentQueryData, installKeptQueries, loadKeptQueries } from '@/app/kept-queries'
 import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { AuthProvider } from '@/modules/auth/AuthProvider'
@@ -53,6 +54,26 @@ test('the signed-in layout opens', async () => {
   let opened = false
   void loader({ context: { queryClient }, location: { href: '/' } }).then(() => (opened = true))
   await pastTheWait(() => expect(opened).toBe(true))
+})
+
+test('where the app opens is asked at once, and once', async () => {
+  let reads = 0
+  server.use(
+    http.get(`${API}/account/me`, () => HttpResponse.json(user)),
+    http.get(`${API}/programs`, () => {
+      reads += 1
+      return HttpResponse.json({ items: [] })
+    }),
+  )
+  vi.useFakeTimers()
+  const queryClient = await open()
+  let answer: unknown
+  void currentQueryData(queryClient, academicsProgramListOptions()).then((a) => (answer = a))
+  // Well before the wait on IndexedDB is over.
+  await vi.advanceTimersByTimeAsync(SHORT_WAIT_MS / 4)
+  await vi.waitFor(() => expect(answer).toEqual({ items: [] }), { interval: 0 })
+  await pastTheWait(() => expect(queryClient.isFetching()).toBe(0))
+  expect(reads).toBe(1)
 })
 
 function SignOut() {

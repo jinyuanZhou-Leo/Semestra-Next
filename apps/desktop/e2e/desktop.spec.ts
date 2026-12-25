@@ -221,6 +221,10 @@ test('from the first download to a failed update', async () => {
     await page.getByRole('button', { name: 'Try again' }).click()
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 90_000 })
     expect(feed.asked.slice(2)).toEqual([`app-${feed.version}.tar.zst`])
+    // What was downloaded is unpacked once, and not kept in the browser's cache as well.
+    expect(await app.evaluate(({ session }) => session.defaultSession.getCacheSize())).toBeLessThan(
+      5_000_000,
+    )
   })
 
   let term = ''

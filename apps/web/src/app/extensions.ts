@@ -837,6 +837,9 @@ export type RealtimeUpdate = (
 /** Part of a query key's first element, e.g. `{ path: { course_id } }`; `{}` matches every read. */
 export type KeptQueryMatch = Readonly<Record<string, unknown>>
 
+/** An answer read on an earlier day, as it is `today`. */
+export type KeptByDate = (data: unknown, today: string) => unknown
+
 /** Reads the browser keeps between visits (`app/kept-queries.ts`). */
 export type KeptQueries = {
   /** Generated operation ids; every component reading one of them shares the kept copy. */
@@ -846,6 +849,13 @@ export type KeptQueries = {
    * current week, tasks due today): a copy read on an earlier day is not shown.
    */
   sameDay?: readonly string[]
+  /**
+   * Of `operations`, those whose answer depends on today's date only in values that can be worked
+   * out again (which term is current, its week), by operation: `(data, today)` returns the answer
+   * as it is `today` (`YYYY-MM-DD` where its Program is). A copy read on an earlier day is shown
+   * so. An operation is here or in `sameDay`, not both.
+   */
+  byDate?: Readonly<Record<string, KeptByDate>>
   /**
    * SSE event type → the kept reads that stopped describing the same thing (a course linked to
    * another one on its platform). They are deleted, in the browser and in memory, instead of

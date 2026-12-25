@@ -15,6 +15,7 @@ from typing import Any
 import httpx
 import pytest
 from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -195,6 +196,24 @@ def test_old_data_is_copied_then_upgraded_once(old_db: Path, tmp_path: Path) -> 
     assert list(copies.iterdir()) == [copy]
 
 
+def test_the_last_migration_file_is_the_head() -> None:
+    script = ScriptDirectory.from_config(upgrade.alembic_config())
+    assert script.get_heads() == [upgrade.newest_revision()]
+
+
+def test_data_that_is_up_to_date_is_opened_without_loading_alembic(
+    migrated_template: Path, tmp_path: Path
+) -> None:
+    db = tmp_path / "semestra.db"
+    shutil.copyfile(migrated_template, db)
+    code = (
+        "import sys; from pathlib import Path; from semestra.core import upgrade;"
+        f"upgrade.upgrade(Path({str(db)!r}), Path({str(tmp_path / 'copies')!r}));"
+        "assert 'alembic' not in sys.modules"
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)  # noqa: S603
+
+
 def test_data_of_a_newer_version_is_left_alone(old_db: Path, tmp_path: Path) -> None:
     with closing(sqlite3.connect(old_db)) as conn:
         conn.execute("UPDATE alembic_version SET version_num = '9999'")
@@ -333,6 +352,20 @@ def test_the_process_answers_until_its_app_goes_away(old_db: Path) -> None:
         assert process.wait(20) == 0
     # It answered, so there is nothing to undo.
     assert not upgrade.undo(old_db)
+
+
+def test_garbage_is_collected_again_once_it_answers(old_db: Path) -> None:
+    code = (
+        "import sys, gc; real = semestra.desktop._Pipe.say\n"
+        "def say(self, **message):\n"
+        "    if 'port' in message: message['port'] = [gc.isenabled(), gc.get_freeze_count() > 0]\n"
+        "    real(self, **message)\n"
+        "semestra.desktop._Pipe.say = say"
+    )
+    with _start(old_db.parent, code=code) as process:
+        assert _hear(process, "port", "failed")[-1] == "port: [True, True]"
+        assert process.stdin is not None
+        process.stdin.close()
 
 
 CRASH = "lambda *_, **__: os._exit(139)"

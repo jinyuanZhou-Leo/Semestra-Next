@@ -188,6 +188,21 @@ test('nothing is downloaded again when this is the latest version, or an older o
   expect(updates.map(({ status }) => status)).toEqual(['checking', 'none', 'checking', 'none'])
 })
 
+test('a check asked for while old versions are deleted looks once that is done', async () => {
+  const components = new Components(root)
+  const runner = await running('1.0.0', components)
+  const deleting = Promise.withResolvers<void>()
+  const cleaning = vi.spyOn(components, 'clean').mockReturnValueOnce(deleting.promise)
+  void runner.check()
+  await vi.waitFor(() => expect(cleaning).toHaveBeenCalled())
+  await releases.publish('1.1.0')
+  const asked = runner.check()
+  expect(runner.update).toEqual({ status: 'checking' })
+  deleting.resolve()
+  await asked
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+})
+
 test('an update for a newer app sends the user to the installer', async () => {
   const runner = await running('1.0.0')
   await releases.publish('2.0.0', { protocol: 999 })
