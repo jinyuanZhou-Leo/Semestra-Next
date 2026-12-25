@@ -1,4 +1,4 @@
-import { Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw } from 'lucide-react'
+import { Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw, ScanText } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { desktopApp } from '@/lib/desktop'
 import { FILE_ITEM_ACTIONS, type FileItemAction } from '@/modules/files/types'
@@ -61,6 +61,20 @@ export default defineModule({
       shown,
       component: preloadable(() => sections().then((s) => ({ default: s.BackupsSection }))),
       search: () => searchRows().then((s) => s.backups),
+      prefetch,
+    },
+    {
+      id: 'desktop-local-ai',
+      level: 'account',
+      group: 'ai-models',
+      title: m.desktop_local_ai_title,
+      icon: ScanText,
+      order: 40,
+      shown,
+      component: preloadable(() =>
+        import('./settings/LocalAiSection').then((s) => ({ default: s.LocalAiSection })),
+      ),
+      search: () => searchRows().then((s) => s.localAi),
       prefetch,
     },
   ],

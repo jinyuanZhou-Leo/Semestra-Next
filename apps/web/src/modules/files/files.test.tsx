@@ -1924,7 +1924,8 @@ test('a link opens the folder and file it names, and one that is gone goes up in
   })
   expect(await screen.findByRole('button', { name: 'Week 1' })).toBeInTheDocument()
   await waitFor(() => expect(gone.router.state.location.search).toEqual({}))
-  expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  // The preview may still be playing its closing animation.
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
 test('on a term page the course opened is in the address too, and back to all courses leaves it', async () => {
