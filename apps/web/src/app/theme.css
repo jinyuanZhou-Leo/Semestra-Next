@@ -13,6 +13,7 @@
 
 /* In the desktop app, whose window has no title bar (below, and `public/theme-init.js`). */
 @custom-variant app-window (&:is([data-app-window] *));
+@custom-variant mac-window (&:is([data-app-window='mac'] *));
 
 /*
  * Breakpoints for the content area (`@container/main` in the app shell), used as `@page-lg/main:`:

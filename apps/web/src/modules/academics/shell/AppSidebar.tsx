@@ -317,7 +317,7 @@ export function AppSidebar({ programId }: { programId: string }) {
       <SidebarWindowBar>
         <SidebarToggle className="group-data-[collapsible=icon]:hidden" />
       </SidebarWindowBar>
-      <SidebarHeader className="app-window:pt-0">
+      <SidebarHeader className="app-window:pt-0 mac-window:group-data-[collapsible=icon]:pt-2">
         {/* Keeps the switcher's height while the Programs load, so the entries below stay put. */}
         {program ? (
           <ProgramHeader programs={programs} current={program} />

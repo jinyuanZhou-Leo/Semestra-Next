@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { DEFAULT_APPEARANCE, applyAppearance, resolveTheme, storedAppearance } from './appearance'
 import { ThemeProvider, useTheme } from './theme'
+import { installApp, removeApp } from '@/modules/desktop/test-app'
 
 function reset() {
   localStorage.clear()
@@ -79,6 +80,22 @@ test('the pre-React script gives the first frame the stored theme, accent and la
   expect(root).toHaveAttribute('data-accent', 'amber')
   expect(root).toHaveAttribute('data-reduce-motion', 'on')
   expect(root).toHaveAttribute('lang', 'zh-CN')
+})
+
+test.each([
+  ['MacIntel', 'mac'],
+  ['Win32', ''],
+])("the pre-React script marks the app's window on %s", (platform, value) => {
+  const script = readFileSync(
+    path.resolve(import.meta.dirname, '../../public/theme-init.js'),
+    'utf8',
+  )
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform)
+  installApp()
+  new Function(script)()
+  expect(document.documentElement).toHaveAttribute('data-app-window', value)
+  removeApp()
+  document.documentElement.removeAttribute('data-app-window')
 })
 
 test('the pre-React script ignores an accent that is not a plain word', () => {
