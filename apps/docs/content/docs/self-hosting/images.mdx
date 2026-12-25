@@ -23,9 +23,9 @@ seconds per page.
 Each user picks the model in the **Reading scans** row of Settings → AI → Models: a local PaddleOCR model
 or a provider's vision model. PaddleOCR reads printed text well but handwriting
 poorly, so it keeps only the lines it is sure of; users with many handwritten notes should pick a
-vision model. There are two local models: **Faster** (30 MB) and **More accurate** (133 MB, the
-default). They download into the data volume the first time they are needed, or when the user
-clicks **Download**, and the app shows the progress. A server that will lose internet access needs
+vision model. There are two local models: `PP-OCRv6_small` (30 MB, faster) and `PP-OCRv6_medium`
+(133 MB, more accurate, the default). They download into the data volume the first time they are needed, or when the user
+clicks **Download** in that row, and the app shows the progress. A server that will lose internet access needs
 them fetched while it still has it:
 
 ```bash
@@ -44,10 +44,10 @@ server has an [instance-wide provider](/docs/self-hosting/instance-provider)) wi
 model, **Auto** keeps using that; otherwise it uses the local default. Users can also pick a model
 in the **Search** row of Settings → AI → Models:
 
-| In the app    | Model                   | Notes                                                 |
-| ------------- | ----------------------- | ----------------------------------------------------- |
-| Standard      | `multilingual-e5-small` | Default. 126 MB; about 23 passages a second on the CPU of an Apple M3 |
-| More accurate | `qwen3-embedding-0.6b`  | 610 MB; finds English material from Chinese searches too. About 2 passages a second on the CPU of an Apple M3 |
+| Model                   | Notes                                                 |
+| ----------------------- | ----------------------------------------------------- |
+| `multilingual-e5-small` | Default. 126 MB; about 23 passages a second on the CPU of an Apple M3 |
+| `qwen3-embedding-0.6b`  | More accurate. 610 MB; finds English material from Chinese searches too. About 2 passages a second on the CPU of an Apple M3 |
 
 Models download into the data volume the first time they are needed, like OCR models; files stay
 searchable by keyword until then, and their vectors are added once the model is here. Changing
@@ -64,7 +64,7 @@ host and pick its embedding model instead. Settings are under
 
 ## Free up disk space
 
-Settings → **AI → Models → Local models → Manage** shows how much space each downloaded model takes and
+Settings → **Storage and backup → Local models** shows how much space each downloaded model takes and
 deletes the ones nobody needs. Any account can do this; a model someone still uses downloads again when
 it is next needed.
 

@@ -1,29 +1,14 @@
-import type {
-  Assignment,
-  LocalModels,
-  Provider,
-  PurposeStatus,
-  UsageSummary,
-} from '@semestra/api-client'
+import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestra/api-client'
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
-import { AuthContext } from '@/modules/auth/useAuth'
-import {
-  API,
-  apiError,
-  renderWithQuery,
-  renderWithRouter,
-  server,
-  user as account,
-} from '@/test-utils'
+import { API, apiError, renderWithQuery, renderWithRouter, server } from '@/test-utils'
 import { Button } from '@/ui/button'
 import { Toaster } from '@/ui/sonner'
 import ConnectAiStep from './onboarding/ConnectAiStep'
-import { LocalModelsSection } from './settings/LocalModelsSection'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
@@ -502,9 +487,9 @@ const modelBox = (purpose: string) => screen.getByRole('combobox', { name: `Mode
 
 test('each task shows its model, marked Auto while it follows the recommendation', async () => {
   world.providers.push(provider())
-  renderWithRouter(<ModelsSection />)
-  await waitFor(() => expect(modelBox('Reading files')).toHaveTextContent('Claude Sonnet 5.5'))
-  expect(modelBox('Reading files')).toHaveTextContent('Auto')
+  renderWithQuery(<ModelsSection />)
+  await waitFor(() => expect(modelBox('Reading documents')).toHaveTextContent('Claude Sonnet 5.5'))
+  expect(modelBox('Reading documents')).toHaveTextContent('Auto')
   // Nothing serves embeddings: the box says so and the row explains why.
   expect(modelBox('Search')).toHaveTextContent('Unavailable')
   expect(
@@ -515,11 +500,11 @@ test('each task shows its model, marked Auto while it follows the recommendation
 test('a model is picked from one searchable list, and Auto goes back to the recommendation', async () => {
   world.providers.push(provider())
   const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
-  await waitFor(() => expect(modelBox('Reading files')).toHaveTextContent('Claude Sonnet 5.5'))
-  await user.click(modelBox('Reading files'))
-  expect(await screen.findByRole('option', { name: /^Auto/ })).toHaveTextContent(
-    'Using Anthropic · Claude Sonnet 5.5 now',
+  renderWithQuery(<ModelsSection />)
+  await waitFor(() => expect(modelBox('Reading documents')).toHaveTextContent('Claude Sonnet 5.5'))
+  await user.click(modelBox('Reading documents'))
+  expect(await screen.findByRole('option', { name: /Auto \(recommended\)/ })).toHaveTextContent(
+    'Currently Anthropic · Claude Sonnet 5.5',
   )
   await user.type(screen.getByPlaceholderText('Search models'), 'haiku')
   expect(screen.queryByRole('option', { name: /Claude Sonnet 5.5/ })).not.toBeInTheDocument()
@@ -530,11 +515,11 @@ test('a model is picked from one searchable list, and Auto goes back to the reco
       body: { purpose: 'extraction', provider_id: 'pv1', model: 'claude-haiku-5-5' },
     }),
   )
-  await waitFor(() => expect(modelBox('Reading files')).toHaveTextContent('Claude Haiku 5.5'))
-  expect(modelBox('Reading files')).not.toHaveTextContent('Auto')
+  await waitFor(() => expect(modelBox('Reading documents')).toHaveTextContent('Claude Haiku 5.5'))
+  expect(modelBox('Reading documents')).not.toHaveTextContent('Auto')
 
-  await user.click(modelBox('Reading files'))
-  await user.click(await screen.findByRole('option', { name: /^Auto/ }))
+  await user.click(modelBox('Reading documents'))
+  await user.click(await screen.findByRole('option', { name: /Auto \(recommended\)/ }))
   await waitFor(() =>
     expect(requests.at(-1)).toMatchObject({
       method: 'PUT',
@@ -547,7 +532,7 @@ test('PDFs read by an earlier version are read again from under OCR, after a con
   world.providers.push(provider())
   world.outdated = 3
   const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
+  renderWithQuery(<ModelsSection />)
   expect(await screen.findByText('PDFs read by an earlier version: 3')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Read again' }))
   // OCR is a provider's model here: reading again uses it.
@@ -575,19 +560,20 @@ test('PDFs read by an earlier version are not offered again while nothing can re
       }),
     ),
   )
-  renderWithRouter(<ModelsSection />)
+  renderWithQuery(<ModelsSection />)
   await waitFor(() => expect(modelBox('Reading scans')).toHaveTextContent('Unavailable'))
   expect(screen.queryByRole('button', { name: 'Read again' })).not.toBeInTheDocument()
 })
 
-test("a task's output limit is set under More, and applies on Auto too", async () => {
+test("a task's output limit is set under Advanced, and applies on Auto too", async () => {
   world.providers.push(provider())
   const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
-  await user.click(await screen.findByRole('button', { name: 'More' }))
-  await user.click(screen.getByRole('button', { name: 'Set' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Output limit' })
-  await user.type(within(dialog).getByLabelText('Reading files'), '32000{Enter}')
+  renderWithQuery(<ModelsSection />)
+  await user.click(await screen.findByRole('button', { name: 'Advanced' }))
+  await user.type(
+    screen.getByLabelText('Reading documents · most output per request'),
+    '32000{Enter}',
+  )
   await waitFor(() =>
     expect(requests.at(-1)).toMatchObject({
       method: 'PUT',
@@ -596,7 +582,7 @@ test("a task's output limit is set under More, and applies on Auto too", async (
     }),
   )
   // Embeddings have no output to limit.
-  expect(within(dialog).queryByLabelText('Search')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Search · most output per request')).not.toBeInTheDocument()
 })
 
 test('an endpoint that lists no models takes the name typed into the search box', async () => {
@@ -614,7 +600,7 @@ test('an endpoint that lists no models takes the name typed into the search box'
     ),
   )
   const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
+  renderWithQuery(<ModelsSection />)
   await user.click(await screen.findByRole('combobox', { name: 'Model for Sem' }))
   await user.type(await screen.findByPlaceholderText('Search or type a model name'), 'qwen3')
   await user.click(await screen.findByRole('option', { name: 'Use “qwen3”' }))
@@ -628,38 +614,96 @@ test('an endpoint that lists no models takes the name typed into the search box'
 
 test('a task whose provider is failing says so under it', async () => {
   world.providers.push(provider({ last_error_code: 'ai.out_of_credit' }))
-  renderWithRouter(<ModelsSection />)
+  renderWithQuery(<ModelsSection />)
   expect(
     await screen.findAllByText('Anthropic is unavailable. The provider account is out of credit.'),
   ).toHaveLength(5)
 })
 
-/** The status where Semestra runs `purpose` itself with `model`, as `entry` describes. */
-function localStatus(model: string, entry: Partial<LocalModels> & Pick<LocalModels, 'purpose'>) {
-  const items = statusItems().map((item): PurposeStatus =>
-    item.purpose === entry.purpose ? { ...item, available: true, source: 'local', model } : item,
-  )
-  const local: LocalModels = {
-    models: [],
-    default: model,
-    downloaded: [],
-    sizes: {},
-    downloading: [],
-    download_job: null,
-    ...entry,
-  }
-  return { items, local: [local] }
-}
-
-const SEARCH_MODELS = ['multilingual-e5-small', 'qwen3-embedding-0.6b']
-
-test('local search models are named by what they are good for; changing asks before indexing again', async () => {
-  const e5 = 'multilingual-e5-small'
+test('a local OCR model downloads from its row, which then shows the progress', async () => {
+  let jobId: string | null = null
+  const local = { ...statusItems().find((s) => s.purpose === 'ocr')! }
+  Object.assign(local, { available: true, source: 'local', model: 'PP-OCRv6_medium' })
   server.use(
     http.get(`${API}/ai/status`, () =>
-      HttpResponse.json(
-        localStatus(e5, { purpose: 'embedding', models: SEARCH_MODELS, downloaded: [e5] }),
-      ),
+      HttpResponse.json({
+        items: [...statusItems().filter((s) => s.purpose !== 'ocr'), local],
+        local: [
+          {
+            purpose: 'ocr',
+            models: ['PP-OCRv6_small', 'PP-OCRv6_medium'],
+            default: 'PP-OCRv6_medium',
+            downloaded: ['PP-OCRv6_small'],
+            downloading: [],
+            download_job: jobId,
+          },
+        ],
+      }),
+    ),
+    http.post(`${API}/ai/local-models/download`, async ({ request }) => {
+      requests.push({
+        method: 'POST',
+        path: '/ai/local-models/download',
+        body: await request.json(),
+      })
+      jobId = 'j1'
+      return HttpResponse.json({ job_id: jobId })
+    }),
+    http.get(`${API}/jobs/j1`, () =>
+      HttpResponse.json({
+        id: 'j1',
+        kind: 'ai.local_ocr.download',
+        status: 'running',
+        progress: 34,
+        step: 'downloading',
+        step_current: 45,
+        step_total: 133,
+        result: null,
+        error_code: null,
+        error_params: null,
+        attempts: 1,
+        max_attempts: 1,
+        cancel_requested: false,
+        created_at: '2026-01-15T12:00:00Z',
+        started_at: '2026-01-15T12:00:00Z',
+        finished_at: null,
+      }),
+    ),
+  )
+  const user = userEvent.setup()
+  renderWithQuery(<ModelsSection />)
+  expect(await screen.findByText('Not downloaded')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Download' }))
+  expect(requests.at(-1)).toMatchObject({ body: { purpose: 'ocr', model: 'PP-OCRv6_medium' } })
+  expect(await screen.findByText('45/133 MB')).toBeInTheDocument()
+  expect(screen.queryByText('Not downloaded')).not.toBeInTheDocument()
+
+  // The picker shows each local model's size, speed and accuracy.
+  await user.click(modelBox('Reading scans'))
+  const small = await screen.findByRole('option', { name: /^PP-OCRv6_small/ })
+  expect(small).toHaveTextContent('30.2 MB')
+  expect(small).toHaveTextContent('Speed: 2 of 3')
+  expect(small).toHaveTextContent('Accuracy: 2 of 3')
+})
+
+test('changing the local search model asks before indexing files again', async () => {
+  const local = { ...statusItems().find((s) => s.purpose === 'embedding')! }
+  Object.assign(local, { available: true, source: 'local', model: 'multilingual-e5-small' })
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: [...statusItems().filter((s) => s.purpose !== 'embedding'), local],
+        local: [
+          {
+            purpose: 'embedding',
+            models: ['multilingual-e5-small', 'qwen3-embedding-0.6b'],
+            default: 'multilingual-e5-small',
+            downloaded: ['multilingual-e5-small'],
+            downloading: [],
+            download_job: null,
+          },
+        ],
+      }),
     ),
     http.get(`${API}/files-usage`, () =>
       HttpResponse.json({
@@ -672,16 +716,10 @@ test('local search models are named by what they are good for; changing asks bef
     ),
   )
   const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
-  await waitFor(() => expect(modelBox('Search')).toHaveTextContent('Local · Standard'))
+  renderWithQuery(<ModelsSection />)
+  await waitFor(() => expect(modelBox('Search')).toHaveTextContent('multilingual-e5-small'))
   await user.click(modelBox('Search'))
-  expect(await screen.findByRole('option', { name: /^Auto/ })).toHaveTextContent(
-    'Using Local · Standard now',
-  )
-  expect(screen.getByRole('option', { name: /^Standard/ })).toHaveTextContent('Downloaded')
-  const better = screen.getByRole('option', { name: /^More accurate/ })
-  expect(better).toHaveTextContent('609.5 MB')
-  await user.click(better)
+  await user.click(await screen.findByRole('option', { name: /^qwen3-embedding-0.6b/ }))
   // Files already have vectors from the other model.
   const dialog = await screen.findByRole('alertdialog')
   expect(dialog).toHaveTextContent('Files to index again with the new model: 3')
@@ -693,110 +731,6 @@ test('local search models are named by what they are good for; changing asks bef
       body: { purpose: 'embedding', provider_id: null, model: 'qwen3-embedding-0.6b' },
     }),
   )
-})
-
-test('local models are downloaded and deleted in their dialog', async () => {
-  const [small, medium] = ['PP-OCRv6_small', 'PP-OCRv6_medium'] as const
-  let downloaded: string[] = [small]
-  let failed = false
-  const job = {
-    id: 'j1',
-    kind: 'ai.local_ocr.download',
-    status: 'running',
-    progress: 34,
-    step: 'downloading',
-    step_current: 45,
-    step_total: 133,
-    result: null,
-    error_code: null as string | null,
-    error_params: null,
-    attempts: 1,
-    max_attempts: 1,
-    cancel_requested: false,
-    created_at: '2026-01-15T12:00:00Z',
-    started_at: '2026-01-15T12:00:00Z',
-    finished_at: null,
-  }
-  const record = async (request: Request) => {
-    requests.push({
-      method: request.method,
-      path: new URL(request.url).pathname,
-      body: await request.json(),
-    })
-  }
-  server.use(
-    http.get(`${API}/ai/status`, () =>
-      HttpResponse.json(
-        localStatus(small, {
-          purpose: 'ocr',
-          models: [small, medium],
-          downloaded,
-          sizes: Object.fromEntries(downloaded.map((model) => [model, 32 * 1024 * 1024])),
-        }),
-      ),
-    ),
-    http.post(`${API}/ai/local-models/download`, async ({ request }) => {
-      await record(request)
-      return HttpResponse.json({ job_id: 'j1' })
-    }),
-    http.post(`${API}/ai/local-models/delete`, async ({ request }) => {
-      await record(request)
-      downloaded = []
-      return HttpResponse.json({ ok: true })
-    }),
-    http.get(`${API}/jobs/j1`, () =>
-      HttpResponse.json(
-        failed ? { ...job, status: 'failed', error_code: 'ai.local_ocr_download_failed' } : job,
-      ),
-    ),
-  )
-  const pointer = userEvent.setup()
-  const { queryClient } = renderWithRouter(
-    <AuthContext value={{ user: account, isLoading: false, signOut: async () => undefined }}>
-      <LocalModelsSection />
-    </AuthContext>,
-  )
-  expect(await screen.findByText('1 · 32 MB')).toBeInTheDocument()
-  await pointer.click(screen.getByRole('button', { name: 'Manage' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Local models' })
-  expect(within(dialog).getByText('In use')).toBeInTheDocument()
-
-  await pointer.click(within(dialog).getByRole('button', { name: 'Download More accurate' }))
-  expect(requests.at(-1)).toMatchObject({ body: { purpose: 'ocr', model: medium } })
-  expect(await within(dialog).findByText('45/133 MB')).toBeInTheDocument()
-  // A download that failed says why, and can be started again.
-  failed = true
-  void queryClient.invalidateQueries()
-  expect(await within(dialog).findByText(/Couldn't download the model/)).toBeInTheDocument()
-  expect(within(dialog).getByRole('button', { name: 'Download More accurate' })).toBeEnabled()
-
-  await pointer.click(within(dialog).getByRole('button', { name: 'Delete Faster' }))
-  const confirm = await screen.findByRole('alertdialog')
-  expect(confirm).toHaveTextContent('It downloads again the next time a scan needs it.')
-  await pointer.click(within(confirm).getByRole('button', { name: 'Delete' }))
-  expect(requests.at(-1)).toMatchObject({ body: { purpose: 'ocr', model: small } })
-  expect(await within(dialog).findByRole('button', { name: 'Download Faster' })).toBeInTheDocument()
-})
-
-test('tasks beyond the everyday ones are under More, unless one has a model of its own', async () => {
-  world.providers.push(provider())
-  world.assignments.title = { provider_id: 'pv1', model: 'claude-haiku-5-5' }
-  const user = userEvent.setup()
-  renderWithRouter(<ModelsSection />)
-  await waitFor(() => expect(modelBox('Small tasks')).toHaveTextContent('Claude Haiku 5.5'))
-  expect(screen.queryByRole('combobox', { name: 'Model for Reading images' })).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'More' }))
-  expect(modelBox('Reading images')).toHaveTextContent('Same as “Reading files”')
-  // A row stays where it is while it is changed.
-  await user.click(modelBox('Reading images'))
-  await user.click(await screen.findByRole('option', { name: /Claude Haiku 5.5/ }))
-  await waitFor(() => expect(modelBox('Reading images')).toHaveTextContent('Claude Haiku 5.5'))
-  // What Auto would go back to is still named by what it does.
-  await user.click(modelBox('Reading images'))
-  await screen.findByRole('option', { name: /^Same as “Reading files”/ })
-  await user.keyboard('{Escape}')
-  await user.click(screen.getByRole('button', { name: 'More' }))
-  expect(screen.queryByRole('combobox', { name: 'Model for Reading images' })).toBeNull()
 })
 
 test('with no provider the models section is left out: the providers section above leads on', async () => {
@@ -920,9 +854,9 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
       .getAllByRole('row')
       .slice(1)
       .map((r) => r.textContent)
-  expect(rows()).toEqual(['Sem10 (1 failed)34,000$0.20', 'Reading files211,000—'])
+  expect(rows()).toEqual(['Sem10 (1 failed)34,000$0.20', 'Reading documents211,000—'])
   await user.click(within(screen.getByRole('table')).getByRole('button', { name: 'Tokens' }))
-  expect(rows()[0]).toContain('Reading files')
+  expect(rows()[0]).toContain('Reading documents')
 
   const model = screen.getByRole('button', { name: 'Model' })
   await user.click(model)
