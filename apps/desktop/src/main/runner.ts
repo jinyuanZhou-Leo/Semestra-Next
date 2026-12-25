@@ -161,8 +161,17 @@ export class Runner {
     })
   }
 
-  /** Looks for a new version now. */
+  /**
+   * Looks for a new version now. When the background task has looked already and is still deleting
+   * old versions (on Windows that takes many seconds), it looks again after that.
+   */
   async check(): Promise<void> {
+    const { status } = this.#update
+    if (this.#upkeep && (status === 'none' || status === 'failed')) {
+      this.#update = { status: 'checking' }
+      this.#view.changed()
+      await this.#upkeep.done
+    }
     this.#keepUp()
     await this.#upkeep?.done
   }

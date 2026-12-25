@@ -4,7 +4,7 @@ import {
   academicsTermListOptions,
 } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
-import { serverQueryData } from '@/app/kept-queries'
+import { currentQueryData } from '@/app/kept-queries'
 import { readUiPref } from '@/app/ui-pref'
 import { programPath, termPath } from './paths'
 import { viewedTerm } from './viewing-term'
@@ -43,22 +43,21 @@ export function isLastPageCandidate(
 
 /**
  * Whether the term or course of a remembered page is still there (pages of the Program are), as
- * the server says now (`serverQueryData`): one deleted a moment ago, or on another device, sends
- * its pages to Today.
+ * things are now (`currentQueryData`): one deleted on another device sends its pages to Today.
  */
 async function stillThere(queryClient: QueryClient, programId: string, path: string) {
   const match = SIDEBAR_PAGE.exec(path)
   if (!match || match[1] !== programId) return false
   const [, , kind, id] = match
   if (kind === 't') {
-    const terms = await serverQueryData(
+    const terms = await currentQueryData(
       queryClient,
       academicsTermListOptions({ path: { program_id: programId } }),
     )
     return terms.items.some((t) => t.id === id)
   }
   if (kind === 'c') {
-    const course = await serverQueryData(
+    const course = await currentQueryData(
       queryClient,
       academicsCourseGetOptions({ path: { course_id: id! } }),
     )
@@ -81,7 +80,7 @@ export async function startPagePath(
   const base = programPath(programId)
   const today = `${base}/today`
   if (startPage === 'last') {
-    // The kept value will do: where it points is checked with the server.
+    // The kept value will do: where it points is checked.
     const last = await readUiPref<string>(queryClient, `${LAST_PAGE_KEY}.${programId}`, {
       displayOnly: true,
     }).catch(() => undefined)

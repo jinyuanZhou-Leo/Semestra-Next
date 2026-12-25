@@ -42,7 +42,8 @@ export async function download(
   if (have > pack.bytes) await restart()
   if (have < pack.bytes) {
     const headers: Record<string, string> = have > 0 ? { Range: `bytes=${have}-` } : {}
-    const response = await fetch(url, { headers, signal: signal ?? null })
+    // `no-store`: Chromium's cache would keep a second copy of it, all of it.
+    const response = await fetch(url, { headers, cache: 'no-store', signal: signal ?? null })
     if (!response.ok || !response.body) throw new DownloadFailed(`${response.status} for ${url}`)
     if (have > 0 && response.status !== 206) await restart() // the server sends it from the start
     const counting = new Transform({

@@ -1,5 +1,5 @@
 import { createWriteStream, mkdirSync, readdirSync, statSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { format } from 'node:util'
 import {
@@ -35,7 +35,7 @@ import { Backend, type Layout, type Step } from './backend.ts'
 import { Components } from './components.ts'
 import { Copies } from './copies.ts'
 import { Feed } from './feed.ts'
-import { forward, isOwnRequest, ORIGIN, withPolicy } from './forward.ts'
+import { forward, isOwnRequest, ORIGIN } from './forward.ts'
 import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
 import { setMenu } from './menu.ts'
 import { notify } from './notify.ts'
@@ -47,6 +47,7 @@ import { SettingsFile } from './settings.ts'
 import { SignIn } from './sign-in.ts'
 import { stringsFor, type Strings } from './strings.ts'
 import { TrayIcon } from './tray.ts'
+import { webFile } from './web-files.ts'
 import {
   createAboutWindow,
   createMainWindow,
@@ -341,37 +342,18 @@ class Semestra {
   async #answer(request: Request): Promise<Response> {
     const { host, pathname } = new URL(request.url)
     if (host === 'start' || host === 'about') {
-      return (
-        this.#file(join(import.meta.dirname, host), pathname) ?? new Response(null, { status: 404 })
-      )
+      const file = await webFile(join(import.meta.dirname, host), pathname)
+      return file ?? new Response(null, { status: 404 })
     }
     if (host !== 'semestra' || !isOwnRequest(request)) return new Response(null, { status: 403 })
     // The built web app comes straight from its folder, so the page shows while the server starts.
-    const file = request.method === 'GET' && this.#web ? this.#file(this.#web, pathname) : null
+    const file = request.method === 'GET' && this.#web ? await webFile(this.#web, pathname) : null
     if (file) return file
     try {
       return await forward(request, await this.#runner.channel)
     } catch {
       return new Response(null, { status: 502 }) // the server is gone, or never came
     }
-  }
-
-  #file(folder: string, pathname: string): Promise<Response> | null {
-    const path = resolve(
-      folder,
-      `.${pathname === '/' ? '/index.html' : decodeURIComponent(pathname)}`,
-    )
-    if (!path.startsWith(folder + sep)) return null
-    if (!statSync(path, { throwIfNoEntry: false })?.isFile()) return null
-    return net.fetch(pathToFileURL(path).href).then((response) => {
-      const headers = new Headers(response.headers)
-      headers.set(
-        'cache-control',
-        pathname.startsWith('/assets/') ? 'max-age=31536000, immutable' : 'no-cache',
-      )
-      if (path.endsWith('.html')) withPolicy(headers)
-      return new Response(response.body, { headers })
-    })
   }
 
   // --- starting -----------------------------------------------------------------------------

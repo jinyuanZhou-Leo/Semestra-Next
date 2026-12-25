@@ -36,11 +36,12 @@ async function visit({ named }: { named: boolean }) {
   const kept = await import('./kept-queries')
   const queryClient = newQueryClient()
   kept.installKeptQueries(queryClient, [])
-  if (named)
+  const name = () =>
     kept.keepQueries(['academicsCourseGet'], { sameDay: ['academicsCourseGet'], complete: true })
+  if (named) name()
   void kept.loadKeptQueries()
-  void kept.claimKeptQueries('u1', queryClient)
-  return renderWithQuery(<Course />, queryClient)
+  const claimed = kept.claimKeptQueries('u1', queryClient)
+  return { ...renderWithQuery(<Course />, queryClient), name, claimed }
 }
 
 async function stored(): Promise<number> {
@@ -66,4 +67,14 @@ it("hides yesterday's copy of a read of today before the modules have named it",
   expect(screen.getByText('loading')).toBeInTheDocument()
   release()
   expect(await screen.findByText('Algebra 2')).toBeInTheDocument()
+})
+
+it('keeps a read the server answered before the modules had named it', async () => {
+  serve('Algebra')
+  const kept = await visit({ named: false })
+  await screen.findByText('Algebra')
+  await kept.claimed
+  expect(await stored()).toBe(0)
+  kept.name()
+  await waitFor(async () => expect(await stored()).toBe(1))
 })
