@@ -8,7 +8,6 @@ import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import {
@@ -445,27 +444,20 @@ function RowMenu({
   const label = m.tasks_row_menu({ title: task.title })
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={label}
-                  className="text-muted-foreground"
-                  onClick={(event) => event.stopPropagation()}
-                />
-              }
-            />
-          }
-        >
-          <MoreHorizontal aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.tasks_more()}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={label}
+            className="text-muted-foreground"
+            onClick={(event) => event.stopPropagation()}
+          />
+        }
+      >
+        <MoreHorizontal aria-hidden />
+      </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuGroup>
           <DropdownMenuItem onClick={onEdit}>
@@ -540,26 +532,19 @@ export const SortableTaskRow = memo(function SortableTaskRow(props: Omit<Props, 
         style: { transform: CSS.Translate.toString(transform), transition },
         dragging: isDragging,
         handle: (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  ref={setActivatorNodeRef}
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={m.tasks_move({ title: props.task.title })}
-                  className="cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
-                  onClick={(event) => event.stopPropagation()}
-                  {...attributes}
-                  {...listeners}
-                />
-              }
-            >
-              <GripVertical aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.tasks_drag()}</TooltipContent>
-          </Tooltip>
+          <Button
+            ref={setActivatorNodeRef}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.tasks_move({ title: props.task.title })}
+            className="cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+            onClick={(event) => event.stopPropagation()}
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical aria-hidden />
+          </Button>
         ),
       }}
     />

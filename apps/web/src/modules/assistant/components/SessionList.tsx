@@ -52,7 +52,6 @@ import { Input } from '@/ui/input'
 import { Item, ItemActions, ItemContent, ItemGroup } from '@/ui/item'
 import { Label } from '@/ui/label'
 import { Skeleton } from '@/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { prepareOnIntent } from '../session'
 import { panel } from '../store'
 
@@ -94,13 +93,10 @@ export function TemporaryMark() {
  */
 export function ArchivedMark() {
   return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="flex shrink-0" />}>
-        <Archive aria-hidden className="size-3.5 text-muted-foreground" />
-        <span className="sr-only">{m.assistant_archived()}</span>
-      </TooltipTrigger>
-      <TooltipContent>{m.assistant_archived()}</TooltipContent>
-    </Tooltip>
+    <span className="flex shrink-0">
+      <Archive aria-hidden className="size-3.5 text-muted-foreground" />
+      <span className="sr-only">{m.assistant_archived()}</span>
+    </span>
   )
 }
 
@@ -308,21 +304,14 @@ export function useConversationList() {
 export function ArchivedHeader({ onBack }: { onBack: () => void }) {
   return (
     <div className="flex h-8 items-center gap-1">
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-label={m.assistant_archived_back()}
-              onClick={onBack}
-            />
-          }
-        >
-          <ArrowLeft />
-        </TooltipTrigger>
-        <TooltipContent>{m.assistant_archived_back()}</TooltipContent>
-      </Tooltip>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.assistant_archived_back()}
+        onClick={onBack}
+      >
+        <ArrowLeft />
+      </Button>
       <h3 className="truncate text-sm font-medium">{m.assistant_archived()}</h3>
     </div>
   )

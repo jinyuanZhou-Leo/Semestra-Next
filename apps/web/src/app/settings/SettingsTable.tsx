@@ -38,7 +38,6 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 
 // The list tables of the settings dialog (providers, connections, tokens, sessions, event types,
 // subject colors, grade categories) share one look: a rounded, full-width table like a
@@ -348,25 +347,18 @@ export function RowMenu({ label, children }: { label: string; children: ReactNod
   return (
     <div className="flex justify-end">
       <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={label}
-                    className="text-muted-foreground"
-                  />
-                }
-              />
-            }
-          >
-            <MoreHorizontal aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{m.common_more_actions()}</TooltipContent>
-        </Tooltip>
+        <DropdownMenuTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={label}
+              className="text-muted-foreground"
+            />
+          }
+        >
+          <MoreHorizontal aria-hidden />
+        </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-44">
           {children}
         </DropdownMenuContent>

@@ -12,7 +12,6 @@ import {
 } from '@/ui/dropdown-menu'
 import { Toggle } from '@/ui/toggle'
 import { LinkButton } from './LinkButton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 
 // Toolbar buttons must not take focus from the editor, so typing goes on where it was.
 const keepFocus = (event: { preventDefault: () => void }) => event.preventDefault()
@@ -31,24 +30,17 @@ function Mark({
   onToggle: () => void
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Toggle
-            size="sm"
-            aria-label={label}
-            pressed={pressed}
-            disabled={disabled}
-            onMouseDown={keepFocus}
-            onPressedChange={onToggle}
-            className="h-7 min-w-7 px-1.5"
-          />
-        }
-      >
-        <Icon aria-hidden />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Toggle
+      size="sm"
+      aria-label={label}
+      pressed={pressed}
+      disabled={disabled}
+      onMouseDown={keepFocus}
+      onPressedChange={onToggle}
+      className="h-7 min-w-7 px-1.5"
+    >
+      <Icon aria-hidden />
+    </Toggle>
   )
 }
 
@@ -100,25 +92,18 @@ export function Toolbar({ editor }: { editor: Editor }) {
       <LinkButton editor={editor} active={state.link} />
       {state.table ? (
         <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={m.sticky_table()}
-                      className="size-7 rounded-full bg-muted"
-                    />
-                  }
-                />
-              }
-            >
-              <Sheet aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.sticky_table()}</TooltipContent>
-          </Tooltip>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={m.sticky_table()}
+                className="size-7 rounded-full bg-muted"
+              />
+            }
+          >
+            <Sheet aria-hidden />
+          </DropdownMenuTrigger>
           <DropdownMenuContent side="top" finalFocus={false} className="min-w-40">
             <DropdownMenuItem onClick={() => chain().addRowBefore().run()}>
               {m.sticky_table_row_above()}

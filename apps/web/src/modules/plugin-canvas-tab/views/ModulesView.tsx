@@ -41,7 +41,6 @@ import { Progress } from '@/ui/progress'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { CanvasBoundary, ListSkeleton } from '../CanvasBoundary'
 import { useCanvasPage } from '../context'
-import { IconAction } from '@/components/IconAction'
 import { ViewHeader } from '@/modules/lms/content/LmsContent'
 import { refLocation } from '../navigation'
 import { openExternal } from '../open-in-canvas'
@@ -84,8 +83,10 @@ export function ModulesView({ selected }: { selected?: string }) {
         title={title}
         tools={
           modules.length > 1 ? (
-            <IconAction
-              label={
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={
                 allOpen ? m.canvas_tab_modules_collapse_all() : m.canvas_tab_modules_expand_all()
               }
               onClick={() =>
@@ -93,7 +94,7 @@ export function ModulesView({ selected }: { selected?: string }) {
               }
             >
               {allOpen ? <ChevronsDownUp aria-hidden /> : <ChevronsUpDown aria-hidden />}
-            </IconAction>
+            </Button>
           ) : null
         }
       />

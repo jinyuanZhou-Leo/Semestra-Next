@@ -195,20 +195,11 @@ function MoreMenu({
   return (
     <>
       <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="ghost" size="icon-sm" aria-label={m.common_more_actions()} />
-                }
-              />
-            }
-          >
-            <MoreHorizontal aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{m.common_more_actions()}</TooltipContent>
-        </Tooltip>
+        <DropdownMenuTrigger
+          render={<Button variant="ghost" size="icon-sm" aria-label={m.common_more_actions()} />}
+        >
+          <MoreHorizontal aria-hidden />
+        </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuGroup>
             <DropdownMenuCheckboxItem checked={grouped} onCheckedChange={onGroupedChange}>

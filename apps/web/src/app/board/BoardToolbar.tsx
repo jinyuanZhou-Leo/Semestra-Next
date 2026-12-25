@@ -58,20 +58,11 @@ export function BoardEditActions() {
   return (
     <>
       <DropdownMenu>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button variant="outline" size="icon-sm" aria-label={m.board_default_menu()} />
-                }
-              />
-            }
-          >
-            <MoreHorizontal aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{m.board_default_menu()}</TooltipContent>
-        </Tooltip>
+        <DropdownMenuTrigger
+          render={<Button variant="outline" size="icon-sm" aria-label={m.board_default_menu()} />}
+        >
+          <MoreHorizontal aria-hidden />
+        </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-60">
           <DropdownMenuGroup>
             <DropdownMenuItem onClick={() => runHostAction('board.default.save')}>

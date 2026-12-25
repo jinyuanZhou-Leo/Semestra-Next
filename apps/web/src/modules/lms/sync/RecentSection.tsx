@@ -1,10 +1,10 @@
 import type { SyncChange, SyncMaterialChange } from '@semestra/api-client'
 import { MessageSquareText, Redo2, Undo2 } from 'lucide-react'
-import { IconAction } from '@/components/IconAction'
 import { PanelHeading, PanelRow } from '@/components/StatusPanel'
 import { formatTimeAgo } from '@/lib/format'
 import { filePath } from '@/modules/files/location'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { ItemGroup } from '@/ui/item'
 import { useAssignmentDetails } from '../assignment/target'
 import type { SyncAnswers } from './answers'
@@ -114,14 +114,16 @@ export function RecentSection({
                 }}
               >
                 {change.toggleable ? (
-                  <IconAction
-                    label={change.reverted ? m.lms_sync_redo() : m.lms_sync_undo()}
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={change.reverted ? m.lms_sync_redo() : m.lms_sync_undo()}
                     disabled={answers.busy}
                     onClick={() => void answers.toggle(change)}
                     className="text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100"
                   >
                     {change.reverted ? <Redo2 aria-hidden /> : <Undo2 aria-hidden />}
-                  </IconAction>
+                  </Button>
                 ) : null}
               </PanelRow>
             ),

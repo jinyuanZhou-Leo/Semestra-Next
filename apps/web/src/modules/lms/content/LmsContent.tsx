@@ -1,7 +1,6 @@
 import { ArrowLeft, ExternalLink, type LucideIcon, Palette, Type } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { type InternalLink, SafeHtml } from '@/components/SafeHtml'
-import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import {
@@ -146,14 +145,16 @@ export function LmsHtml({ html }: { html: string }) {
 export function OpenOnPlatformIcon({ href }: { href: string }) {
   const { provider } = useLmsContent()
   return (
-    <IconAction
-      label={m.lms_open_in({ provider })}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={m.lms_open_in({ provider })}
       className="shrink-0"
       nativeButton={false}
-      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `label`
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
       render={<a href={href} target="_blank" rel="noopener noreferrer" />}
     >
       <ExternalLink aria-hidden />
-    </IconAction>
+    </Button>
   )
 }

@@ -59,7 +59,6 @@ import {
 import { Kbd } from '@/ui/kbd'
 import { Spinner } from '@/ui/spinner'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { usePdfOccurrences, useTextOccurrences } from '../find'
 import { searchTerms } from '../highlight'
 import { fileKindName, opensInBrowser, previewKind } from '../kinds'
@@ -682,14 +681,16 @@ export function PreviewDialog({
               programId={programId ?? ''}
               inBrowser={opensInBrowser(kind)}
             />
-            <IconAction
-              label={m.files_download()}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.files_download()}
               nativeButton={false}
-              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
+              // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
               render={<a href={contentUrl(data.id, 'attachment')} download />}
             >
               <Download aria-hidden />
-            </IconAction>
+            </Button>
           </>
         ) : null
       }
@@ -804,7 +805,7 @@ function PanelButton({
 /**
  * Where else the previewed file opens: a new tab (what the browser can show) and what other
  * modules add (`files.itemActions`, e.g. the file on its platform). Always one icon button in the
- * same place: one entry opens directly (named in its tooltip), more are its menu, so two
+ * same place: one entry opens directly, more are its menu, so two
  * look-alike "open" icons never sit side by side.
  */
 function OpenElsewhere({
@@ -824,37 +825,26 @@ function OpenElsewhere({
   }
   if (only) {
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => void only.run({ programId, item })}
-            />
-          }
-        >
-          <only.icon aria-hidden />
-          <span className="sr-only">
-            <only.Label programId={programId} item={item} />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent>
+      <Button variant="ghost" size="icon-sm" onClick={() => void only.run({ programId, item })}>
+        <only.icon aria-hidden />
+        <span className="sr-only">
           <only.Label programId={programId} item={item} />
-        </TooltipContent>
-      </Tooltip>
+        </span>
+      </Button>
     )
   }
   if (!inBrowser) return null
   return (
-    <IconAction
-      label={m.files_open_new_tab()}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={m.files_open_new_tab()}
       nativeButton={false}
-      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
+      // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
       render={<a href={contentUrl(item.id)} target="_blank" rel="noopener noreferrer" />}
     >
       <SquareArrowOutUpRight aria-hidden />
-    </IconAction>
+    </Button>
   )
 }
 
@@ -871,9 +861,14 @@ function OpenMenu({
 }) {
   return (
     <DropdownMenu>
-      <IconAction label={m.files_open_in()} render={<DropdownMenuTrigger />}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.files_open_in()}
+        render={<DropdownMenuTrigger />}
+      >
         <SquareArrowOutUpRight aria-hidden />
-      </IconAction>
+      </Button>
       <DropdownMenuContent align="end">
         {inBrowser ? (
           <DropdownMenuItem

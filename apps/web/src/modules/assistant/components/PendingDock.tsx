@@ -21,9 +21,10 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@/ui/item'
 import { Kbd } from '@/ui/kbd'
 import { Label } from '@/ui/label'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
+import { IconAction } from '@/components/IconAction'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { capabilityTitle } from '../labels'
 import { ASK_USER } from '../transcript'
 import type { Decision } from '../use-chat'
@@ -51,23 +52,16 @@ export function answerOf(proposal: AgentCallOut): string | null {
 
 function SendButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <InputGroupButton
-            size="icon-sm"
-            variant="default"
-            className="rounded-full"
-            aria-label={m.assistant_send()}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        <ArrowUp />
-      </TooltipTrigger>
-      <TooltipContent>{m.assistant_send()}</TooltipContent>
-    </Tooltip>
+    <InputGroupButton
+      size="icon-sm"
+      variant="default"
+      className="rounded-full"
+      aria-label={m.assistant_send()}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <ArrowUp />
+    </InputGroupButton>
   )
 }
 
@@ -210,23 +204,15 @@ function QuestionPanel({
       title={<p className="font-medium">{question}</p>}
       pager={pager}
       end={
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="-my-1"
-                aria-label={m.assistant_question_skip()}
-                disabled={disabled}
-                onClick={() => onDecide({ proposalId: proposal.id, decision: 'reject' })}
-              />
-            }
-          >
-            <X />
-          </TooltipTrigger>
-          <TooltipContent>{m.assistant_question_skip()}</TooltipContent>
-        </Tooltip>
+        <IconAction
+          size="icon-xs"
+          className="-my-1"
+          label={m.assistant_question_skip()}
+          disabled={disabled}
+          onClick={() => onDecide({ proposalId: proposal.id, decision: 'reject' })}
+        >
+          <X />
+        </IconAction>
       }
       reply={{
         value: text,
@@ -346,6 +332,8 @@ function GroupRows({
                 ) : null}
                 <RowAction
                   label={left ? m.assistant_proposal_put_back() : m.assistant_proposal_leave_out()}
+                  // An X alone reads as "close".
+                  hint={!left}
                   disabled={disabled}
                   onClick={() => onToggle(proposal.id)}
                 >
@@ -365,6 +353,7 @@ function RowAction({
   disabled,
   onClick,
   onPrepare,
+  hint = false,
   children,
 }: {
   label: string
@@ -372,10 +361,12 @@ function RowAction({
   onClick: () => void
   /** Starts loading what the click opens, on hover or focus. */
   onPrepare?: () => void
+  /** The icon alone does not say what it does: named in a tooltip. */
+  hint?: boolean
   children: ReactNode
 }) {
   return (
-    <Tooltip>
+    <Tooltip disabled={!hint}>
       <TooltipTrigger
         render={
           <Button

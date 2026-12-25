@@ -16,6 +16,7 @@ import { Markdown } from '@/modules/files/components/Markdown'
 import { m } from '@/paraglide/messages'
 import { PreviewShell } from '@/modules/files/components/PreviewShell'
 import { fileKindName } from '@/modules/files/kinds'
+import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
 import { CanvasBoundary } from '../CanvasBoundary'
@@ -202,16 +203,18 @@ export function FilePreviewDialog({
             >
               <FolderInput aria-hidden />
             </IconAction>
-            <IconAction
-              label={m.canvas_tab_file_download_short()}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.canvas_tab_file_download_short()}
               nativeButton={false}
               render={
-                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
+                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
                 <a href={fileContentUrl(courseId, shown, true)} download={name || undefined} />
               }
             >
               <Download aria-hidden />
-            </IconAction>
+            </Button>
           </>
         ) : null
       }

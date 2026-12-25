@@ -7,6 +7,7 @@ import { errorCode, toastError } from '@/lib/errors'
 import { fileContentUrl } from '@/modules/lms/content/file-url'
 import { m } from '@/paraglide/messages'
 import { useCanvasPage } from '../context'
+import { Button } from '@/ui/button'
 
 /** "Save in Semestra": the file keeps a copy in the course's files (M07), the one it
  * already has there or a new one, and keeps following the platform like the course's own. */
@@ -46,15 +47,16 @@ export function FileActions({ fileId, name }: { fileId: string; name: string }) 
   const { saving, save } = useSaveToCourse(fileId, name)
   return (
     <div className="flex shrink-0 items-center">
-      <IconAction
-        label={m.canvas_tab_file_download({ name })}
-        tooltip={m.canvas_tab_file_download_short()}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.canvas_tab_file_download({ name })}
         nativeButton={false}
-        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `label`
+        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
         render={<a href={fileContentUrl(courseId, fileId, true)} download={name} />}
       >
         <Download aria-hidden />
-      </IconAction>
+      </Button>
       <IconAction
         label={m.canvas_tab_file_save({ name })}
         tooltip={m.canvas_tab_file_save_short()}

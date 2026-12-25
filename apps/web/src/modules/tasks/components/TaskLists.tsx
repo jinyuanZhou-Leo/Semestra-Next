@@ -61,7 +61,6 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from '@/ui/sidebar'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { TaskActions } from '../actions'
 import { DEFAULT_SELECTION_PREF, TASK_SELECTION_PREF } from '../queries'
 import {
@@ -301,23 +300,16 @@ function SortableListEntry({
         hasAction
         onClick={onSelect}
       />
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              ref={setActivatorNodeRef}
-              type="button"
-              aria-label={m.tasks_list_move({ name: list.name })}
-              className="absolute top-1.5 left-2 flex size-5 cursor-grab touch-none items-center justify-center rounded-md bg-sidebar-accent text-muted-foreground opacity-0 outline-hidden group-hover/menu-item:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring active:cursor-grabbing [&>svg]:size-4"
-              {...attributes}
-              {...dragListeners}
-            />
-          }
-        >
-          <GripVertical aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent side="right">{m.tasks_drag()}</TooltipContent>
-      </Tooltip>
+      <button
+        ref={setActivatorNodeRef}
+        type="button"
+        aria-label={m.tasks_list_move({ name: list.name })}
+        className="absolute top-1.5 left-2 flex size-5 cursor-grab touch-none items-center justify-center rounded-md bg-sidebar-accent text-muted-foreground opacity-0 outline-hidden group-hover/menu-item:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-sidebar-ring active:cursor-grabbing [&>svg]:size-4"
+        {...attributes}
+        {...dragListeners}
+      >
+        <GripVertical aria-hidden />
+      </button>
       <DropdownMenu>
         <DropdownMenuTrigger
           render={
@@ -643,24 +635,17 @@ export function TasksViewMenu({
       </DropdownMenu>
       {current ? (
         <DropdownMenu>
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={m.tasks_list_menu({ name: current.name })}
-                    />
-                  }
-                />
-              }
-            >
-              <MoreHorizontal aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.tasks_list_menu({ name: current.name })}</TooltipContent>
-          </Tooltip>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={m.tasks_list_menu({ name: current.name })}
+              />
+            }
+          >
+            <MoreHorizontal aria-hidden />
+          </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuItem onClick={() => editing.rename(current)}>
               {m.tasks_list_rename()}

@@ -25,7 +25,6 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { ScrollArea } from '@/ui/scroll-area'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor, courseLabel } from '../color'
 import { coursePath, termPath, termsAndCoursesPath } from '../paths'
 import { usePins } from '../pins'
@@ -46,18 +45,11 @@ function SiblingMenu({
   if (siblings.length < 2) return null
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={<Button variant="ghost" size="icon-xs" aria-label={menuLabel} />}
-            />
-          }
-        >
-          <ChevronDown aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{menuLabel}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger
+        render={<Button variant="ghost" size="icon-xs" aria-label={menuLabel} />}
+      >
+        <ChevronDown aria-hidden />
+      </DropdownMenuTrigger>
       <DropdownMenuContent className="w-60">
         <ScrollArea>
           {siblings.map((s) => (
@@ -207,40 +199,26 @@ export function ScopeHeader({
       actions={
         <>
           {pin ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-pressed={pinned}
-                    aria-label={pinLabel}
-                    onClick={() => toggle(pin)}
-                  />
-                }
-              >
-                {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-              </TooltipTrigger>
-              <TooltipContent>{pinLabel}</TooltipContent>
-            </Tooltip>
-          ) : null}
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={m.academics_scope_settings()}
-                  onClick={() => settings.open({ level: scope.kind })}
-                  onPointerEnter={() => settings.prepare({ level: scope.kind })}
-                  onFocus={() => settings.prepare({ level: scope.kind })}
-                />
-              }
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-pressed={pinned}
+              aria-label={pinLabel}
+              onClick={() => toggle(pin)}
             >
-              <Settings aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.academics_scope_settings()}</TooltipContent>
-          </Tooltip>
+              {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
+            </Button>
+          ) : null}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.academics_scope_settings()}
+            onClick={() => settings.open({ level: scope.kind })}
+            onPointerEnter={() => settings.prepare({ level: scope.kind })}
+            onFocus={() => settings.prepare({ level: scope.kind })}
+          >
+            <Settings aria-hidden />
+          </Button>
         </>
       }
     >

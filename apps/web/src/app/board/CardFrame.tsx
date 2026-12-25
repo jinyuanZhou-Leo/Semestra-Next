@@ -8,7 +8,6 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { ButtonGroup, ButtonGroupSeparator } from '@/ui/button-group'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import {
   preload,
   preloadableNamed,
@@ -125,24 +124,17 @@ export function CardFrame({
           </PluginBoundary>
         ) : null}
         {contribution.settings ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label={m.board_card_settings({ card: title })}
-                  className="text-muted-foreground"
-                  onPointerEnter={loadSettingsDialog}
-                  onFocus={loadSettingsDialog}
-                  onClick={() => onOpenDialog('settings')}
-                />
-              }
-            >
-              <Settings2 aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.board_card_settings({ card: title })}</TooltipContent>
-          </Tooltip>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={m.board_card_settings({ card: title })}
+            className="text-muted-foreground"
+            onPointerEnter={loadSettingsDialog}
+            onFocus={loadSettingsDialog}
+            onClick={() => onOpenDialog('settings')}
+          >
+            <Settings2 aria-hidden />
+          </Button>
         ) : null}
       </div>
     ) : null

@@ -1,10 +1,10 @@
 import { PanelLeft } from 'lucide-react'
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react'
 import { useWindowTitle } from '@/app/host/window-bar'
-import { IconAction } from '@/components/IconAction'
 import { desktopApp } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { escapeCloses, passFocusToFile, PREVIEW_BODY } from '../preview-focus'
 import { PRESSED } from '../preview-ui'
@@ -96,14 +96,16 @@ export function PreviewShell({
       >
         <div className="flex min-w-28 flex-1 basis-0 items-center gap-3">
           {sidebar ? (
-            <IconAction
-              label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={opened ? m.files_preview_hide_sidebar() : m.files_preview_show_sidebar()}
               aria-pressed={opened}
               className={PRESSED}
               onClick={toggleSidebar}
             >
               <PanelLeft aria-hidden />
-            </IconAction>
+            </Button>
           ) : null}
           <div className="min-w-0">
             <Title className="truncate">{title}</Title>

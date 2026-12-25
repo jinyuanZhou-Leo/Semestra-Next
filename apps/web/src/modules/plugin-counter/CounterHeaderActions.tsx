@@ -4,7 +4,6 @@ import type { CardProps } from '@/app/extensions'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { resetCounter } from './resetBus'
 import type { CounterSettings } from './schema'
 
@@ -14,22 +13,15 @@ export default function CounterHeaderActions({ instanceId, settings }: CardProps
   const label = settings.label || m.counter_default_label()
   return (
     <>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={m.counter_reset()}
-              onClick={() => setOpen(true)}
-              className="text-muted-foreground"
-            />
-          }
-        >
-          <RotateCcw aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.counter_reset()}</TooltipContent>
-      </Tooltip>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        aria-label={m.counter_reset()}
+        onClick={() => setOpen(true)}
+        className="text-muted-foreground"
+      >
+        <RotateCcw aria-hidden />
+      </Button>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}

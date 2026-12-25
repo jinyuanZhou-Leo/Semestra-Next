@@ -13,10 +13,10 @@ import { CircleStop, RotateCw, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { PanelFold, PanelHeading, PanelMoreList, PanelRow } from '@/components/StatusPanel'
-import { IconAction } from '@/components/IconAction'
 import { useJob } from '@/hooks/use-job'
 import { errorMessage, toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { ItemGroup } from '@/ui/item'
 import { PopoverDescription, PopoverHeader, PopoverTitle } from '@/ui/popover'
 import { Progress } from '@/ui/progress'
@@ -126,25 +126,29 @@ export default function ProcessingPanel({ onClose }: { onClose: () => void }) {
           <PopoverDescription className="text-xs tabular-nums">{headline}</PopoverDescription>
         </PopoverHeader>
         {list.active === 0 && failed.length > 0 ? (
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="text-muted-foreground"
-            label={m.files_processing_retry_all()}
+            aria-label={m.files_processing_retry_all()}
             disabled={retryAll.isPending}
             onClick={() =>
               retryAll.mutate({ body: { item_ids: failed.map((file) => file.item_id) } })
             }
           >
             <RotateCw aria-hidden />
-          </IconAction>
+          </Button>
         ) : (
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="text-muted-foreground"
-            label={m.files_processing_stop_all()}
+            aria-label={m.files_processing_stop_all()}
             disabled={list.active === 0}
             onClick={() => setStopping(true)}
           >
             <CircleStop aria-hidden />
-          </IconAction>
+          </Button>
         )}
         {list.active > 0 ? (
           <Progress
@@ -263,23 +267,27 @@ function FileRow({
         onOpen={onOpen}
       >
         {!ended ? (
-          <IconAction
-            label={m.files_processing_stop({ name: file.name })}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.files_processing_stop({ name: file.name })}
             disabled={live.cancelling}
             onClick={live.cancel}
             className="text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100"
           >
             <X aria-hidden />
-          </IconAction>
+          </Button>
         ) : failed ? (
-          <IconAction
-            label={m.files_processing_retry()}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.files_processing_retry()}
             disabled={retrying}
             onClick={onRetry}
             className="text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100"
           >
             <RotateCw aria-hidden />
-          </IconAction>
+          </Button>
         ) : null}
       </PanelRow>
     </PanelFold>

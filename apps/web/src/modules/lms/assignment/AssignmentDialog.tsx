@@ -8,7 +8,6 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/ui/dialog'
 import { Skeleton } from '@/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/ui/tabs'
 import { SubmissionFeedback } from '../components/SubmissionFeedback'
@@ -239,23 +238,16 @@ function Details({ target, onClose }: { target: AssignmentTarget; onClose: () =>
               />
               <div className="flex shrink-0 items-center gap-1">
                 {d.refresh ? (
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          variant="ghost"
-                          size="icon-sm"
-                          className="-mt-1"
-                          aria-label={m.lms_assignment_refresh()}
-                          disabled={d.refreshing}
-                          onClick={d.refresh}
-                        />
-                      }
-                    >
-                      <RefreshCw aria-hidden className={cn(d.refreshing && 'animate-spin')} />
-                    </TooltipTrigger>
-                    <TooltipContent>{m.lms_assignment_refresh()}</TooltipContent>
-                  </Tooltip>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    className="-mt-1"
+                    aria-label={m.lms_assignment_refresh()}
+                    disabled={d.refreshing}
+                    onClick={d.refresh}
+                  >
+                    <RefreshCw aria-hidden className={cn(d.refreshing && 'animate-spin')} />
+                  </Button>
                 ) : null}
                 {close}
               </div>

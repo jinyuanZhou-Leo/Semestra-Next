@@ -13,7 +13,6 @@ import { cn } from '@/lib/utils'
 import { useAssignmentDetails } from '@/modules/lms/assignment/target'
 import { type LmsContent, LmsContentContext } from '@/modules/lms/content/context'
 import { useLmsDisplay } from '@/modules/lms/content/display'
-import { IconAction } from '@/components/IconAction'
 import { OpenOnPlatformIcon } from '@/modules/lms/content/LmsContent'
 import { useProviderName } from '@/modules/lms/providers'
 import { courseReadTargets, invalidateTargets, isCourseContent } from '@/modules/lms/queries'
@@ -260,12 +259,18 @@ function SyncControls({ overview, fetching, onRefresh, at }: { overview: CourseO
       <span className="line-clamp-2 min-w-0 flex-1 text-xs text-muted-foreground">
         {at ? <time dateTime={at}>{fetchedLabel(at, now)}</time> : null}
       </span>
-      <IconAction label={m.canvas_tab_refresh()} disabled={fetching} onClick={onRefresh}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.canvas_tab_refresh()}
+        disabled={fetching}
+        onClick={onRefresh}
+      >
         <RefreshCw
           aria-hidden
           className={cn(fetching && 'animate-spin motion-reduce:animate-none')}
         />
-      </IconAction>
+      </Button>
       {url ? <OpenOnPlatformIcon href={url} /> : null}
     </div>
   )

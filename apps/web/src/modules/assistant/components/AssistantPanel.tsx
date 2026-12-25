@@ -2,8 +2,8 @@ import { useRouter } from '@tanstack/react-router'
 import { History, Maximize2, SquarePen, X } from 'lucide-react'
 import { useState } from 'react'
 import { useCommandContext } from '@/app/commands/context'
-import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { usePageScope } from '../scope'
 import { panel, usePanel } from '../store'
@@ -34,13 +34,23 @@ export function AssistantPanel() {
           <span className="truncate">{title}</span>
           {session?.archived_at ? <ArchivedMark /> : null}
         </h2>
-        <IconAction label={m.assistant_new()} onClick={() => panel.show(null)}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.assistant_new()}
+          onClick={() => panel.show(null)}
+        >
           <SquarePen />
-        </IconAction>
+        </Button>
         <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
-          <IconAction label={m.assistant_history()} render={<PopoverTrigger />}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.assistant_history()}
+            render={<PopoverTrigger />}
+          >
             <History />
-          </IconAction>
+          </Button>
           <PopoverContent align="end" className="flex h-96 w-72 flex-col p-2">
             <SessionList
               activeId={state.sessionId}
@@ -61,8 +71,10 @@ export function AssistantPanel() {
           </PopoverContent>
         </Popover>
         {ctx.programId ? (
-          <IconAction
-            label={m.assistant_expand()}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.assistant_expand()}
             onClick={() => {
               panel.close()
               const base = `/p/${ctx.programId}/assistant`
@@ -70,11 +82,16 @@ export function AssistantPanel() {
             }}
           >
             <Maximize2 />
-          </IconAction>
+          </Button>
         ) : null}
-        <IconAction label={m.assistant_close()} onClick={() => panel.close()}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.assistant_close()}
+          onClick={() => panel.close()}
+        >
           <X />
-        </IconAction>
+        </Button>
       </header>
       <Conversation
         key={state.view}

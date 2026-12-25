@@ -127,7 +127,6 @@ import { Remembered } from './Remembered'
 import { type PromptStarter, PromptStarters, SuggestionChips } from './SuggestionChips'
 import { Receipts } from './Receipts'
 import { Thinking } from './Steps'
-import { IconAction } from '@/components/IconAction'
 
 const MAX_ATTACHMENTS = 10
 
@@ -151,16 +150,18 @@ const MESSAGE_ACTION = 'text-muted-foreground [&_svg:not([class*="size-"])]:size
 function CopyAction({ text }: { text: string }) {
   const { copied, copy } = useCopy()
   return (
-    <IconAction
+    <Button
+      variant="ghost"
+      size="icon-sm"
       className={MESSAGE_ACTION}
-      label={copied ? m.common_copied() : m.common_copy()}
+      aria-label={copied ? m.common_copied() : m.common_copy()}
       onClick={() => copy(text)}
     >
       {/* lucide's Copy fills more of its box than the other icons; 15px makes the pair look even.
           Check takes the same size so the icon does not jump when copying succeeds. Revisit when
           the icon or lucide changes. */}
       {copied ? <Check className="size-[15px]" /> : <Copy className="size-[15px]" />}
-    </IconAction>
+    </Button>
   )
 }
 
@@ -229,14 +230,16 @@ const UserMessage = memo(function UserMessage({
   const actions = (
     <div className={cn('flex shrink-0 gap-0.5', hoverActions)}>
       {item.text ? <CopyAction text={item.text} /> : null}
-      <IconAction
+      <Button
+        variant="ghost"
+        size="icon-sm"
         className={MESSAGE_ACTION}
-        label={m.assistant_edit()}
+        aria-label={m.assistant_edit()}
         disabled={!canEdit}
         onClick={open}
       >
         <Pencil />
-      </IconAction>
+      </Button>
     </div>
   )
 
@@ -416,13 +419,15 @@ const AssistantMessage = memo(function AssistantMessage({
             <div className={cn('flex gap-0.5', active && 'invisible')}>
               {item.answer ? <CopyAction text={item.answer} /> : null}
               {regenerable && !retryable ? (
-                <IconAction
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
                   className={MESSAGE_ACTION}
-                  label={m.assistant_regenerate()}
+                  aria-label={m.assistant_regenerate()}
                   onClick={() => actions.regenerate(item.id)}
                 >
                   <RotateCcw />
-                </IconAction>
+                </Button>
               ) : null}
               {paused ? <PausedNotice onContinue={actions.resume} /> : null}
             </div>
@@ -1131,9 +1136,14 @@ export function Conversation({
                 <ErrorNote
                   error={chat.error}
                   action={
-                    <IconAction label={m.common_close()} onClick={chat.clearError}>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={m.common_close()}
+                      onClick={chat.clearError}
+                    >
                       <X />
-                    </IconAction>
+                    </Button>
                   }
                 />
               ) : null}

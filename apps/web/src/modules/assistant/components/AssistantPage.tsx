@@ -1,8 +1,8 @@
 import { History, MoreHorizontal, SquarePen } from 'lucide-react'
 import { useState } from 'react'
 import { ShellToolbar } from '@/app/host/ShellToolbar'
-import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
@@ -73,9 +73,14 @@ export function AssistantPage({
               (by the content's width in CSS, so the page is drawn at once in its final layout). */}
           <div className="flex items-center gap-0.5 @page-lg/main:hidden">
             <Popover open={historyOpen} onOpenChange={setHistoryOpen}>
-              <IconAction label={m.assistant_history()} render={<PopoverTrigger />}>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={m.assistant_history()}
+                render={<PopoverTrigger />}
+              >
                 <History />
-              </IconAction>
+              </Button>
               <PopoverContent align="end" className="flex h-96 w-72 flex-col p-2">
                 <SessionList
                   activeId={sessionId}
@@ -88,18 +93,25 @@ export function AssistantPage({
                 />
               </PopoverContent>
             </Popover>
-            <IconAction label={m.assistant_new()} onClick={() => onNavigate(null)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.assistant_new()}
+              onClick={() => onNavigate(null)}
+            >
               <SquarePen />
-            </IconAction>
+            </Button>
           </div>
           {session ? (
             <DropdownMenu>
-              <IconAction
-                label={m.assistant_history_actions({ title })}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={m.assistant_history_actions({ title })}
                 render={<DropdownMenuTrigger />}
               >
                 <MoreHorizontal />
-              </IconAction>
+              </Button>
               <DropdownMenuContent align="end">
                 <SessionMenuItems session={session} editing={editing} />
               </DropdownMenuContent>

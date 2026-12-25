@@ -20,6 +20,7 @@ export function OccurrenceRow({
   compact = false,
   past = false,
   time = 'column',
+  hints = true,
   onClick,
 }: {
   occurrence: Occurrence
@@ -27,6 +28,8 @@ export function OccurrenceRow({
   compact?: boolean
   past?: boolean
   time?: 'column' | 'end'
+  /** `false` where nothing shows tooltips (the desktop app's menu bar panel). */
+  hints?: boolean
   onClick?: () => void
 }) {
   const cancelled = o.status === 'cancelled'
@@ -61,17 +64,7 @@ export function OccurrenceRow({
             <span className="text-xs font-medium text-muted-foreground">{o.type_code}</span>
           ) : null}
           <span className={cn('truncate font-medium', cancelled && 'line-through')}>{o.title}</span>
-          {conflicts > 0 ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={<span className="inline-flex shrink-0" />}
-                aria-label={m.schedule_conflict()}
-              >
-                <TriangleAlert aria-hidden className="size-3.5 text-destructive" />
-              </TooltipTrigger>
-              <TooltipContent>{m.schedule_conflict()}</TooltipContent>
-            </Tooltip>
-          ) : null}
+          {conflicts > 0 ? <ConflictMark hint={hints} /> : null}
         </span>
         {!compact && o.location ? (
           <span className="block truncate text-xs text-muted-foreground">{o.location}</span>
@@ -94,5 +87,28 @@ export function OccurrenceRow({
         <span className={cn('self-center', CARD_META)}>{start}</span>
       ) : null}
     </Tag>
+  )
+}
+
+function ConflictMark({ hint }: { hint: boolean }) {
+  const icon = <TriangleAlert aria-hidden className="size-3.5 text-destructive" />
+  if (!hint) {
+    return (
+      <span className="inline-flex shrink-0">
+        {icon}
+        <span className="sr-only">{m.schedule_conflict()}</span>
+      </span>
+    )
+  }
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span className="inline-flex shrink-0" />}
+        aria-label={m.schedule_conflict()}
+      >
+        {icon}
+      </TooltipTrigger>
+      <TooltipContent>{m.schedule_conflict()}</TooltipContent>
+    </Tooltip>
   )
 }

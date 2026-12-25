@@ -23,7 +23,6 @@ import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Skeleton } from '@/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { Assignment } from './queries'
 import {
   type AssignmentState,
@@ -365,32 +364,20 @@ export function MySubmission({
                   <span className="inline-flex items-center gap-1 text-muted-foreground tabular-nums">
                     {f.size_bytes != null ? formatBytes(f.size_bytes) : null}
                     {held ? null : (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`${m.lms_assignment_download()}: ${f.name}`}
-                              nativeButton={false}
-                              render={
-                                // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
-                                <a
-                                  href={submittedFileUrl(
-                                    courseId,
-                                    s.assignment_id,
-                                    f.external_id,
-                                    true,
-                                  )}
-                                />
-                              }
-                            />
-                          }
-                        >
-                          <Download aria-hidden />
-                        </TooltipTrigger>
-                        <TooltipContent>{m.lms_assignment_download()}</TooltipContent>
-                      </Tooltip>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`${m.lms_assignment_download()}: ${f.name}`}
+                        nativeButton={false}
+                        render={
+                          // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- labelled by `aria-label`
+                          <a
+                            href={submittedFileUrl(courseId, s.assignment_id, f.external_id, true)}
+                          />
+                        }
+                      >
+                        <Download aria-hidden />
+                      </Button>
                     )}
                   </span>
                 </TableCell>

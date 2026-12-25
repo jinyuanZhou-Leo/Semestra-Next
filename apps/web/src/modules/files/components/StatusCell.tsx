@@ -64,22 +64,15 @@ export function StatusCell({ item, compact = false }: { item: ItemOut; compact?:
           </TooltipTrigger>
           <TooltipContent className="max-w-64">{reason}</TooltipContent>
         </Tooltip>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={m.files_retry_processing()}
-                disabled={retry.isPending}
-                onClick={() => retry.mutate({ path: { item_id: item.id } })}
-              />
-            }
-          >
-            <RotateCw aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{m.files_retry_processing()}</TooltipContent>
-        </Tooltip>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label={m.files_retry_processing()}
+          disabled={retry.isPending}
+          onClick={() => retry.mutate({ path: { item_id: item.id } })}
+        >
+          <RotateCw aria-hidden />
+        </Button>
       </span>
     )
   }

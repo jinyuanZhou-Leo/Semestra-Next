@@ -1,37 +1,30 @@
-import type { Course, Occurrence, Task } from '@semestra/api-client'
+import type { Course, Occurrence } from '@semestra/api-client'
 import { Link, useRouter } from '@tanstack/react-router'
-import { CalendarCheck, CircleCheck, MapPin, Settings } from 'lucide-react'
+import { CalendarCheck, Settings } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
+import { CARD_LABEL, CARD_ROW } from '@/app/board/card-ui'
 import { useWindowTitle } from '@/app/host/window-bar'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
-import { IconAction } from '@/components/IconAction'
 import { RetryAlert } from '@/components/RetryAlert'
 import { desktopApp } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
-import { courseColor, courseLabel } from '@/modules/academics/color'
 import { useCourses } from '@/modules/academics/queries'
 import { SOON } from '@/modules/schedule/countdown'
-import { dayLabel, timeRange } from '@/modules/schedule/labels'
-import { occurrenceColor } from '@/modules/schedule/occurrence'
+import { OccurrenceRow } from '@/modules/schedule/components/OccurrenceRow'
+import { dayLabel } from '@/modules/schedule/labels'
 import { useOpenOccurrence } from '@/modules/schedule/open'
-import { type TaskActions, useTaskActions } from '@/modules/tasks/actions'
-import { useCompleting } from '@/modules/tasks/completion'
-import { MotionLi, TaskListPresence, useRowPresence } from '@/modules/tasks/components/presence'
-import { dueLabel } from '@/modules/tasks/due'
+import { useTaskActions } from '@/modules/tasks/actions'
+import { CompactTasks } from '@/modules/tasks/components/CompactTasks'
 import { taskHref } from '@/modules/tasks/linked'
 import { m } from '@/paraglide/messages'
-import { Checkbox } from '@/ui/checkbox'
-import { Skeleton } from '@/ui/skeleton'
 import { Button } from '@/ui/button'
-import { type Agenda, nextLabel, nextWhen, occurrenceTitle, useAgenda } from './agenda'
+import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { Separator } from '@/ui/separator'
+import { Skeleton } from '@/ui/skeleton'
+import { type Agenda, nextLabel, nextWhen, useAgenda } from './agenda'
 
 /** Tasks shown; the others are one click away. */
 const TASKS = 5
-
-const ROW = 'relative flex items-center gap-2.5 px-3.5 hover:bg-muted/50'
-/** A row's own button, over all of it but the check. */
-const ROW_BUTTON =
-  'block w-full truncate text-left outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring/50 focus-visible:after:ring-inset'
 
 /**
  * The desktop app's panel at its icon in the menu bar or tray (M19 §6): what is next, what else
@@ -84,13 +77,19 @@ export function TodayPanel({ programId }: { programId: string }) {
           <Skeleton className="h-12" />
         </div>
       )}
-      <footer className="mt-2 flex items-center justify-between border-t py-1.5 pr-2 pl-0.5">
+      <Separator className="mt-2" />
+      <footer className="flex items-center justify-between py-1.5 pr-2 pl-0.5">
         <Button variant="ghost" size="sm" onClick={() => void desktopApp()?.openInMain()}>
           {m.desktop_today_open()}
         </Button>
-        <IconAction label={m.settings_title()} onClick={() => settings.open({ level: 'account' })}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.settings_title()}
+          onClick={() => settings.open({ level: 'account' })}
+        >
           <Settings aria-hidden />
-        </IconAction>
+        </Button>
       </footer>
     </div>
   )
@@ -111,60 +110,60 @@ function Content({
   const { now, today, timezone, week, next, later, tasks, taskCount } = agenda
   const shown = tasks.slice(0, TASKS)
   const more = taskCount - shown.length
+  const row = (o: Occurrence) => (
+    <OccurrenceRow occurrence={o} timezone={timezone} hints={false} onClick={openOccurrence(o)} />
+  )
   return (
     <>
       <header className="flex items-baseline justify-between px-3.5 pt-3">
         <h1 className="font-heading text-base font-semibold">{dayLabel(today)}</h1>
         <span className="text-xs text-muted-foreground">{week}</span>
       </header>
-      <Section
-        title={next ? nextLabel(next, now) : m.schedule_card_next()}
-        aside={next ? nextWhen(next, agenda) : null}
-        soon={next !== undefined && new Date(next.start_at).getTime() - now < SOON}
-      >
-        {next ? (
-          <OccurrenceLine large occurrence={next} timezone={timezone} open={openOccurrence(next)} />
-        ) : (
-          <Nothing icon={<CalendarCheck aria-hidden />}>{m.schedule_next_none()}</Nothing>
-        )}
-      </Section>
+      {next ? (
+        <Section
+          title={nextLabel(next, now)}
+          aside={nextWhen(next, agenda)}
+          soon={new Date(next.start_at).getTime() - now < SOON}
+        >
+          {row(next)}
+        </Section>
+      ) : (
+        <Section title={m.schedule_card_next()}>
+          <Empty className="border-0 p-0 py-2">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <CalendarCheck aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{m.schedule_next_none()}</EmptyTitle>
+            </EmptyHeader>
+          </Empty>
+        </Section>
+      )}
       {later.length > 0 ? (
         <Section title={m.desktop_today_later()}>
-          {later.map((o) => (
-            <OccurrenceLine
-              key={o.id}
-              occurrence={o}
-              timezone={timezone}
-              open={openOccurrence(o)}
-            />
-          ))}
+          <ul>
+            {later.map((o) => (
+              <li key={o.id}>{row(o)}</li>
+            ))}
+          </ul>
         </Section>
       ) : null}
-      <div className="mx-3.5 mt-2 border-t" />
+      <Separator className="mt-2" />
       <Section title={m.tasks_name()}>
-        {tasks.length === 0 ? (
-          <Nothing icon={<CircleCheck aria-hidden />}>{m.mobile_today_no_tasks()}</Nothing>
-        ) : (
-          <ul>
-            <TaskListPresence>
-              {shown.map((task) => (
-                <TaskLine
-                  key={task.id}
-                  task={task}
-                  course={courses.find((course) => course.id === task.course_id)}
-                  today={today}
-                  actions={actions}
-                  onOpen={() => router.history.push(taskHref(task))}
-                />
-              ))}
-            </TaskListPresence>
-          </ul>
-        )}
+        <CompactTasks
+          programId={programId}
+          tasks={shown}
+          actions={actions}
+          emptyTitle={m.mobile_today_no_tasks()}
+          courses={courses}
+          onOpen={(task) => router.history.push(taskHref(task))}
+          hints={false}
+        />
         {more > 0 ? (
           <Link
             to="/p/$programId/$page"
             params={{ programId, page: 'tasks' }}
-            className={cn(ROW, 'py-1.5 text-xs text-muted-foreground')}
+            className={cn(CARD_ROW, 'text-muted-foreground')}
           >
             {m.desktop_today_more_tasks({ count: more })}
           </Link>
@@ -187,125 +186,15 @@ function Section({
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="pt-2.5">
-      <div className="flex justify-between gap-2 px-3.5 pb-0.5 text-xs text-muted-foreground">
-        <h2 className="font-medium">{title}</h2>
-        {aside ? <span className={cn(soon && 'font-medium text-primary')}>{aside}</span> : null}
+    // Rows bring their own `px-2`, so their text lines up with the heading.
+    <section aria-label={title} className="px-1.5 pt-2.5">
+      <div className="flex justify-between gap-2 px-2 pb-0.5">
+        <h2 className={CARD_LABEL}>{title}</h2>
+        {aside ? (
+          <span className={cn(CARD_LABEL, soon && 'font-medium text-primary')}>{aside}</span>
+        ) : null}
       </div>
       {children}
     </section>
-  )
-}
-
-function Nothing({ icon, children }: { icon: ReactNode; children: ReactNode }) {
-  return (
-    <p className="flex items-center gap-2 px-3.5 py-2 text-muted-foreground [&>svg]:size-4">
-      {icon}
-      {children}
-    </p>
-  )
-}
-
-function OccurrenceLine({
-  occurrence: o,
-  timezone,
-  open,
-  large = false,
-}: {
-  occurrence: Occurrence
-  timezone: string
-  open: (() => void) | undefined
-  large?: boolean
-}) {
-  const title = occurrenceTitle(o)
-  return (
-    <div className={cn(ROW, 'py-1.5', !open && 'hover:bg-transparent')}>
-      <span
-        aria-hidden
-        className="w-1 shrink-0 self-stretch rounded-full"
-        style={{ backgroundColor: occurrenceColor(o) }}
-      />
-      <div className="min-w-0 flex-1">
-        <div className={cn('truncate font-medium', large && 'text-base font-semibold')}>
-          {open ? (
-            <button type="button" className={ROW_BUTTON} onClick={open}>
-              {title}
-            </button>
-          ) : (
-            title
-          )}
-        </div>
-        <div
-          className={cn(
-            'flex items-center gap-3 tabular-nums',
-            large ? 'text-sm' : 'text-xs text-muted-foreground',
-          )}
-        >
-          <span className="shrink-0">{timeRange(o, timezone)}</span>
-          {o.location ? (
-            <span className="flex min-w-0 items-center gap-1">
-              <MapPin aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{o.location}</span>
-            </span>
-          ) : null}
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function TaskLine({
-  task,
-  course,
-  today,
-  actions,
-  onOpen,
-}: {
-  task: Task
-  course: Course | undefined
-  today: string
-  actions: TaskActions
-  onOpen: () => void
-}) {
-  // Just checked off: shown done, still in its place until it is saved (`completion.ts`).
-  const completing = useCompleting(task.id)
-  const done = task.completed_at !== null || completing !== null
-  const presence = useRowPresence(task.id, { padY: 6 })
-  return (
-    <MotionLi {...presence} data-completing={completing ?? undefined} className={cn(ROW, 'py-1.5')}>
-      <Checkbox
-        checked={done}
-        aria-label={m.tasks_complete({ title: task.title })}
-        className="task-check relative z-10 size-4.5 rounded-full"
-        onCheckedChange={(checked) => void actions.complete(task.id, checked)}
-      />
-      <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          className={cn(ROW_BUTTON, done && 'text-muted-foreground')}
-          onClick={onOpen}
-        >
-          <span className="task-title">{task.title}</span>
-        </button>
-        {course ? (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: courseColor(course) }}
-            />
-            <span className="truncate">{courseLabel(course)}</span>
-          </div>
-        ) : null}
-      </div>
-      <span
-        className={cn(
-          'shrink-0 text-xs tabular-nums',
-          task.overdue && !done ? 'text-destructive' : 'text-muted-foreground',
-        )}
-      >
-        {dueLabel(task, today)}
-      </span>
-    </MotionLi>
   )
 }

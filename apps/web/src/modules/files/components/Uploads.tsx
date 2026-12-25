@@ -29,7 +29,6 @@ import { Button } from '@/ui/button'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/ui/item'
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import {
   courseFilesOptions,
   filesOfCourse,
@@ -300,24 +299,17 @@ export function useUploads(): Uploads {
               : m.files_uploads_finished()}
           </h2>
           {active ? null : (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={m.common_close()}
-                    onClick={() => {
-                      setRows([])
-                      failed.current.clear()
-                    }}
-                  />
-                }
-              >
-                <X aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent>{m.common_close()}</TooltipContent>
-            </Tooltip>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={m.common_close()}
+              onClick={() => {
+                setRows([])
+                failed.current.clear()
+              }}
+            >
+              <X aria-hidden />
+            </Button>
           )}
         </div>
         <Progress
@@ -341,21 +333,15 @@ export function useUploads(): Uploads {
                   <CircleCheck aria-label={m.files_upload_done()} className="size-4 text-success" />
                 ) : row.status === 'failed' ? (
                   [
-                    <Tooltip key="retry">
-                      <TooltipTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={m.common_retry()}
-                            onClick={() => retry(row.key)}
-                          />
-                        }
-                      >
-                        <RotateCw aria-hidden />
-                      </TooltipTrigger>
-                      <TooltipContent>{m.common_retry()}</TooltipContent>
-                    </Tooltip>,
+                    <Button
+                      key="retry"
+                      variant="ghost"
+                      size="icon-xs"
+                      aria-label={m.common_retry()}
+                      onClick={() => retry(row.key)}
+                    >
+                      <RotateCw aria-hidden />
+                    </Button>,
                     <CircleAlert
                       key="failed"
                       aria-label={m.files_upload_failed()}

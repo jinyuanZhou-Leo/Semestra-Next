@@ -103,7 +103,8 @@ export class TrayIcon {
     // macOS draws a template in the menu bar's own color.
     const icon = join(import.meta.dirname, mac ? 'trayTemplate.png' : 'tray.png')
     const tray = new Tray(nativeImage.createFromPath(icon))
-    tray.setToolTip(app.name)
+    // No tooltip in the Mac menu bar; a Windows tray icon is told apart by it.
+    if (!mac) tray.setToolTip(app.name)
     if (linux) {
       tray.on('click', () => this.#actions.show())
       return tray

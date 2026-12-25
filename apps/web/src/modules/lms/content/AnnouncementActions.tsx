@@ -10,7 +10,6 @@ import { CircleAlert, Flag, ListChecks, ListPlus } from 'lucide-react'
 import { type FormEvent, useId, useState } from 'react'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { IconAction } from '@/components/IconAction'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
@@ -77,9 +76,15 @@ export function AnnouncementFlag({
     )
   }
   return (
-    <IconAction label={label} aria-pressed={flagged} onClick={toggle}>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      aria-pressed={flagged}
+      onClick={toggle}
+    >
       {icon}
-    </IconAction>
+    </Button>
   )
 }
 
