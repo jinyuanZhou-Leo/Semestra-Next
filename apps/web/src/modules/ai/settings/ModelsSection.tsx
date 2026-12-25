@@ -29,6 +29,7 @@ import { useJob } from '@/hooks/use-job'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { formatBytes } from '@/lib/format'
 import { errorMessage, toastError } from '@/lib/errors'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -96,8 +97,12 @@ type ModelGroup = {
 const AUTO_KEY = 'auto'
 const LOCAL_KEY = 'local'
 
-function localGroupLabel(purpose: AiPurpose): string {
-  return purpose === 'ocr' ? m.ai_models_local_group() : m.ai_models_local_group_embedding()
+/** `shared`: a server that several accounts sign in to, rather than the user's own computer. */
+function localGroupLabel(purpose: AiPurpose, shared: boolean): string {
+  if (purpose === 'ocr') {
+    return shared ? m.ai_models_local_group() : m.ai_models_local_group_own()
+  }
+  return shared ? m.ai_models_local_group_embedding() : m.ai_models_local_group_embedding_own()
 }
 
 /** A provider's models; for OCR they read pages as images, unlike the classic OCR above them. */
@@ -260,6 +265,7 @@ function PurposeRow({
   local: LocalModels | null
 }) {
   const queryClient = useQueryClient()
+  const { signs_in: shared } = useUser()
   const purpose = assignment.purpose as AiPurpose
   const title = PURPOSE_TITLES[purpose]()
   const [query, setQuery] = useState('')
@@ -283,7 +289,7 @@ function PurposeRow({
   const autoLocal =
     local && (purpose !== 'embedding' || (!recommended && status?.source !== 'instance'))
   const autoWhere = autoLocal
-    ? `${localGroupLabel(purpose)} · ${local.default}`
+    ? `${localGroupLabel(purpose, shared)} · ${local.default}`
     : recommended
       ? `${providerOf(recommended.provider_id)?.display_name ?? ''} · ${modelName(lists, recommended.provider_id, recommended.model)}`
       : null
@@ -335,7 +341,7 @@ function PurposeRow({
     .filter((group) => group.items.length > 0)
   if (local) {
     const items = local.models.map((model) => localOption(purpose, model))
-    groups.unshift({ id: LOCAL_KEY, label: localGroupLabel(purpose), logo: null, items })
+    groups.unshift({ id: LOCAL_KEY, label: localGroupLabel(purpose, shared), logo: null, items })
   }
   const all = [{ id: AUTO_KEY, label: '', logo: null, items: [auto] }, ...groups]
   const anyManual =

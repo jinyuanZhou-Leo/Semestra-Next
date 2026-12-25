@@ -2,17 +2,35 @@ import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestr
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import type { ReactNode } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
+import { AuthContext } from '@/modules/auth/useAuth'
 import { AI_PURPOSES } from '@/hooks/use-ai-status'
-import { API, apiError, renderWithQuery, renderWithRouter, server } from '@/test-utils'
+import {
+  API,
+  apiError,
+  renderWithQuery,
+  renderWithRouter,
+  server,
+  user as account,
+} from '@/test-utils'
 import { Button } from '@/ui/button'
 import { Toaster } from '@/ui/sonner'
 import ConnectAiStep from './onboarding/ConnectAiStep'
+import { LocalModelsSection } from './settings/LocalModelsSection'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
 import { UsageSection, buckets, tokenTicks } from './settings/UsageSection'
+
+function asUser(children: ReactNode, user = account) {
+  return (
+    <AuthContext value={{ user, isLoading: false, signOut: async () => undefined }}>
+      {children}
+    </AuthContext>
+  )
+}
 
 function provider(overrides: Partial<Provider> = {}): Provider {
   return {
@@ -487,7 +505,7 @@ const modelBox = (purpose: string) => screen.getByRole('combobox', { name: `Mode
 
 test('each task shows its model, marked Auto while it follows the recommendation', async () => {
   world.providers.push(provider())
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await waitFor(() => expect(modelBox('Reading documents')).toHaveTextContent('Claude Sonnet 5.5'))
   expect(modelBox('Reading documents')).toHaveTextContent('Auto')
   // Nothing serves embeddings: the box says so and the row explains why.
@@ -500,7 +518,7 @@ test('each task shows its model, marked Auto while it follows the recommendation
 test('a model is picked from one searchable list, and Auto goes back to the recommendation', async () => {
   world.providers.push(provider())
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await waitFor(() => expect(modelBox('Reading documents')).toHaveTextContent('Claude Sonnet 5.5'))
   await user.click(modelBox('Reading documents'))
   expect(await screen.findByRole('option', { name: /Auto \(recommended\)/ })).toHaveTextContent(
@@ -532,7 +550,7 @@ test('PDFs read by an earlier version are read again from under OCR, after a con
   world.providers.push(provider())
   world.outdated = 3
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   expect(await screen.findByText('PDFs read by an earlier version: 3')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Read again' }))
   // OCR is a provider's model here: reading again uses it.
@@ -560,7 +578,7 @@ test('PDFs read by an earlier version are not offered again while nothing can re
       }),
     ),
   )
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await waitFor(() => expect(modelBox('Reading scans')).toHaveTextContent('Unavailable'))
   expect(screen.queryByRole('button', { name: 'Read again' })).not.toBeInTheDocument()
 })
@@ -568,7 +586,7 @@ test('PDFs read by an earlier version are not offered again while nothing can re
 test("a task's output limit is set under Advanced, and applies on Auto too", async () => {
   world.providers.push(provider())
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await user.click(await screen.findByRole('button', { name: 'Advanced' }))
   await user.type(
     screen.getByLabelText('Reading documents · most output per request'),
@@ -600,7 +618,7 @@ test('an endpoint that lists no models takes the name typed into the search box'
     ),
   )
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await user.click(await screen.findByRole('combobox', { name: 'Model for Sem' }))
   await user.type(await screen.findByPlaceholderText('Search or type a model name'), 'qwen3')
   await user.click(await screen.findByRole('option', { name: 'Use “qwen3”' }))
@@ -614,7 +632,7 @@ test('an endpoint that lists no models takes the name typed into the search box'
 
 test('a task whose provider is failing says so under it', async () => {
   world.providers.push(provider({ last_error_code: 'ai.out_of_credit' }))
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   expect(
     await screen.findAllByText('Anthropic is unavailable. The provider account is out of credit.'),
   ).toHaveLength(5)
@@ -671,7 +689,7 @@ test('a local OCR model downloads from its row, which then shows the progress', 
     ),
   )
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   expect(await screen.findByText('Not downloaded')).toBeInTheDocument()
   await user.click(screen.getByRole('button', { name: 'Download' }))
   expect(requests.at(-1)).toMatchObject({ body: { purpose: 'ocr', model: 'PP-OCRv6_medium' } })
@@ -716,7 +734,7 @@ test('changing the local search model asks before indexing files again', async (
     ),
   )
   const user = userEvent.setup()
-  renderWithQuery(<ModelsSection />)
+  renderWithQuery(asUser(<ModelsSection />))
   await waitFor(() => expect(modelBox('Search')).toHaveTextContent('multilingual-e5-small'))
   await user.click(modelBox('Search'))
   await user.click(await screen.findByRole('option', { name: /^qwen3-embedding-0.6b/ }))
@@ -733,8 +751,86 @@ test('changing the local search model asks before indexing files again', async (
   )
 })
 
+test('a failed local model download says why; deleting a downloaded one shows it as not downloaded', async () => {
+  const [small, medium] = ['PP-OCRv6_small', 'PP-OCRv6_medium'] as const
+  let downloaded: string[] = []
+  let failed = true
+  const job = {
+    id: 'j1',
+    kind: 'ai.local_ocr.download',
+    progress: 100,
+    step: 'downloading',
+    step_current: 133,
+    step_total: 133,
+    result: null,
+    error_params: null,
+    attempts: 1,
+    max_attempts: 1,
+    cancel_requested: false,
+    created_at: '2026-01-15T12:00:00Z',
+    started_at: '2026-01-15T12:00:00Z',
+    finished_at: '2026-01-15T12:01:00Z',
+  }
+  server.use(
+    http.get(`${API}/ai/status`, () =>
+      HttpResponse.json({
+        items: statusItems(),
+        local: [
+          {
+            purpose: 'ocr',
+            models: [small, medium],
+            default: medium,
+            downloaded,
+            sizes: Object.fromEntries(downloaded.map((model) => [model, 32 * 1024 * 1024])),
+            downloading: [],
+            download_job: null,
+          },
+        ],
+      }),
+    ),
+    http.post(`${API}/ai/local-models/download`, () => {
+      if (!failed) downloaded = [small]
+      return HttpResponse.json({ job_id: failed ? 'j1' : 'j2' })
+    }),
+    http.post(`${API}/ai/local-models/delete`, () => {
+      downloaded = []
+      return HttpResponse.json({ ok: true })
+    }),
+    http.get(`${API}/jobs/j1`, () =>
+      HttpResponse.json({
+        ...job,
+        status: 'failed',
+        error_code: 'ai.local_ocr_download_failed',
+      }),
+    ),
+    http.get(`${API}/jobs/j2`, () =>
+      HttpResponse.json({ ...job, id: 'j2', status: 'succeeded', error_code: null }),
+    ),
+  )
+  const pointer = userEvent.setup()
+  renderWithQuery(asUser(<LocalModelsSection />, { ...account, signs_in: false }))
+  const row = async () => (await screen.findByText(small)).closest('tr')!
+  const choose = async (item: string) => {
+    await pointer.click(within(await row()).getByRole('button', { name: `Actions for ${small}` }))
+    await pointer.click(await screen.findByRole('menuitem', { name: item }))
+  }
+  // On the user's own computer nobody shares the models.
+  expect(await screen.findByText('These models take 0 byte.')).toBeInTheDocument()
+
+  await choose('Download')
+  expect(await within(await row()).findByText(/Couldn't download the model/)).toBeInTheDocument()
+
+  failed = false
+  await choose('Download')
+  expect(await screen.findByText('These models take 32 MB.')).toBeInTheDocument()
+  await choose('Delete')
+  const confirm = await screen.findByRole('alertdialog')
+  await pointer.click(within(confirm).getByRole('button', { name: 'Delete' }))
+  expect(await within(await row()).findByText('Not downloaded')).toBeInTheDocument()
+})
+
 test('with no provider the models section is left out: the providers section above leads on', async () => {
-  const { container } = renderWithRouter(<ModelsSection />)
+  const { container } = renderWithRouter(asUser(<ModelsSection />))
   await new Promise((resolve) => setTimeout(resolve, 50))
   await waitFor(() => expect(container).toBeEmptyDOMElement())
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()

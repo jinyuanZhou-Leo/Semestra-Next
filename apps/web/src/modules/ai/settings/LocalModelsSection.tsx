@@ -17,10 +17,13 @@ import {
 } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { JobProgress } from '@/components/JobProgress'
+import { useJob } from '@/hooks/use-job'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { formatBytes } from '@/lib/format'
-import { toastError } from '@/lib/errors'
+import { errorMessage, toastError } from '@/lib/errors'
+import { omitKey } from '@/lib/omit'
 import { cn } from '@/lib/utils'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Spinner } from '@/ui/spinner'
@@ -85,7 +88,17 @@ function useRowHandlers() {
 type CellProps = CellContext<typeof settingsTableFeatures, LocalRow, unknown>
 
 function Detail({ row }: { row: LocalRow }) {
-  if (!row.downloaded && row.jobId) {
+  const { job, status } = useJob(row.jobId)
+  if (row.jobId && status === 'failed') {
+    return (
+      <div className="text-xs text-destructive">
+        {errorMessage({
+          error: { code: job?.error_code ?? 'common.internal', params: job?.error_params ?? {} },
+        })}
+      </div>
+    )
+  }
+  if (row.jobId && status !== 'cancelled') {
     return <JobProgress jobId={row.jobId} variant="compact" />
   }
   if (!row.downloaded && row.downloading) {
@@ -190,6 +203,7 @@ function deleteDescription(row: LocalRow | null): string {
  */
 export function LocalModelsSection() {
   const queryClient = useQueryClient()
+  const { signs_in: shared } = useUser()
   // The user's own downloads started here, by `purpose:model` (the status only names the job
   // of the model each purpose uses).
   const [jobs, setJobs] = useState<Record<string, string>>({})
@@ -211,8 +225,10 @@ export function LocalModelsSection() {
   const deleting = useDialogTarget<LocalRow>()
   const remove = useMutation({
     ...aiLocalModelDeleteMutation(),
-    onSuccess: () => {
+    onSuccess: (_result, { body }) => {
       deleting.close()
+      // A finished download of it is over with the file.
+      setJobs((current) => omitKey(current, `${body.purpose}:${body.model}`))
       invalidateAi(queryClient)
     },
     onError: (err) => {
@@ -250,7 +266,11 @@ export function LocalModelsSection() {
           </SettingsBlock>
         )
       })}
-      <SettingsNote>{m.ai_local_models_total({ size: formatBytes(total) })}</SettingsNote>
+      <SettingsNote>
+        {(shared ? m.ai_local_models_total : m.ai_local_models_total_own)({
+          size: formatBytes(total),
+        })}
+      </SettingsNote>
       <ConfirmDialog
         {...deleting.props}
         title={m.ai_local_models_delete_title({ model: deleting.target?.model ?? '' })}
