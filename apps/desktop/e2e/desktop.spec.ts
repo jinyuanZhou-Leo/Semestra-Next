@@ -98,9 +98,12 @@ async function windowAt(address: string): Promise<Page> {
 
 /** Opens the settings at a group, as a link does; they have a window of their own. */
 const settings = async (group: string) => {
+  // The page loads again: what a test does with it next is for the new one.
+  const loaded = page.waitForEvent('load')
   await page.evaluate((to) => {
     location.search = `?settings=account/${to}`
   }, group)
+  await loaded
   const window = await windowAt('/window/settings')
   await expect(window).toHaveURL(new RegExp(`settings=account(/|%2F)${group}`))
   return window
@@ -691,12 +694,46 @@ test('from the first download to a failed update', async () => {
     await windowAt('/window/spare')
     await open()
     await expect.poll(async () => (await shown('/window/settings'))?.bounds).toEqual(left)
+
+    // Its page goes just as the window is taken: it is loaded again, not left empty.
+    await close()
+    await expect.poll(() => app.windows().some((one) => /settings/.test(one.url()))).toBe(false)
+    const taken = await app.browserWindow(await windowAt('/window/spare'))
+    await taken.evaluate((window: BrowserWindow) => window.webContents.forcefullyCrashRenderer())
+    await page.evaluate(() =>
+      window.semestraDesktop!.openWindow({
+        url: '/window/settings?settings=account/preferences',
+        width: 900,
+        height: 700,
+        name: 'settings',
+      }),
+    )
+    await expect
+      .poll(() =>
+        app.evaluate(async ({ BrowserWindow }) => {
+          const seen = BrowserWindow.getAllWindows().filter(
+            (one) => one.isVisible() && one.webContents.getURL().includes('/window/'),
+          )
+          const texts = seen.map((one) =>
+            one.webContents.executeJavaScript('document.body.innerText').catch(() => ''),
+          )
+          return (await Promise.all(texts)).join() as string
+        }),
+      )
+      .toContain('Dark')
+    await close()
+    await expect.poll(() => shown('/window/settings')).toBeUndefined()
   })
 
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
     // Typed just before: saved all the same.
     const opened = await settings('account')
     await opened.getByLabel('Name').fill('Ada Lovelace')
+    // Where a window still open was left counts too.
+    const left = { x: 90, y: 70, width: 840, height: 620 }
+    await (
+      await app.browserWindow(opened)
+    ).evaluate((window: BrowserWindow, bounds) => window.setBounds(bounds), left)
     const ended = once(app.process(), 'exit')
     await page.evaluate(() => void setTimeout(() => window.close()))
     expect(await ended).toEqual([0, null])
@@ -704,6 +741,10 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
     await expect(page.getByText('Ada Lovelace').first()).toBeVisible()
     expect(readdirSync(join(root, 'components')).toSorted()).toHaveLength(4)
+    const again = await app.browserWindow(await settings('account'))
+    await expect
+      .poll(() => again.evaluate((window: BrowserWindow) => window.getBounds()))
+      .toEqual(left)
   })
 
   await test.step('with the account every other window goes', async () => {
@@ -718,21 +759,21 @@ test('from the first download to a failed update', async () => {
     await dialog.getByRole('checkbox').click()
     await dialog.getByRole('button', { name: 'Delete account' }).click()
     await expect(page).toHaveURL(/\/onboarding/, { timeout: 30_000 })
-    await expect.poll(() => app.windows().length).toBe(1)
+    const others = () =>
+      app.windows().filter((one) => /\/window\/(settings|file)/.test(one.url())).length
+    await expect.poll(others).toBe(0)
   })
 
+  const main = await app.browserWindow(page)
   await test.step('a page that crashed comes back', async () => {
     const crashed = page.waitForEvent('crash')
     // Playwright has no use for a page after that: the app says what its window shows.
     const inWindow = <T>(script: string) =>
-      app.evaluate(
-        ({ BrowserWindow }, code) =>
-          BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript(code) as Promise<T>,
+      main.evaluate(
+        (window: BrowserWindow, code) => window.webContents.executeJavaScript(code) as Promise<T>,
         script,
       )
-    await app.evaluate(({ BrowserWindow }) =>
-      BrowserWindow.getAllWindows()[0]!.webContents.forcefullyCrashRenderer(),
-    )
+    await main.evaluate((window: BrowserWindow) => window.webContents.forcefullyCrashRenderer())
     await crashed
     await expect
       .poll(() => inWindow<string>('document.body.innerText').catch(() => ''), { timeout: 30_000 })
@@ -743,10 +784,10 @@ test('from the first download to a failed update', async () => {
     const ended = once(app.process(), 'exit')
     // Else it would stay for good.
     const late = setTimeout(() => app.process().kill('SIGKILL'), 30_000)
-    await app.evaluate(({ app, BrowserWindow }) => {
-      void BrowserWindow.getAllWindows()[0]!.webContents.executeJavaScript('for (;;);')
-      app.quit()
+    await main.evaluate((window: BrowserWindow) => {
+      void window.webContents.executeJavaScript('for (;;);')
     })
+    await app.evaluate(({ app }) => app.quit())
     expect(await ended).toEqual([0, null])
     clearTimeout(late)
   })

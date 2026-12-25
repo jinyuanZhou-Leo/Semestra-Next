@@ -272,6 +272,20 @@ export function prefetchUiPrefs(
 }
 
 /**
+ * Reads what was prefetched again, for a page that shows only now what was read long before (the
+ * desktop app's spare window): other windows may have changed it. Resolves with the answer, and
+ * also when it fails: the values stay as they were.
+ */
+export async function reloadUiPrefs(queryClient: QueryClient): Promise<void> {
+  const store = storeOf(queryClient)
+  if (store.answered) {
+    store.prefetch = null
+    void prefetchUiPrefs(queryClient, store.prefetchedPrefixes)
+  }
+  await store.answer
+}
+
+/**
  * Forgets what was prefetched, for the next user in this tab (sign-out). Call after clearing the
  * query cache and after `flushUiPrefs`.
  */

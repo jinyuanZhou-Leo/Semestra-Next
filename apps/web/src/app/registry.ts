@@ -13,7 +13,7 @@ import {
 import { isPhone, onPhone, usePhone } from './device'
 import { loadCardSettings } from './board/settings'
 import { localQueryData } from './kept-queries'
-import { atMost } from '@/lib/short-wait'
+import { atMost, shortDeadline } from '@/lib/short-wait'
 import academics from '@/modules/academics/manifest'
 import ai from '@/modules/ai/manifest'
 import assistant from '@/modules/assistant/manifest'
@@ -179,19 +179,24 @@ export function preloadPage(
     }
   }
   const code = Promise.all(parts.map(preload))
+  // One cap for the layout and the cards after it.
+  const until = shortDeadline()
   const known = Promise.race([
     Promise.all(boards.map((board) => board.layout)).then(() => true),
     // Reading a kept copy can take longer than loading the code: it is waited for.
     code
-      .then(() => Promise.all(boards.map((board) => board.local)))
+      .then(() => atMost(Promise.all(boards.map((board) => board.local)), [undefined], until))
       .then((layouts) => layouts.every((layout) => layout !== undefined)),
   ])
   return Promise.all([
     code,
     known.then((wait) =>
-      wait ? atMost(Promise.all(boards.map((board) => board.cards))) : undefined,
+      wait ? atMost(Promise.all(boards.map((board) => board.cards)), undefined, until) : undefined,
     ),
-  ]).then(() => undefined)
+  ]).then(until.cancel, (error: unknown) => {
+    until.cancel()
+    throw error
+  })
 }
 
 /**

@@ -8,6 +8,7 @@ import { FileText, NotebookPen } from 'lucide-react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { defineModule } from '@/app/extensions'
 import { ModuleRegistry } from '@/app/registry'
+import { cachedUiPref } from '@/app/ui-pref'
 import academics from '@/modules/academics/manifest'
 import { closeNewTerm } from '@/modules/academics/new-term'
 import { academicsHandlers, defaultWorld, program } from '@/modules/academics/test-data'
@@ -251,6 +252,26 @@ test('a window made beforehand shows nothing, and then the page it is opened for
   await waitFor(() => expect(router.state.location.pathname).toBe('/window/settings'))
   expect(await screen.findByRole('navigation')).toBeInTheDocument()
   expect(router.history.length).toBe(1)
+})
+
+test('a window made beforehand shows its page as the other windows have left it since', async () => {
+  let items: Record<string, unknown> = { 'files.preview_contents': true }
+  server.use(http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items })))
+  const { goTo } = installApp()
+  const router = mount('/window/spare')
+  const { queryClient } = router.options.context
+  const sidebar = () => cachedUiPref(queryClient, 'files.preview_contents')
+  await waitFor(() => expect(sidebar()).toBe(true))
+  await waitFor(() => expect(router.state.matches.at(-1)?.status).toBe('success'))
+
+  // Collapsed in another preview.
+  items = { 'files.preview_contents': false }
+  const seen: unknown[] = []
+  router.subscribe('onBeforeNavigate', () => seen.push(sidebar()))
+  act(() => goTo('/window/settings?program=p1&settings=account'))
+  await waitFor(() => expect(seen).not.toEqual([]))
+  expect(seen[0]).toBe(false)
+  expect(await screen.findByRole('navigation')).toBeInTheDocument()
 })
 
 test('the settings of a Program that is gone go on with another one', async () => {

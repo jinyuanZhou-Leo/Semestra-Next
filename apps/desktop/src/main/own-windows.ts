@@ -34,6 +34,8 @@ export class OwnWindows {
   readonly #windows = new Map<string, BrowserWindow>()
   /** Closed by the user, their pages still saving. */
   readonly #closing = new Set<BrowserWindow>()
+  /** What each was opened for. */
+  readonly #pages = new WeakMap<BrowserWindow, DesktopWindow>()
   /** `ready` once its page can be sent elsewhere. */
   #spare: { window: BrowserWindow; ready: boolean } | null = null
   /** Whether there is to be a spare one. */
@@ -70,12 +72,15 @@ export class OwnWindows {
     if (!spare?.ready) spare?.window.destroy()
     const window = spare?.ready ? spare.window : this.#create()
     this.#windows.set(to.pathname, window)
-    this.#place(window, page)
+    this.#pages.set(window, { ...page, url: to.href })
+    const maximized = this.#place(window, page)
     if (spare?.ready) {
       window.webContents.send(PAGE.navigate, to.href)
+      if (maximized) window.maximize()
       this.#show(window)
     } else {
-      window.once('ready-to-show', () => window.show())
+      // Maximizing shows it too.
+      window.once('ready-to-show', () => (maximized ? window.maximize() : window.show()))
       void window.loadURL(to.href).catch(() => undefined)
     }
     this.#makeSpare()
@@ -101,6 +106,7 @@ export class OwnWindows {
     window.on('close', (event) => {
       event.preventDefault()
       if (this.#closing.has(window)) return
+      this.#keepPlace(window)
       hide(window)
       this.#closing.add(window)
       // Unless it was opened again meanwhile. Its page is not asked: one that hangs never answers.
@@ -113,7 +119,7 @@ export class OwnWindows {
       if (this.#spare?.window === window) this.#spare = null
       for (const [path, one] of this.#windows) if (one === window) this.#windows.delete(path)
     })
-    reloadAfterCrash(window, () => window.reload())
+    reloadAfterCrash(window, () => this.#reload(window))
     // Leaving Semestra as it is (signed out, the account deleted): the main window goes there, and
     // what the others show is of an account that is gone.
     window.webContents.on('will-frame-navigate', (event) => {
@@ -140,14 +146,17 @@ export class OwnWindows {
   suspend(): boolean {
     this.keepSpare(false)
     const seen = this.all().some((window) => window.isVisible())
-    for (const window of this.all()) hide(window)
+    for (const window of this.all()) {
+      this.#keepPlace(window)
+      hide(window)
+    }
     return seen
   }
 
   resume(): void {
     for (const window of this.all()) {
       if (this.#closing.has(window)) continue
-      window.reload()
+      this.#reload(window)
       window.showInactive()
     }
   }
@@ -155,7 +164,18 @@ export class OwnWindows {
   /** They go at once. */
   destroy(): void {
     this.keepSpare(false)
-    for (const window of this.all()) window.destroy()
+    for (const window of this.all()) {
+      this.#keepPlace(window)
+      window.destroy()
+    }
+  }
+
+  /** As it is, or the page it was opened for, when it went before it heard of that. */
+  #reload(window: BrowserWindow): void {
+    const page = this.#pages.get(window)
+    if (page && window.webContents.getURL() === ORIGIN + SPARE_WINDOW)
+      void window.loadURL(page.url).catch(() => undefined)
+    else window.reload()
   }
 
   #show(window: BrowserWindow): void {
@@ -165,24 +185,25 @@ export class OwnWindows {
     window.focus()
   }
 
-  /** Where it opens; one with a name says from now on where the user leaves it. */
-  #place(window: BrowserWindow, { name, width, height }: DesktopWindow): void {
+  /** Puts it where the user left it, when it has a name; whether it was maximized. */
+  #place(window: BrowserWindow, { name, width, height }: DesktopWindow): boolean {
     const left = name ? this.#places.get(name) : undefined
     const front = BrowserWindow.getFocusedWindow()
     const here = front ? screen.getDisplayMatching(front.getBounds()) : screen.getPrimaryDisplay()
     const areas = screen.getAllDisplays().map(({ workArea }) => workArea)
     window.setBounds(windowPlace({ width, height }, left?.bounds, here.workArea, areas))
-    if (!name) return this.#stepAside(window)
-    if (left?.maximized) window.maximize()
-    const keep = () => {
-      if (window.isVisible())
-        this.#places.set(name, {
-          bounds: window.getNormalBounds(),
-          maximized: window.isMaximized(),
-        })
-    }
-    // Before the window hides (`#create`), and when the app takes it away.
-    window.prependListener('close', keep)
+    if (!name) this.#stepAside(window)
+    return left?.maximized ?? false
+  }
+
+  /** Before it leaves the screen: where one with a name opens the next time. */
+  #keepPlace(window: BrowserWindow): void {
+    const name = this.#pages.get(window)?.name
+    if (!name || !window.isVisible()) return
+    this.#places.set(name, {
+      bounds: window.getNormalBounds(),
+      maximized: window.isMaximized(),
+    })
   }
 
   #stepAside(window: BrowserWindow): void {

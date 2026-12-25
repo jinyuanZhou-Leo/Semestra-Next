@@ -1,8 +1,11 @@
+import { SPARE_WINDOW } from '@semestra/desktop-bridge'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useRouter } from '@tanstack/react-router'
 import { useEffect } from 'react'
 import { preloadableNamed } from '@/app/extensions'
 import { SETTINGS_WINDOW, isSettingsAtAll } from '@/app/settings/use-settings-dialog'
+import { reloadUiPrefs } from '@/app/ui-pref'
+import { atMost } from '@/lib/short-wait'
 import { desktopApp, hasOwnWindow } from '@/lib/desktop'
 import { leaveEditing } from '@/modules/tasks/components/editor-exit'
 import { inDialog } from './in-dialog'
@@ -27,16 +30,19 @@ export function DesktopNavigation() {
   const queryClient = useQueryClient()
   const beside = useLocation({ select: (location) => hasOwnWindow(location.pathname) })
   useEffect(() => {
-    const inSettings = () => router.state.location.pathname === SETTINGS_WINDOW
+    const isAt = (page: string) => router.state.location.pathname === page
     return desktopApp()?.onNavigate((href) => {
       const to = within(href)
       // The app has brought this window forward. What is being filled in stays, and so does the
       // group on screen when only the settings were asked for.
-      if (!to || inDialog() || (inSettings() && isSettingsAtAll(to))) return
+      if (!to || inDialog() || (isAt(SETTINGS_WINDOW) && isSettingsAtAll(to))) return
       leaveEditing()
-      void router.navigate({ href: to, replace: beside })
+      const go = () => void router.navigate({ href: to, replace: beside })
+      // Read when this window was made; the others have gone on since.
+      if (isAt(SPARE_WINDOW)) void atMost(reloadUiPrefs(queryClient)).then(go)
+      else go()
     })
-  }, [router, beside])
+  }, [router, queryClient, beside])
   useEffect(() => {
     const app = desktopApp()
     if (!app || !beside) return
