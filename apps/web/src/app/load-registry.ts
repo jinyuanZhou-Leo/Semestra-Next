@@ -22,7 +22,11 @@ export function loadRegistry(): Promise<Registry> {
       const kept = registry.keptQueries()
       keepQueries(
         kept.flatMap(({ operations }) => operations),
-        { sameDay: kept.flatMap(({ sameDay = [] }) => sameDay), complete: true },
+        {
+          sameDay: kept.flatMap(({ sameDay = [] }) => sameDay),
+          byDate: Object.assign({}, ...kept.map(({ byDate }) => byDate)),
+          complete: true,
+        },
       )
       return registry
     },

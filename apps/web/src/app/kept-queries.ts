@@ -19,7 +19,8 @@ import { readQuery } from './query-client'
  * reading the same data (pages, cards, pickers) shares it. Kept reads belong to one account, are
  * shown before the server confirms who is signed in, and are dropped when what they describe is
  * replaced by something else (`dropKeptQueries`). Reads that depend on today's date are kept only
- * for the day they were read (`KeptQueries.sameDay`).
+ * for the day they were read (`KeptQueries.sameDay`), or worked out again for the day they are
+ * shown on (`KeptQueries.byDate`).
  *
  * The store itself (`kept-store.ts`: the persister and IndexedDB) loads with the signed-in layout
  * (`loadKeptQueries`), so the sign-in page does not download it; until then queries read as usual.
@@ -168,19 +169,27 @@ export async function serverQueryData<TQueryFnData, TError, TQueryKey extends Qu
  * the app left it, so until the server first answers (one that starts with the app takes seconds)
  * the kept copy decides, and the answer follows behind it. Whatever is gone all the same is left
  * like anything deleted while shown (`useLeaveDeletedScope`): the server has answered by then, so
- * that is not decided by the same copy again.
+ * that is not decided by the same copy again. The request goes out at once for every account,
+ * without waiting to learn from the store which kind this is.
  */
 export async function currentQueryData<TQueryFnData, TError, TQueryKey extends QueryKey = QueryKey>(
   queryClient: QueryClient,
   options: FetchQueryOptions<TQueryFnData, TError, TQueryFnData, TQueryKey>,
 ): Promise<TQueryFnData> {
+  const answer = serverQueryData(queryClient, options)
+  const keptOrAnswer = keptWhileStarting(queryClient, options.queryKey).then(
+    (kept) => (kept as TQueryFnData | undefined) ?? answer,
+  )
+  return Promise.race([answer.catch(() => keptOrAnswer), keptOrAnswer])
+}
+
+/** The read's kept copy, now shown, when it is what decides (`currentQueryData`). */
+async function keptWhileStarting(queryClient: QueryClient, queryKey: QueryKey): Promise<unknown> {
   const account = accountProfileGetOptions()
   const profile = await localQueryData(queryClient, account)
-  if (profile?.reachable === false && isKeptCopy(queryClient, account.queryKey)) {
-    const kept = await localQueryData(queryClient, options)
-    if (kept !== undefined) return kept
-  }
-  return serverQueryData(queryClient, options)
+  if (profile?.reachable !== false || !isKeptCopy(queryClient, account.queryKey)) return undefined
+  const query = queryClient.getQueryCache().find({ queryKey, exact: true })
+  return query && store?.showKeptCopy(query)
 }
 
 /** Called at startup, before any query runs, with the host's own kept reads. */
@@ -217,7 +226,7 @@ export function loadKeptQueries(): Promise<Store | null> {
 
 /**
  * Keeps the reads of these operations (generated operation ids), at startup. `sameDay` names the
- * ones whose answer depends on today's date. `complete` once every module has named its reads:
+ * ones whose answer depends on today's date, `byDate` works it out again for another one. `complete` once every module has named its reads:
  * other reads stop looking for kept copies then.
  */
 export function keepQueries(operations: readonly string[], options: KeepOptions = {}): void {

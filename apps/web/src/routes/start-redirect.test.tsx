@@ -1,19 +1,24 @@
 import 'fake-indexeddb/auto'
-import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
+import {
+  academicsTermListOptions,
+  accountProfileGetQueryKey,
+} from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
 import { waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
 import { http, HttpResponse } from 'msw'
-import { afterEach, expect, test } from 'vitest'
+import { afterEach, expect, test, vi } from 'vitest'
 import { HOST_KEPT_QUERIES } from '@/app/host/kept'
 import {
   claimKeptQueries,
   forgetKeptQueries,
   installKeptQueries,
   isKeptCopy,
+  keepQueries,
   loadKeptQueries,
 } from '@/app/kept-queries'
-import { academicsHandlers, defaultWorld, program } from '@/modules/academics/test-data'
+import academics from '@/modules/academics/manifest'
+import { academicsHandlers, defaultWorld, program, term } from '@/modules/academics/test-data'
 import { API, newQueryClient, server, user } from '@/test-utils'
 import { prefetchUiPrefs } from '@/app/ui-pref'
 import { startPagePath } from '@/modules/academics/start-page'
@@ -28,7 +33,12 @@ afterEach(async () => {
   await forgetKeptQueries()
 })
 
-const KEPT = [...HOST_KEPT_QUERIES, 'academicsProgramList', 'academicsTermList']
+const KEPT = [
+  ...HOST_KEPT_QUERIES,
+  'academicsProgramList',
+  'academicsProgramGet',
+  'academicsTermList',
+]
 
 /** One opening of the app, as `main.tsx` and the signed-in layout start it. */
 async function open(): Promise<QueryClient> {
@@ -232,4 +242,44 @@ test('such an account goes by its server once that has answered', async () => {
   await settled(queryClient)
   // What `useLeaveDeletedScope` does once p1 is found gone.
   expect(await start(queryClient)).toBe('/p/p2')
+})
+
+test('such an account opens in its term on a later day too, before its server answers', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] })
+  try {
+    // A Sunday, the day before t2 begins: t1 runs.
+    vi.setSystemTime(new Date('2026-01-04T17:00:00Z'))
+    const world = defaultWorld()
+    world.uiState = { 'academics.last_page.p1': '/p/p1/t/t2/calendar' }
+    world.terms = [
+      term({ id: 't1', start_date: '2025-09-01', end_date: '2026-01-04', is_current: true }),
+      term({ id: 't2', start_date: '2026-01-05', end_date: '2026-04-30' }),
+      term({ id: 't3', start_date: '2026-09-01', end_date: '2026-12-20' }),
+    ]
+    serve(world, own)
+    keepQueries([], { byDate: academics.keptQueries?.byDate, complete: true })
+    const first = await open()
+    await prefetchUiPrefs(first, ['academics.', 'onboarding.'])
+    await start(first)
+    expect(await startPagePath(first, 'p1', 'grades')).toBe('/p/p1/t/t1/grades')
+    await keptFor(first, 'academicsProgramGet')
+    await keptFor(first, 'academicsTermList')
+
+    vi.setSystemTime(new Date('2026-01-05T17:00:00Z'))
+    const started = starting()
+    const queryClient = await open()
+    void prefetchUiPrefs(queryClient, ['academics.', 'onboarding.'])
+    expect(await start(queryClient)).toBe('/p/p1')
+    expect(await startPagePath(queryClient, 'p1', 'last')).toBe('/p/p1/t/t2/calendar')
+    // The term that has begun since, not the next one to start.
+    expect(await startPagePath(queryClient, 'p1', 'grades')).toBe('/p/p1/t/t2/grades')
+    const terms = queryClient.getQueryData(
+      academicsTermListOptions({ path: { program_id: 'p1' } }).queryKey,
+    )
+    expect(terms?.items.filter((t) => t.is_current).map((t) => t.id)).toEqual(['t2'])
+    started()
+    await settled(queryClient)
+  } finally {
+    vi.useRealTimers()
+  }
 })
