@@ -60,7 +60,8 @@ type Store = {
 
 const stores = new WeakMap<QueryClient, Store>()
 
-function storeOf(queryClient: QueryClient): Store {
+/** Only for `ui-pref-reload.ts`, which the sign-in page does without. */
+export function storeOf(queryClient: QueryClient): Store {
   let store = stores.get(queryClient)
   if (!store) {
     store = {
@@ -269,20 +270,6 @@ export function prefetchUiPrefs(
   })()
   store.prefetch = prefetch
   return prefetch
-}
-
-/**
- * Reads what was prefetched again, for a page that shows only now what was read long before (the
- * desktop app's spare window): other windows may have changed it. Resolves with the answer, and
- * also when it fails: the values stay as they were.
- */
-export async function reloadUiPrefs(queryClient: QueryClient): Promise<void> {
-  const store = storeOf(queryClient)
-  if (store.answered) {
-    store.prefetch = null
-    void prefetchUiPrefs(queryClient, store.prefetchedPrefixes)
-  }
-  await store.answer
 }
 
 /**
