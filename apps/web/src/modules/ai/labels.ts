@@ -133,46 +133,23 @@ export const PURPOSE_HINTS: Record<AiPurpose, Message> = {
   title: m.ai_purpose_title_hint,
 }
 
-/** The tasks always on the models page; the others are under "More" until changed. */
-export const EVERYDAY_PURPOSES: ReadonlySet<AiPurpose> = new Set([
-  'chat',
-  'extraction',
-  'embedding',
-])
+/** Where a model stands among the server's own models of the same purpose (1 = lowest). */
+export type LocalLevel = 1 | 2 | 3
 
 /**
- * The models Semestra runs itself: PaddleOCR (`local_ocr.MODELS`) and the embedding presets
- * (`local_embedding.PRESETS`), named by what sets each apart from the other of its purpose.
- * `bytes` is the download.
+ * The models a self-hosted server runs itself: PaddleOCR (`local_ocr.MODELS`) and the embedding
+ * presets (`local_embedding.PRESETS`). Sizes are the download from Hugging Face; speed and
+ * accuracy only rank the models of one purpose against each other (measured 2026-10-28 and
+ * 2026-11-04 on an Apple M3).
  */
 export const LOCAL_MODELS: Record<
   string,
-  { name: Message; hint: Message; product: string; bytes: number }
+  { bytes: number; speed: LocalLevel; accuracy: LocalLevel }
 > = {
-  'multilingual-e5-small': {
-    name: m.ai_local_e5,
-    hint: m.ai_local_e5_hint,
-    product: 'e5-small',
-    bytes: 132_439_008,
-  },
-  'qwen3-embedding-0.6b': {
-    name: m.ai_local_qwen3,
-    hint: m.ai_local_qwen3_hint,
-    product: 'Qwen3 Embedding 0.6B',
-    bytes: 639_150_592,
-  },
-  'PP-OCRv6_small': {
-    name: m.ai_local_ocr_small,
-    hint: m.ai_local_ocr_small_hint,
-    product: 'PP-OCRv6 small',
-    bytes: 31_700_000,
-  },
-  'PP-OCRv6_medium': {
-    name: m.ai_local_ocr_medium,
-    hint: m.ai_local_ocr_medium_hint,
-    product: 'PP-OCRv6 medium',
-    bytes: 139_300_000,
-  },
+  'PP-OCRv6_small': { bytes: 31_700_000, speed: 2, accuracy: 2 },
+  'PP-OCRv6_medium': { bytes: 139_300_000, speed: 1, accuracy: 3 },
+  'multilingual-e5-small': { bytes: 132_439_008, speed: 3, accuracy: 1 },
+  'qwen3-embedding-0.6b': { bytes: 639_150_592, speed: 1, accuracy: 3 },
 }
 
 export const CAPABILITY_TITLES: Record<Capability, Message> = {

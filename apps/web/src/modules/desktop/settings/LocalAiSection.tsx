@@ -1,5 +1,5 @@
 import type { LocalAiState } from '@semestra/desktop-bridge'
-import { SettingRow } from '@/app/settings/rows'
+import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { desktopApp } from '@/lib/desktop'
 import { formatBytes, formatPercent } from '@/lib/format'
 import { m } from '@/paraglide/messages'
@@ -27,29 +27,31 @@ function localAiText(state: LocalAiState): string {
   }
 }
 
-/** The switch for running models on this computer, in the AI settings' local models (M06 §7). */
-export function LocalAiRow() {
+/** The switch for running models on this computer. */
+export function LocalAiSection() {
   const localAi = useDesktopState()?.localAi
   if (!localAi) return null
   const { status } = localAi
   return (
-    <SettingRow
-      searchId="on-this-computer"
-      label={m.desktop_local_ai_use()}
-      description={localAiText(localAi)}
-    >
-      {(labelId) => (
-        <div className="flex items-center gap-3">
-          {status === 'ready' ? <RestartButton /> : null}
-          {status === 'downloading' ? <Spinner /> : null}
-          <Switch
-            aria-labelledby={labelId}
-            checked={status === 'on' || status === 'ready' || status === 'downloading'}
-            disabled={status === 'unavailable' || status === 'downloading'}
-            onCheckedChange={(on) => void desktopApp()?.setLocalAi(on)}
-          />
-        </div>
-      )}
-    </SettingRow>
+    <SettingsGroup>
+      <SettingRow
+        searchId="use"
+        label={m.desktop_local_ai_use()}
+        description={localAiText(localAi)}
+      >
+        {(labelId) => (
+          <div className="flex items-center gap-3">
+            {status === 'ready' ? <RestartButton /> : null}
+            {status === 'downloading' ? <Spinner /> : null}
+            <Switch
+              aria-labelledby={labelId}
+              checked={status === 'on' || status === 'ready' || status === 'downloading'}
+              disabled={status === 'unavailable' || status === 'downloading'}
+              onCheckedChange={(on) => void desktopApp()?.setLocalAi(on)}
+            />
+          </div>
+        )}
+      </SettingRow>
+    </SettingsGroup>
   )
 }

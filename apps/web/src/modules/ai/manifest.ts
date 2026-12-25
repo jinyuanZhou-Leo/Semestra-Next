@@ -59,6 +59,19 @@ export default defineModule({
   icon: Sparkles,
   settingsSections: [
     {
+      id: 'local-models',
+      level: 'account',
+      group: 'data',
+      title: m.ai_local_models_title,
+      icon: HardDriveDownload,
+      // After storage: both say what takes space.
+      order: 7,
+      component: preloadable(() => settings().then((s) => ({ default: s.LocalModelsSection }))),
+      // The server's own models: found by the section's title.
+      search: null,
+      prefetch: settingsPrefetch.status,
+    },
+    {
       id: 'ai-providers',
       level: 'account',
       group: 'ai-models',
@@ -82,19 +95,6 @@ export default defineModule({
       component: preloadable(() => settings().then((s) => ({ default: s.ModelsSection }))),
       search: () => searchRows().then((s) => s.models),
       prefetch: settingsPrefetch.models,
-    },
-    {
-      id: 'local-models',
-      level: 'account',
-      group: 'ai-models',
-      title: m.ai_local_models_title,
-      icon: HardDriveDownload,
-      order: 12,
-      component: preloadable(() => settings().then((s) => ({ default: s.LocalModelsSection }))),
-      search: () => searchRows().then((s) => s.localModels),
-      // Servers that run no models have nothing to set here.
-      available: (_scope, queryClient) => searchRows().then((s) => s.hasLocalModels(queryClient)),
-      prefetch: settingsPrefetch.localModels,
     },
     {
       id: 'ai-usage',
