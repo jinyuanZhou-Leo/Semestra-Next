@@ -120,10 +120,17 @@ class Semestra {
   #strings: Strings
   #window: BrowserWindow | null = null
   #about: BrowserWindow | null = null
-  readonly #own = new OwnWindows((url) => {
-    this.show()
-    void this.#window?.loadURL(url).catch(() => undefined)
-  })
+  readonly #own = new OwnWindows(
+    (url) => {
+      this.show()
+      void this.#window?.loadURL(url).catch(() => undefined)
+    },
+    {
+      get: (name) => this.#settings.values.windows[name],
+      set: (name, place) =>
+        this.#settings.change({ windows: { ...this.#settings.values.windows, [name]: place } }),
+    },
+  )
   readonly #tray = new TrayIcon({
     show: () => this.show(),
     openPage: (url) => this.#navigate(url),
@@ -250,6 +257,8 @@ class Semestra {
     })
     // The taskbar has a new button for it.
     this.#window.on('show', () => this.#showProgress())
+    this.#window.on('show', () => this.#keepSpare())
+    this.#window.on('hide', () => this.#keepSpare())
     let awake: NodeJS.Timeout | undefined
     powerMonitor.on('resume', () => {
       clearTimeout(awake)
@@ -286,6 +295,14 @@ class Semestra {
   #setMenu(menu: DesktopMenu | null): void {
     this.#menu = menu
     this.#showMenu()
+    this.#keepSpare()
+  }
+
+  /** While the user has Semestra on screen, the next window is made before it is asked for. */
+  #keepSpare(): void {
+    const window = this.#window
+    const open = window !== null && (window.isVisible() || window.isMinimized())
+    this.#own.keepSpare(this.#menu !== null && open)
   }
 
   /** What the page gave the app's own parts goes with it. */
@@ -562,6 +579,8 @@ class Semestra {
 
   /** Every page saves what was changed last. */
   async #saved(): Promise<void> {
+    // It has nothing to save, and while it loads it would not answer.
+    this.#own.keepSpare(false)
     const windows = [this.#window, this.#tray.panel, ...this.#own.all()].filter(
       (window) => window !== null,
     )

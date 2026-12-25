@@ -240,6 +240,19 @@ test('the settings asked for again stay as they are, and nothing takes them from
   expect(await screen.findByRole('heading', { name: 'About' })).toBeInTheDocument()
 })
 
+test('a window made beforehand shows nothing, and then the page it is opened for', async () => {
+  const { goTo } = installApp()
+  const router = mount('/window/spare')
+  await waitFor(() => expect(router.state.status).toBe('idle'))
+  await waitFor(() => expect(router.state.matches.at(-1)?.status).toBe('success'))
+  expect(document.body).toHaveTextContent(/^$/)
+  // No group is named: here there is none on screen to stay at.
+  act(() => goTo('/window/settings?program=p1&settings=account'))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/window/settings'))
+  expect(await screen.findByRole('navigation')).toBeInTheDocument()
+  expect(router.history.length).toBe(1)
+})
+
 test('the settings of a Program that is gone go on with another one', async () => {
   installApp()
   const router = mount('/window/settings?program=gone&settings=program/general&scope=gone')

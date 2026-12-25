@@ -9,6 +9,8 @@ export const PAGE = {
   check: 'page:check',
   restart: 'page:restart',
   saved: 'page:saved',
+  /** The page takes `navigate` now. */
+  listening: 'page:listening',
   localAi: 'page:local-ai',
   notify: 'page:notify',
   setAppearance: 'page:set-appearance',

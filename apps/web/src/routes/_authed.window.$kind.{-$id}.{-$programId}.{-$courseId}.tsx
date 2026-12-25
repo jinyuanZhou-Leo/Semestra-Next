@@ -1,14 +1,14 @@
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { preload, preloadableNamed } from '@/app/extensions'
+import { OwnWindow } from '@/app/host/OwnWindow'
 import { desktopApp } from '@/lib/desktop'
-
-const OwnWindow = preloadableNamed(() => import('@/app/host/OwnWindow'), 'OwnWindow')
 
 /** The pages the desktop app shows in a window of their own (M19 §6); a browser has none. */
 export const Route = createFileRoute('/_authed/window/$kind/{-$id}/{-$programId}/{-$courseId}')({
   beforeLoad: () => {
     if (!desktopApp()) throw redirect({ to: '/', replace: true })
   },
-  loader: () => preload(OwnWindow),
+  // Imported here, not at the top: the sign-in page loads this file's loader.
+  loader: ({ params: { kind } }) =>
+    import('@/app/host/OwnWindow').then(({ preloadOwnWindow }) => preloadOwnWindow(kind)),
   component: () => <OwnWindow {...Route.useParams()} />,
 })

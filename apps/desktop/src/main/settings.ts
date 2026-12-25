@@ -1,4 +1,5 @@
 import type { DesktopAppearance } from '@semestra/desktop-bridge'
+import type { Rectangle } from 'electron'
 import { readJson, writeJson } from './files.ts'
 
 /** What the user chose for the app on this computer, in `settings.json`. */
@@ -11,6 +12,14 @@ export interface Settings {
   /** As the page last had it, for what shows before the page; null: the computer's. */
   theme: DesktopAppearance['theme']
   locale: string | null
+  /** Where the user left the windows with a name (`DesktopWindow.name`). */
+  windows: Record<string, WindowPlace>
+}
+
+export interface WindowPlace {
+  /** Not maximized. */
+  bounds: Rectangle
+  maximized: boolean
 }
 
 const DEFAULTS: Settings = {
@@ -20,6 +29,7 @@ const DEFAULTS: Settings = {
   backupFolder: null,
   theme: 'system',
   locale: null,
+  windows: {},
 }
 
 export class SettingsFile {

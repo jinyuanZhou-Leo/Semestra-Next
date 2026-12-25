@@ -12,6 +12,7 @@ import {
 } from 'react'
 import { isPhone, onPhone, usePhone } from './device'
 import { loadCardSettings } from './board/settings'
+import { localQueryData } from './kept-queries'
 import { atMost } from '@/lib/short-wait'
 import academics from '@/modules/academics/manifest'
 import ai from '@/modules/ai/manifest'
@@ -180,7 +181,10 @@ export function preloadPage(
   const code = Promise.all(parts.map(preload))
   const known = Promise.race([
     Promise.all(boards.map((board) => board.layout)).then(() => true),
-    code.then(() => false),
+    // Reading a kept copy can take longer than loading the code: it is waited for.
+    code
+      .then(() => Promise.all(boards.map((board) => board.local)))
+      .then((layouts) => layouts.every((layout) => layout !== undefined)),
   ])
   return Promise.all([
     code,
@@ -227,8 +231,15 @@ export function preloadProgramRoute(
   return preload(desktop)
 }
 
-/** A board's layout once it has loaded, and its cards' code (both settle, never reject). */
-type BoardPreload = { layout: Promise<unknown>; cards: Promise<unknown> }
+/**
+ * A board's layout once it has loaded, the kept copy of it (undefined: there is none), and its
+ * cards' code (all settle, never reject).
+ */
+type BoardPreload = {
+  layout: Promise<unknown>
+  local: Promise<unknown>
+  cards: Promise<unknown>
+}
 
 function preloadBoardCards(
   scope: Scope,
@@ -238,6 +249,7 @@ function preloadBoardCards(
 ): BoardPreload {
   const ref = boardRef(scope, board)
   const layout = queryClient.ensureQueryData(boardOptions(ref))
+  const local = localQueryData(queryClient, boardOptions(ref))
   const cards = layout.then((loaded) => {
     const shown = new Set(loaded.cards.map((card) => card.card_id))
     const loads: Promise<unknown>[] = []
@@ -253,7 +265,7 @@ function preloadBoardCards(
     return Promise.all(loads)
   })
   // The board shows the error itself once it renders.
-  return { layout: layout.catch(() => undefined), cards: cards.catch(() => undefined) }
+  return { layout: layout.catch(() => undefined), local, cards: cards.catch(() => undefined) }
 }
 
 /**

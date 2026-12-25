@@ -1,3 +1,4 @@
+import type { BrowserWindow } from 'electron'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import {
@@ -84,9 +85,13 @@ test.afterEach(async ({}, info) => {
   }
 })
 
-/** The window of its own whose address begins with this, once it is there. */
-async function windowAt(path: string): Promise<Page> {
-  const find = () => app.windows().find((one) => one.url().startsWith(`app://semestra${path}`))
+/**
+ * The window whose address begins with this, once it is there. Not the next one to appear: that
+ * may be the hidden one the app keeps ready (M19 §6).
+ */
+async function windowAt(address: string): Promise<Page> {
+  const from = new URL(address, 'app://semestra/').href
+  const find = () => app.windows().find((one) => one.url().startsWith(from))
   await expect.poll(find).toBeDefined()
   return find()!
 }
@@ -119,11 +124,8 @@ const choose = (menu: string, label: string) =>
     .toBe(true)
 
 async function openAbout(): Promise<Page> {
-  const [about] = await Promise.all([
-    app.waitForEvent('window'),
-    choose('Semestra', 'About Semestra'),
-  ])
-  return about
+  await choose('Semestra', 'About Semestra')
+  return windowAt('app://about/')
 }
 
 /** Keeps what the screen shows, with what the system draws, for people to look at (M19 §7). */
@@ -252,10 +254,8 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await look('file')
     await preview.getByRole('button', { name: 'Open in…' }).click()
-    const [window] = await Promise.all([
-      app.waitForEvent('window'),
-      preview.getByRole('menuitem', { name: 'Open in new tab' }).click(),
-    ])
+    await preview.getByRole('menuitem', { name: 'Open in new tab' }).click()
+    const window = await windowAt('/files/')
     await expect(window).toHaveURL(/^app:\/\/semestra\/files\/.+\/content/)
     // Chromium's PDF viewer, an extension of its own in the page.
     await expect.poll(() => window.frames().length).toBeGreaterThan(1)
@@ -311,17 +311,13 @@ test('from the first download to a failed update', async () => {
       await signIn({ url: `${url}/authorize`, redirect: 'https://sso.invalid/back?' }),
     ).toEqual({ url: 'https://sso.invalid/back?code=abc' })
 
-    const [foreign] = await Promise.all([
-      app.waitForEvent('window'),
-      (async () => {
-        void page.evaluate((to) => {
-          const scope = globalThis as { left?: unknown }
-          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' }).then((result) => {
-            scope.left = result
-          })
-        }, `${url}/login`)
-      })(),
-    ])
+    await page.evaluate((to) => {
+      const scope = globalThis as { left?: unknown }
+      void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' }).then((result) => {
+        scope.left = result
+      })
+    }, `${url}/login`)
+    const foreign = await windowAt(url)
     await expect(foreign.getByText('Signed in')).toBeVisible()
     expect(await foreign.evaluate(() => 'semestraDesktop' in globalThis)).toBe(false)
     // The title says which site it is, whatever the page calls itself.
@@ -336,14 +332,10 @@ test('from the first download to a failed update', async () => {
     await expect.poll(() => page.evaluate(() => (globalThis as { left?: unknown }).left)).toBe(null)
 
     // The page can take its window back.
-    const [taken] = await Promise.all([
-      app.waitForEvent('window'),
-      (async () => {
-        void page.evaluate((to) => {
-          void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' })
-        }, `${url}/login`)
-      })(),
-    ])
+    await page.evaluate((to) => {
+      void window.semestraDesktop!.signIn!({ url: to, redirect: 'never:' })
+    }, `${url}/login`)
+    const taken = await windowAt(url)
     const closed = taken.waitForEvent('close')
     await page.evaluate(() => window.semestraDesktop!.cancelSignIn!())
     await closed
@@ -354,13 +346,17 @@ test('from the first download to a failed update', async () => {
   await test.step('files go to other apps, and come from them', async () => {
     const row = page.getByRole('row', { name: /讲义/ })
     // What the system would do with them, kept to look at.
-    await app.evaluate(({ BrowserWindow, shell }) => {
+    await app.evaluate(({ shell }) => {
       const kept = globalThis as { given?: string[] }
       shell.openPath = async (path) => {
         kept.given = [path]
         return ''
       }
-      BrowserWindow.getAllWindows()[0]!.webContents.startDrag = ({ files, icon }) => {
+    })
+    const main = await app.browserWindow(page)
+    await main.evaluate((window: BrowserWindow) => {
+      const kept = globalThis as { given?: string[] }
+      window.webContents.startDrag = ({ files, icon }) => {
         if (typeof icon === 'string' || icon.isEmpty()) throw new Error('macOS needs an icon')
         kept.given = files
       }
@@ -640,6 +636,61 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible({
       timeout: 400_000,
     })
+  })
+
+  await test.step('a window is ready before it is asked for, and opens where it was left', async () => {
+    const shown = (path: string) =>
+      app.evaluate(({ BrowserWindow }, part) => {
+        const window = BrowserWindow.getAllWindows().find((one) =>
+          one.webContents.getURL().includes(part),
+        )
+        return window && { visible: window.isVisible(), bounds: window.getBounds() }
+      }, path)
+    const close = () =>
+      app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((one) => one.webContents.getURL().includes('/window/settings'))
+          ?.close(),
+      )
+    // As the page asks for it. Not `settings`: that loads the main page again, and the spare window
+    // goes with the commands of the page before.
+    const open = async () => {
+      await page.evaluate(() =>
+        window.semestraDesktop!.openWindow({
+          url: '/window/settings?settings=account/preferences',
+          width: 900,
+          height: 700,
+          name: 'settings',
+        }),
+      )
+      return windowAt('/window/settings')
+    }
+    let opened!: Page
+    // One still loading is not used: then another try has it ready.
+    await expect(async () => {
+      const spare = await windowAt('/window/spare')
+      expect((await shown('/window/spare'))!.visible).toBe(false)
+      opened = await open()
+      if (opened === spare) return
+      await close()
+      await expect.poll(() => opened.isClosed(), { timeout: 15_000 }).toBe(true)
+      throw new Error('the settings opened in a new window')
+    }).toPass({ timeout: 60_000 })
+    await expect(opened.getByRole('radio', { name: 'Dark' })).toBeVisible()
+    await expect.poll(async () => (await shown('/window/settings'))?.visible).toBe(true)
+    const left = await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((one) =>
+        one.webContents.getURL().includes('/window/settings'),
+      )!
+      window.setBounds({ x: 60, y: 80, width: 820, height: 610 })
+      return window.getBounds()
+    })
+    await close()
+    await expect.poll(() => opened.isClosed(), { timeout: 15_000 }).toBe(true)
+    // And there is another one for the next.
+    await windowAt('/window/spare')
+    await open()
+    await expect.poll(async () => (await shown('/window/settings'))?.bounds).toEqual(left)
   })
 
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
