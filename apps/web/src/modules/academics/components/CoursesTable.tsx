@@ -64,7 +64,6 @@ import {
   SelectValue,
 } from '@/ui/select'
 import { Table, TableBody, TableCell, TableHeader, TableRow } from '@/ui/table'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { courseColor } from '../color'
 import { DeleteCourseDialog } from './DeleteCourseDialog'
 import { coursePath } from '../paths'
@@ -149,13 +148,10 @@ function CodeCell({ row }: CellProps) {
         {row.original.course.code || '—'}
       </span>
       {isPinned({ kind: 'course', id: row.original.course.id }) ? (
-        <Tooltip>
-          <TooltipTrigger render={<span className="shrink-0 text-muted-foreground" />}>
-            <Pin aria-hidden className="size-3" />
-            <span className="sr-only">{m.academics_pinned()}</span>
-          </TooltipTrigger>
-          <TooltipContent>{m.academics_pinned()}</TooltipContent>
-        </Tooltip>
+        <span className="shrink-0 text-muted-foreground">
+          <Pin aria-hidden className="size-3" />
+          <span className="sr-only">{m.academics_pinned()}</span>
+        </span>
       ) : null}
     </span>
   )

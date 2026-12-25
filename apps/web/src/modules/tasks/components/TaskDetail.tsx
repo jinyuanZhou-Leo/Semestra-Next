@@ -39,7 +39,6 @@ import {
 import { Switch } from '@/ui/switch'
 import { Textarea } from '@/ui/textarea'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import type { TaskActions } from '../actions'
 import { LOCATION_MAX, NOTES_MAX, TITLE_MAX } from '../limits'
 import { fullRepeat, type Repeat, repeatLabel } from '../repeat'
@@ -258,23 +257,16 @@ export function TaskDetail({
               </InputGroupAddon>
             </InputGroup>
             {/* Always there (disabled without a date) so the row does not shift. */}
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={m.tasks_due_clear()}
-                    disabled={!draft.due_date}
-                    onClick={clearDue}
-                  />
-                }
-              >
-                <X aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent>{m.tasks_due_clear()}</TooltipContent>
-            </Tooltip>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.tasks_due_clear()}
+              disabled={!draft.due_date}
+              onClick={clearDue}
+            >
+              <X aria-hidden />
+            </Button>
           </div>
         </SettingRow>,
         <SettingRow

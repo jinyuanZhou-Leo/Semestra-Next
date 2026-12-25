@@ -4,7 +4,6 @@ import { useMutation } from '@tanstack/react-query'
 import { RefreshCw, Settings2 } from 'lucide-react'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { IconAction } from '@/components/IconAction'
 import { useNow } from '@/hooks/use-now'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { errorMessage, toastError } from '@/lib/errors'
@@ -120,23 +119,27 @@ function Panel({
           </Button>
         ) : (
           <div className="flex items-center gap-0.5">
-            <IconAction
+            <Button
+              variant="ghost"
+              size="icon-sm"
               className="text-muted-foreground"
-              label={m.lms_sync_now()}
+              aria-label={m.lms_sync_now()}
               disabled={syncing}
               onClick={() =>
                 request.mutate({ path: { program_id: programId }, body: { force: true } })
               }
             >
               <RefreshCw aria-hidden className={cn(syncing && 'animate-spin')} />
-            </IconAction>
-            <IconAction
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-sm"
               className="text-muted-foreground"
-              label={m.lms_sync_panel_settings()}
+              aria-label={m.lms_sync_panel_settings()}
               onClick={openSettings}
             >
               <Settings2 aria-hidden />
-            </IconAction>
+            </Button>
           </div>
         )}
         {shownRound ? (

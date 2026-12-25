@@ -15,7 +15,6 @@ import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { MotionLi, useRowPresence } from '../presence'
 
 /** What every block of a list gets: where it is, and how it is laid out. */
@@ -112,22 +111,9 @@ function CloseButton({
   onClick: () => void
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        <X aria-hidden />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button variant="ghost" size="icon-xs" aria-label={label} disabled={disabled} onClick={onClick}>
+      <X aria-hidden />
+    </Button>
   )
 }
 

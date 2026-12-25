@@ -3,8 +3,8 @@ import type { JSONContent } from '@tiptap/core'
 import { SquarePen, X } from 'lucide-react'
 import { useState } from 'react'
 import { useUiPref } from '@/app/ui-pref'
-import { IconAction } from '@/components/IconAction'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { conversationDrafts } from '../drafts'
 import { chipNode, type MessageReference } from '../prompt'
@@ -90,8 +90,10 @@ export default function FilePanel({
         <h2 className="min-w-0 flex-1 truncate px-1.5 text-sm font-medium">
           {session ? sessionTitle(session) : m.assistant_name()}
         </h2>
-        <IconAction
-          label={m.assistant_new()}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.assistant_new()}
           onClick={() => {
             conversationDrafts.forget(draftKey(item.id))
             setStored(null)
@@ -99,10 +101,15 @@ export default function FilePanel({
           }}
         >
           <SquarePen />
-        </IconAction>
-        <IconAction label={m.assistant_file_panel_close()} onClick={onClose}>
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.assistant_file_panel_close()}
+          onClick={onClose}
+        >
           <X />
-        </IconAction>
+        </Button>
       </header>
       {/* Which conversation to show is known once it has been read (or found gone). */}
       {!loaded || (stored !== null && query.isPending) ? (

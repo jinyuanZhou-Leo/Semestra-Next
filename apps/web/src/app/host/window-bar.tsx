@@ -1,9 +1,9 @@
 import { ChevronLeft, ChevronRight, Menu } from 'lucide-react'
 import { type ReactNode, useEffect, useSyncExternalStore } from 'react'
 import { isApple } from '@/app/hotkeys'
-import { IconAction } from '@/components/IconAction'
 import { desktopApp } from '@/lib/desktop'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 
 // What the shell adds in the desktop app, whose window has no title bar (M19 §6): nothing here
 // shows in a browser. Where the system's window buttons are, and what the window is dragged by, is
@@ -25,15 +25,17 @@ export function SidebarWindowBar({ children }: { children: ReactNode }) {
       {isApple() ? (
         <span />
       ) : (
-        <IconAction
-          label={m.desktop_menu()}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.desktop_menu()}
           onClick={(event) => {
             const { left, bottom } = event.currentTarget.getBoundingClientRect()
             void app.showMenu({ x: left, y: bottom + 4 })
           }}
         >
           <Menu />
-        </IconAction>
+        </Button>
       )}
       {children}
     </div>
@@ -59,20 +61,24 @@ export function HistoryButtons() {
   if (!desktopApp()) return null
   return (
     <>
-      <IconAction
-        label={m.desktop_menu_back()}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.desktop_menu_back()}
         disabled={!can.back}
         onClick={() => window.history.back()}
       >
         <ChevronLeft />
-      </IconAction>
-      <IconAction
-        label={m.desktop_menu_forward()}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.desktop_menu_forward()}
         disabled={!can.forward}
         onClick={() => window.history.forward()}
       >
         <ChevronRight />
-      </IconAction>
+      </Button>
     </>
   )
 }

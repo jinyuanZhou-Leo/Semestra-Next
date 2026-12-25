@@ -14,7 +14,6 @@ import {
 } from '@/ui/attachment'
 import { Progress } from '@/ui/progress'
 import { Spinner } from '@/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 
 export type FileRow = {
   key: string
@@ -106,19 +105,12 @@ export function FileStatusList({ rows }: { rows: FileRow[] }) {
             </AttachmentContent>
             {row.onRemove ? (
               <AttachmentActions>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <AttachmentAction
-                        aria-label={m.imports_remove_file({ name: row.name })}
-                        onClick={row.onRemove}
-                      />
-                    }
-                  >
-                    <X aria-hidden />
-                  </TooltipTrigger>
-                  <TooltipContent>{m.imports_remove_file({ name: row.name })}</TooltipContent>
-                </Tooltip>
+                <AttachmentAction
+                  aria-label={m.imports_remove_file({ name: row.name })}
+                  onClick={row.onRemove}
+                >
+                  <X aria-hidden />
+                </AttachmentAction>
               </AttachmentActions>
             ) : null}
           </Attachment>

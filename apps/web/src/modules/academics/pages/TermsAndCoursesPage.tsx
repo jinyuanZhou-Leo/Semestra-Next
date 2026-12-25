@@ -49,7 +49,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/ui/select'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { AddCoursesMenu } from '../components/AddCoursesMenu'
 import { CoursesTable } from '../components/CoursesTable'
 import { DeleteTermDialog } from '../components/DeleteTermDialog'
@@ -294,22 +293,15 @@ function TermList({
 function NewTermButton({ programId }: { programId: string }) {
   const newTerm = useNewTerm(programId)
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={newTerm.label}
-            className="-mr-2"
-            {...newTerm.props}
-          />
-        }
-      >
-        <Plus aria-hidden />
-      </TooltipTrigger>
-      <TooltipContent>{newTerm.label}</TooltipContent>
-    </Tooltip>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={newTerm.label}
+      className="-mr-2"
+      {...newTerm.props}
+    >
+      <Plus aria-hidden />
+    </Button>
   )
 }
 
@@ -347,13 +339,10 @@ function ListRow({
           <span className="truncate font-medium">{title}</span>
           {badge}
           {pinned ? (
-            <Tooltip>
-              <TooltipTrigger render={<span className="shrink-0 text-muted-foreground" />}>
-                <Pin aria-hidden className="size-3" />
-                <span className="sr-only">{m.academics_pinned()}</span>
-              </TooltipTrigger>
-              <TooltipContent>{m.academics_pinned()}</TooltipContent>
-            </Tooltip>
+            <span className="shrink-0 text-muted-foreground">
+              <Pin aria-hidden className="size-3" />
+              <span className="sr-only">{m.academics_pinned()}</span>
+            </span>
           ) : null}
         </ItemTitle>
         {description ? (
@@ -407,20 +396,11 @@ function TermPane({
             <ArrowRight aria-hidden data-icon="inline-end" />
           </Button>
           <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger
-                    render={
-                      <Button variant="ghost" size="icon-sm" aria-label={m.terms_courses_more()} />
-                    }
-                  />
-                }
-              >
-                <Ellipsis aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent>{m.terms_courses_more()}</TooltipContent>
-            </Tooltip>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon-sm" aria-label={m.terms_courses_more()} />}
+            >
+              <Ellipsis aria-hidden />
+            </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               {isCurrent && !isManual ? null : isCurrent ? (
                 <DropdownMenuItem onClick={onFollowCalendar}>

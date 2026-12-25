@@ -43,7 +43,6 @@ import {
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { externalLabel } from '../external'
@@ -286,26 +285,19 @@ function LinkedCourse({
                 : null}
             </span>
             {link.web_url ? (
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      className="text-muted-foreground"
-                      aria-label={m.lms_open_in({ provider })}
-                      nativeButton={false}
-                      render={
-                        // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the Button gives it its aria-label
-                        <a href={link.web_url} target="_blank" rel="noreferrer" />
-                      }
-                    />
-                  }
-                >
-                  <ExternalLink aria-hidden />
-                </TooltipTrigger>
-                <TooltipContent>{m.lms_open_in({ provider })}</TooltipContent>
-              </Tooltip>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                className="text-muted-foreground"
+                aria-label={m.lms_open_in({ provider })}
+                nativeButton={false}
+                render={
+                  // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the Button gives it its aria-label
+                  <a href={link.web_url} target="_blank" rel="noreferrer" />
+                }
+              >
+                <ExternalLink aria-hidden />
+              </Button>
             ) : null}
             <RowMenu label={m.lms_course_actions({ course: title })}>
               <DropdownMenuItem disabled={sync.isPending} onClick={syncNow}>

@@ -6,7 +6,6 @@ import { Button } from '@/ui/button'
 import { Input } from '@/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Toggle } from '@/ui/toggle'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { openLink } from './links'
 
 const withScheme = (url: string) => (/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : `https://${url}`)
@@ -57,26 +56,19 @@ export function LinkButton({ editor, active }: { editor: Editor; active: boolean
         setOpen(next)
       }}
     >
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <PopoverTrigger
-              render={
-                <Toggle
-                  size="sm"
-                  aria-label={m.sticky_format_link()}
-                  pressed={active}
-                  onMouseDown={(event) => event.preventDefault()}
-                  className="h-7 min-w-7 px-1.5"
-                />
-              }
-            />
-          }
-        >
-          <Link2 aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.sticky_format_link()}</TooltipContent>
-      </Tooltip>
+      <PopoverTrigger
+        render={
+          <Toggle
+            size="sm"
+            aria-label={m.sticky_format_link()}
+            pressed={active}
+            onMouseDown={(event) => event.preventDefault()}
+            className="h-7 min-w-7 px-1.5"
+          />
+        }
+      >
+        <Link2 aria-hidden />
+      </PopoverTrigger>
       <PopoverContent side="top" className="w-80 p-2">
         <form onSubmit={submit} className="flex gap-1.5">
           <Input
@@ -89,22 +81,15 @@ export function LinkButton({ editor, active }: { editor: Editor; active: boolean
             className="h-8"
           />
           {current ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={m.sticky_link_open()}
-                    onClick={() => openLink(current)}
-                  />
-                }
-              >
-                <ExternalLink aria-hidden />
-              </TooltipTrigger>
-              <TooltipContent>{m.sticky_link_open()}</TooltipContent>
-            </Tooltip>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.sticky_link_open()}
+              onClick={() => openLink(current)}
+            >
+              <ExternalLink aria-hidden />
+            </Button>
           ) : null}
           {active && !href.trim() ? (
             <Button type="submit" size="sm" variant="destructive">

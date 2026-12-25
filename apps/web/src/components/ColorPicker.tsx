@@ -193,29 +193,28 @@ export function ColorPickerButton(props: Props) {
   const shown = value ? subjectColor(value) : inherit?.color
   return (
     <Popover>
-      <Named name={label}>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="secondary"
-              size="sm"
-              aria-label={label}
-              className="gap-1.5 rounded-3xl px-2.5"
-            />
-          }
+      <PopoverTrigger
+        render={
+          <Button
+            variant="secondary"
+            size="sm"
+            aria-label={label}
+            className="gap-1.5 rounded-3xl px-2.5"
+          />
+        }
+      >
+        <span
+          aria-hidden
+          className="relative flex size-4 items-center justify-center rounded-full ring-1 ring-foreground/10"
+          style={shown ? { backgroundColor: shown } : RAINBOW}
         >
-          <span
-            aria-hidden
-            className="relative flex size-4 items-center justify-center rounded-full ring-1 ring-foreground/10"
-            style={shown ? { backgroundColor: shown } : RAINBOW}
-          >
-            {value == null && inherit ? (
-              <Link2 className="size-2.5 text-background drop-shadow-sm" strokeWidth={3} />
-            ) : null}
-          </span>
-          <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
-        </PopoverTrigger>
-      </Named>
+          {value == null && inherit ? (
+            <Link2 className="size-2.5 text-background drop-shadow-sm" strokeWidth={3} />
+          ) : null}
+        </span>
+        <ChevronDown aria-hidden className="size-4 text-muted-foreground" />
+      </PopoverTrigger>
+
       <PopoverContent align="start" className="w-[17.5rem] p-3">
         <ColorPicker {...props} />
       </PopoverContent>

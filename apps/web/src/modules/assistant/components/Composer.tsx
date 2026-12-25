@@ -22,7 +22,6 @@ import {
 } from '@/ui/attachment'
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/ui/input-group'
 import { Spinner } from '@/ui/spinner'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { EMPTY_PROMPT, type MessageReference, type PromptValue, readPrompt } from '../prompt'
 import { ContextMeter } from './ContextMeter'
 import { ModelPicker } from './ModelPicker'
@@ -62,12 +61,9 @@ function IconButton({
   'children'
 >) {
   return (
-    <Tooltip>
-      <TooltipTrigger render={<InputGroupButton aria-label={label} {...props} />}>
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <InputGroupButton aria-label={label} {...props}>
+      {children}
+    </InputGroupButton>
   )
 }
 

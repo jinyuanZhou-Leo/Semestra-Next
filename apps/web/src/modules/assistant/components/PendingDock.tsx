@@ -21,7 +21,6 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '
 import { Item, ItemContent, ItemDescription, ItemTitle } from '@/ui/item'
 import { Kbd } from '@/ui/kbd'
 import { Label } from '@/ui/label'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { ScrollArea } from '@/ui/scroll-area'
 import { capabilityTitle } from '../labels'
@@ -51,23 +50,16 @@ export function answerOf(proposal: AgentCallOut): string | null {
 
 function SendButton({ disabled, onClick }: { disabled: boolean; onClick: () => void }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <InputGroupButton
-            size="icon-sm"
-            variant="default"
-            className="rounded-full"
-            aria-label={m.assistant_send()}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
-      >
-        <ArrowUp />
-      </TooltipTrigger>
-      <TooltipContent>{m.assistant_send()}</TooltipContent>
-    </Tooltip>
+    <InputGroupButton
+      size="icon-sm"
+      variant="default"
+      className="rounded-full"
+      aria-label={m.assistant_send()}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <ArrowUp />
+    </InputGroupButton>
   )
 }
 
@@ -210,23 +202,16 @@ function QuestionPanel({
       title={<p className="font-medium">{question}</p>}
       pager={pager}
       end={
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="-my-1"
-                aria-label={m.assistant_question_skip()}
-                disabled={disabled}
-                onClick={() => onDecide({ proposalId: proposal.id, decision: 'reject' })}
-              />
-            }
-          >
-            <X />
-          </TooltipTrigger>
-          <TooltipContent>{m.assistant_question_skip()}</TooltipContent>
-        </Tooltip>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="-my-1"
+          aria-label={m.assistant_question_skip()}
+          disabled={disabled}
+          onClick={() => onDecide({ proposalId: proposal.id, decision: 'reject' })}
+        >
+          <X />
+        </Button>
       }
       reply={{
         value: text,
@@ -375,24 +360,17 @@ function RowAction({
   children: ReactNode
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label={label}
-            disabled={disabled}
-            onClick={onClick}
-            onPointerEnter={onPrepare}
-            onFocus={onPrepare}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      onPointerEnter={onPrepare}
+      onFocus={onPrepare}
+    >
+      {children}
+    </Button>
   )
 }
 

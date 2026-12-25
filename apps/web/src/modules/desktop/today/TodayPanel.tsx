@@ -4,7 +4,6 @@ import { CalendarCheck, CircleCheck, MapPin, Settings } from 'lucide-react'
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react'
 import { useWindowTitle } from '@/app/host/window-bar'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
-import { IconAction } from '@/components/IconAction'
 import { RetryAlert } from '@/components/RetryAlert'
 import { desktopApp } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
@@ -88,9 +87,14 @@ export function TodayPanel({ programId }: { programId: string }) {
         <Button variant="ghost" size="sm" onClick={() => void desktopApp()?.openInMain()}>
           {m.desktop_today_open()}
         </Button>
-        <IconAction label={m.settings_title()} onClick={() => settings.open({ level: 'account' })}>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.settings_title()}
+          onClick={() => settings.open({ level: 'account' })}
+        >
           <Settings aria-hidden />
-        </IconAction>
+        </Button>
       </footer>
     </div>
   )
@@ -117,26 +121,26 @@ function Content({
         <h1 className="font-heading text-base font-semibold">{dayLabel(today)}</h1>
         <span className="text-xs text-muted-foreground">{week}</span>
       </header>
-      <Section
-        title={next ? nextLabel(next, now) : m.schedule_card_next()}
-        aside={next ? nextWhen(next, agenda) : null}
-        soon={next !== undefined && new Date(next.start_at).getTime() - now < SOON}
-      >
-        {next ? (
-          <OccurrenceLine large occurrence={next} timezone={timezone} open={openOccurrence(next)} />
-        ) : (
+      {next ? (
+        // The one thing to see at a glance, set apart from the lists under it.
+        <Section
+          className="mx-2 mt-2.5 rounded-lg bg-muted/60 pt-2 pb-0.5"
+          title={nextLabel(next, now)}
+          aside={nextWhen(next, agenda)}
+          soon={new Date(next.start_at).getTime() - now < SOON}
+          inset="px-2.5"
+        >
+          <NextLine occurrence={next} timezone={timezone} open={openOccurrence(next)} />
+        </Section>
+      ) : (
+        <Section title={m.schedule_card_next()}>
           <Nothing icon={<CalendarCheck aria-hidden />}>{m.schedule_next_none()}</Nothing>
-        )}
-      </Section>
+        </Section>
+      )}
       {later.length > 0 ? (
         <Section title={m.desktop_today_later()}>
           {later.map((o) => (
-            <OccurrenceLine
-              key={o.id}
-              occurrence={o}
-              timezone={timezone}
-              open={openOccurrence(o)}
-            />
+            <LaterLine key={o.id} occurrence={o} timezone={timezone} open={openOccurrence(o)} />
           ))}
         </Section>
       ) : null}
@@ -178,17 +182,21 @@ function Section({
   title,
   aside,
   soon = false,
+  inset = 'px-3.5',
+  className,
   children,
 }: {
   title: string
   aside?: string | null
   /** The aside is worth a glance. */
   soon?: boolean
+  inset?: string
+  className?: string
   children: ReactNode
 }) {
   return (
-    <section aria-label={title} className="pt-2.5">
-      <div className="flex justify-between gap-2 px-3.5 pb-0.5 text-xs text-muted-foreground">
+    <section aria-label={title} className={cn('pt-2.5', className)}>
+      <div className={cn('flex justify-between gap-2 pb-0.5 text-xs text-muted-foreground', inset)}>
         <h2 className="font-medium">{title}</h2>
         {aside ? <span className={cn(soon && 'font-medium text-primary')}>{aside}</span> : null}
       </div>
@@ -206,50 +214,76 @@ function Nothing({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   )
 }
 
-function OccurrenceLine({
-  occurrence: o,
-  timezone,
-  open,
-  large = false,
-}: {
+type LineProps = {
   occurrence: Occurrence
   timezone: string
   open: (() => void) | undefined
-  large?: boolean
-}) {
-  const title = occurrenceTitle(o)
+}
+
+function ColorBar({ occurrence }: { occurrence: Occurrence }) {
   return (
-    <div className={cn(ROW, 'py-1.5', !open && 'hover:bg-transparent')}>
-      <span
-        aria-hidden
-        className="w-1 shrink-0 self-stretch rounded-full"
-        style={{ backgroundColor: occurrenceColor(o) }}
-      />
+    <span
+      aria-hidden
+      className="w-1 shrink-0 self-stretch rounded-full"
+      style={{ backgroundColor: occurrenceColor(occurrence) }}
+    />
+  )
+}
+
+/** A row's title, a button over the whole row when there is something to open. */
+function Title({ occurrence, open }: Pick<LineProps, 'occurrence' | 'open'>) {
+  const title = occurrenceTitle(occurrence)
+  return open ? (
+    <button type="button" className={ROW_BUTTON} onClick={open}>
+      {title}
+    </button>
+  ) : (
+    title
+  )
+}
+
+function Location({ name }: { name: string }) {
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <MapPin aria-hidden className="size-3 shrink-0" />
+      <span className="truncate">{name}</span>
+    </span>
+  )
+}
+
+function NextLine({ occurrence: o, timezone, open }: LineProps) {
+  return (
+    <div className={cn(ROW, 'rounded-b-lg px-2.5 py-1.5', !open && 'hover:bg-transparent')}>
+      <ColorBar occurrence={o} />
       <div className="min-w-0 flex-1">
-        <div className={cn('truncate font-medium', large && 'text-base font-semibold')}>
-          {open ? (
-            <button type="button" className={ROW_BUTTON} onClick={open}>
-              {title}
-            </button>
-          ) : (
-            title
-          )}
+        <div className="truncate text-base font-semibold">
+          <Title occurrence={o} open={open} />
         </div>
-        <div
-          className={cn(
-            'flex items-center gap-3 tabular-nums',
-            large ? 'text-sm' : 'text-xs text-muted-foreground',
-          )}
-        >
+        <div className="flex items-center gap-3 tabular-nums">
           <span className="shrink-0">{timeRange(o, timezone)}</span>
-          {o.location ? (
-            <span className="flex min-w-0 items-center gap-1">
-              <MapPin aria-hidden className="size-3 shrink-0" />
-              <span className="truncate">{o.location}</span>
-            </span>
-          ) : null}
+          {o.location ? <Location name={o.location} /> : null}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** The rest of the day, one line each. */
+function LaterLine({ occurrence: o, timezone, open }: LineProps) {
+  return (
+    <div className={cn(ROW, 'py-1', !open && 'hover:bg-transparent')}>
+      <ColorBar occurrence={o} />
+      <div className="min-w-0 flex-1 truncate">
+        <Title occurrence={o} open={open} />
+      </div>
+      {o.location ? (
+        <span className="max-w-24 shrink-0 truncate text-xs text-muted-foreground">
+          {o.location}
+        </span>
+      ) : null}
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+        {timeRange(o, timezone)}
+      </span>
     </div>
   )
 }
@@ -276,7 +310,12 @@ function TaskLine({
       <Checkbox
         checked={done}
         aria-label={m.tasks_complete({ title: task.title })}
-        className="task-check relative z-10 size-4.5 rounded-full"
+        // A ring in the course's color, so it reads as something to tick and names the course.
+        className={cn(
+          'task-check relative z-10 size-4.5 rounded-full border-[1.5px]',
+          !done && 'border-muted-foreground/50 bg-transparent dark:bg-transparent',
+        )}
+        style={!done && course ? { borderColor: courseColor(course) } : undefined}
         onCheckedChange={(checked) => void actions.complete(task.id, checked)}
       />
       <div className="min-w-0 flex-1">
@@ -288,14 +327,7 @@ function TaskLine({
           <span className="task-title">{task.title}</span>
         </button>
         {course ? (
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <span
-              aria-hidden
-              className="size-2 shrink-0 rounded-full"
-              style={{ backgroundColor: courseColor(course) }}
-            />
-            <span className="truncate">{courseLabel(course)}</span>
-          </div>
+          <div className="truncate text-xs text-muted-foreground">{courseLabel(course)}</div>
         ) : null}
       </div>
       <span

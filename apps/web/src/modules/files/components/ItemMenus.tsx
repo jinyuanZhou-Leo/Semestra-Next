@@ -29,7 +29,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useUpdateItem } from '../actions'
 import { contentUrl, invalidateFiles, putItem } from '../queries'
 import { useHandlers } from './browser'
@@ -40,28 +39,21 @@ export function PinButton({ item }: { item: ItemOut }) {
   const toggle = useUpdateItem()
   const label = item.pinned ? m.files_unpin() : m.files_pin()
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={label}
-            aria-pressed={item.pinned}
-            disabled={toggle.isPending}
-            onClick={() =>
-              toggle.mutate(
-                { path: { item_id: item.id }, body: { pinned: !item.pinned } },
-                { onError: toastError },
-              )
-            }
-          />
-        }
-      >
-        <Pin aria-hidden className={cn(item.pinned && 'fill-current text-primary')} />
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={label}
+      aria-pressed={item.pinned}
+      disabled={toggle.isPending}
+      onClick={() =>
+        toggle.mutate(
+          { path: { item_id: item.id }, body: { pinned: !item.pinned } },
+          { onError: toastError },
+        )
+      }
+    >
+      <Pin aria-hidden className={cn(item.pinned && 'fill-current text-primary')} />
+    </Button>
   )
 }
 
@@ -73,24 +65,17 @@ export function ItemMenu({ item }: { item: ItemOut }) {
   const canIndex = item.kind === 'file' && item.doc_status === 'none'
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={m.files_actions({ name: item.display_name })}
-                />
-              }
-            />
-          }
-        >
-          <MoreHorizontal aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.files_more_actions()}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.files_actions({ name: item.display_name })}
+          />
+        }
+      >
+        <MoreHorizontal aria-hidden />
+      </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
         className={
@@ -224,24 +209,17 @@ export function FolderMenu({ folder }: { folder: FolderOut }) {
   const { act } = useHandlers()
   return (
     <DropdownMenu>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <DropdownMenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={m.files_actions({ name: folder.name })}
-                />
-              }
-            />
-          }
-        >
-          <MoreHorizontal aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{m.files_more_actions()}</TooltipContent>
-      </Tooltip>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.files_actions({ name: folder.name })}
+          />
+        }
+      >
+        <MoreHorizontal aria-hidden />
+      </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem
           onClick={() => act({ kind: 'rename', target: { type: 'folder', folder } })}

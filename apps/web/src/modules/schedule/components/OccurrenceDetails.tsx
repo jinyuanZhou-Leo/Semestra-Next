@@ -40,13 +40,11 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from '@/ui/popover'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { dayLabel, timeRange, weekLabel } from '../labels'
 import { useOpenOccurrence } from '../open'
 import { isMeeting, isOneOff, occurrenceColor } from '../occurrence'
 import { refreshedSchedule } from '../queries'
 import { wallDate } from '../time'
-import { IconAction } from '@/components/IconAction'
 
 /**
  * Where the clicked item sits, relative to the positioned box `OccurrenceDetails` renders in, and
@@ -201,35 +199,30 @@ export function OccurrenceDetails({
           </div>
           <div className="-mt-1 -mr-1 flex shrink-0 items-center">
             {editLabel ? (
-              <IconAction
-                label={editLabel}
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={editLabel}
                 disabled={busy}
                 onClick={() => (meetingId ? onEditMeeting(o) : onEditEvent(o))}
               >
                 <Pencil />
-              </IconAction>
+              </Button>
             ) : null}
             {meetingId && originalDate ? (
               <DropdownMenu>
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            variant="ghost"
-                            size="icon-sm"
-                            disabled={busy}
-                            aria-label={m.common_more_actions()}
-                          />
-                        }
-                      />
-                    }
-                  >
-                    <Ellipsis />
-                  </TooltipTrigger>
-                  <TooltipContent>{m.common_more_actions()}</TooltipContent>
-                </Tooltip>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={busy}
+                      aria-label={m.common_more_actions()}
+                    />
+                  }
+                >
+                  <Ellipsis />
+                </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-40">
                   {o.status === 'cancelled' || o.status === 'moved' ? (
                     <DropdownMenuItem
@@ -265,9 +258,14 @@ export function OccurrenceDetails({
                 </DropdownMenuContent>
               </DropdownMenu>
             ) : null}
-            <IconAction label={m.common_close()} onClick={() => onOpenChange(false)}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.common_close()}
+              onClick={() => onOpenChange(false)}
+            >
               <X />
-            </IconAction>
+            </Button>
           </div>
         </div>
 

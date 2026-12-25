@@ -4,9 +4,9 @@ import { flushSync } from 'react-dom'
 import { formatHotkey } from '@/app/hotkeys'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { Separator } from '@/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { IconAction } from '@/components/IconAction'
 
 // Between the page, zoom and view groups of the bar.
 const SEPARATOR = 'mx-1 data-vertical:h-5 data-vertical:self-center'
@@ -77,14 +77,16 @@ export function PageControls({
     <div className="absolute bottom-5 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1 rounded-full whitespace-nowrap bg-popover p-1 shadow-lg ring-1 ring-foreground/10 animate-in duration-200 fade-in-0 slide-in-from-bottom-2">
       {onPage ? (
         <>
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="rounded-full"
-            label={m.files_preview_previous_page()}
+            aria-label={m.files_preview_previous_page()}
             disabled={page <= 1}
             onClick={() => onPage(page - 1)}
           >
             <ChevronLeft aria-hidden />
-          </IconAction>
+          </Button>
           <input
             aria-label={m.files_preview_page()}
             inputMode="numeric"
@@ -104,27 +106,31 @@ export function PageControls({
           <span className="pr-1 text-sm text-muted-foreground tabular-nums">
             {m.files_preview_page_of({ total: total || '…' })}
           </span>
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="rounded-full"
-            label={m.files_preview_next_page()}
+            aria-label={m.files_preview_next_page()}
             disabled={total === 0 || page >= total}
             onClick={() => onPage(page + 1)}
           >
             <ChevronRight aria-hidden />
-          </IconAction>
+          </Button>
         </>
       ) : null}
       {zoom !== undefined && onZoom ? (
         <span className={cn('flex items-center gap-1', onPage && NARROW_HIDES)}>
           {onPage ? <Separator orientation="vertical" className={SEPARATOR} /> : null}
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="rounded-full"
-            label={m.files_preview_zoom_out()}
+            aria-label={m.files_preview_zoom_out()}
             disabled={smaller === undefined}
             onClick={() => onZoom(smaller ?? zoom)}
           >
             <Minus aria-hidden />
-          </IconAction>
+          </Button>
           <Tooltip>
             <TooltipTrigger
               render={
@@ -150,14 +156,16 @@ export function PageControls({
               {m.files_preview_zoom_hint({ key: formatHotkey('mod') })}
             </TooltipContent>
           </Tooltip>
-          <IconAction
+          <Button
+            variant="ghost"
+            size="icon-sm"
             className="rounded-full"
-            label={m.files_preview_zoom_in()}
+            aria-label={m.files_preview_zoom_in()}
             disabled={larger === undefined}
             onClick={() => onZoom(larger ?? zoom)}
           >
             <Plus aria-hidden />
-          </IconAction>
+          </Button>
         </span>
       ) : null}
       {children ? (

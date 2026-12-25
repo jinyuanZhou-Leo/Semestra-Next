@@ -682,14 +682,16 @@ export function PreviewDialog({
               programId={programId ?? ''}
               inBrowser={opensInBrowser(kind)}
             />
-            <IconAction
-              label={m.files_download()}
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={m.files_download()}
               nativeButton={false}
               // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
               render={<a href={contentUrl(data.id, 'attachment')} download />}
             >
               <Download aria-hidden />
-            </IconAction>
+            </Button>
           </>
         ) : null
       }
@@ -847,14 +849,16 @@ function OpenElsewhere({
   }
   if (!inBrowser) return null
   return (
-    <IconAction
-      label={m.files_open_new_tab()}
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label={m.files_open_new_tab()}
       nativeButton={false}
       // oxlint-disable-next-line jsx-a11y/control-has-associated-label -- IconAction gives it its label
       render={<a href={contentUrl(item.id)} target="_blank" rel="noopener noreferrer" />}
     >
       <SquareArrowOutUpRight aria-hidden />
-    </IconAction>
+    </Button>
   )
 }
 
@@ -871,9 +875,14 @@ function OpenMenu({
 }) {
   return (
     <DropdownMenu>
-      <IconAction label={m.files_open_in()} render={<DropdownMenuTrigger />}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-label={m.files_open_in()}
+        render={<DropdownMenuTrigger />}
+      >
         <SquareArrowOutUpRight aria-hidden />
-      </IconAction>
+      </Button>
       <DropdownMenuContent align="end">
         {inBrowser ? (
           <DropdownMenuItem

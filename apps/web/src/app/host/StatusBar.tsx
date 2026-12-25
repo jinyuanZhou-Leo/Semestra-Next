@@ -22,7 +22,6 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import { IconAction } from '@/components/IconAction'
 import { PanelRow } from '@/components/StatusPanel'
 import { jobIsWaiting, jobStageLabel, useJob } from '@/hooks/use-job'
 import { useSmoothedProgress } from '@/hooks/use-smoothed-progress'
@@ -30,6 +29,7 @@ import { errorMessage } from '@/lib/errors'
 import { atMost } from '@/lib/short-wait'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
+import { Button } from '@/ui/button'
 import { Badge } from '@/ui/badge'
 import { Item, ItemContent, ItemGroup, ItemSeparator, ItemTitle } from '@/ui/item'
 import {
@@ -544,14 +544,16 @@ function JobRow({
       onOpen={onNavigate}
     >
       {ACTIVE.has(current.status) ? (
-        <IconAction
-          label={m.status_job_cancel({ name: title })}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-label={m.status_job_cancel({ name: title })}
           disabled={live.cancelling}
           onClick={live.cancel}
           className="text-muted-foreground opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100"
         >
           <X aria-hidden />
-        </IconAction>
+        </Button>
       ) : null}
     </PanelRow>
   )

@@ -870,22 +870,15 @@ function RunRow({
       </ItemContent>
       {again ? (
         <ItemActions className="relative z-10">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label={m.routines_run_again()}
-                  disabled={!onAgain}
-                  onClick={() => onAgain?.(run)}
-                />
-              }
-            >
-              <RotateCcw aria-hidden />
-            </TooltipTrigger>
-            <TooltipContent>{m.routines_run_again()}</TooltipContent>
-          </Tooltip>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={m.routines_run_again()}
+            disabled={!onAgain}
+            onClick={() => onAgain?.(run)}
+          >
+            <RotateCcw aria-hidden />
+          </Button>
         </ItemActions>
       ) : null}
     </Item>

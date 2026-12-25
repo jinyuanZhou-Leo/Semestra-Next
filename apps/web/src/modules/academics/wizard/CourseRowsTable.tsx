@@ -176,21 +176,14 @@ function RemoveCell({ row }: CellProps) {
   if (r.kind === 'continue') {
     const label = m.academics_wizard_continue_skip({ name: r.course.code || r.course.title })
     return (
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="destructive"
-              size="icon-sm"
-              aria-label={label}
-              onClick={() => onUncontinue(r.course.id)}
-            />
-          }
-        >
-          <Trash2 aria-hidden />
-        </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
-      </Tooltip>
+      <Button
+        variant="destructive"
+        size="icon-sm"
+        aria-label={label}
+        onClick={() => onUncontinue(r.course.id)}
+      >
+        <Trash2 aria-hidden />
+      </Button>
     )
   }
   return (

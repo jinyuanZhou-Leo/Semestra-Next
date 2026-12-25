@@ -17,7 +17,6 @@ import {
   DropdownMenuTrigger,
 } from '@/ui/dropdown-menu'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { freshFolders } from '../folders'
 import { BrowserContext, type BrowserHandlers } from './browser'
 import { FileGrid } from './FileGrid'
@@ -94,14 +93,9 @@ export function ViewToggle() {
           ['grid', LayoutGrid, m.files_view_grid()],
         ] as const
       ).map(([value, Icon, label]) => (
-        <Tooltip key={value}>
-          <TooltipTrigger
-            render={<ToggleGroupItem value={value} aria-label={label} className={SEGMENT} />}
-          >
-            <Icon aria-hidden />
-          </TooltipTrigger>
-          <TooltipContent>{label}</TooltipContent>
-        </Tooltip>
+        <ToggleGroupItem key={value} value={value} aria-label={label} className={SEGMENT}>
+          <Icon aria-hidden />
+        </ToggleGroupItem>
       ))}
     </ToggleGroup>
   )
