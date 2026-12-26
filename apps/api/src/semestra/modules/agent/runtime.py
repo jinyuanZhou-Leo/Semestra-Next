@@ -10,8 +10,6 @@ Tests replace `chat_model`, `chat_available`, `small_complete`, `summarize`, `me
 """
 
 import asyncio
-import importlib
-import sys
 import uuid
 from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Generator
@@ -26,6 +24,7 @@ from starlette.datastructures import State
 
 from semestra.core.context import Ctx, ScopeRef, close_session, pick_locale
 from semestra.core.errors import AppError
+from semestra.core.lazy_import import load_modules
 from semestra.modules import ai
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.memory import MemoryUpdates
@@ -51,8 +50,7 @@ async def load_loop() -> None:
     they are built on) is imported, without blocking the event loop. It is not imported when the
     API starts, so whatever runs a turn awaits this first and imports those modules inside the
     function that uses them."""
-    if _LOOP not in sys.modules:
-        await asyncio.to_thread(importlib.import_module, _LOOP)
+    await load_modules(_LOOP)
 
 
 class ChatLike(Protocol):

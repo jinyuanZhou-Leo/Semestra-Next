@@ -157,9 +157,9 @@ def test_warming_up_imports_only_the_sdks_of_the_kinds_given(
 ) -> None:
     # A fresh interpreter: what an earlier test imported would hide a kind that was not loaded.
     code = (
-        "import sys\n"
+        "import asyncio, sys\n"
         "from semestra.modules.ai.adapters import sdk\n"
-        f"sdk.warm_up({kinds!r})\n"
+        f"asyncio.run(sdk.load(*{kinds!r}))\n"
         "print(sorted({'openai', 'anthropic', 'google.genai'} & set(sys.modules)))\n"
     )
     out = subprocess.run(  # noqa: S603 (our own interpreter and code)
@@ -182,7 +182,7 @@ def test_loading_a_kind_imports_its_sdk_off_the_event_loop() -> None:
         "    if name == 'pydantic_ai.models.anthropic':\n"
         "        seen.append(threading.current_thread() is threading.main_thread())\n"
         "    return real(name, *a, **k)\n"
-        "sdk.importlib.import_module = spy\n"
+        "importlib.import_module = spy\n"
         "async def main():\n"
         "    await sdk.load('anthropic')\n"
         "    await sdk.load('anthropic')\n"

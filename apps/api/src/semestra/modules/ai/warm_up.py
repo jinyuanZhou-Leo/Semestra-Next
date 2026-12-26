@@ -1,8 +1,6 @@
 """Loading the AI SDKs of the provider kinds in use (and Pydantic AI), in the background after
 start."""
 
-import asyncio
-
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
@@ -21,5 +19,5 @@ async def warm_up_sdks(state: State) -> bool:
     """Imports the SDKs of the kinds users connected (and the instance's own), so the first Sem
     reply is not slowed by it. With none connected nothing is loaded, and it returns False."""
     kinds = await own_session(state, _kinds_in_use, state.settings.instance_ai_kind)
-    await asyncio.to_thread(sdk.warm_up, kinds)
+    await sdk.load(*kinds)
     return bool(kinds)

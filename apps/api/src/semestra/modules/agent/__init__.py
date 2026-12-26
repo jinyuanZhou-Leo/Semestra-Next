@@ -1,7 +1,5 @@
 """M12 AI 助手: the assistant runtime, skills, proposals and the MCP server."""
 
-import asyncio
-import importlib
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -10,6 +8,7 @@ from starlette.types import Receive, Scope, Send
 
 from semestra.core.capability import registry
 from semestra.core.events import events
+from semestra.core.lazy_import import load_modules
 from semestra.modules.agent import (  # noqa: F401  (registers on import)
     attachments,
     capabilities,
@@ -59,11 +58,10 @@ class _LazyMcp:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         endpoint = self.endpoint
         if endpoint is None:
-            # Imported off the event loop so other requests keep being served meanwhile.
-            mcp_server = await asyncio.to_thread(
-                importlib.import_module, "semestra.modules.agent.mcp_server"
-            )
-            endpoint = self.endpoint = self.endpoint or mcp_server.McpEndpoint()
+            await load_modules("semestra.modules.agent.mcp_server")
+            from semestra.modules.agent.mcp_server import McpEndpoint
+
+            endpoint = self.endpoint = self.endpoint or McpEndpoint()
         await endpoint(scope, receive, send)
 
 
