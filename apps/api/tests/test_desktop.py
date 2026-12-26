@@ -440,11 +440,11 @@ def test_other_programs_connect_with_a_token_while_the_user_allows_it(outside: O
         assert _ask(here + path) == 401
         assert _ask(here + path, "spat_made-up") == 401
         assert _ask(here + path, **{HEADER: KEY}) == 401
-    # Not even with one from a web page, or under a name a web site can have.
+    # Not even with one from a web page.
     assert _ask(f"{here}/account/me", token, origin="https://evil.test") == 403
     assert _ask(f"{here}/account/me", token, origin="null") == 403
-    assert _ask(f"{here}/account/me", token, host=f"evil.test:{port}") == 403
-    assert _ask(f"{here}/account/me", token, host=f"localhost:{port}") == 200
+    # Whatever name this computer goes by: from a container, or over a VPN.
+    assert _ask(f"{here}/account/me", token, host=f"host.docker.internal:{port}") == 200
 
     [listed] = outside.window.get("/account/tokens").json()["items"]
     assert outside.window.delete(f"/account/tokens/{listed['id']}").status_code < 300
@@ -464,6 +464,9 @@ def test_a_port_another_program_has_is_said_and_another_one_works(outside: Outsi
         assert outside.connections({"access": "computer", "port": taken}) == "port_in_use"
         assert outside.connections({"access": "network", "port": taken}) == "port_in_use"
         assert not outside.me()["connectable"]
+        # What no port can be is no different, and the next command still applies.
+        assert outside.connections({"access": "computer", "port": 70_000}) == "port_in_use"
+        assert outside.connections({}) == "port_in_use"
     port = _free_port()
     assert outside.connections({"access": "network", "port": port}) == "on"
     # The same port again, though connections to it were only just closed.
@@ -483,6 +486,40 @@ def test_what_is_wanted_from_the_start_applies_before_the_page_can_ask(old_db: P
         assert _hear(process, "connections", "port") == ["connections: on"]
         assert Outside(process).me()["connectable"]
         assert _ask(f"http://127.0.0.1:{port}/healthz") == 401
+        process.stdin.close()
+        assert process.wait(20) == 0
+
+
+def test_every_window_hears_that_the_address_changed(outside: Outside) -> None:
+    outside.me()
+    with outside.window.stream("GET", "/events/stream") as stream:
+        lines = stream.iter_lines()
+        next(lines)  # it is listening
+        for wanted in ({"access": "computer", "port": _free_port()}, None):
+            outside.connections(wanted)
+            assert any("auth.account.updated" in line for line in lines)
+
+
+def test_leaving_while_the_server_for_others_is_still_closing(old_db: Path) -> None:
+    # It takes until the app has gone.
+    code = (
+        "import asyncio, uvicorn\n"
+        "leaving = asyncio.Event()\n"
+        "Outside, Server = semestra.desktop._Outside, uvicorn.Server\n"
+        "real_stop, real_shutdown = Outside.stop, Server.shutdown\n"
+        "async def stop(self):\n"
+        "    leaving.set()\n"
+        "    await real_stop(self)\n"
+        "async def shutdown(self, sockets=None):\n"
+        "    if self.config.lifespan == 'off': await leaving.wait()\n"
+        "    await real_shutdown(self, sockets)\n"
+        "Outside.stop, Server.shutdown = stop, shutdown"
+    )
+    with _start(old_db.parent, code=code) as process:
+        outside = Outside(process)
+        assert outside.connections({"access": "computer", "port": _free_port()}) == "on"
+        assert process.stdin is not None
+        process.stdin.write(json.dumps({"connections": None}) + "\n")
         process.stdin.close()
         assert process.wait(20) == 0
 

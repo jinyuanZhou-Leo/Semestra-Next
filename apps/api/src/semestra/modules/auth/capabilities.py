@@ -3,11 +3,13 @@
 from typing import Any
 
 from pydantic import BaseModel, Field
+from starlette.datastructures import State
 
 from semestra.core.capability import Http, NoInput, capability
-from semestra.core.context import AnyCtx, Ctx, SyncCtx
+from semestra.core.context import AnyCtx, Ctx, SyncCtx, run_as_system
 from semestra.core.events import events
 from semestra.modules.auth import passkeys, service
+from semestra.modules.auth.identity import app_account
 from semestra.modules.auth.schemas import (
     Code,
     DisplayName,
@@ -33,6 +35,17 @@ ACCOUNT_UPDATED = "auth.account.updated"
 def _changed[T](ctx: AnyCtx, result: T) -> T:
     events.publish(ctx, ACCOUNT_UPDATED, {})
     return result
+
+
+async def app_address_changed(state: State) -> None:
+    """Every window of the desktop app shows where other programs connect
+    (`UserOut.connect_origin`), and none of them asked for the change."""
+
+    def tell(ctx: SyncCtx) -> None:
+        if (user := app_account(ctx.db)) is not None:
+            events.publish(ctx, ACCOUNT_UPDATED, {}, user_id=user.id)
+
+    await run_as_system(state, None, tell)
 
 
 def _meta(ctx: AnyCtx) -> service.RequestMeta:

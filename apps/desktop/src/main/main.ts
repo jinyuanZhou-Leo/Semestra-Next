@@ -44,7 +44,7 @@ import { filesIn, Opened } from './opened.ts'
 import { OwnWindows } from './own-windows.ts'
 import { isNewer } from './release.ts'
 import { Runner } from './runner.ts'
-import { SettingsFile } from './settings.ts'
+import { changeConnections, SettingsFile } from './settings.ts'
 import { SignIn } from './sign-in.ts'
 import { stringsFor, type Strings } from './strings.ts'
 import { TrayIcon } from './tray.ts'
@@ -632,11 +632,8 @@ class Semestra {
     this.#announce()
   }
 
-  async #setConnections({ on, access, port }: Partial<DesktopConnections>): Promise<void> {
-    const connections = { ...this.#settings.values.connections }
-    if (typeof on === 'boolean') connections.on = on
-    if (access === 'computer' || access === 'network') connections.access = access
-    if (Number.isInteger(port) && port! >= 1024 && port! <= 65535) connections.port = port!
+  async #setConnections(change: Partial<DesktopConnections>): Promise<void> {
+    const connections = changeConnections(this.#settings.values.connections, change)
     this.#settings.change({ connections })
     this.#announce()
     await this.#runner.applyConnections()

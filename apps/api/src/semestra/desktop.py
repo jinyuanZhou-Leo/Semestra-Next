@@ -31,7 +31,7 @@ import traceback
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, Any, Literal, TextIO
 
 if TYPE_CHECKING:
     import uvicorn
@@ -206,7 +206,8 @@ class _Outside:
         self._pipe = pipe
         self._api = api
         self._channel = channel
-        self._commands: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        # A command, or that there are no more.
+        self._commands: asyncio.Queue[dict[str, Any] | Literal["stop"] | None] = asyncio.Queue()
         self._server: uvicorn.Server | None = None
         self._running: asyncio.Task[None] | None = None
         self._task = asyncio.create_task(self._follow())
@@ -219,20 +220,32 @@ class _Outside:
         await self._commands.join()
 
     async def _follow(self) -> None:
-        """One command after another, each answered."""
-        while True:
-            wanted = await self._commands.get()
-            await self._close()
-            said = "off"
-            if wanted is not None:
-                try:
-                    await self._open(wanted["access"], wanted["port"])
-                    said = "on"
-                except OSError:
-                    traceback.print_exc()
-                    said = "port_in_use"
-            self._pipe.say(connections=said)
+        """One command after another, each finished before the next and answered. None ends this,
+        whatever goes wrong with it: the switch would do nothing from then on."""
+        from semestra.modules.auth.capabilities import app_address_changed
+
+        while (wanted := await self._commands.get()) != "stop":
+            before = self._channel.open_to
+            try:
+                self._pipe.say(connections=await self._apply(wanted))
+                if self._channel.open_to != before:
+                    await app_address_changed(self._api.state)
+            except Exception:
+                traceback.print_exc()
             self._commands.task_done()
+        await self._close()
+
+    async def _apply(self, wanted: dict[str, Any] | None) -> str:
+        try:
+            await self._close()
+            if wanted is None:
+                return "off"
+            await self._open(wanted["access"], wanted["port"])
+            return "on"
+        except Exception:
+            # Nearly always that. Whatever it was, another port is what the user can try.
+            traceback.print_exc()
+            return "port_in_use"
 
     async def _open(self, access: Access, port: int) -> None:
         import uvicorn
@@ -260,14 +273,19 @@ class _Outside:
 
     async def _close(self) -> None:
         self._channel.open_to = None
-        if self._server is not None and self._running is not None:
-            self._server.should_exit = True
-            await self._running
+        server, running = self._server, self._running
         self._server = self._running = None
+        if server is not None and running is not None:
+            server.should_exit = True
+            await running
 
     async def stop(self) -> None:
-        self._task.cancel()
-        await self._close()
+        """Lets the command under way finish, forgets those after it, and closes."""
+        while not self._commands.empty():
+            self._commands.get_nowait()
+            self._commands.task_done()
+        self._commands.put_nowait("stop")
+        await self._task
 
 
 def _listen(host: str, port: int) -> socket.socket:

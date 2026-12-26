@@ -576,6 +576,11 @@ test('from the first download to a failed update', async () => {
     await opened.getByRole('switch', { name: 'Enable API and MCP server' }).click()
     await expect(opened.getByRole('button', { name: 'New connection' }).first()).toBeVisible()
     await look('connections')
+    // The window kept ready for the next time heard of it, too.
+    await opened.close()
+    await windowAt('/window/spare')
+    const again = await settings('api-mcp')
+    await expect(again.getByRole('button', { name: 'New connection' }).first()).toBeVisible()
     const given = await page.evaluate(async () => {
       const made = await fetch('/account/tokens', {
         method: 'POST',

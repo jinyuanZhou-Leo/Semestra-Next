@@ -111,6 +111,10 @@ test('the server for AI clients and scripts is turned on and set up', async () =
   expect(screen.queryByText(/already in use/)).not.toBeInTheDocument()
   act(() => become({ connections: { on: true, access: 'computer', port: 16200, portInUse: true } }))
   expect(screen.getByText('Port 16200 is already in use. Choose another port.')).toBeVisible()
+  // The other program may have let go of it.
+  await userEvent.type(screen.getByLabelText('Port'), '{Enter}')
+  expect(bridge.setConnections).toHaveBeenCalledTimes(3)
+  expect(bridge.setConnections).toHaveBeenLastCalledWith({ port: 16200 })
   expect(screen.queryByText(/the server stops/)).not.toBeInTheDocument()
   act(() => become({ settings: { openAtLogin: false, keepRunning: false } }))
   expect(screen.getByText(/the server stops when you close the window/)).toBeVisible()
@@ -121,11 +125,12 @@ test('an account without sign-in, out of reach, has no settings for either', asy
     renderHook(() => useAllSettingsSections().map((section) => section.id), {
       wrapper: ({ children }) => <AuthContext value={auth(change)}>{children}</AuthContext>,
     }).result.current
-  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-connections', 'assistant-mcp']
+  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-mcp', 'assistant-mcp-permissions']
   expect(groups({})).toEqual(expect.arrayContaining(others))
   const own = groups({ signs_in: false, reachable: false, connectable: false })
   expect(own.filter((id) => others.includes(id))).toEqual([])
-  expect(own).toContain('profile')
+  // A token from before can still be revoked.
+  expect(own).toEqual(expect.arrayContaining(['profile', 'assistant-connections']))
 })
 
 test('notifications are shown by the app, once turned on', async () => {

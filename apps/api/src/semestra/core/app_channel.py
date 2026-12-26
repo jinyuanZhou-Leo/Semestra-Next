@@ -14,12 +14,10 @@ This is the only place that knows how a request reached the server: everything b
 from who is signed in, as for any other request."""
 
 import hmac
-import ipaddress
 import socket
 import threading
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
-from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.requests import Request
@@ -94,10 +92,10 @@ class TokensOnly:
         if scope["type"] != "http":
             return  # no WebSockets here, and the app's own listener runs the lifespan
         request = Request(scope)
-        headers = request.headers
-        # A page can have the browser send requests here, or point a name of its own at this
-        # address. Browsers say where a request comes from; no AI client or script does.
-        if "origin" in headers or not _is_own_name(headers.get("host", "")):
+        # Browsers say which page a request comes from; no AI client or script does. A page that
+        # has a name of its own point here gets around that, but not around the token, so any
+        # name for this computer will do (`host.docker.internal`, a VPN's).
+        if "origin" in request.headers:
             return await Response(status_code=403)(scope, receive, send)
         if not await self._has_token(request):
             return await JSONResponse(
@@ -120,18 +118,3 @@ class TokensOnly:
             ),
         )
         return identity is not None and identity.auth.kind == "pat"
-
-
-def _is_own_name(host: str) -> bool:
-    """Whether a `Host` can only mean this computer: an address, or a name no DNS server gives."""
-    try:
-        name = urlsplit(f"//{host}").hostname or ""
-    except ValueError:
-        return False
-    if name == "localhost" or name.endswith(".local"):
-        return True
-    try:
-        ipaddress.ip_address(name)
-    except ValueError:
-        return False
-    return True

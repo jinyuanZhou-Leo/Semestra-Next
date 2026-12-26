@@ -24,7 +24,7 @@ import { m } from '@/paraglide/messages'
 import { MEMORY_QUERIES } from './memory'
 import { assistantPage, panel } from './store'
 
-/** Tokens and MCP are for other programs: there where they can connect (M19 §4). */
+/** How other programs connect: there where they can (M19 §4). Their tokens always show, to revoke. */
 const connectable = (user: UserOut) => user.connectable
 
 const settings = () => import('./settings/sections')
@@ -182,7 +182,6 @@ export default defineModule({
       id: 'assistant-connections',
       level: 'account',
       group: 'api-mcp',
-      shown: connectable,
       title: m.assistant_settings_connections,
       description: m.assistant_settings_connections_description,
       icon: KeyRound,

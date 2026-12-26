@@ -29,7 +29,8 @@ function PortRow({
   const save = (event?: FormEvent) => {
     event?.preventDefault()
     if (!valid) return setText(String(port))
-    if (typed !== port) onChange(typed)
+    // The same one again: the other program may have let go of it.
+    if (typed !== port || portInUse) onChange(typed)
   }
   return (
     <SettingRow

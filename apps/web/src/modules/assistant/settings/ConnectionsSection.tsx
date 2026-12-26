@@ -15,6 +15,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -131,6 +132,8 @@ const COLUMN_CLASS: Record<string, string> = {
  */
 export function ConnectionsSection() {
   const url = useMcpUrl()
+  // While no program can connect there is nothing to set up, but what there is can be revoked.
+  const { connectable } = useUser()
   const queryClient = useQueryClient()
   const tokens = useQuery(accountTokenListOptions())
   const [adding, setAdding] = useState(false)
@@ -167,7 +170,7 @@ export function ConnectionsSection() {
             {m.assistant_mcp_changes()}
           </Button>
         ) : null}
-        {items.length > 0 ? (
+        {connectable && items.length > 0 ? (
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
             {m.assistant_mcp_add()}
@@ -185,12 +188,14 @@ export function ConnectionsSection() {
               </EmptyMedia>
               <EmptyTitle>{m.assistant_mcp_empty()}</EmptyTitle>
             </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <Plus aria-hidden />
-                {m.assistant_mcp_add()}
-              </Button>
-            </EmptyContent>
+            {connectable ? (
+              <EmptyContent>
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <Plus aria-hidden />
+                  {m.assistant_mcp_add()}
+                </Button>
+              </EmptyContent>
+            ) : null}
           </Empty>
         }
       >
