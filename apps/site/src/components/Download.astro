@@ -79,7 +79,7 @@ const icons = [PanelTop, WifiOff, Bot]
 </Layout>
 
 <script>
-  // The visitor's system gets the filled button; the others turn outlined. Unknown (or a phone):
+  // The visitor's system keeps the primary button; the others turn secondary. Unknown (or a phone):
   // all three stay as they are.
   import { buttonVariants } from '@/ui/button'
 
@@ -97,7 +97,7 @@ const icons = [PanelTop, WifiOff, Bot]
     for (const card of document.querySelectorAll<HTMLElement>('.system')) {
       const button = card.querySelector('a')!
       if (card.dataset.os === os) card.classList.add('current')
-      else button.className = buttonVariants({ variant: 'outline', size: 'lg' })
+      else button.className = buttonVariants({ variant: 'secondary', size: 'lg' })
     }
   }
 </script>
