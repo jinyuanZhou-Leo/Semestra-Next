@@ -44,6 +44,17 @@ export interface DesktopSettings {
   trayIcon?: boolean
 }
 
+/** Whether AI tools and scripts can connect to Semestra on this computer, and from where. */
+export interface DesktopConnections {
+  on: boolean
+  /** Programs on this computer only, or those of other devices in its network as well. */
+  from: 'computer' | 'network'
+  /** Stays the same: it is part of the address each of them was given. */
+  port: number
+  /** They cannot connect although it is on: another program has the port. */
+  portInUse: boolean
+}
+
 export interface DesktopState {
   platform: 'darwin' | 'win32' | 'linux'
   /** The version of Semestra running now. */
@@ -62,6 +73,8 @@ export interface DesktopState {
   /** An update that did not start; the app went back to the version before it. */
   rolledBack: string | null
   localAi: LocalAiState
+  /** An older app lets nothing connect. */
+  connections?: DesktopConnections
   backups: {
     folder: string
     /** Whether that is where backups go unless the user picks another folder. */
@@ -246,6 +259,8 @@ export interface DesktopBridge {
   checkForUpdate(): Promise<void>
   /** Restarts Semestra, which applies what was downloaded; every page saves first (`onSave`). */
   restart(): Promise<void>
+  /** What is left out stays as it is. Resolves once it applies. Newer apps only. */
+  setConnections?(change: Partial<Omit<DesktopConnections, 'portInUse'>>): Promise<void>
   /** Downloads the local AI libraries, or removes them. */
   setLocalAi(on: boolean): Promise<void>
   /** False when the system refused to show it. */

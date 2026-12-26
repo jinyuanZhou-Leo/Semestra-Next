@@ -1,4 +1,4 @@
-import { Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw, ScanText } from 'lucide-react'
+import { Cable, Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw, ScanText } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { desktopApp } from '@/lib/desktop'
 import { FILE_ITEM_ACTIONS, type FileItemAction } from '@/modules/files/types'
@@ -61,6 +61,22 @@ export default defineModule({
       shown,
       component: preloadable(() => sections().then((s) => ({ default: s.BackupsSection }))),
       search: () => searchRows().then((s) => s.backups),
+      prefetch,
+    },
+    {
+      id: 'desktop-connections',
+      level: 'account',
+      group: 'api-mcp',
+      title: m.desktop_connections_title,
+      icon: Cable,
+      // Before the connections themselves, which are there once this is on.
+      order: 5,
+      // An app from before this could be allowed has nothing to show here.
+      shown: () => desktopApp()?.setConnections !== undefined,
+      component: preloadable(() =>
+        import('./settings/ConnectionsSection').then((s) => ({ default: s.ConnectionsSection })),
+      ),
+      search: () => searchRows().then((s) => s.connections),
       prefetch,
     },
     {

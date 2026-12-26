@@ -12,7 +12,6 @@ import { createContext, use, useState } from 'react'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { apiUrl } from '@/lib/api-extras'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatDate, formatDateTime } from '@/lib/format'
@@ -24,6 +23,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { AddConnectionDialog, ClientTile } from './AddConnectionDialog'
 import { ChangesDialog, changesOptions } from './ChangesDialog'
 import { clientOf } from './mcp-clients'
+import { useMcpUrl } from './mcp-url'
 
 type RowActions = {
   revoke: (token: TokenOut) => void
@@ -130,8 +130,7 @@ const COLUMN_CLASS: Record<string, string> = {
  * named after its client or an app that signed in, and one way to add either.
  */
 export function ConnectionsSection() {
-  // Clients run outside the browser: same-origin deployments need the page's origin.
-  const url = new URL(apiUrl('/mcp'), window.location.origin).href
+  const url = useMcpUrl()
   const queryClient = useQueryClient()
   const tokens = useQuery(accountTokenListOptions())
   const [adding, setAdding] = useState(false)

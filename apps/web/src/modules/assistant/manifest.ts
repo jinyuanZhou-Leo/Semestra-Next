@@ -24,8 +24,8 @@ import { m } from '@/paraglide/messages'
 import { MEMORY_QUERIES } from './memory'
 import { assistantPage, panel } from './store'
 
-/** Tokens and MCP are for other programs: there where they can reach Semestra (M19 §4). */
-const reachable = (user: UserOut) => user.reachable
+/** Tokens and MCP are for other programs: there where they can connect (M19 §4). */
+const connectable = (user: UserOut) => user.connectable
 
 const settings = () => import('./settings/sections')
 /** The rows settings search finds in the sections, loaded when the search box is focused. */
@@ -135,7 +135,7 @@ export default defineModule({
       id: 'assistant-mcp-permissions',
       level: 'account',
       group: 'api-mcp',
-      shown: reachable,
+      shown: connectable,
       title: m.assistant_settings_mcp_permissions,
       description: m.assistant_settings_mcp_permissions_description,
       icon: PlugZap,
@@ -182,7 +182,7 @@ export default defineModule({
       id: 'assistant-connections',
       level: 'account',
       group: 'api-mcp',
-      shown: reachable,
+      shown: connectable,
       title: m.assistant_settings_connections,
       description: m.assistant_settings_connections_description,
       icon: KeyRound,
@@ -201,7 +201,7 @@ export default defineModule({
       id: 'assistant-mcp',
       level: 'account',
       group: 'api-mcp',
-      shown: reachable,
+      shown: connectable,
       title: m.assistant_settings_mcp,
       description: m.assistant_settings_mcp_description,
       icon: Plug,

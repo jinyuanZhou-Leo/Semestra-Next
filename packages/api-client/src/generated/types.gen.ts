@@ -17129,9 +17129,21 @@ export type UserOut = {
     /**
      * Reachable
      *
-     * Whether other programs can reach this server: AI apps over MCP, API tokens, calendar subscriptions. False in the desktop app
+     * Whether other devices can reach this server by themselves, for calendar subscriptions, say. False in the desktop app
      */
     reachable: boolean;
+    /**
+     * Connectable
+     *
+     * Whether other programs can connect with an API token, over MCP or the API. In the desktop app only while the user allows it
+     */
+    connectable: boolean;
+    /**
+     * Connect Origin
+     *
+     * Where they connect. None: where this page's own requests go
+     */
+    connect_origin: string | null;
     /**
      * Created At
      */

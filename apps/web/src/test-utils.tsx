@@ -83,6 +83,8 @@ export const user = {
   has_passkey: false,
   signs_in: true,
   reachable: true,
+  connectable: true,
+  connect_origin: null,
   identities: [],
   created_at: '2026-01-01T00:00:00Z',
 }

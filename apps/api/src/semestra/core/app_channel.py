@@ -20,9 +20,11 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 HEADER = "x-semestra-channel"
 
 
-@dataclass(frozen=True)
+@dataclass
 class AppChannel:
     key: str = field(repr=False)
+    # Where other programs connect while the user allows it (`desktop.py`).
+    connect_origin: str | None = None
     account_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
