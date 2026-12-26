@@ -550,7 +550,7 @@ async def _messages(
         if isinstance(msg, ModelResponse):
             msg.metadata = {**(msg.metadata or {}), "row_id": row.id}
         elif msg is not None:
-            marks.mark(msg, row.id, typed=history.is_typed(row))
+            marks.mark(msg, row.id, typed=row.is_typed)
         if msg is not None:
             out.append(msg)
     # Last, so the stored history before it stays the same prefix; never stored itself.

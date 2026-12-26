@@ -8,7 +8,7 @@ a client that goes away does not stop the turn, and `GET /agent/sessions/{id}/ev
 again, after `Last-Event-ID` or from its start."""
 
 from collections.abc import AsyncIterator
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 import anyio
 from fastapi import APIRouter, Depends, Form, Header, Request, Response, UploadFile
@@ -22,7 +22,7 @@ from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.storage import CHUNK_SIZE, charge, discard_on_error, stage, user_key
 from semestra.core.uploads import limit_upload
-from semestra.modules.agent import attachments, calls, decisions, loop, service, store
+from semestra.modules.agent import attachments, calls, service
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.models import (
     AgentAttachment,
@@ -30,7 +30,7 @@ from semestra.modules.agent.models import (
     AgentMessage,
     AgentSession,
 )
-from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx
+from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx, load_loop
 from semestra.modules.agent.schemas import (
     AgentAttachmentOut,
     CompactBody,
@@ -41,6 +41,9 @@ from semestra.modules.agent.schemas import (
     SendMessageBody,
 )
 from semestra.modules.files.parse import detect
+
+if TYPE_CHECKING:
+    from semestra.modules.agent import decisions
 
 router = APIRouter(tags=["agent"])
 
@@ -67,8 +70,10 @@ def _runtime(request: Request) -> AgentRuntime:
 
 
 async def _check_ai(ctx: Ctx, rt: AgentRuntime) -> None:
+    """Refuses a turn without a chat model, and loads the code a turn runs."""
     if not await rt.chat_available(ctx):
         raise AppError("ai.not_configured", 409, purpose="chat")
+    await load_loop()
 
 
 async def _events(
@@ -79,6 +84,8 @@ async def _events(
     """The turn's events. The first, `start`, names the last row stored before the turn: a
     client following from the start drops what it has after that row, as the events rebuild it.
     Decided cards run first, as part of the turn: a client that reloads meanwhile follows it."""
+    from semestra.modules.agent import decisions, loop, store
+
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await ctx.run(service.last_message_id, claim.session_id)
     yield store.sse(se.TurnStart(data=se.TurnStartData(after=after)))
@@ -172,6 +179,8 @@ def _add_message(
                 "mime": att.mime,
             }
         )
+    from semestra.modules.agent import decisions
+
     # Cards still waiting get a placeholder result first: the history stays append-only.
     decisions.close_open_calls(ctx, session)
     service.reset_turn(session)
@@ -183,6 +192,9 @@ async def _decide(request: Request, ctx: Ctx, session_id: str, chosen: list[Deci
     session = await ctx.run(service.get_session_row, session_id)
     user_id, state = ctx.user_id, request.app.state
     await ctx.close()
+    await load_loop()
+    from semestra.modules.agent import decisions
+
     # Held from before the pending check until the turn ends: two decisions on the same
     # proposal (two tabs, "approve all" and a card, a retry) can never both execute it.
     claim = rt.claim(user_id, session.id)
@@ -227,6 +239,8 @@ async def compact_session(
 async def _compaction_events(
     state: State, claim: Claim, focus: str
 ) -> AsyncIterator[dict[str, str]]:
+    from semestra.modules.agent import loop, store
+
     async with agent_ctx(state, claim.user_id, scope=None) as ctx:
         after = await ctx.run(service.last_message_id, claim.session_id)
     yield store.sse(se.TurnStart(data=se.TurnStartData(after=after)))
@@ -312,6 +326,8 @@ async def continue_turn(
     await _check_ai(ctx, rt)
     user_id, state = ctx.user_id, request.app.state
     await ctx.close()
+    from semestra.modules.agent import decisions
+
     claim = rt.claim(user_id, session.id)
     try:
         await decisions.continue_turn(state, user_id, session.id)

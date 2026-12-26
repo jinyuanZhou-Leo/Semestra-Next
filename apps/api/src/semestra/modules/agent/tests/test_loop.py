@@ -1931,8 +1931,8 @@ def test_user_turns_are_rows_the_person_wrote():
 
     attachment_only = AgentMessage(role="user", content=[{"type": "attachment", "id": "a1"}])
     note = AgentMessage(role="user", content=[{"type": "note", "text": "scope changed"}])
-    assert history.is_typed(attachment_only)
-    assert not history.is_typed(note)
+    assert attachment_only.is_typed
+    assert not note.is_typed
     rows = Rows()
     typed, tool = ModelRequest(parts=[UserPromptPart("x")]), ModelRequest(parts=[])
     rows.mark(typed, "r2", typed=True)

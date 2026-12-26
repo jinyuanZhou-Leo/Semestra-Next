@@ -12,24 +12,18 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import structlog
 from pydantic import BaseModel
-from pydantic_ai import Agent, NativeOutput, PromptedOutput, ToolOutput
-from pydantic_ai.direct import model_request
-from pydantic_ai.exceptions import UnexpectedModelBehavior
-from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
-from pydantic_ai.models import Model
-from pydantic_ai.settings import ModelSettings
 
 from semestra.core.context import Ctx, SyncCtx, system_ctx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
 from semestra.modules.ai import catalog, local_embedding, usage_limit
-from semestra.modules.ai.adapters import SemestraModel, adapter_for, convert, sdk, semestra_model
+from semestra.modules.ai.adapters import sdk
 from semestra.modules.ai.adapters.base import (
     CALL_TIMEOUT_SECONDS,
     STREAM_IDLE_TIMEOUT_SECONDS,
@@ -59,6 +53,14 @@ from semestra.modules.ai.resolve import (
 )
 from semestra.modules.ai.runtime import runtime
 from semestra.modules.ai.schemas import PROVIDER_ERRORS
+
+if TYPE_CHECKING:
+    from pydantic_ai.messages import ModelResponse
+    from pydantic_ai.models import Model
+    from pydantic_ai.models.anthropic import AnthropicModelSettings
+    from pydantic_ai.settings import ModelSettings
+
+    from semestra.modules.ai.adapters.model import SemestraModel
 
 log = structlog.get_logger()
 
@@ -239,11 +241,13 @@ def _client(ctx: Ctx, *, stream: bool, read: float | None = None) -> httpx.Async
 # --- chat -----------------------------------------------------------------------------------
 
 # (when the request started, the response or None, the error or None)
-_Request = tuple[float, ModelResponse | None, AppError | None]
+type _Request = tuple[float, ModelResponse | None, AppError | None]
 
 
 def _response_text(response: ModelResponse) -> str:
     """What the model answered: its text, or the arguments of a forced output tool call."""
+    from pydantic_ai.messages import TextPart, ToolCallPart
+
     text = "".join(p.content for p in response.parts if isinstance(p, TextPart))
     calls = [p.args_as_json_str() for p in response.parts if isinstance(p, ToolCallPart)]
     return text or "\n".join(calls)
@@ -260,6 +264,8 @@ class _CutOff(Exception):
 def _log_requests(call: _Call, requests: list[_Request], failure: AppError | None) -> None:
     """Each request of a call in the usage log. A structured answer that never validated (or was
     cut off) marks its last request; the earlier ones were normal, billed calls."""
+    from semestra.modules.ai.adapters import convert
+
     for n, (started, response, error) in enumerate(requests):
         one = replace(call, started=started)
         if response is None:
@@ -284,6 +290,10 @@ async def _run[T](
     answer, which can take minutes), a request may take as long as the model's output limit
     needs (`answer_timeout`), and a reply that hit the limit raises `ai.output_truncated` at
     once: asking again (Pydantic AI's output retries) would only be cut off at the same place."""
+    from pydantic_ai.exceptions import UnexpectedModelBehavior
+
+    from semestra.modules.ai.adapters.provider import semestra_model
+
     resolved = call.resolved
     requests: list[_Request] = []
     failure: AppError | None = None
@@ -298,7 +308,6 @@ async def _run[T](
         async with _client(call.ctx, stream=False, read=read) as client:
             ep = resolved.endpoint
             gate = runtime(call.ctx.state).gate(ep)
-            await sdk.load(ep.kind)
             model = semestra_model(client, ep, resolved.model, resolved.params, record, gate)
             return await work(model)
     except AppError as exc:
@@ -348,6 +357,12 @@ async def complete_with(
     (`_no_reasoning`), and a reply cut off at the output limit raises `ai.output_truncated`
     instead of passing for the whole answer."""
     await ctx.run(usage_limit.check, resolved)
+    await sdk.load(resolved.endpoint.kind)
+    from pydantic_ai.direct import model_request
+    from pydantic_ai.messages import TextPart
+
+    from semestra.modules.ai.adapters import convert
+
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -405,6 +420,8 @@ def _output_spec[T: BaseModel](resolved: Resolved, model: Model, schema: type[T]
     """The API's JSON schema mode where the provider has one; Anthropic models without it (older
     Claude, most compatible endpoints) get a forced tool call whose input is the result; providers
     with no structured output at all get the schema in the prompt."""
+    from pydantic_ai import NativeOutput, PromptedOutput, ToolOutput
+
     kind = resolved.endpoint.kind
     name = re.sub(r"[^A-Za-z0-9_-]", "_", schema.__name__)[:64] or "result"
     if "structured" not in resolved.endpoint.capabilities:
@@ -424,12 +441,13 @@ def _no_reasoning(resolved: Resolved, model: Model) -> ModelSettings:
     not go with a forced output tool call. Elsewhere Pydantic AI's `thinking=False` does it for
     the models it knows reason (OpenAI's `reasoning_effort`, Gemini's thinking budget)."""
     if resolved.params.reasoning_effort is not None and resolved.endpoint.kind in REASONING_KINDS:
-        return ModelSettings()  # the effort the user picked (`convert.settings_for` sends it)
+        return {}  # the effort the user picked (`convert.settings_for` sends it)
     if resolved.endpoint.kind not in ANTHROPIC_KINDS:
-        return ModelSettings(thinking=False)
+        return {"thinking": False}
     if model.profile.get("thinking_always_enabled"):
-        return ModelSettings(thinking=False)
-    return cast(ModelSettings, {"anthropic_thinking": {"type": "disabled"}})
+        return {"thinking": False}
+    settings: AnthropicModelSettings = {"anthropic_thinking": {"type": "disabled"}}
+    return settings
 
 
 async def structured_with[T: BaseModel](
@@ -444,6 +462,11 @@ async def structured_with[T: BaseModel](
     rasterize: Rasterize | None = None,
 ) -> tuple[T, Usage]:
     await ctx.run(usage_limit.check, resolved)
+    await sdk.load(resolved.endpoint.kind)
+    from pydantic_ai import Agent
+
+    from semestra.modules.ai.adapters import convert
+
     prepared = await _prepare_messages(resolved, messages, rasterize)
     call = _Call(ctx, resolved, source_module, source_ref, time.monotonic(), prepared)
     history = convert.to_messages(prepared)
@@ -543,6 +566,9 @@ async def embed(
         )
     assert resolved is not None
     ep = resolved.endpoint
+    await sdk.load(ep.kind)
+    from semestra.modules.ai.adapters.provider import adapter_for
+
     rt = runtime(ctx.state)
     key = (ep.base_url, ep.provider_id)
     vectors: list[list[float]] = []
@@ -703,6 +729,9 @@ async def agent_model(
         else ctx.run(resolve_provider, purpose)
     )
     ep = resolved.endpoint
+    await sdk.load(ep.kind)
+    from semestra.modules.ai.adapters import convert
+    from semestra.modules.ai.adapters.provider import semestra_model
 
     def record(started: float, response: ModelResponse | None, error: AppError | None) -> None:
         call = _Call(ctx, resolved, source_module, source_ref, started)
@@ -718,7 +747,6 @@ async def agent_model(
 
     async with _client(ctx, stream=True) as client:
         gate = _limited(ctx, resolved, runtime(ctx.state).gate(ep))
-        await sdk.load(ep.kind)
         yield AgentModel(
             semestra_model(client, ep, resolved.model, resolved.params, record, gate), resolved
         )

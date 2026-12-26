@@ -73,6 +73,11 @@ class AgentMessage(Base, OwnedMixin):
     output_tokens: Mapped[int | None] = mapped_column(Integer, default=None)
     created_at: Mapped[datetime] = mapped_column()
 
+    @property
+    def is_typed(self) -> bool:
+        """A user row the person wrote (rows of only `note` blocks are added by Semestra)."""
+        return self.role == "user" and any(b.get("type") != "note" for b in self.content)
+
 
 class AgentCall(Base, OwnedMixin):
     """One tool call of an answer (M12 §3.5): the single record of what the model asked for,

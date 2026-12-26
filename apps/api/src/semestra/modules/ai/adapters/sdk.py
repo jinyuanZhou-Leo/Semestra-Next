@@ -11,12 +11,12 @@
 | `gemini`               | `GoogleModel`          | Gemini API                                |
 | `ollama`               | `OpenAIChatModel`      | Ollama's OpenAI-compatible API (`/v1`)    |
 
-The SDKs' own retries are off: `adapters/__init__.py` retries the M06 way (§5).
+The SDKs' own retries are off: `adapters/model.py` retries the M06 way (§5).
 
-The SDKs are imported on first use, each kind importing only its own: importing them takes
-seconds, which every start of the API (and every reload of `semestra dev`, every test worker)
-would otherwise pay. `warm_up()` imports those of the kinds in use off the event loop after
-start, so the first request usually finds them loaded.
+The SDKs and Pydantic AI are imported on first use, each kind importing only its own SDK:
+importing them takes seconds, which every start of the API (and every reload of `semestra dev`,
+every test worker) would otherwise pay. `warm_up()` imports those of the kinds in use off the
+event loop after start, so the first request usually finds them loaded.
 """
 
 import asyncio
@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic_ai.models import Model
 
 from semestra.modules.ai.adapters.base import Endpoint
 from semestra.modules.ai.adapters.bridge import NO_KEY, sdk_client
@@ -37,6 +36,7 @@ if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
     from google.genai import Client as GoogleClient
     from openai import AsyncOpenAI
+    from pydantic_ai.models import Model
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers.google import GoogleProvider
 

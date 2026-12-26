@@ -9,6 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from sqlalchemy import text
+from starlette.datastructures import State
 
 from semestra import __version__
 from semestra.core import events, jobs, openapi_models, storage
@@ -29,7 +30,12 @@ from semestra.core.request_id import RequestId
 from semestra.core.uploads import UploadBodyLimit
 from semestra.core.webapp import install_web
 from semestra.modules import register_all
+from semestra.modules.agent.runtime import load_loop
 from semestra.modules.ai.warm_up import warm_up_sdks
+
+# How long after the start the AI SDKs are loaded: the first page asks for its data right after
+# the start, and importing at the same time would make each of those answers slower.
+AI_WARM_UP_DELAY_SECONDS = 5
 
 
 class Health(BaseModel):
@@ -42,6 +48,12 @@ class Ready(BaseModel):
     database: Literal["ok"]
     # "off" when SEMESTRA_JOBS_AUTOSTART is false.
     worker: Literal["ok", "off"]
+
+
+async def _warm_up_ai(state: State) -> None:
+    await asyncio.sleep(AI_WARM_UP_DELAY_SECONDS)
+    if await warm_up_sdks(state):
+        await load_loop()
 
 
 def create_app(settings: Settings | None = None, *, channel: AppChannel | None = None) -> FastAPI:
@@ -72,10 +84,11 @@ def create_app(settings: Settings | None = None, *, channel: AppChannel | None =
         app.state.backups.start()
         warm_up = None
         if settings.ai_warm_up:
-            warm_up = asyncio.create_task(warm_up_sdks(app.state))
+            warm_up = asyncio.create_task(_warm_up_ai(app.state))
         yield
         app.state.backups.stop()
         if warm_up:
+            warm_up.cancel()
             await asyncio.gather(warm_up, return_exceptions=True)
         await runner.stop()
         # Assistant turns run in the background (M12): stopped here, each keeps what it did.

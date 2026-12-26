@@ -1,4 +1,5 @@
-"""Loading the AI SDKs of the provider kinds in use, in the background after start."""
+"""Loading the AI SDKs of the provider kinds in use (and Pydantic AI), in the background after
+start."""
 
 import asyncio
 
@@ -16,8 +17,9 @@ def _kinds_in_use(db: Session, instance_kind: str) -> list[str]:
     return [*kinds, instance_kind] if instance_kind else kinds
 
 
-async def warm_up_sdks(state: State) -> None:
+async def warm_up_sdks(state: State) -> bool:
     """Imports the SDKs of the kinds users connected (and the instance's own), so the first Sem
-    reply is not slowed by it. With none connected nothing is loaded."""
+    reply is not slowed by it. With none connected nothing is loaded, and it returns False."""
     kinds = await own_session(state, _kinds_in_use, state.settings.instance_ai_kind)
     await asyncio.to_thread(sdk.warm_up, kinds)
+    return bool(kinds)

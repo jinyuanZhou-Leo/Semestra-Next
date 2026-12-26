@@ -21,15 +21,14 @@ conversation had moved past, `decisions.close_late_cards`, which also tells the 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic_ai.messages import ModelResponse, ToolCallPart, ToolReturnPart
 from sqlalchemy import select, update
 
 from semestra.core.capability import Capability, registry
 from semestra.core.context import AnyCtx, SyncCtx
 from semestra.core.errors import AppError, agent_hints
-from semestra.modules.agent import history, shown, tools
+from semestra.modules.agent import shown, tools
 from semestra.modules.agent.models import AgentCall, AgentMessage
 from semestra.modules.agent.outcome import (
     ASK_EXPIRED,
@@ -41,6 +40,9 @@ from semestra.modules.agent.outcome import (
     error,
 )
 from semestra.modules.agent.schemas import AgentCallOut, ShownStatus
+
+if TYPE_CHECKING:
+    from pydantic_ai.messages import ModelResponse, ToolReturnPart
 
 CallStatus = Literal["called", "pending", "executing", "executed", "failed", "rejected"]
 
@@ -129,6 +131,10 @@ def of_message(calls: Iterable[AgentCall], message_id: str | None) -> dict[str, 
 
 def last_response(rows: Sequence[AgentMessage]) -> str | None:
     """The row of the conversation's last model response: the one whose calls may be open."""
+    from pydantic_ai.messages import ModelResponse
+
+    from semestra.modules.agent import history
+
     return next((r.id for r in reversed(rows) if isinstance(history.load(r), ModelResponse)), None)
 
 
@@ -260,6 +266,10 @@ def create(
     ctx: SyncCtx, session_id: str, message_id: str, response: ModelResponse
 ) -> list[AgentCall]:
     """A `called` row for each tool call of a stored response."""
+    from pydantic_ai.messages import ToolCallPart
+
+    from semestra.modules.agent import history
+
     rows: list[AgentCall] = []
     parts = [p for p in response.parts if isinstance(p, ToolCallPart)]
     for i, part in enumerate(parts):

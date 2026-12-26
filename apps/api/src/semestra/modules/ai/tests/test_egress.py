@@ -12,8 +12,8 @@ from pydantic_ai.messages import ModelRequest
 
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
-from semestra.modules.ai.adapters import KINDS, adapter_for, semestra_model
 from semestra.modules.ai.adapters.base import Endpoint, ModelParams
+from semestra.modules.ai.adapters.provider import KINDS, adapter_for, semestra_model
 
 METHODS = ("complete", "stream", "embed", "list_models")
 
