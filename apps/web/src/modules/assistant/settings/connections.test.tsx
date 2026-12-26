@@ -42,7 +42,7 @@ type Change = {
   created_at: string
 }
 
-function mount(changes: Change[] = []) {
+function mount(changes: Change[] = [], account = user) {
   server.use(
     http.get(`${API}/agent/mcp-changes`, ({ request }) => {
       const tokenId = new URL(request.url).searchParams.get('token_id')
@@ -54,7 +54,7 @@ function mount(changes: Change[] = []) {
     http.get(`${API}/account/reauth`, () => HttpResponse.json({ remaining_seconds: 600 })),
   )
   return renderWithRouter(
-    <AuthContext.Provider value={{ user, isLoading: false, signOut: async () => {} }}>
+    <AuthContext.Provider value={{ user: account, isLoading: false, signOut: async () => {} }}>
       <SectionFrame
         section={{
           id: 'api-mcp',
@@ -288,4 +288,12 @@ test('an app that signed in is listed as such and disconnected after confirming'
   expect(within(dialog).getByText('Disconnect ChatGPT?')).toBeInTheDocument()
   await userEvent.click(within(dialog).getByRole('button', { name: 'Disconnect' }))
   await waitFor(() => expect(revoked).toHaveBeenCalledWith('t2'))
+})
+
+test('while no program can connect, what there is can be revoked but nothing added', async () => {
+  server.use(http.get(`${API}/account/tokens`, () => HttpResponse.json({ items: [token] })))
+  mount([], { ...user, connectable: false })
+  await userEvent.click(await screen.findByRole('button', { name: /Claude Code/ }))
+  expect(await screen.findByRole('menuitem', { name: 'Revoke' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: 'New connection' })).not.toBeInTheDocument()
 })

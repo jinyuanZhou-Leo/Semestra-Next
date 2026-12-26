@@ -111,6 +111,7 @@ def create_app(settings: Settings | None = None, *, channel: AppChannel | None =
     )
 
     app.add_middleware(RequestId)  # outside the upload limits, which use its id
+    app.state.app_channel = channel
     if channel is not None:
         app.add_middleware(AppChannelOnly, channel=channel)  # outermost: nothing gets past it
 

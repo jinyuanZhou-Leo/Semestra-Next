@@ -3,7 +3,7 @@ import { m } from '@/paraglide/messages'
 
 /**
  * What leaves the calendar: a picture, a one-off .ics file, or a subscription link (where other
- * programs can reach Semestra: `reachable`, M19 §4).
+ * devices can reach Semestra: `reachable`, M19 §2).
  */
 export type ShareKind = 'image' | 'ics' | 'feed'
 

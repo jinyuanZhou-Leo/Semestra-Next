@@ -121,6 +121,35 @@ needed; Settings → **Storage and backup → Local models** downloads or delete
 Sem and the other AI features still need [an AI provider](/docs/ai), which can also be
 [Ollama](/docs/ai/ollama) on this computer.
 
+## Connect AI clients and scripts
+
+AI clients such as Claude Code, Cursor and Codex can use the data in the desktop app over MCP, and
+scripts can call the REST API. The server for this is off by default:
+
+1. In Settings → **AI → API & MCP**, under **Local server**, turn on **Enable API and MCP server**.
+2. Click **New connection** below it, choose the client and its access, and follow the steps. The
+   server address and an API token are filled in for you.
+
+[Connect an MCP client](/docs/mcp) covers each client and what it may do. ChatGPT and Claude on the
+web need an HTTPS address, so they can't connect to the desktop app.
+
+- **Network access**: **This computer only** by default, for apps on this computer. With **Local
+  network**, other devices on the same network can connect with an API token, too. If your system
+  asks whether Semestra (or Python) may accept incoming connections, allow it.
+- **Port**: 16180 by default. If it's already in use, choose another one and update the address in
+  the clients you connected.
+- The server is available while Semestra is running. To use it with the window closed, leave **Keep
+  running when the window is closed** on in Settings → **Desktop app**.
+
+<Callout type="warn">
+  Traffic on the local network isn't encrypted, so others on it may be able to read tokens and
+  data. Use it only on a network you trust, such as the one at home, not on campus or public Wi-Fi.
+</Callout>
+
+With **Local network**, the server address has this computer's current IP address, which can change
+when you join another network. With a VPN on it may be the VPN's address; use this computer's address
+on the local network instead.
+
 ## Data and backups
 
 Semestra backs up your data every day. In Settings → **Storage and backup** you can open the backup
@@ -160,6 +189,6 @@ you're leaving. See [Back up, restore and delete your account](/docs/data) for t
 
 ## What's different
 
-Only you, on this computer, can use the desktop app; other devices and programs can't connect to
-it. So it has no phone access, API tokens, MCP, calendar subscription link or Apple Reminders sync.
+You can only use the desktop app itself on this computer, so it has no phone access, calendar
+subscription link or Apple Reminders sync.
 If you need those, use the hosted version or [run your own](/docs/self-hosting).

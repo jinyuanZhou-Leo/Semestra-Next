@@ -26,8 +26,13 @@ export interface Start {
   layout: Layout
   dataDir: string
   backupDir: string
+  connections: Connections
   logPath: string
 }
+
+/** From where other programs may connect, and at which port; null: they may not. */
+export type Connections = { access: 'computer' | 'network'; port: number } | null
+export type ConnectionsAnswer = 'on' | 'off' | 'port_in_use'
 
 export type Failure = 'data_too_new' | 'upgrade_failed' | 'disk_full' | 'in_use' | 'start_failed'
 export type Step = 'starting' | 'preparing' | 'backing_up' | 'upgrading'
@@ -93,6 +98,8 @@ export interface Listener {
   onStep(step: Step): void
   /** After each backup, whether it worked. */
   onBackup(worked: boolean): void
+  /** Each time what other programs may do was applied. */
+  onConnections(answer: ConnectionsAnswer): void
 }
 
 export class Backend {
@@ -100,11 +107,19 @@ export class Backend {
   readonly channel: Channel
   /** Settles when the process has ended, however it did. */
   readonly ended: Promise<void>
+  /** Those waiting for their answer, which come in order. */
+  readonly #asked: (() => void)[]
 
-  private constructor(process: ChildProcess, channel: Channel, ended: Promise<void>) {
+  private constructor(
+    process: ChildProcess,
+    channel: Channel,
+    ended: Promise<void>,
+    asked: (() => void)[],
+  ) {
     this.#process = process
     this.channel = channel
     this.ended = ended
+    this.#asked = asked
   }
 
   /**
@@ -112,8 +127,8 @@ export class Backend {
    * nothing for `stallMs`, or `signal` calls it off; the process is gone by then.
    */
   static async start(
-    { layout, dataDir, backupDir, logPath }: Start,
-    { onStep, onBackup }: Listener,
+    { layout, dataDir, backupDir, connections, logPath }: Start,
+    { onStep, onBackup, onConnections }: Listener,
     signal?: AbortSignal,
     stallMs = STALL_MS,
   ): Promise<Backend> {
@@ -140,6 +155,9 @@ export class Backend {
         local_ai: layout.localAi !== null,
       })}\n`,
     )
+    // A line of its own, which a version from before it passes over.
+    if (connections) child.stdin.write(`${JSON.stringify({ connections })}\n`)
+    const asked: (() => void)[] = []
     let failure: Failure = 'start_failed'
     const port = Promise.withResolvers<number | null>()
     const giveUp = () => child.kill('SIGKILL')
@@ -150,12 +168,17 @@ export class Backend {
         port?: number
         failed?: Failure
         backup?: 'done' | 'failed'
+        connections?: ConnectionsAnswer
       }
       stalled.refresh()
       if (said.status) onStep(said.status)
       if (said.failed) failure = said.failed
       if (said.port) port.resolve(said.port)
       if (said.backup) onBackup(said.backup === 'done')
+      if (said.connections) {
+        onConnections(said.connections)
+        asked.shift()?.()
+      }
     })
     void ended.then(() => port.resolve(null))
     const callOff = () => void end(child, ended)
@@ -169,11 +192,18 @@ export class Backend {
       throw signal.reason
     }
     if (at === null) throw new BackendFailed(failure)
-    return new Backend(child, { port: at, key }, ended)
+    return new Backend(child, { port: at, key }, ended, asked)
   }
 
   moveBackups(folder: string): void {
     this.#process.stdin?.write(`${JSON.stringify({ backup_dir: folder })}\n`)
+  }
+
+  /** Resolves once it applies (`onConnections` says how that went), or the server is gone. */
+  async setConnections(connections: Connections): Promise<void> {
+    const applied = new Promise<void>((resolve) => this.#asked.push(resolve))
+    this.#process.stdin?.write(`${JSON.stringify({ connections })}\n`)
+    await Promise.race([applied, this.ended])
   }
 
   stop(): Promise<void> {

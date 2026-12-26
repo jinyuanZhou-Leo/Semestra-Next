@@ -2,12 +2,14 @@
 
 The app starts this process and talks to it over the pipes it gave it, one JSON object per line:
 
-- stdin, first line: `Start` (the channel's key and where things are). Later lines are commands
-  (`{"backup_dir": …}`). The end of stdin means the app is gone or wants it to stop, so a crashed
-  app never leaves a server behind.
+- stdin, first line: `Start` (the channel's key and where things are). Later lines are commands:
+  `{"backup_dir": …}`, and `{"connections": {"access": "computer" | "network", "port": …} | null}`
+  for whether other programs can connect (`_Outside`). The end of stdin means the app is gone or
+  wants it to stop, so a crashed app never leaves a server behind.
 - stdout: what it is doing (`{"status": "starting" | "preparing" | "backing_up" |
   "upgrading"}`), then either `{"port": …}` once it answers, followed by `{"backup": "done" |
-  "failed"}` after each backup, or `{"failed": "data_too_new" | "upgrade_failed" | "disk_full" |
+  "failed"}` after each backup and `{"connections": "on" | "off" | "port_in_use"}` after each such
+  command, or `{"failed": "data_too_new" | "upgrade_failed" | "disk_full" |
   "in_use" | "start_failed"}`. Anything a library prints goes to stderr, which the app keeps as
   the log.
 
@@ -29,11 +31,13 @@ import traceback
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TextIO
+from typing import TYPE_CHECKING, Any, Literal, TextIO
 
 if TYPE_CHECKING:
     import uvicorn
     from fastapi import FastAPI
+
+    from semestra.core.app_channel import Access, AppChannel
 
 ORIGIN = "app://semestra"
 # After the end of stdin: how long requests may take to finish, and when to leave regardless.
@@ -151,20 +155,39 @@ class _App:
     def __init__(self, pipe: _Pipe) -> None:
         self._pipe = pipe
         self._lock = threading.Lock()
-        self._serving: tuple[FastAPI, uvicorn.Server, asyncio.AbstractEventLoop] | None = None
+        self._serving: (
+            tuple[FastAPI, uvicorn.Server, _Outside, asyncio.AbstractEventLoop] | None
+        ) = None
+        # What was wanted of `_Outside` before there was one.
+        self._early: list[dict[str, Any] | None] = []
 
     def listen(self) -> None:
         threading.Thread(target=self._follow, daemon=True).start()
 
-    def serve(self, api: FastAPI, server: uvicorn.Server, loop: asyncio.AbstractEventLoop) -> None:
+    def serve(
+        self,
+        api: FastAPI,
+        server: uvicorn.Server,
+        outside: _Outside,
+        loop: asyncio.AbstractEventLoop,
+    ) -> None:
         with self._lock:
-            self._serving = (api, server, loop)
+            self._serving = (api, server, outside, loop)
+        for wanted in self._early:
+            outside.want(wanted)
 
     def _follow(self) -> None:
         """Carries out the app's commands until it closes the pipe, then ends this process."""
         while (message := self._pipe.hear()) is not None:
+            if "connections" in message:
+                with self._lock:
+                    if self._serving is None:
+                        self._early.append(message["connections"])
+                    else:
+                        _, _, outside, loop = self._serving
+                        loop.call_soon_threadsafe(outside.want, message["connections"])
             if self._serving is not None and "backup_dir" in message:
-                api, _, loop = self._serving
+                api, _, _, loop = self._serving
                 loop.call_soon_threadsafe(api.state.backups.move_to, message["backup_dir"])
         with self._lock:
             if self._serving is None:
@@ -173,6 +196,123 @@ class _App:
         give_up.daemon = True
         give_up.start()
         self._serving[1].should_exit = True
+
+
+class _Outside:
+    """The listener for other programs (`TokensOnly`), beside the app's own in the same server:
+    opened, moved and closed as the user changes it, without a restart. Lives in the event loop."""
+
+    def __init__(self, pipe: _Pipe, api: FastAPI, channel: AppChannel) -> None:
+        self._pipe = pipe
+        self._api = api
+        self._channel = channel
+        # A command, or that there are no more.
+        self._commands: asyncio.Queue[dict[str, Any] | Literal["stop"] | None] = asyncio.Queue()
+        self._server: uvicorn.Server | None = None
+        self._running: asyncio.Task[None] | None = None
+        self._task = asyncio.create_task(self._follow())
+
+    def want(self, connections: dict[str, Any] | None) -> None:
+        self._commands.put_nowait(connections)
+
+    async def settled(self) -> None:
+        """What was wanted so far applies."""
+        await self._commands.join()
+
+    async def _follow(self) -> None:
+        """One command after another, each finished before the next and answered. None ends this,
+        whatever goes wrong with it: the switch would do nothing from then on."""
+        from semestra.modules.auth.capabilities import app_address_changed
+
+        while (wanted := await self._commands.get()) != "stop":
+            before = self._channel.open_to
+            try:
+                self._pipe.say(connections=await self._apply(wanted))
+                if self._channel.open_to != before:
+                    await app_address_changed(self._api.state)
+            except Exception:
+                traceback.print_exc()
+            self._commands.task_done()
+        await self._close()
+
+    async def _apply(self, wanted: dict[str, Any] | None) -> str:
+        try:
+            await self._close()
+            if wanted is None:
+                return "off"
+            await self._open(wanted["access"], wanted["port"])
+            return "on"
+        except Exception:
+            # Nearly always that. Whatever it was, another port is what the user can try.
+            traceback.print_exc()
+            return "port_in_use"
+
+    async def _open(self, access: Access, port: int) -> None:
+        import uvicorn
+
+        from semestra.core.app_channel import TokensOnly
+
+        class Server(uvicorn.Server):
+            def capture_signals(self) -> contextlib.AbstractContextManager[None]:
+                return contextlib.nullcontext()  # those are for the app's own listener
+
+        listener = _listen("0.0.0.0" if access == "network" else "127.0.0.1", port)  # noqa: S104
+        self._server = Server(
+            uvicorn.Config(
+                TokensOnly(self._api),
+                lifespan="off",
+                proxy_headers=False,
+                access_log=False,
+                ws="none",
+                # Turned off, it is off: what is still being answered gets a moment.
+                timeout_graceful_shutdown=1,
+            )
+        )
+        self._running = asyncio.create_task(self._server.serve(sockets=[listener]))
+        self._channel.open_to = (access, port)
+
+    async def _close(self) -> None:
+        self._channel.open_to = None
+        server, running = self._server, self._running
+        self._server = self._running = None
+        if server is not None and running is not None:
+            server.should_exit = True
+            await running
+
+    async def stop(self) -> None:
+        """Lets the command under way finish, forgets those after it, and closes."""
+        while not self._commands.empty():
+            self._commands.get_nowait()
+            self._commands.task_done()
+        self._commands.put_nowait("stop")
+        await self._task
+
+
+def _listen(host: str, port: int) -> socket.socket:
+    """Raises `OSError` when another program has the port."""
+    if sys.platform != "win32":
+        # macOS lets two programs have a port when only one of them has it on every address:
+        # each would then get some of the other's requests.
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.settimeout(1)
+            if probe.connect_ex(("127.0.0.1", port)) == 0:
+                raise OSError(errno.EADDRINUSE, os.strerror(errno.EADDRINUSE))
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        if sys.platform == "win32":
+            # There, `SO_REUSEADDR` would let another program take the port over.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        else:
+            # Connections just closed keep the port for a minute otherwise.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind((host, port))
+        # Now, not when the server gets to it: before that, nothing says whether it can.
+        listener.listen(128)
+        listener.setblocking(False)
+    except OSError:
+        listener.close()
+        raise
+    return listener
 
 
 def run() -> int:
@@ -243,12 +383,20 @@ def _answer(pipe: _Pipe, app: _App, start: Start, db: Path) -> bool:
     from semestra.core.upgrade import confirm
     from semestra.main import create_app
 
-    api = create_app(channel=AppChannel(key=start.key))
+    channel = AppChannel(key=start.key)
+    api = create_app(channel=channel)
     api.state.backups.on_done = lambda ok: pipe.say(backup="done" if ok else "failed")
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", 0))
 
     class Server(uvicorn.Server):
+        outside: _Outside | None = None
+
+        async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+            if self.outside is not None:
+                await self.outside.stop()  # before the lifespan ends, which it needs
+            await super().shutdown(sockets)
+
         async def startup(self, sockets: list[socket.socket] | None = None) -> None:
             await super().startup(sockets)
             if self.started:
@@ -256,7 +404,10 @@ def _answer(pipe: _Pipe, app: _App, start: Start, db: Path) -> bool:
                 gc.freeze()
                 gc.enable()
                 confirm(db)
-                app.serve(api, self, asyncio.get_running_loop())
+                self.outside = _Outside(pipe, api, channel)
+                app.serve(api, self, self.outside, asyncio.get_running_loop())
+                # The page asks right away where other programs connect.
+                await self.outside.settled()
                 pipe.say(port=listener.getsockname()[1])
 
     server = Server(

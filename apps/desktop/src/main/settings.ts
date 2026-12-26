@@ -1,4 +1,4 @@
-import type { DesktopAppearance } from '@semestra/desktop-bridge'
+import type { DesktopAppearance, DesktopConnections } from '@semestra/desktop-bridge'
 import type { Rectangle } from 'electron'
 import { readJson, writeJson } from './files.ts'
 
@@ -7,6 +7,7 @@ export interface Settings {
   keepRunning: boolean
   trayIcon: boolean
   localAi: boolean
+  connections: Omit<DesktopConnections, 'portInUse'>
   /** null: the folder beside the data. */
   backupFolder: string | null
   /** As the page last had it, for what shows before the page; null: the computer's. */
@@ -26,10 +27,27 @@ const DEFAULTS: Settings = {
   keepRunning: true,
   trayIcon: true,
   localAi: false,
+  // A port few programs use; one that does can be made room for in the settings.
+  connections: { on: false, access: 'computer', port: 16180 },
   backupFolder: null,
   theme: 'system',
   locale: null,
   windows: {},
+}
+
+/** `connections` with what `change` has that is one of its values: it comes from a page, or from a
+ * file anyone can edit. */
+export function changeConnections(
+  connections: Settings['connections'],
+  change: { [K in keyof Settings['connections']]?: unknown } | null | undefined,
+): Settings['connections'] {
+  const { on, access, port } = change ?? {}
+  const isPort = typeof port === 'number' && Number.isInteger(port) && port >= 1024 && port <= 65535
+  return {
+    on: typeof on === 'boolean' ? on : connections.on,
+    access: access === 'computer' || access === 'network' ? access : connections.access,
+    port: isPort ? port : connections.port,
+  }
 }
 
 export class SettingsFile {
@@ -38,7 +56,9 @@ export class SettingsFile {
 
   constructor(path: string) {
     this.#path = path
-    this.#values = { ...DEFAULTS, ...(readJson(path) as Partial<Settings> | null) }
+    const saved = readJson(path) as Partial<Settings> | null
+    const connections = changeConnections(DEFAULTS.connections, saved?.connections)
+    this.#values = { ...DEFAULTS, ...saved, connections }
   }
 
   get values(): Readonly<Settings> {

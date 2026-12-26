@@ -4,18 +4,17 @@ import { Check, Copy, ExternalLink } from 'lucide-react'
 import { useId } from 'react'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { useCopy } from '@/hooks/use-copy'
-import { apiUrl } from '@/lib/api-extras'
 import { docsUrl } from '@/lib/docs'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/ui/input-group'
 import { Switch } from '@/ui/switch'
+import { useMcpUrl } from './mcp-url'
 import { useUpdatePreferences } from './shared'
 
 /** The MCP server (M12 §5): its address and the catalog in the docs. */
 export function McpSection() {
-  // Clients run outside the browser: same-origin deployments need the page's origin.
-  const url = new URL(apiUrl('/mcp'), window.location.origin).href
+  const url = useMcpUrl()
   const labelId = useId()
   const { copied, copy } = useCopy()
 

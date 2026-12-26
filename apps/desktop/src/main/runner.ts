@@ -5,6 +5,7 @@ import {
   BackendFailed,
   type Backend,
   type Channel,
+  type Connections,
   type Layout,
   type Listener,
   type Step,
@@ -40,10 +41,12 @@ export interface View {
 export interface Preferences {
   readonly localAi: boolean
   setLocalAi(on: boolean): void
+  readonly connections: Connections
 }
 
 export type StartBackend = (
   layout: Layout,
+  connections: Connections,
   listener: Listener,
   signal: AbortSignal,
 ) => Promise<Backend>
@@ -90,6 +93,7 @@ export class Runner {
   #update: UpdateState = { status: 'none' }
   #localAi: LocalAiState | null = null // while downloading, or after it failed
   #backupFailed = false
+  #portInUse = false
   /** The version in which the app itself last changed, once a check has said. */
   shell: string | null = null
 
@@ -128,6 +132,11 @@ export class Runner {
   /** The last backup did not work. */
   get backupFailed(): boolean {
     return this.#backupFailed
+  }
+
+  /** Other programs may connect but cannot: another one has the port. */
+  get portInUse(): boolean {
+    return this.#portInUse
   }
 
   /** A newer version that did not start here. */
@@ -190,6 +199,13 @@ export class Runner {
   moveBackups(folder: string): void {
     this.#backupFailed = false
     this.#running?.backend.moveBackups(folder)
+  }
+
+  /** Applies what the user chose for other programs (`Preferences.connections`). */
+  async applyConnections(): Promise<void> {
+    // One that is on its way may have started with what was chosen before.
+    await this.channel.catch(() => undefined)
+    await this.#running?.backend.setConnections(this.#preferences.connections)
   }
 
   /** Ends everything; resolves once the server is gone. */
@@ -321,12 +337,18 @@ export class Runner {
 
   async #start(layout: Layout, version: string, anew: boolean): Promise<void> {
     this.#view.page(layout.web, anew)
+    this.#portInUse = false
     const backend = await this.#startBackend(
       layout,
+      this.#preferences.connections,
       {
         onStep: (step) => this.#view.progress(step, null),
         onBackup: (worked) => {
           this.#backupFailed = !worked
+          this.#view.changed()
+        },
+        onConnections: (answer) => {
+          this.#portInUse = answer === 'port_in_use'
           this.#view.changed()
         },
       },

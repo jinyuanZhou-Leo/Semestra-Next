@@ -86,16 +86,51 @@ test('in a browser there is nothing of the desktop app', () => {
   expect(screen.queryByText('Updates')).not.toBeInTheDocument()
 })
 
+test('the server for AI clients and scripts is turned on and set up', async () => {
+  const { bridge, become } = installApp()
+  show()
+  const on = await screen.findByRole('switch', { name: 'Enable API and MCP server' })
+  expect(on).not.toBeChecked()
+  expect(screen.queryByLabelText('Port')).not.toBeInTheDocument()
+  await userEvent.click(on)
+  expect(bridge.setConnections).toHaveBeenLastCalledWith({ on: true })
+
+  const port = await screen.findByLabelText('Port')
+  expect(port).toHaveValue('16180')
+  // Nothing opens on the way to a number, or for one that is none.
+  await userEvent.clear(port)
+  await userEvent.type(port, '80')
+  expect(port).toBeInvalid()
+  await userEvent.tab()
+  expect(port).toHaveValue('16180')
+  expect(bridge.setConnections).toHaveBeenCalledTimes(1)
+  await userEvent.clear(port)
+  await userEvent.type(port, '16200{Enter}')
+  expect(bridge.setConnections).toHaveBeenLastCalledWith({ port: 16200 })
+
+  expect(screen.queryByText(/already in use/)).not.toBeInTheDocument()
+  act(() => become({ connections: { on: true, access: 'computer', port: 16200, portInUse: true } }))
+  expect(screen.getByText('Port 16200 is already in use. Choose another port.')).toBeVisible()
+  // The other program may have let go of it.
+  await userEvent.type(screen.getByLabelText('Port'), '{Enter}')
+  expect(bridge.setConnections).toHaveBeenCalledTimes(3)
+  expect(bridge.setConnections).toHaveBeenLastCalledWith({ port: 16200 })
+  expect(screen.queryByText(/the server stops/)).not.toBeInTheDocument()
+  act(() => become({ settings: { openAtLogin: false, keepRunning: false } }))
+  expect(screen.getByText(/the server stops when you close the window/)).toBeVisible()
+})
+
 test('an account without sign-in, out of reach, has no settings for either', async () => {
   const groups = (change: Partial<typeof user>) =>
     renderHook(() => useAllSettingsSections().map((section) => section.id), {
       wrapper: ({ children }) => <AuthContext value={auth(change)}>{children}</AuthContext>,
     }).result.current
-  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-connections', 'assistant-mcp']
+  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-mcp', 'assistant-mcp-permissions']
   expect(groups({})).toEqual(expect.arrayContaining(others))
-  const own = groups({ signs_in: false, reachable: false })
+  const own = groups({ signs_in: false, reachable: false, connectable: false })
   expect(own.filter((id) => others.includes(id))).toEqual([])
-  expect(own).toContain('profile')
+  // A token from before can still be revoked.
+  expect(own).toEqual(expect.arrayContaining(['profile', 'assistant-connections']))
 })
 
 test('notifications are shown by the app, once turned on', async () => {

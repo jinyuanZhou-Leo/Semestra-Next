@@ -12,10 +12,10 @@ import { createContext, use, useState } from 'react'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { apiUrl } from '@/lib/api-extras'
 import { useDialogTarget } from '@/lib/dialog-target'
 import { toastError } from '@/lib/errors'
 import { formatDate, formatDateTime } from '@/lib/format'
+import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
 import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
@@ -24,6 +24,7 @@ import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/e
 import { AddConnectionDialog, ClientTile } from './AddConnectionDialog'
 import { ChangesDialog, changesOptions } from './ChangesDialog'
 import { clientOf } from './mcp-clients'
+import { useMcpUrl } from './mcp-url'
 
 type RowActions = {
   revoke: (token: TokenOut) => void
@@ -130,8 +131,9 @@ const COLUMN_CLASS: Record<string, string> = {
  * named after its client or an app that signed in, and one way to add either.
  */
 export function ConnectionsSection() {
-  // Clients run outside the browser: same-origin deployments need the page's origin.
-  const url = new URL(apiUrl('/mcp'), window.location.origin).href
+  const url = useMcpUrl()
+  // While no program can connect there is nothing to set up, but what there is can be revoked.
+  const { connectable } = useUser()
   const queryClient = useQueryClient()
   const tokens = useQuery(accountTokenListOptions())
   const [adding, setAdding] = useState(false)
@@ -168,7 +170,7 @@ export function ConnectionsSection() {
             {m.assistant_mcp_changes()}
           </Button>
         ) : null}
-        {items.length > 0 ? (
+        {connectable && items.length > 0 ? (
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
             {m.assistant_mcp_add()}
@@ -186,12 +188,14 @@ export function ConnectionsSection() {
               </EmptyMedia>
               <EmptyTitle>{m.assistant_mcp_empty()}</EmptyTitle>
             </EmptyHeader>
-            <EmptyContent>
-              <Button size="sm" onClick={() => setAdding(true)}>
-                <Plus aria-hidden />
-                {m.assistant_mcp_add()}
-              </Button>
-            </EmptyContent>
+            {connectable ? (
+              <EmptyContent>
+                <Button size="sm" onClick={() => setAdding(true)}>
+                  <Plus aria-hidden />
+                  {m.assistant_mcp_add()}
+                </Button>
+              </EmptyContent>
+            ) : null}
           </Empty>
         }
       >

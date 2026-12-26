@@ -11,6 +11,8 @@ operations as the in-app assistant Sem.
 - **Transport**: Streamable HTTP (stateless, JSON responses)
 - **Authentication**: ChatGPT and Claude sign in to your account (OAuth). Other clients send an API token as `Authorization: Bearer spat_…`. Session cookies are not accepted
 
+In the [desktop app](/docs/desktop), first turn on **Enable API and MCP server** under **Local server** on the same page. See [Connect AI clients and scripts](/docs/desktop#connect-ai-clients-and-scripts).
+
 ## Connect a client
 
 The quickest way: in Settings → **AI → API & MCP**, click **New connection**, then choose the client. ChatGPT and Claude only need the server address: you add it in the app, sign in to Semestra and choose what it may do. For the other clients you choose the access, and Semestra creates an API token named after the client and gives you an install link, command or config with the token already filled in, so you never copy the token by hand.

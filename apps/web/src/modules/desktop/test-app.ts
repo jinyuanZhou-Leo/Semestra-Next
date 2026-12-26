@@ -12,6 +12,7 @@ const initial: DesktopState = {
   update: { status: 'none' },
   rolledBack: null,
   localAi: { status: 'off', bytes: 140_000_000 },
+  connections: { on: false, access: 'computer', port: 16180, portInUse: false },
   backups: { folder: '/Users/ada/备份', isDefault: true, last: null, failed: false },
 }
 
@@ -44,6 +45,9 @@ export function installApp(start: Partial<DesktopState> = {}) {
     openFolder: vi.fn<DesktopBridge['openFolder']>(async () => undefined),
     checkForUpdate: vi.fn<DesktopBridge['checkForUpdate']>(async () => undefined),
     restart: vi.fn<DesktopBridge['restart']>(async () => undefined),
+    setConnections: vi.fn<NonNullable<DesktopBridge['setConnections']>>(async (change) =>
+      become({ connections: { ...state.connections!, ...change } }),
+    ),
     setLocalAi: vi.fn<DesktopBridge['setLocalAi']>(async () => undefined),
     notify: vi.fn<DesktopBridge['notify']>(async () => true),
     openWindow: vi.fn<DesktopBridge['openWindow']>(async () => undefined),
