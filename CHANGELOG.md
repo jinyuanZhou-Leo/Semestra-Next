@@ -3,6 +3,35 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.20.0 (2026-12-26)
+
+### New
+
+- **Canvas:** Your first term opens with its dates filled in from your Canvas courses.
+- **Data:** Restore a backup right from the first setup step of a new account.
+- **Desktop app:** Semestra is now also a desktop app for macOS, Windows and Linux: no sign-up, and your data stays on your computer.
+- **Desktop app:** Connect AI clients and scripts to the desktop app: turn on the API and MCP server in Settings → AI → API & MCP, for this computer only or for your local network.
+
+### Improved
+
+- **General:** Go back a step in the interface tour, and see it again from Settings → About.
+- **AI:** Searching files on your own computer is faster: it now uses the graphics card on Macs, Windows and Linux. There are two models to choose from, one small and one more accurate.
+
+### Fixed
+
+- **General:** Fewer tooltips: buttons whose icon already says what they do no longer pop one up.
+- **General:** Setup carries on where you left off after closing the tab, and can be finished when something fails to load. On a phone it ends on Today.
+- **Overview & Today:** Fix the scroll bar covering text in the Course info card and unify card scrolling.
+- **Files:** Announcement attachments no longer disappear from course files when a sync only partly succeeds.
+- **Files:** Course files now download while earlier files are being read, and interrupted downloads retry automatically.
+- **Canvas:** LMS sync is faster.
+- **Canvas:** The LMS connections list is easier to read, with a button only where something needs your attention.
+- **API & MCP:** AI apps connected over MCP make fewer mistakes: a wrong argument is reported instead of ignored, and long results come in pages.
+- **API & MCP:** Answers from course content in Claude, ChatGPT or another connected app no longer show stray citation marks.
+- **API & MCP:** Fixed importing from AI apps connected over MCP: a syllabus shared in the chat can now be imported, without allowing the app to delete data.
+- **Desktop app:** On a Mac, the top of the collapsed sidebar is no longer cut off by the window buttons.
+- **Self-hosting:** The server starts faster and uses less memory.
+
 ## 2.19.2 (2026-12-20)
 
 ### Fixed
