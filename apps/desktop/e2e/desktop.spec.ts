@@ -568,6 +568,36 @@ test('from the first download to a failed update', async () => {
     await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
+  let connect = async (_token?: string) => 0
+  let token = ''
+  await test.step('an AI client connects with a token once that is turned on', async () => {
+    const opened = await settings('api-mcp')
+    await expect(opened.getByRole('button', { name: 'New connection' })).toHaveCount(0)
+    await opened.getByRole('switch', { name: 'Enable API and MCP server' }).click()
+    await expect(opened.getByRole('button', { name: 'New connection' }).first()).toBeVisible()
+    await look('connections')
+    const given = await page.evaluate(async () => {
+      const made = await fetch('/account/tokens', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Codex', scopes: ['read'] }),
+      })
+      const me = await (await fetch('/account/me')).json()
+      return {
+        token: (await made.json()).token as string,
+        origin: me.connect_origin as string,
+      }
+    })
+    token = given.token
+    expect(given.origin).toBe('http://127.0.0.1:16180')
+    connect = async (token) => {
+      const headers: HeadersInit = token ? { authorization: `Bearer ${token}` } : {}
+      return (await fetch(`${given.origin}/account/me`, { headers })).status
+    }
+    expect(await connect()).toBe(401)
+    expect(await connect(token)).toBe(200)
+  })
+
   await test.step('the page hears that the computer woke up', async () => {
     const woke = page.evaluate(
       () => new Promise<void>((resolve) => window.semestraDesktop!.onWake!(resolve)),
@@ -625,6 +655,8 @@ test('from the first download to a failed update', async () => {
     expect(feed.asked).toEqual([`app-${next}.tar.zst`])
     await page.goto(`app://semestra${term}`)
     await expect(page.getByRole('link', { name: /APS105H1/ }).first()).toBeVisible()
+    // The AI client goes on with what it has.
+    expect(await connect(token)).toBe(200)
   })
 
   await test.step('a version that cannot start gives way to the one before', async () => {

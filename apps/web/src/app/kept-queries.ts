@@ -165,8 +165,8 @@ export async function serverQueryData<TQueryFnData, TError, TQueryKey extends Qu
 /**
  * The read as it is now, for deciding where the app opens. For most accounts that is the server's
  * answer (`serverQueryData`): another device or program may have changed the data since the last
- * visit. When nothing but this app reaches the server (`reachable`), what this browser kept is how
- * the app left it, so until the server first answers (one that starts with the app takes seconds)
+ * visit. When the server runs only with this app (`reachable`), what this browser kept is how the
+ * app left it, so until the server first answers (one that starts with the app takes seconds)
  * the kept copy decides, and the answer follows behind it. Whatever is gone all the same is left
  * like anything deleted while shown (`useLeaveDeletedScope`): the server has answered by then, so
  * that is not decided by the same copy again. The request goes out at once for every account,

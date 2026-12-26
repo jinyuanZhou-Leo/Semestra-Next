@@ -90,23 +90,23 @@ export function ConnectionsSection() {
           </SettingRow>,
           ...(connections.on
             ? [
-                <SettingRow key="from" searchId="from" label={m.desktop_connections_from()}>
+                <SettingRow key="access" searchId="access" label={m.desktop_connections_access()}>
                   {(labelId) => (
                     <ChoiceControl
                       labelId={labelId}
-                      value={connections.from}
-                      onChange={(from) => void change({ from })}
-                      selectClassName="w-36"
+                      value={connections.access}
+                      onChange={(access) => void change({ access })}
+                      selectClassName="w-48"
                       options={[
                         {
                           value: 'computer',
-                          label: m.desktop_connections_from_computer(),
-                          hint: m.desktop_connections_from_computer_hint(),
+                          label: m.desktop_connections_access_computer(),
+                          hint: m.desktop_connections_access_computer_hint(),
                         },
                         {
                           value: 'network',
-                          label: m.desktop_connections_from_network(),
-                          hint: m.desktop_connections_from_network_hint(),
+                          label: m.desktop_connections_access_network(),
+                          hint: m.desktop_connections_access_network_hint(),
                         },
                       ]}
                     />

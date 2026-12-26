@@ -6,6 +6,7 @@ import {
   CHANGELOG,
   SETTINGS,
   type DesktopAppearance,
+  type DesktopConnections,
   type DesktopFile,
   type DesktopFolder,
   type DesktopMenu,
@@ -177,13 +178,18 @@ class Semestra {
           return settings.values.localAi
         },
         setLocalAi: (localAi) => settings.change({ localAi }),
+        get connections() {
+          const { on, access, port } = settings.values.connections
+          return on ? { access, port } : null
+        },
       },
-      (layout, listener, signal) =>
+      (layout, connections, listener, signal) =>
         Backend.start(
           {
             layout,
             dataDir: this.#data,
             backupDir: this.#backupFolder(),
+            connections,
             logPath: join(this.#logs, 'server.log'),
           },
           listener,
@@ -475,7 +481,7 @@ class Semestra {
   }
 
   #state(): DesktopState {
-    const { keepRunning, trayIcon, backupFolder } = this.#settings.values
+    const { keepRunning, trayIcon, backupFolder, connections } = this.#settings.values
     const { shell: changed } = this.#runner
     return {
       platform: process.platform as DesktopState['platform'],
@@ -490,6 +496,7 @@ class Semestra {
       update: this.#runner.update,
       rolledBack: this.#runner.rolledBack,
       localAi: this.#runner.localAi,
+      connections: { ...connections, portInUse: connections.on && this.#runner.portInUse },
       backups: {
         folder: this.#backupFolder(),
         isDefault: backupFolder === null,
@@ -625,6 +632,16 @@ class Semestra {
     this.#announce()
   }
 
+  async #setConnections({ on, access, port }: Partial<DesktopConnections>): Promise<void> {
+    const connections = { ...this.#settings.values.connections }
+    if (typeof on === 'boolean') connections.on = on
+    if (access === 'computer' || access === 'network') connections.access = access
+    if (Number.isInteger(port) && port! >= 1024 && port! <= 65535) connections.port = port!
+    this.#settings.change({ connections })
+    this.#announce()
+    await this.#runner.applyConnections()
+  }
+
   #notify(message: DesktopNotification): Promise<boolean> {
     if (message.hiddenOnly && BrowserWindow.getFocusedWindow()) return Promise.resolve(true)
     return notify(message, () => this.#navigate(message.url))
@@ -682,6 +699,7 @@ class Semestra {
     page(PAGE.check, () => this.#runner.check())
     // The page goes before an answer would come.
     page(PAGE.restart, () => void this.#restart())
+    page(PAGE.setConnections, (change: Partial<DesktopConnections>) => this.#setConnections(change))
     page(PAGE.localAi, (on: boolean) => {
       // Without the libraries it may start again.
       void this.#saved().then(() => this.#runner.setLocalAi(on))

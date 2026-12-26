@@ -12,6 +12,7 @@ export const PAGE = {
   /** The page takes `navigate` now. */
   listening: 'page:listening',
   localAi: 'page:local-ai',
+  setConnections: 'page:set-connections',
   notify: 'page:notify',
   setAppearance: 'page:set-appearance',
   setMenu: 'page:set-menu',

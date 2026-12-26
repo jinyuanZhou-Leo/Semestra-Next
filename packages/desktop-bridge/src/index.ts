@@ -48,7 +48,7 @@ export interface DesktopSettings {
 export interface DesktopConnections {
   on: boolean
   /** Programs on this computer only, or those of other devices in its network as well. */
-  from: 'computer' | 'network'
+  access: 'computer' | 'network'
   /** Stays the same: it is part of the address each of them was given. */
   port: number
   /** They cannot connect although it is on: another program has the port. */

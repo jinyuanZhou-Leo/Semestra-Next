@@ -4,10 +4,11 @@ data nobody is there to upgrade by hand."""
 import asyncio
 import json
 import shutil
+import socket
 import sqlite3
 import subprocess
 import sys
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -66,6 +67,7 @@ async def test_the_window_is_signed_in_as_one_account_from_its_first_requests(
     assert (user["display_name"], user["email"]) == ("", None)
     assert not user["signs_in"]
     assert not user["reachable"]
+    assert not user["connectable"]
 
 
 async def test_nothing_signs_the_window_out_or_asks_who_it_is(
@@ -352,6 +354,137 @@ def test_the_process_answers_until_its_app_goes_away(old_db: Path) -> None:
         assert process.wait(20) == 0
     # It answered, so there is nothing to undo.
     assert not upgrade.undo(old_db)
+
+
+class Outside:
+    """A running process, the window's client and what other programs find at its port."""
+
+    def __init__(self, process: subprocess.Popen[str]) -> None:
+        self.process = process
+        [port] = _hear(process, "port", "failed")[-1:]
+        self.window = httpx.Client(
+            base_url=f"http://127.0.0.1:{port.removeprefix('port: ')}",
+            headers={HEADER: KEY},
+            trust_env=False,
+            timeout=30,
+        )
+
+    def connections(self, wanted: dict[str, Any] | None) -> str:
+        assert self.process.stdin is not None
+        self.process.stdin.write(json.dumps({"connections": wanted}) + "\n")
+        self.process.stdin.flush()
+        return _hear(self.process, "connections")[-1].removeprefix("connections: ")
+
+    def token(self, *scopes: str) -> str:
+        r = self.window.post("/account/tokens", json={"name": "Codex", "scopes": scopes})
+        assert r.status_code < 300, r.text
+        return r.json()["token"]
+
+    def me(self) -> dict[str, Any]:
+        return self.window.get("/account/me").json()
+
+
+@pytest.fixture
+def outside(old_db: Path) -> Iterator[Outside]:
+    with _start(old_db.parent) as process:
+        yield Outside(process)
+        assert process.stdin is not None
+        process.stdin.close()
+        assert process.wait(20) == 0
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _ask(url: str, token: str | None = None, **headers: str) -> int:
+    if token is not None:
+        headers["authorization"] = f"Bearer {token}"
+    return httpx.get(url, headers=headers, trust_env=False, timeout=30).status_code
+
+
+def test_other_programs_connect_with_a_token_while_the_user_allows_it(outside: Outside) -> None:
+    port = _free_port()
+    here = f"http://127.0.0.1:{port}"
+    with pytest.raises(httpx.ConnectError):
+        _ask(here)
+    assert outside.connections({"access": "computer", "port": port}) == "on"
+    me = outside.me()
+    assert (me["connectable"], me["connect_origin"], me["reachable"]) == (True, here, False)
+
+    token = outside.token("read")
+    r = httpx.post(
+        f"{here}/mcp",
+        headers={
+            "authorization": f"Bearer {token}",
+            "accept": "application/json, text/event-stream",
+        },
+        json={
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": "academics__program__list", "arguments": {}},
+        },
+        trust_env=False,
+        timeout=30,
+    )
+    assert r.status_code == 200, r.text
+    assert not r.json()["result"].get("isError")
+    assert _ask(f"{here}/account/me", token) == 200
+
+    # Not one path answers without a token that is good: not signing up, not the schema, and the
+    # window's key opens only the window's own way in.
+    for path in ("/healthz", "/openapi.json", "/", "/account/me", "/mcp"):
+        assert _ask(here + path) == 401
+        assert _ask(here + path, "spat_made-up") == 401
+        assert _ask(here + path, **{HEADER: KEY}) == 401
+    # Not even with one from a web page, or under a name a web site can have.
+    assert _ask(f"{here}/account/me", token, origin="https://evil.test") == 403
+    assert _ask(f"{here}/account/me", token, origin="null") == 403
+    assert _ask(f"{here}/account/me", token, host=f"evil.test:{port}") == 403
+    assert _ask(f"{here}/account/me", token, host=f"localhost:{port}") == 200
+
+    [listed] = outside.window.get("/account/tokens").json()["items"]
+    assert outside.window.delete(f"/account/tokens/{listed['id']}").status_code < 300
+    assert _ask(f"{here}/account/me", token) == 401
+
+    assert outside.connections(None) == "off"
+    with pytest.raises(httpx.ConnectError):
+        _ask(here)
+    assert not outside.me()["connectable"]
+
+
+def test_a_port_another_program_has_is_said_and_another_one_works(outside: Outside) -> None:
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        taken = other.getsockname()[1]
+        assert outside.connections({"access": "computer", "port": taken}) == "port_in_use"
+        assert outside.connections({"access": "network", "port": taken}) == "port_in_use"
+        assert not outside.me()["connectable"]
+    port = _free_port()
+    assert outside.connections({"access": "network", "port": port}) == "on"
+    # The same port again, though connections to it were only just closed.
+    assert _ask(f"http://127.0.0.1:{port}/healthz") == 401
+    assert outside.connections({"access": "computer", "port": port}) == "on"
+    assert _ask(f"http://127.0.0.1:{port}/healthz") == 401
+
+
+def test_what_is_wanted_from_the_start_applies_before_the_page_can_ask(old_db: Path) -> None:
+    port = _free_port()
+    with _start(old_db.parent) as process:
+        assert process.stdin is not None
+        for wanted in (None, {"access": "computer", "port": port}):
+            process.stdin.write(json.dumps({"connections": wanted}) + "\n")
+        process.stdin.flush()
+        assert _hear(process, "connections")[-1] == "connections: off"
+        assert _hear(process, "connections", "port") == ["connections: on"]
+        assert Outside(process).me()["connectable"]
+        assert _ask(f"http://127.0.0.1:{port}/healthz") == 401
+        process.stdin.close()
+        assert process.wait(20) == 0
 
 
 def test_garbage_is_collected_again_once_it_answers(old_db: Path) -> None:

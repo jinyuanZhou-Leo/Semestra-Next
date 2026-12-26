@@ -47,9 +47,9 @@ export const connections: readonly SettingsSearchRow[] = [
     keywords: ['serve', 'server', 'mcp', 'api', '服务器'],
   },
   {
-    id: 'from',
-    label: m.desktop_connections_from,
-    options: [m.desktop_connections_from_computer, m.desktop_connections_from_network],
+    id: 'access',
+    label: m.desktop_connections_access,
+    options: [m.desktop_connections_access_computer, m.desktop_connections_access_network],
     keywords: ['lan', 'localhost', '局域网', '本机'],
     available: allowed,
   },

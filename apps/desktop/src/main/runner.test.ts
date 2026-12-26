@@ -3,7 +3,14 @@ import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'no
 import { basename, join } from 'node:path'
 import type { UpdateState } from '@semestra/desktop-bridge'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { type Backend, BackendFailed, type Failure, type Layout } from './backend.ts'
+import {
+  type Backend,
+  BackendFailed,
+  type Connections,
+  type Failure,
+  type Layout,
+  type Listener,
+} from './backend.ts'
 import { Components } from './components.ts'
 import { download } from './download.ts'
 import { Feed } from './feed.ts'
@@ -23,17 +30,33 @@ let shown: string[]
 let updates: UpdateState[]
 /** Why a version's server does not come up. */
 let fails: Record<string, Failure>
-let preferences: { localAi: boolean; setLocalAi(on: boolean): void }
+let preferences: {
+  localAi: boolean
+  setLocalAi(on: boolean): void
+  connections: Connections
+}
+/** A port another program has. */
+const TAKEN = 1
 
 class Server {
   readonly channel = { port: 1, key: 'k' }
   readonly #end = Promise.withResolvers<void>()
   readonly ended = this.#end.promise
   readonly layout: Layout
+  readonly #listener: Listener
+  connections: Connections = null
 
-  constructor(layout: Layout) {
+  constructor(layout: Layout, connections: Connections, listener: Listener) {
     this.layout = layout
+    this.#listener = listener
+    if (connections) void this.setConnections(connections)
     live.push(this)
+  }
+
+  async setConnections(connections: Connections): Promise<void> {
+    this.connections = connections
+    const answer = connections?.port === TAKEN ? 'port_in_use' : connections ? 'on' : 'off'
+    this.#listener.onConnections(answer)
   }
 
   crash(): void {
@@ -47,13 +70,13 @@ class Server {
   }
 }
 
-const startServer: StartBackend = (layout) => {
+const startServer: StartBackend = (layout, connections, listener) => {
   const version = readFileSync(join(layout.web, 'index.html'), 'utf8')
   started.push(version)
   const failure = fails[version]
   return failure
     ? Promise.reject(new BackendFailed(failure))
-    : Promise.resolve(new Server(layout) as unknown as Backend)
+    : Promise.resolve(new Server(layout, connections, listener) as unknown as Backend)
 }
 
 beforeEach(async () => {
@@ -70,6 +93,7 @@ beforeEach(async () => {
     setLocalAi(on) {
       this.localAi = on
     },
+    connections: null,
   }
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
 })
@@ -350,7 +374,7 @@ test('after a crash the same version runs again under the same page, not too oft
 test('closing while a server starts waits until that one is gone too', async () => {
   await (await running('1.0.0')).close()
   let gone = false
-  const slow: StartBackend = (_layout, _listener, signal) =>
+  const slow: StartBackend = (_layout, _connections, _listener, signal) =>
     new Promise((_resolve, reject) =>
       signal.addEventListener('abort', () =>
         setTimeout(() => {
@@ -387,6 +411,37 @@ test('a restart calls off a download, which goes on once Semestra runs again', a
   await runner.check()
   expect(runner.version).toBe('1.0.0')
   expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+})
+
+// --- other programs ---------------------------------------------------------------------------
+
+test('what other programs may do applies at once, and to every server after that', async () => {
+  const runner = await running('1.0.0')
+  expect(live[0]!.connections).toBeNull()
+  preferences.connections = { access: 'computer', port: TAKEN }
+  await runner.applyConnections()
+  expect(runner.portInUse).toBe(true)
+  preferences.connections = { access: 'network', port: 16180 }
+  await runner.applyConnections()
+  expect(runner.portInUse).toBe(false)
+  live[0]!.crash()
+  await vi.waitFor(() => expect(live[0]?.connections).toEqual(preferences.connections))
+})
+
+test('changed while the server starts, it applies once that is there', async () => {
+  await (await running('1.0.0')).close()
+  const go = Promise.withResolvers<void>()
+  const runner = newRunner(new Components(root), async (...given) => {
+    await go.promise
+    return startServer(...given)
+  })
+  const launched = runner.launch()
+  await vi.waitFor(() => expect(shown).toContain('page'))
+  preferences.connections = { access: 'computer', port: 16180 }
+  const applied = runner.applyConnections()
+  go.resolve()
+  await Promise.all([launched, applied])
+  expect(live[0]!.connections).toEqual({ access: 'computer', port: 16180 })
 })
 
 // --- local AI ---------------------------------------------------------------------------------

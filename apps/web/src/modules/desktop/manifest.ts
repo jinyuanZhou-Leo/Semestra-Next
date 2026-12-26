@@ -1,4 +1,12 @@
-import { Cable, Monitor, DatabaseBackup, Laptop, MonitorCog, RefreshCw, ScanText } from 'lucide-react'
+import {
+  Cable,
+  Monitor,
+  DatabaseBackup,
+  Laptop,
+  MonitorCog,
+  RefreshCw,
+  ScanText,
+} from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { desktopApp } from '@/lib/desktop'
 import { FILE_ITEM_ACTIONS, type FileItemAction } from '@/modules/files/types'
