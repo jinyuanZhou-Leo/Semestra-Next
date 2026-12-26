@@ -18,10 +18,20 @@ function start(script: string): Start {
   writeFileSync(join(root, 'server.cjs'), `${PRELUDE}\n${script}`)
   writeFileSync(python, `#!/bin/sh\nexec '${process.execPath}' '${join(root, 'server.cjs')}'\n`)
   chmodSync(python, 0o755)
-  return { layout, dataDir: join(root, 'data'), backupDir: 'b', logPath: join(root, 'logs/s.log') }
+  return {
+    layout,
+    dataDir: join(root, 'data'),
+    backupDir: 'b',
+    connections: null,
+    logPath: join(root, 'logs/s.log'),
+  }
 }
 
-const LISTENER = { onStep: () => undefined, onBackup: () => undefined }
+const LISTENER = {
+  onStep: () => undefined,
+  onBackup: () => undefined,
+  onConnections: () => undefined,
+}
 
 const PRELUDE = `
 const say = (message) => process.stdout.write(JSON.stringify(message) + '\\n')
@@ -96,6 +106,35 @@ describe.skipIf(process.platform === 'win32')('talking to the server', () => {
     })
     await vi.waitFor(() => expect(heard).toEqual([false, true]))
     await backend.stop()
+  })
+
+  test('it is told who may connect from the start, and each change is answered', async () => {
+    const setup = start(`
+    lines.on('line', (line) => {
+      const { key, connections } = JSON.parse(line)
+      if (key) return
+      console.error(line)
+      if (connections?.port === 1) return process.exit()
+      say({ connections: connections ? 'port_in_use' : 'off' })
+      say({ port: 1 })
+    })
+    lines.on('close', () => process.exit())
+  `)
+    setup.connections = { access: 'network', port: 16180 }
+    const heard: string[] = []
+    const onConnections = (answer: string) => heard.push(answer)
+    const backend = await Backend.start(setup, { ...LISTENER, onConnections })
+    expect(heard).toEqual(['port_in_use'])
+    await backend.setConnections(null)
+    expect(heard).toEqual(['port_in_use', 'off'])
+    // One that ends instead leaves nobody waiting.
+    await backend.setConnections({ access: 'computer', port: 1 })
+    const told = readFileSync(setup.logPath, 'utf8').trim().split('\n')
+    expect(told.map((line) => JSON.parse(line).connections)).toEqual([
+      { access: 'network', port: 16180 },
+      null,
+      { access: 'computer', port: 1 },
+    ])
   })
 })
 

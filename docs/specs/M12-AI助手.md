@@ -119,6 +119,7 @@ agent_preferences
 
 ## 5. MCP 服务端
 - 使用官方 `mcp` Python SDK 的 Streamable HTTP 传输，挂载在 FastAPI `/mcp`。
+- 桌面版默认不开放，用户在“本机服务”里打开后才能连（M19 §3）；界面上的服务地址取自 `UserOut.connect_origin`，没有时才是网页自己的 API 地址（前端 `assistant/settings/mcp-url.ts`）。
 - 认证：`Authorization: Bearer spat_…`（M01 PAT），或 OAuth 访问令牌 `soat_…`（见下面「登录授权」）；按前缀分派，不接受 Cookie。
 - **登录授权（OAuth，ChatGPT 与 Claude 等远程应用）**：按 MCP 授权规范（2026-07-28 版）在后端内置一个授权服务，路由与协议处理来自 `mcp` SDK 的 `mcp.server.auth`（`auth/oauth/routes.py`，首个请求时才导入，同 `/mcp`），存储在 `auth/oauth/provider.py`。只在签发者（`SEMESTRA_PUBLIC_API_ORIGIN`）是 https 或 localhost 时提供，否则这些路由 404、`/mcp` 的 401 不带元数据。
   - 发现：`/mcp` 的 401 带 `WWW-Authenticate: Bearer resource_metadata=…, scope="read write"`；`/.well-known/oauth-protected-resource/mcp`（RFC 9728，资源为 `<api>/mcp`）与 `/.well-known/oauth-authorization-server`（RFC 8414，声明 `client_id_metadata_document_supported`、`none` 认证方式、仅 S256）。

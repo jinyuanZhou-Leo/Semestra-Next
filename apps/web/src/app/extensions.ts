@@ -430,7 +430,7 @@ type SettingsSectionBase = {
   pluginId?: string
   /**
    * Whether the section is there for this account: how it is reached decides what makes sense
-   * (`signs_in`, `reachable`, M19 §4). Left out: always. A section without it has no entry in the
+   * (`signs_in`, `reachable`, `connectable`, M19 §4). Left out: always. A section without it has no entry in the
    * navigation or in search, and its group goes with its last section.
    */
   shown?: (user: UserOut) => boolean

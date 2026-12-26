@@ -29,6 +29,7 @@ if (location.host === 'semestra') {
     openFolder: (folder) => ipcRenderer.invoke(PAGE.openFolder, folder),
     checkForUpdate: () => ipcRenderer.invoke(PAGE.check),
     restart: () => ipcRenderer.invoke(PAGE.restart),
+    setConnections: (change) => ipcRenderer.invoke(PAGE.setConnections, change),
     setLocalAi: (on) => ipcRenderer.invoke(PAGE.localAi, on),
     notify: (notification) => ipcRenderer.invoke(PAGE.notify, notification),
     openWindow: (window) => ipcRenderer.invoke(PAGE.openWindow, window),

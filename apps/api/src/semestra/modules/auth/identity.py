@@ -150,7 +150,7 @@ def _from_cookie(
     )
 
 
-def _app_account(db: Session) -> AuthUser | None:
+def app_account(db: Session) -> AuthUser | None:
     """The app's account is the first one: normally the only one."""
     return db.scalar(
         select(AuthUser)
@@ -161,7 +161,7 @@ def _app_account(db: Session) -> AuthUser | None:
 
 
 def _app_session(db: Session) -> tuple[AuthSession, AuthUser] | None:
-    user = _app_account(db)
+    user = app_account(db)
     if user is None:
         return None
     session = db.scalar(
@@ -195,7 +195,7 @@ def _from_app(channel: AppChannel, request: Request, db: Session, now: datetime)
 
 
 def _new_app_session(request: Request, db: Session, now: datetime) -> tuple[AuthSession, AuthUser]:
-    user = _app_account(db)
+    user = app_account(db)
     if user is None:
         user = AuthUser(
             display_name="",  # onboarding asks for it

@@ -937,7 +937,7 @@ test('in two states between them showing every row, the index offers exactly wha
   const schemas = schemasFromTexts(await sectionNamespaces())
   const first = await compareIndexWithPane(boundToAPlatform(schemas))
   // The desktop app, which shows the settings in a window of their own.
-  installApp()
+  installApp({ connections: { on: true, access: 'computer', port: 16180, portInUse: false } })
   const second = await withNotifications(() =>
     compareIndexWithPane(theOtherState(), '/window/settings?program=p1&'),
   )

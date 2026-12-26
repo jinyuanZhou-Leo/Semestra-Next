@@ -10,6 +10,8 @@ Semestra 提供一个 [MCP](https://modelcontextprotocol.io) 服务器，让应�
 - **传输方式**：Streamable HTTP（无状态，返回 JSON）
 - **认证**：ChatGPT 和 Claude 通过登录你的账户连接（OAuth）；其他客户端用 API 令牌，即 `Authorization: Bearer spat_…`。不接受会话 cookie
 
+使用[桌面应用](/docs/desktop)时，先在同一页的**本机服务**里打开**启用 API 与 MCP 服务**，见[连接 AI 客户端和脚本](/docs/desktop#连接-ai-客户端和脚本)。
+
 ## 连接客户端
 
 最快的方式：设置 → **AI → API 与 MCP**，点 **新建连接**，选择客户端。ChatGPT 和 Claude 只需要服务地址：在应用里添加后登录 Semestra，选择它能做什么。其他客户端先选择权限，Semestra 会为它创建一个以客户端命名的 API 令牌，并直接给出填好令牌的安装链接、命令或配置，不需要来回复制令牌。

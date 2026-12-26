@@ -11,6 +11,7 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from semestra.core.app_channel import AppChannel
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
@@ -122,6 +123,8 @@ def user_by_email(db: Session, email: str) -> AuthUser | None:
 def user_out(ctx: SyncCtx, user: AuthUser) -> UserOut:
     db = ctx.db
     in_app = ctx.auth is not None and ctx.auth.kind == "app"
+    # The desktop app's server, also to a program that connects to it with a token.
+    channel: AppChannel | None = getattr(ctx.state, "app_channel", None)
     identities = (
         (
             db.execute(
@@ -146,7 +149,9 @@ def user_out(ctx: SyncCtx, user: AuthUser) -> UserOut:
             for i in identities
         ],
         signs_in=not in_app,
-        reachable=not in_app,
+        reachable=channel is None,
+        connectable=channel is None or channel.connect_origin is not None,
+        connect_origin=channel.connect_origin if channel else None,
         created_at=user.created_at,
     )
 

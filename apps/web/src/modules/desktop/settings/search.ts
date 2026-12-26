@@ -36,3 +36,22 @@ export const backups: readonly SettingsSearchRow[] = [
 export const localAi: readonly SettingsSearchRow[] = [
   { id: 'use', label: m.desktop_local_ai_use, description: m.desktop_local_ai_description },
 ]
+
+const allowed = async () => (await desktopState())?.connections?.on === true
+
+export const connections: readonly SettingsSearchRow[] = [
+  {
+    id: 'allow',
+    label: m.desktop_connections_allow,
+    description: m.desktop_connections_allow_description,
+    keywords: ['serve', 'server', 'mcp', 'api', '服务器'],
+  },
+  {
+    id: 'access',
+    label: m.desktop_connections_access,
+    options: [m.desktop_connections_access_computer, m.desktop_connections_access_network],
+    keywords: ['lan', 'localhost', '局域网', '本机'],
+    available: allowed,
+  },
+  { id: 'port', label: m.desktop_connections_port, available: allowed },
+]

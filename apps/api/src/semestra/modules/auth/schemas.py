@@ -51,8 +51,15 @@ class UserOut(BaseModel):
         "there is nothing to sign in to or out of"
     )
     reachable: bool = Field(
-        description="Whether other programs can reach this server: AI apps over MCP, API tokens, "
-        "calendar subscriptions. False in the desktop app"
+        description="Whether other devices can reach this server by themselves, for calendar "
+        "subscriptions, say. False in the desktop app"
+    )
+    connectable: bool = Field(
+        description="Whether other programs can connect with an API token, over MCP or the API. In "
+        "the desktop app only while the user allows it"
+    )
+    connect_origin: str | None = Field(
+        description="Where they connect. None: where this page's own requests go"
     )
     created_at: datetime
 
