@@ -16,13 +16,9 @@ import json
 import re
 import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field, model_validator
-from pydantic_ai import ModelRetry, RunContext, Tool
-from pydantic_ai.tools import ToolDefinition
-from pydantic_ai.toolsets import AbstractToolset, FunctionToolset
-from pydantic_ai.toolsets.deferred_loading import DeferredLoadingToolset
 
 from semestra.core.capability import (
     Capability,
@@ -33,6 +29,11 @@ from semestra.core.capability import (
 )
 from semestra.core.errors import AppError
 from semestra.modules.ai.calls import inline_refs
+
+if TYPE_CHECKING:
+    from pydantic_ai import RunContext, Tool
+    from pydantic_ai.tools import ToolDefinition
+    from pydantic_ai.toolsets import AbstractToolset
 
 CORE_LIMIT = 20
 # Longer results are cut for the model, which can read on with `read_tool_result`.
@@ -112,6 +113,8 @@ def search(
     terms = sorted({w for q in queries for w in re.findall(r"[a-z0-9]+", q.lower())})
     if not terms:
         # Tool names and descriptions are English, so a query in another language matches nothing.
+        from pydantic_ai import ModelRetry
+
         raise ModelRetry("Search with English words, such as 'grade' or 'task'.")
     if not defs:
         return []
@@ -330,6 +333,10 @@ def toolset(
     see images. Arguments are validated by the capability itself
     (`registry.invoke`), which reports mistakes back to the model as a `common.validation` result.
     Writes run one at a time, after the reads of the same step."""
+    from pydantic_ai import Tool
+    from pydantic_ai.toolsets import FunctionToolset
+    from pydantic_ai.toolsets.deferred_loading import DeferredLoadingToolset
+
     core = core_capabilities(available)
     rest = sorted((c for c in available if c not in core), key=lambda c: c.name)
     tools: list[Tool[Any]] = [

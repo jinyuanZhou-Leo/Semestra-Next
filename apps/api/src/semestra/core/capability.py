@@ -8,6 +8,7 @@ import inspect
 import re
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import (
     Annotated,
     Any,
@@ -19,11 +20,12 @@ from typing import (
     get_type_hints,
 )
 
-from fastapi import APIRouter, Body, Depends, FastAPI, Path, Query
-from fastapi.routing import iter_route_contexts
+from fastapi import Body, Depends, FastAPI, Path, Query
+from fastapi.openapi.utils import get_openapi
+from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
-from starlette.routing import Match
-from starlette.types import Scope
+from starlette.routing import BaseRoute, Match, compile_path
+from starlette.types import Receive, Scope, Send
 
 from semestra.core import agent_output
 from semestra.core.context import (
@@ -636,14 +638,15 @@ def capability(
     return decorate
 
 
+def _path_names(path: str) -> set[str]:
+    return set(re.findall(r"{(\w+)}", path))
+
+
 def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any]]:
     assert cap.http is not None
     is_read = cap.http.method == "GET"
-    path_names = set(re.findall(r"{(\w+)}", cap.http.path))
+    path_names = _path_names(cap.http.path)
     fields = cap.input_model.model_fields
-    unknown = path_names - set(fields)
-    if unknown:
-        raise TypeError(f"{cap.name}: path parameters {unknown} are not input fields")
 
     params: list[inspect.Parameter] = [
         inspect.Parameter(
@@ -715,102 +718,47 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
     return endpoint
 
 
-# Generated routers, reused by every app built from the same capabilities (tests build one
-# app per test, and generating ~300 routes is most of that cost).
-_routers: dict[tuple[int, tuple[int, ...]], list[APIRouter]] = {}
-
-
 def first_segment(path: str) -> str:
     """`/programs/{program_id}/tasks` → `programs`; `/me/ui-state:get` → `me`."""
     return path.lstrip("/").split("/", 1)[0].split(":", 1)[0]
 
 
-class SegmentRouter(APIRouter):
-    """The capability routes whose path starts with one segment (`/programs/…`).
+class _CapabilityRoute:
+    """One capability's REST route. Matching needs only its path; FastAPI's route (the models of
+    its parameters, body and answer) is made by the first request for it."""
 
-    FastAPI tries the routes of an included router one by one, twice per request (to find the
-    route, then to handle it), so with every capability in one router matching cost more than
-    most handlers (0.07 to 0.4 ms a request, by position). Grouped by their first segment, which is
-    always literal, a request only tries the routes of its own group. Order within a group is
-    registration order, as before, and no route of another group could match the path."""
-
-    def __init__(self, segment: str) -> None:
-        super().__init__()
-        self.segment = segment
-
-    def matches(self, scope: Scope) -> tuple[Match, Scope]:
-        if scope["type"] == "http":
-            path: str = scope["path"]
-            root: str = scope.get("root_path", "")
-            if root and path.startswith(root):
-                path = path[len(root) :]
-            if first_segment(path) != self.segment:
-                return Match.NONE, {}
-        return super().matches(scope)
-
-
-def mount_http(app: FastAPI, reg: Registry | None = None) -> None:
-    """Generate one REST route per capability that declares `http=` and exposes it."""
-    reg = reg or registry
-    caps = [c for c in reg.list(expose="http") if c.http is not None]
-    key = (id(reg), tuple(id(c) for c in caps))
-    routers = _routers.get(key)
-    if routers is None:
-        routers = _routers[key] = _routers_for(caps, reg)
-    for router in routers:
-        app.include_router(router)
-    _keep_schema_order(app, caps)
-
-
-def _keep_schema_order(app: FastAPI, caps: list[Capability]) -> None:
-    """The OpenAPI schema lists capability paths in registration order, after the other routes,
-    as when they were one router: the groups would otherwise reorder it, and with it the
-    generated client. A path that another route also serves stays where that route put it."""
-    build = app.openapi
-    operations = {c.operation_id for c in caps}
-    order: dict[str, int] = {}
-    for n, cap in enumerate(caps):
+    def __init__(self, cap: Capability, reg: Registry) -> None:
         assert cap.http is not None
-        order.setdefault(cap.http.path, n)
-
-    def openapi() -> dict[str, Any]:
-        if app.openapi_schema is not None:
-            return app.openapi_schema
-        schema = build()
-        others = {
-            route.path_format
-            for route in iter_route_contexts(app.routes)
-            if getattr(route.original_route, "operation_id", None) not in operations
-        }
-        listed = list(schema.get("paths", {}).items())
-        position = {path: n for n, (path, _) in enumerate(listed)}
-
-        def key(path: str) -> tuple[int, int]:
-            if path in others or path not in order:
-                return (0, position[path])
-            return (1, order[path])
-
-        schema["paths"] = dict(sorted(listed, key=lambda item: key(item[0])))
-        app.openapi_schema = schema
-        return schema
-
-    app.openapi = openapi
-
-
-def _routers_for(caps: list[Capability], reg: Registry) -> list[APIRouter]:
-    from semestra.core.errors import ErrorResponse
-
-    routers: dict[str, SegmentRouter] = {}
-    for cap in caps:
-        assert cap.http is not None
-        segment = first_segment(cap.http.path)
-        if not segment or "{" in segment:
+        self._cap = cap
+        self._reg = reg
+        self.path = cap.http.path
+        self.methods = [cap.http.method]
+        self.segment = first_segment(self.path)
+        if not self.segment or "{" in self.segment:
             raise ValueError(f"{cap.name}: the path must start with a literal segment")
-        router = routers.setdefault(segment, SegmentRouter(segment))
-        router.add_api_route(
-            cap.http.path,
-            _endpoint_for(cap, reg),
-            methods=[cap.http.method],
+        unknown = _path_names(self.path) - set(cap.input_model.model_fields)
+        if unknown:
+            raise TypeError(f"{cap.name}: path parameters {unknown} are not input fields")
+
+    @cached_property
+    def _regex(self) -> re.Pattern[str]:
+        return compile_path(self.path)[0]
+
+    def matches(self, path: str, method: str) -> tuple[Match, dict[str, str]]:
+        found = self._regex.match(path)
+        if found is None:
+            return Match.NONE, {}
+        return Match.FULL if method in self.methods else Match.PARTIAL, found.groupdict()
+
+    @cached_property
+    def api_route(self) -> APIRoute:
+        from semestra.core.errors import ErrorResponse
+
+        cap = self._cap
+        return APIRoute(
+            self.path,
+            _endpoint_for(cap, self._reg),
+            methods=self.methods,
             operation_id=cap.operation_id,
             response_model=cap.output_model,
             summary=cap.summary,
@@ -818,4 +766,86 @@ def _routers_for(caps: list[Capability], reg: Registry) -> list[APIRouter]:
             tags=list(cap.tags),
             responses={"default": {"model": ErrorResponse}},
         )
-    return list(routers.values())
+
+
+class CapabilityRoutes(BaseRoute):
+    """The REST routes of every capability, as one route of the app.
+
+    FastAPI makes each route of an included router twice, once when it is declared and once when
+    a request first reaches the router, about 3 ms a route: with ~320 of them that was a third of
+    the time the server took to start, which the desktop app's user waits for, and the first
+    request to `/programs/…` waited for sixty of them. Here a route is made when it is first
+    asked for (`_CapabilityRoute`).
+
+    A request is only compared with the routes whose path starts with the same segment, which is
+    always literal: no other could match. Within one, the first in registration order wins."""
+
+    def __init__(self, caps: list[Capability], reg: Registry) -> None:
+        self._routes = [_CapabilityRoute(cap, reg) for cap in caps]
+        self._by_segment: dict[str, list[_CapabilityRoute]] = {}
+        for route in self._routes:
+            self._by_segment.setdefault(route.segment, []).append(route)
+
+    def api_routes(self) -> list[APIRoute]:
+        """All of them, made now: for the OpenAPI schema."""
+        return [route.api_route for route in self._routes]
+
+    def matches(self, scope: Scope) -> tuple[Match, Scope]:
+        if scope["type"] != "http":
+            return Match.NONE, {}
+        path: str = scope["path"]
+        root: str = scope.get("root_path", "")
+        if root and path.startswith(root):
+            path = path[len(root) :]
+        partial: Scope | None = None
+        for route in self._by_segment.get(first_segment(path), ()):
+            match, params = route.matches(path, scope["method"])
+            if match == Match.NONE:
+                continue
+            child: Scope = {
+                "route": route,
+                "path_params": {**scope.get("path_params", {}), **params},
+            }
+            if match == Match.FULL:
+                return match, child
+            partial = partial or child
+        return (Match.PARTIAL, partial) if partial is not None else (Match.NONE, {})
+
+    async def handle(self, scope: Scope, receive: Receive, send: Send) -> None:
+        route = cast("_CapabilityRoute", scope["route"]).api_route
+        scope["route"] = route
+        scope["endpoint"] = route.endpoint
+        await route.handle(scope, receive, send)
+
+
+# Reused by every app built from the same capabilities: tests build one app per test.
+_mounted: dict[tuple[int, tuple[int, ...]], CapabilityRoutes] = {}
+
+
+def mount_http(app: FastAPI, reg: Registry | None = None) -> None:
+    """Generate one REST route per capability that declares `http=` and exposes it."""
+    reg = reg or registry
+    caps = [c for c in reg.list(expose="http") if c.http is not None]
+    key = (id(reg), tuple(id(c) for c in caps))
+    routes = _mounted.get(key)
+    if routes is None:
+        routes = _mounted[key] = CapabilityRoutes(caps, reg)
+    app.router.routes.append(routes)
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            app.openapi_schema = get_openapi(
+                title=app.title,
+                version=app.version,
+                openapi_version=app.openapi_version,
+                routes=[
+                    each
+                    for route in app.routes
+                    for each in (
+                        route.api_routes() if isinstance(route, CapabilityRoutes) else [route]
+                    )
+                ],
+            )
+        return app.openapi_schema
+
+    app.openapi = openapi

@@ -15,21 +15,24 @@ from collections import defaultdict
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine, Generator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from datetime import datetime
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import structlog
 from cachetools import LRUCache
-from pydantic_ai.models import Model
 from sqlalchemy.orm import Session
 from starlette.datastructures import State
 
 from semestra.core.context import Ctx, ScopeRef, close_session, pick_locale
 from semestra.core.errors import AppError
+from semestra.core.lazy_import import load_modules
 from semestra.modules import ai
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.memory import MemoryUpdates
 from semestra.modules.agent.schemas import SuggestionWording
 from semestra.modules.ai import Message
+
+if TYPE_CHECKING:
+    from pydantic_ai.models import Model
 
 MAX_GENERATIONS_PER_USER = 2
 KEEP_FINISHED_SECONDS = 60  # a client reconnecting just after the end still gets the tail
@@ -37,6 +40,17 @@ KEEP_FINISHED_SECONDS = 60  # a client reconnecting just after the end still get
 log = structlog.get_logger()
 
 SseItem = dict[str, str]
+
+
+_LOOP = "semestra.modules.agent.loop"
+
+
+async def load_loop() -> None:
+    """Makes sure the code that runs a turn (`loop`, `store`, `decisions`, and Pydantic AI, which
+    they are built on) is imported, without blocking the event loop. It is not imported when the
+    API starts, so whatever runs a turn awaits this first and imports those modules inside the
+    function that uses them."""
+    await load_modules(_LOOP)
 
 
 class ChatLike(Protocol):

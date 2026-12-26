@@ -24,8 +24,13 @@ RESET_PREFIX = "srst_"
 MIN_PASSWORD_LENGTH = 8
 
 _hasher = PasswordHasher()
-# Verified against when the account does not exist, so both paths cost the same.
-_DUMMY_HASH = _hasher.hash("semestra-timing-equalizer")
+# Verified against when the account does not exist, so both paths cost the same: a random
+# password hashed with `_hasher`'s parameters (hashing one at every start would take as long as a
+# sign-in).
+_DUMMY_HASH = (
+    "$argon2id$v=19$m=65536,t=3,p=4$"
+    "iXJKGXkMfBklNv02FdSRBw$eIIqz7T7wIUFF3JQS0usxTxaLR9YK0eMwYRm7C0opPE"
+)
 
 
 def new_token(prefix: str, nbytes: int = 32) -> str:

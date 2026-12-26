@@ -2,8 +2,6 @@
 instead of with a pasted token. The server's routes come from the MCP SDK (`routes.py`), the
 storage behind them is `provider.py`, the consent page's capabilities are `consent.py`."""
 
-import asyncio
-import importlib
 from typing import TYPE_CHECKING
 
 from fastapi import FastAPI
@@ -13,6 +11,7 @@ from starlette.types import Receive, Scope, Send
 
 from semestra.core.context import client_ip
 from semestra.core.errors import AppError
+from semestra.core.lazy_import import load_modules
 from semestra.core.uploads import limit_upload
 from semestra.modules.auth.oauth import common, consent  # noqa: F401  (registers on import)
 
@@ -46,20 +45,16 @@ class LazyRoutes:
 
     def __init__(self) -> None:
         self.router: Router | None = None
-        self.lock = asyncio.Lock()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         settings = scope["app"].state.settings
         common.request_ip.set(client_ip(Request(scope), settings.trusted_proxy_hops) or "unknown")
         router = self.router
         if router is None:
-            async with self.lock:
-                router = self.router
-                if router is None:
-                    routes = await asyncio.to_thread(
-                        importlib.import_module, "semestra.modules.auth.oauth.routes"
-                    )
-                    router = self.router = routes.build(scope["app"].state)
+            await load_modules("semestra.modules.auth.oauth.routes")
+            from semestra.modules.auth.oauth import routes
+
+            router = self.router = self.router or routes.build(scope["app"].state)
         await router(scope, receive, send)
 
 

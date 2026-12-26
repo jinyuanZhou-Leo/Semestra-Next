@@ -17,10 +17,12 @@ request. One the user is waiting on (the assistant, a search) gives up after a f
 
 from collections.abc import AsyncGenerator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
-
-from pydantic_ai.concurrency import ConcurrencyLimiter
+from typing import TYPE_CHECKING
 
 from semestra.core import jobs
+
+if TYPE_CHECKING:
+    from pydantic_ai.concurrency import ConcurrencyLimiter
 
 DEFAULT_CONCURRENCY = 4
 MAX_CONCURRENCY = 32
@@ -76,6 +78,8 @@ class Limiters:
         pair = self._by_endpoint.get(key)
         # A changed setting takes new limiters; requests holding the old ones finish on them.
         if pair is None or pair[0].max_running != size:
+            from pydantic_ai.concurrency import ConcurrencyLimiter
+
             background = ConcurrencyLimiter(max_running=size - 1) if size > 1 else None
             pair = self._by_endpoint[key] = (ConcurrencyLimiter(max_running=size), background)
         return gate_of(*pair)

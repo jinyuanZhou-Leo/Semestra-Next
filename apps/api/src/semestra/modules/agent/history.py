@@ -92,11 +92,6 @@ async def attachment_content(
     return await attachment_context.render(ctx, att, vision=vision, budget=budget)
 
 
-def is_typed(row: AgentMessage) -> bool:
-    """A user row the person wrote (rows of only `note` blocks are added by Semestra)."""
-    return row.role == "user" and any(b.get("type") != "note" for b in row.content)
-
-
 async def user_request(
     ctx: Ctx,
     row: AgentMessage,
@@ -183,7 +178,7 @@ async def user_request(
                 content += await attached(att)
     if not content:
         return None
-    if is_typed(row):
+    if row.is_typed:
         content.insert(0, stamp(row.created_at))
     parts: list[ModelRequestPart] = [UserPromptPart(content, timestamp=row.created_at)]
     if revealed:

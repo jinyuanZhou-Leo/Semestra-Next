@@ -23,7 +23,7 @@ from semestra.modules.agent import service
 from semestra.modules.agent.models import AgentRoutine, AgentRoutineRun, AgentSession
 from semestra.modules.agent.routines import states, views
 from semestra.modules.agent.routines.states import RunStatus
-from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx
+from semestra.modules.agent.runtime import AgentRuntime, Claim, agent_ctx, load_loop
 from semestra.modules.agent.schemas import AgentScope, MessageReference
 
 RUN_JOB = "agent.routine.run"
@@ -229,6 +229,7 @@ def _first_message(
 
 
 async def _turn(state: Any, claim: Claim) -> AsyncIterator[dict[str, str]]:
+    await load_loop()
     from semestra.modules.agent import loop, store
     from semestra.modules.agent import stream_events as se
 

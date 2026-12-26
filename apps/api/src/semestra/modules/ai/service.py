@@ -20,7 +20,7 @@ from semestra.core.http import safe_client
 from semestra.core.security import encrypt, mask
 from semestra.modules.ai import catalog, local_embedding, local_jobs, usage_limit
 from semestra.modules.ai import local_ocr as ocr_local
-from semestra.modules.ai.adapters import adapter_for
+from semestra.modules.ai.adapters import sdk
 from semestra.modules.ai.adapters.base import Endpoint, ModelInfo
 from semestra.modules.ai.llm import PURPOSE_NEEDS, PURPOSES, Purpose
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
@@ -123,6 +123,9 @@ def _clean_base_url(value: str | None) -> str | None:
 
 
 async def _fetch_models(ctx: Ctx, ep: Endpoint) -> list[ModelInfo]:
+    await sdk.load(ep.kind)
+    from semestra.modules.ai.adapters.provider import adapter_for
+
     async with safe_client(ctx.settings, timeout=CHECK_TIMEOUT) as client:
         return await adapter_for(ep.kind).list_models(client, ep)
 

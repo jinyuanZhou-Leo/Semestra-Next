@@ -12,7 +12,7 @@ from semestra.core.context import Ctx, ScopeRef, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.storage import delete_after_commit, get_storage, storage_usage_provider
-from semestra.modules.agent import calls, history, skills
+from semestra.modules.agent import calls, skills
 from semestra.modules.agent.models import (
     AgentAttachment,
     AgentAttachmentPage,
@@ -385,9 +385,7 @@ async def edit_message(
     edited message so the model does not repeat them. Attachments are kept; attachments only the
     dropped messages used are deleted."""
     rows = await ctx.run(messages, session.id)
-    index = next(
-        (i for i, r in enumerate(rows) if r.id == message_id and history.is_typed(r)), None
-    )
+    index = next((i for i, r in enumerate(rows) if r.id == message_id and r.is_typed), None)
     if index is None:
         raise not_found()
     row = rows[index]
@@ -456,7 +454,7 @@ def applied_writes(made: Sequence[AgentCall]) -> list[str]:
 def last_answer(rows: Sequence[AgentMessage]) -> list[AgentMessage] | None:
     """The rows after the user's last own message (notes Semestra added do not count): what
     regenerating replaces. None when there is no such message."""
-    last_user = max((i for i, r in enumerate(rows) if history.is_typed(r)), default=None)
+    last_user = max((i for i, r in enumerate(rows) if r.is_typed), default=None)
     return None if last_user is None else list(rows[last_user + 1 :])
 
 
@@ -584,7 +582,7 @@ def compactable(session: AgentSession, rows: Sequence[AgentMessage]) -> bool:
     last summary (`compaction.compact_now` keeps the last). The chat offers it from this."""
     summary = _compaction(session, rows)
     at = next((i for i, r in enumerate(rows) if summary and r.id == summary.until), -1)
-    return sum(1 for r in rows[at + 1 :] if history.is_typed(r)) > 1
+    return sum(1 for r in rows[at + 1 :] if r.is_typed) > 1
 
 
 def _context(session: AgentSession) -> ContextUsage | None:

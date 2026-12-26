@@ -11,25 +11,21 @@
 | `gemini`               | `GoogleModel`          | Gemini API                                |
 | `ollama`               | `OpenAIChatModel`      | Ollama's OpenAI-compatible API (`/v1`)    |
 
-The SDKs' own retries are off: `adapters/__init__.py` retries the M06 way (§5).
+The SDKs' own retries are off: `adapters/model.py` retries the M06 way (§5).
 
-The SDKs are imported on first use, each kind importing only its own: importing them takes
-seconds, which every start of the API (and every reload of `semestra dev`, every test worker)
-would otherwise pay. `warm_up()` imports those of the kinds in use off the event loop after
-start, so the first request usually finds them loaded.
+The SDKs and Pydantic AI are imported on first use, each kind importing only its own SDK:
+importing them takes seconds, which every start of the API (and every reload of `semestra dev`,
+every test worker) would otherwise pay. `load()` imports them off the event loop; the API calls it
+for the kinds in use soon after its start, so the first request usually finds them loaded.
 """
 
-import asyncio
 import functools
-import importlib
-import sys
-from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
 import httpx
-from pydantic_ai.models import Model
 
+from semestra.core.lazy_import import load_modules
 from semestra.modules.ai.adapters.base import Endpoint
 from semestra.modules.ai.adapters.bridge import NO_KEY, sdk_client
 
@@ -37,6 +33,7 @@ if TYPE_CHECKING:
     from anthropic import AsyncAnthropic
     from google.genai import Client as GoogleClient
     from openai import AsyncOpenAI
+    from pydantic_ai.models import Model
     from pydantic_ai.models.openai import OpenAIChatModel
     from pydantic_ai.providers.google import GoogleProvider
 
@@ -58,6 +55,8 @@ def uses_responses(kind: str, base_url: str | None) -> bool:
     return kind == "openai" and (base_url is None or urlsplit(base_url).hostname == OPENAI_HOST)
 
 
+# What a request to any kind uses, besides the kind's own SDK.
+_SHARED_MODULES = ("pydantic_ai", "pydantic_ai.direct", "semestra.modules.ai.adapters.provider")
 # What `chat_model()` imports for a kind (each SDK comes with its Pydantic AI model).
 _ANTHROPIC_MODULES = ("pydantic_ai.models.anthropic", "pydantic_ai.providers.anthropic")
 _GOOGLE_MODULES = ("pydantic_ai.models.google", "pydantic_ai.providers.google")
@@ -70,28 +69,18 @@ _OPENAI_MODULES = (
 
 def _modules_of(kind: str) -> tuple[str, ...]:
     if kind in ANTHROPIC_KINDS:
-        return _ANTHROPIC_MODULES
+        return _SHARED_MODULES + _ANTHROPIC_MODULES
     if kind == "gemini":
-        return _GOOGLE_MODULES
-    return _OPENAI_MODULES
+        return _SHARED_MODULES + _GOOGLE_MODULES
+    return _SHARED_MODULES + _OPENAI_MODULES
 
 
-def warm_up(kinds: Iterable[str]) -> None:
-    """Import the SDKs of these provider kinds, and only those: each takes tens of MB, which an
-    instance whose users never use it should not hold. Blocking: run it in a thread (Python's
-    import lock makes a request importing the same module meanwhile wait for it, not import it
-    twice). A kind nobody had configured at start is loaded by `load` before its first use."""
-    for name in dict.fromkeys(n for kind in kinds for n in _modules_of(kind)):
-        importlib.import_module(name)
-
-
-async def load(kind: str) -> None:
-    """Makes sure the SDK of this provider kind is imported, without blocking the event loop (an
-    import takes seconds): returns at once when it is, else imports it in a thread. Every
-    request to a provider awaits this before it builds a client or a model."""
-    if all(name in sys.modules for name in _modules_of(kind)):
-        return
-    await asyncio.to_thread(warm_up, [kind])
+async def load(*kinds: str) -> None:
+    """Makes sure what a request to these provider kinds uses is imported, without blocking the
+    event loop, and only that: each SDK takes tens of MB, which an instance whose users never use
+    it should not hold. Every request to a provider awaits this before it builds a client or a
+    model."""
+    await load_modules(*dict.fromkeys(name for kind in kinds for name in _modules_of(kind)))
 
 
 def _strip(url: str, *suffixes: str) -> str:
