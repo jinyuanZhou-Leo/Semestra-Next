@@ -125,7 +125,7 @@ export const copy = {
     },
     more: {
       h2: '还有这些。',
-      local: ['端侧 AI', '用桌面版或私有化部署时，文字识别与搜索都能在本地完成。'] as Item,
+      local: ['端侧 AI', '桌面版与私有化部署支持在本地完成文字识别与搜索。'] as Item,
       open: ['开源，可私有化部署', '一条 Docker 命令，部署到你自己的服务器。'] as Item,
       mobile: ['口袋里的今天', '在手机上看安排、清待办、问 Sem。'] as Item,
       plugins: ['看板，由你布置', '卡片随意排列，小工具按需添加。'] as Item,
@@ -137,7 +137,7 @@ export const copy = {
     },
     close: {
       h2: '下一个学期，从容开始。',
-      sub: '网页版、桌面版，或部署到你自己的服务器。',
+      sub: '提供网页版与桌面版，也支持私有化部署。',
       desktop: '下载桌面版',
     },
     footer: {
@@ -161,9 +161,9 @@ export const copy = {
     },
     download: {
       title: '下载 Semestra 桌面版',
-      description: 'Semestra 桌面版支持 macOS、Windows 和 Linux。不用注册，数据只在你的电脑上。',
-      h1: '把 Semestra 装进电脑。',
-      sub: '不用注册，数据只在这台电脑上。',
+      description: '适用于 macOS、Windows 和 Linux 的 Semestra 桌面版。无需注册，数据保存在本机。',
+      h1: 'Semestra 桌面版',
+      sub: '无需注册，数据保存在本机。',
       systems: {
         mac: { name: 'macOS', needs: 'macOS 14 或更高版本 · Apple 芯片', button: '下载 macOS 版' },
         windows: {
@@ -173,15 +173,15 @@ export const copy = {
         },
         linux: { name: 'Linux', needs: 'Ubuntu、Debian · 64 位', button: '下载 .deb' },
       },
-      appImage: '其他发行版：AppImage',
-      first: '首次打开需要联网下载约 150 MB，系统可能要你手动允许一次。',
+      appImage: '其他发行版：下载 AppImage',
+      first: '首次启动需联网下载组件（约 150 MB）。如遇系统安全提示，请参阅安装说明。',
       guide: '安装说明',
       features: [
-        ['常驻菜单栏', '不开窗口，也能看下一节课、勾掉待办。'],
-        ['离线也能用', '准备好之后，没有网络也能打开。'],
-        ['接上你的 AI 工具', '通过 MCP 连接 Claude Code、Cursor 等工具。'],
+        ['常驻菜单栏与托盘', '无需打开主窗口，即可查看下一节课、完成待办。'],
+        ['离线可用', '完成初次设置后，无网络连接也可使用。'],
+        ['连接 AI 工具', '通过 MCP 接入 Claude Code、Cursor 等工具。'],
       ] as Item[],
-      web: '要在手机上看，或订阅到日历？',
+      web: '需要在手机上查看或订阅日历？',
       webLink: '使用网页版',
     },
   },
@@ -337,7 +337,7 @@ export const copy = {
       h2: "And there's more.",
       local: [
         'On-device AI',
-        'With the desktop app or self-hosting, text recognition and search can run locally.',
+        'The desktop app and self-hosting support local text recognition and search.',
       ] as Item,
       open: [
         'Open source. Self-hostable.',
@@ -356,7 +356,7 @@ export const copy = {
     },
     close: {
       h2: 'Next semester starts calmer.',
-      sub: 'On the web, on your desktop, or on your own server.',
+      sub: 'Available on the web and desktop, or self-hosted.',
       desktop: 'Get the desktop app',
     },
     footer: {
@@ -381,9 +381,9 @@ export const copy = {
     download: {
       title: 'Download Semestra for desktop',
       description:
-        'Semestra for macOS, Windows and Linux. No sign-up, and your data stays on your computer.',
-      h1: 'Semestra, on your computer.',
-      sub: 'No sign-up. Your data stays on this computer.',
+        'Semestra for macOS, Windows and Linux. No account required, and your data is stored on your computer.',
+      h1: 'Semestra for desktop',
+      sub: 'No account required. Your data is stored on your computer.',
       systems: {
         mac: {
           name: 'macOS',
@@ -399,14 +399,20 @@ export const copy = {
       },
       appImage: 'Other distributions: AppImage',
       first:
-        'The first launch downloads about 150 MB, and your system may ask you to allow the app once.',
+        'The first launch downloads about 150 MB of components. If your system shows a security prompt, see the install guide.',
       guide: 'Install guide',
       features: [
-        ['In your menu bar', 'See your next class and tick off tasks without opening a window.'],
-        ['Works offline', 'Once it has set itself up, it opens without a network.'],
-        ['Plug in your AI tools', 'Connect Claude Code, Cursor and more through MCP.'],
+        [
+          'Menu bar and tray',
+          'Check your next class and complete tasks without opening the main window.',
+        ],
+        [
+          'Available offline',
+          'After initial setup, no network connection is needed to use the app.',
+        ],
+        ['Connect AI tools', 'Use Claude Code, Cursor and other clients through MCP.'],
       ] as Item[],
-      web: 'Want it on your phone, or in your calendar app?',
+      web: 'Need phone access or calendar subscriptions?',
       webLink: 'Use it on the web',
     },
   },
