@@ -1,6 +1,6 @@
-import { ArrowDown, ArrowUpRight, ChevronRight } from 'lucide-react'
+import { ArrowDown, ArrowUpRight, ChevronRight, Download } from 'lucide-react'
 
-import { APP_URL, GITHUB_URL } from '@/i18n'
+import { APP_URL, GITHUB_URL, download, type Lang } from '@/i18n'
 import { buttonVariants } from '@/ui/button'
 
 export function StartButton({ label }: { label: string }) {
@@ -35,6 +35,15 @@ export function GitHubButton() {
     <a href={GITHUB_URL} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
       GitHub
       <ArrowUpRight data-icon="inline-end" />
+    </a>
+  )
+}
+
+export function DesktopButton({ lang, label }: { lang: Lang; label: string }) {
+  return (
+    <a href={download(lang)} className={buttonVariants({ variant: 'outline', size: 'lg' })}>
+      {label}
+      <Download data-icon="inline-end" />
     </a>
   )
 }

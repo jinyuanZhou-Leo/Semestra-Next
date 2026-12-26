@@ -1,0 +1,103 @@
+---
+import { ArrowUpRight, Bot, Monitor, PanelTop, WifiOff } from 'lucide-react'
+import Layout from '@/layouts/Layout.astro'
+import Shot from '@/components/Shot.astro'
+import { APP_URL, asset, copy, docs, installer, shotLang, type Lang } from '@/i18n'
+import { buttonVariants } from '@/ui/button'
+
+interface Props {
+  lang: Lang
+}
+const { lang } = Astro.props
+const t = copy[lang].download
+const l = shotLang(lang)
+const systems = [
+  ['mac', 'Semestra-mac-arm64.dmg'],
+  ['windows', 'Semestra-win-x64.exe'],
+  ['linux', 'Semestra-linux-amd64.deb'],
+] as const
+const icons = [PanelTop, WifiOff, Bot]
+---
+
+<Layout
+  lang={lang}
+  page="download"
+  title={t.title}
+  description={t.description}
+  image={asset(`/shots/today-light-${l}.webp`)}
+>
+  <main class="wrap get">
+    <h1 data-reveal>{t.h1}</h1>
+    <p class="sub" data-reveal style="--d: 1">{t.sub}</p>
+    <div class="systems" data-reveal style="--d: 2">
+      {
+        systems.map(([os, file]) => (
+          <div class="system" data-os={os}>
+            <Monitor aria-hidden="true" />
+            <h2>{t.systems[os].name}</h2>
+            <p>{t.systems[os].needs}</p>
+            <a class={buttonVariants({ size: 'lg' })} href={installer(file)}>
+              {t.systems[os].button}
+            </a>
+            {os === 'linux' && (
+              <a class="alt" href={installer('Semestra-linux-x86_64.AppImage')}>
+                {t.appImage}
+              </a>
+            )}
+          </div>
+        ))
+      }
+    </div>
+    <p class="first" data-reveal style="--d: 3">
+      {t.first}
+      <a href={docs(lang, 'desktop')}>{t.guide}<ArrowUpRight aria-hidden="true" /></a>
+    </p>
+    <div class="showcase" data-reveal style="--d: 3">
+      <Shot class="screen" src="shots/today" lang={lang} width={2000} height={1250} eager />
+    </div>
+    <div class="mini">
+      {
+        t.features.map(([title, text], i) => {
+          const Icon = icons[i]!
+          return (
+            <div class="card" data-reveal style={`--d: ${i}`}>
+              <span class="ic">
+                <Icon aria-hidden="true" />
+              </span>
+              <h3>{title}</h3>
+              <p>{text}</p>
+            </div>
+          )
+        })
+      }
+    </div>
+    <p class="web" data-reveal>
+      {t.web}
+      <a href={`${APP_URL}/login`}>{t.webLink}<ArrowUpRight aria-hidden="true" /></a>
+    </p>
+  </main>
+</Layout>
+
+<script>
+  // The visitor's system gets the filled button; the others turn outlined. Unknown (or a phone):
+  // all three stay as they are.
+  import { buttonVariants } from '@/ui/button'
+
+  const ua = navigator.userAgent
+  const os = /Android|iPhone|iPad|Mobile/.test(ua)
+    ? null
+    : ua.includes('Windows')
+      ? 'windows'
+      : ua.includes('Mac OS')
+        ? 'mac'
+        : ua.includes('Linux')
+          ? 'linux'
+          : null
+  if (os) {
+    for (const card of document.querySelectorAll<HTMLElement>('.system')) {
+      const button = card.querySelector('a')!
+      if (card.dataset.os === os) card.classList.add('current')
+      else button.className = buttonVariants({ variant: 'outline', size: 'lg' })
+    }
+  }
+</script>
