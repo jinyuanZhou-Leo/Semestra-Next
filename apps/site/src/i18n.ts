@@ -174,8 +174,8 @@ export const copy = {
         linux: { name: 'Linux', needs: 'Ubuntu、Debian · 64 位', button: '下载 .deb' },
       },
       appImage: '其他发行版：下载 AppImage',
-      first: '首次启动需联网下载组件（约 150 MB）。如遇系统安全提示，请参阅安装说明。',
-      guide: '安装说明',
+      first: '首次启动需联网下载组件（约 150 MB）。',
+      guide: '安装与首次打开说明',
       features: [
         ['常驻菜单栏与托盘', '无需打开主窗口，即可查看下一节课、完成待办。'],
         ['离线可用', '完成初次设置后，无网络连接也可使用。'],
@@ -398,9 +398,8 @@ export const copy = {
         linux: { name: 'Linux', needs: 'Ubuntu, Debian · 64-bit', button: 'Download .deb' },
       },
       appImage: 'Other distributions: AppImage',
-      first:
-        'The first launch downloads about 150 MB of components. If your system shows a security prompt, see the install guide.',
-      guide: 'Install guide',
+      first: 'The first launch downloads about 150 MB of components.',
+      guide: 'Installation and first launch',
       features: [
         [
           'Menu bar and tray',
