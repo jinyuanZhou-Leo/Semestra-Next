@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Semestra API",
-    "version": "2.19.2"
+    "version": "2.20.0"
   },
   "paths": {
     "/healthz": {

@@ -1,5 +1,82 @@
 # @semestra/web
 
+## 2.20.0
+
+### Minor Changes
+
+- 7a77062: <!-- area: desktop -->
+  <!-- en -->
+  Semestra is now also a desktop app for macOS, Windows and Linux: no sign-up, and your data stays on your computer.
+  <!-- zh -->
+  新增 macOS、Windows 和 Linux 桌面应用：无需注册，数据只保存在你的电脑上
+- d7f6d34: <!-- area: desktop -->
+  <!-- en -->
+  Connect AI clients and scripts to the desktop app: turn on the API and MCP server in Settings → AI → API & MCP, for this computer only or for your local network.
+  <!-- zh -->
+  桌面应用可以连接 AI 客户端和脚本：在设置 → AI → API 与 MCP 中启用 API 与 MCP 服务，可选择仅本机或局域网访问
+- 2be0510: <!-- area: ai -->
+  <!-- improved -->
+  <!-- en -->
+  Searching files on your own computer is faster: it now uses the graphics card on Macs, Windows and Linux. There are two models to choose from, one small and one more accurate.
+  <!-- zh -->
+  在自己电脑上搜索文件内容更快：Mac、Windows 和 Linux 都能用显卡加速；模型精简为两个，一个小巧，一个更准确
+- afd4edb: <!-- area: canvas -->
+  <!-- en -->
+  Your first term opens with its dates filled in from your Canvas courses.
+  <!-- zh -->
+  连接 Canvas 后，第一个学期的日期会按课程自动填好。
+- afd4edb: <!-- area: data -->
+  <!-- en -->
+  Restore a backup right from the first setup step of a new account.
+  <!-- zh -->
+  新账户可以在新用户引导的第一步从备份恢复。
+- afd4edb: <!-- area: general -->
+  <!-- improved -->
+  <!-- en -->
+  Go back a step in the interface tour, and see it again from Settings → About.
+  <!-- zh -->
+  界面导览可以回到上一步，也可以在设置 → 关于里重新查看。
+
+### Patch Changes
+
+- 99e6f30: <!-- area: overview -->
+  <!-- en -->
+  Fix the scroll bar covering text in the Course info card and unify card scrolling.
+  <!-- zh -->
+  优化课程信息、今天卡片的滚动，修复滚动条遮住文字。
+- ca5c015: <!-- area: general -->
+  <!-- en -->
+  Fewer tooltips: buttons whose icon already says what they do no longer pop one up.
+  <!-- zh -->
+  优化按钮提示：含义明显的图标按钮不再弹出悬停提示。
+- 4d4aec2: <!-- area: canvas -->
+
+  <!-- en -->
+
+  The LMS connections list is easier to read, with a button only where something needs your attention.
+
+  <!-- zh -->
+
+  优化 LMS 连接列表：状态写在名称下面，需要处理时才出现按钮。
+
+- e17caed: <!-- area: api -->
+  <!-- en -->
+  Answers from course content in Claude, ChatGPT or another connected app no longer show stray citation marks.
+  <!-- zh -->
+  在 Claude、ChatGPT 等已连接的应用里根据课程内容回答时，不再出现多余的引用标记。
+- afd4edb: <!-- area: general -->
+  <!-- en -->
+  Setup carries on where you left off after closing the tab, and can be finished when something fails to load. On a phone it ends on Today.
+  <!-- zh -->
+  优化新用户引导：关掉标签页后会接着上次的步骤，读取失败时也能继续，手机上完成后进入“今天”。
+- 7c069d9: <!-- area: desktop -->
+  <!-- en -->
+  On a Mac, the top of the collapsed sidebar is no longer cut off by the window buttons.
+  <!-- zh -->
+  修复 Mac 上侧边栏收起后顶部被窗口按钮截断
+- @semestra/api-client@2.20.0
+  - @semestra/desktop-bridge@2.20.0
+
 ## 2.19.2
 
 ### Patch Changes

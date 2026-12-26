@@ -1,5 +1,40 @@
 # @semestra/api
 
+## 2.20.0
+
+### Patch Changes
+
+- b102bab: <!-- area: files -->
+  <!-- en -->
+  Announcement attachments no longer disappear from course files when a sync only partly succeeds.
+  <!-- zh -->
+  修复同步部分失败时，公告附件可能从课程文件中消失的问题
+- cc20902: <!-- area: canvas -->
+  <!-- en -->
+  LMS sync is faster.
+  <!-- zh -->
+  优化 LMS 同步速度
+- 61c9868: <!-- area: self-hosting -->
+  <!-- en -->
+  The server starts faster and uses less memory.
+  <!-- zh -->
+  优化服务器启动速度和内存占用
+- 1245ad4: <!-- area: api -->
+  <!-- en -->
+  AI apps connected over MCP make fewer mistakes: a wrong argument is reported instead of ignored, and long results come in pages.
+  <!-- zh -->
+  优化 MCP 工具：参数写错时会报错而不再忽略，较长的结果分页返回
+- 1245ad4: <!-- area: api -->
+  <!-- en -->
+  Fixed importing from AI apps connected over MCP: a syllabus shared in the chat can now be imported, without allowing the app to delete data.
+  <!-- zh -->
+  修复通过 MCP 导入文档：聊天里分享的课程大纲可以直接导入，也不再需要允许删除数据
+- cc20902: <!-- area: files -->
+  <!-- en -->
+  Course files now download while earlier files are being read, and interrupted downloads retry automatically.
+  <!-- zh -->
+  优化课程资料读取：边下载边解析，临时故障自动重试
+
 ## 2.19.2
 
 No changes in this release.
