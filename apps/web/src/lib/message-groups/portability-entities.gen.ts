@@ -11,6 +11,7 @@ export const portabilityEntityMessages = {
   portability_entity_agent_routines: m.portability_entity_agent_routines,
   portability_entity_agent_sessions: m.portability_entity_agent_sessions,
   portability_entity_ai_providers: m.portability_entity_ai_providers,
+  portability_entity_ai_usage_events: m.portability_entity_ai_usage_events,
   portability_entity_files: m.portability_entity_files,
   portability_entity_files_folders: m.portability_entity_files_folders,
   portability_entity_files_items: m.portability_entity_files_items,

@@ -1,16 +1,23 @@
-"""M13 export/import adapter: AI providers and model assignments, without their keys.
+"""M13 export/import adapter: AI providers and model assignments, without their keys, and usage.
 
-A provider that had a key comes back disabled until the user enters one again. Usage records
-are not exported; they are deleted with the account.
+A provider that had a key comes back disabled until the user enters one again.
+
+Usage records name the kind of provider and the model as text, so they need neither the provider
+nor its model to be restored. They are what the monthly limit (`usage_limit`) adds up: restoring
+the same backup again adds none twice, and a "replace" import keeps the calls made since the
+backup, since that money was spent.
 
 Migration 0110's step (`_0110`) moves Sem's conversation cache setting (`assistant.prompt_cache`
 in the settings payload) to the Anthropic providers, as the migration does. Migration 0124's step
 (`_0124`) replaces the local models that are gone.
 """
 
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from semestra.core.context import SyncCtx
+from semestra.modules.ai import retention
+from semestra.modules.ai.llm import PURPOSES
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.portability import ImportOptions, Table, table_adapter
 from semestra.modules.portability.registry import OlderArchive, register_reshape
@@ -29,9 +36,19 @@ def _provider(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict
     return row
 
 
+def _usage_kept(ctx: SyncCtx) -> Callable[[Mapping[str, Any]], bool]:
+    """Leaves out calls the daily cleanup would delete again (`retention`), and calls for a purpose
+    only a newer version knows: the usage page cannot name it."""
+    since = retention.kept_since(ctx)
+    return lambda row: row["created_at"] >= since and row["purpose"] in PURPOSES
+
+
 ADAPTER = table_adapter(
     module="ai",
     schema_version=1,
+    # The restored Programs, and which one is open, decide the time zone usage months are in
+    # (`retention.kept_since`).
+    depends_on=("academics", "settings"),
     tables=(
         Table(
             AiProvider,
@@ -50,7 +67,23 @@ ADAPTER = table_adapter(
             preferences=True,
             upsert_on=("purpose",),
         ),
-        Table(AiUsageEvent, "usage_events", exported=False),
+        Table(
+            AiUsageEvent,
+            "usage_events",
+            # The conversation, file or import a call was for: conversations and imports are not
+            # in backups, and nothing reads it.
+            exclude=("source_ref",),
+            log_key=(
+                "created_at",
+                "purpose",
+                "provider_kind",
+                "model",
+                "input_tokens",
+                "output_tokens",
+                "duration_ms",
+            ),
+            log_keeps=_usage_kept,
+        ),
     ),
 )
 
