@@ -11093,7 +11093,7 @@ export const ExportStartInputBodySchema = {
         include_files: {
             type: 'boolean',
             title: 'Include Files',
-            description: 'Pack the stored files into the backup too.',
+            description: 'Pack the stored files, and the text read from the course files, into the backup too.',
             default: false
         }
     },

@@ -17,7 +17,7 @@ from semestra.core.jobs import CoreJob, enqueue_many, withdraw
 from semestra.core.storage import delete_after_commit
 from semestra.modules import ai
 from semestra.modules.academics import service as academics
-from semestra.modules.files import content, indexing
+from semestra.modules.files import content, indexing, readings
 from semestra.modules.files.models import (
     FilesChunk,
     FilesDocument,
@@ -312,8 +312,8 @@ def request_reads(ctx: SyncCtx, rows: Sequence[FilesItem], by: Reader) -> None:
       and afresh (`ProcessPayload.fresh`);
     - an upload or its source: as the course's `auto_index` says (else `none`, read when asked);
       a source's in the queue behind it (`files.process_synced`);
-    - a backup restore: what was read when the backup was made is read again, the rest as
-      `auto_index` says;
+    - a backup restore: what was read when the backup was made is read again (from the backup's
+      text of it, if it has one: `readings.py`), the rest as `auto_index` says;
     - a reader that changed (`upgrade`, `jobs.reread_outdated`): a file of the user's own that
       was read is read again, behind the user's own reads.
 
@@ -437,6 +437,8 @@ def purge_items(ctx: SyncCtx, rows: Sequence[FilesItem]) -> None:
     )
     keys = indexing.delete_documents(ctx.db, get_vector_store(), doc_ids)
     keys += [r.storage_key for r in rows if r.storage_key]
+    # A restored file's text, until it is processed.
+    keys += [readings.key(r.user_id, r.id) for r in rows if r.kind == "file"]
     ctx.db.execute(delete(FilesIndexState).where(FilesIndexState.item_id.in_(ids)))
     ctx.db.execute(delete(FilesItem).where(FilesItem.id.in_(ids)))
     delete_after_commit(ctx, keys)

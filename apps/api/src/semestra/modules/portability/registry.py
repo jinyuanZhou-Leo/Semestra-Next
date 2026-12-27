@@ -6,7 +6,8 @@ tables with `tables.table_adapter(...)`; a module with special rules writes the 
 (see `plugins_builtin/portability.py`).
 
 * `export(ctx, writer)` calls `writer.write_json(obj)` once (it becomes `data/<module>.json`) and
-  `await writer.add_file(key, stream)` for each stored file it wants in the archive.
+  `await writer.add_file(key, stream)` for each stored file it wants in the archive, and
+  `await writer.add_text(key, data)` for what was read in it.
 * `import_(ctx, payload, id_map, options)` writes the module's rows and returns a report with
   `imported` and `skipped` counts per entity. `id_map` maps every archive id to the id it got
   here; ids of rows that were left out on purpose are in `id_map.excluded`.
@@ -43,9 +44,14 @@ from semestra.core.errors import AppError
 
 
 class Writer(Protocol):
+    # Whether the archive takes files and their texts; `add_file` and `add_text` do nothing if not.
+    include_files: bool
+
     def write_json(self, obj: Any) -> None: ...
 
     async def add_file(self, key: str, stream: Any) -> None: ...
+
+    async def add_text(self, key: str, data: bytes) -> None: ...
 
 
 class FileSource(Protocol):
@@ -56,13 +62,23 @@ class FileSource(Protocol):
     under a key it chooses (pre-assigning the new row id in the `IdMap` if the key needs it).
     Its `import_` then calls `claim` for each file it keeps; claimed files count against the
     user's quota, and files nobody claimed (their rows were skipped) are deleted afterwards, as
-    is everything stored when the import fails."""
+    is everything stored when the import fails.
+
+    A file's text goes the same way (`read_text` and `store_text` in `prepare`, `claim_text` in
+    `import_`), but takes no quota, and one that is missing, too large or past what a restore
+    takes in all is None: the file is read again instead."""
 
     def has(self, key: str) -> bool: ...
 
     async def store(self, key: str, final_key: str, content_type: str) -> int: ...
 
     def claim(self, final_key: str) -> int | None: ...
+
+    async def read_text(self, key: str) -> bytes | None: ...
+
+    async def store_text(self, final_key: str, data: bytes) -> None: ...
+
+    def claim_text(self, final_key: str) -> bool: ...
 
 
 @dataclass

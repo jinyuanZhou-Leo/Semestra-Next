@@ -10,7 +10,9 @@ REPLACE_DATA_PHRASES = ("replace my data", "替换我的数据")
 
 class ExportStartInput(BaseModel):
     include_files: bool = Field(
-        default=False, description="Pack the stored files into the backup too."
+        default=False,
+        description="Pack the stored files, and the text read from the course files, into the "
+        "backup too.",
     )
 
 
