@@ -622,7 +622,6 @@
   "academics_timezone_empty": "没有匹配的时区",
   "academics_programs": "Program",
   "academics_required": "必填",
-  "academics_scope_settings": "设置",
   "academics_select_all": "全选",
   "academics_select_course": "选择 {name}",
   "academics_selected_count": "已选 {count} 门",

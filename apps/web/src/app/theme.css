@@ -454,6 +454,14 @@
   }
 }
 
+/*
+ * In the desktop app a link or picture of the interface does not drag out as an address (M19 §6).
+ * What is made to be dragged (`draggable`) still is.
+ */
+[data-desktop-app] :is(a, img):not([draggable='true']) {
+  -webkit-user-drag: none;
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;
@@ -985,14 +993,32 @@
  * by, on every page, but not by what can be used in it: the browser takes these regions in the
  * order of the document, whatever lies on top.
  */
+/*
+ * On macOS, a window with its own place for the traffic lights reports the default place for one
+ * frame at each step of a resize (a known Electron bug), which shook whatever sits past them.
+ * The place is taken over only once it has held for a moment.
+ */
+@property --titlebar-x {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* `--titlebar-x` and its delay work around that Electron bug. Remove them (M19) once the desktop app
+   runs an Electron with the fix and no installed app with the bug is still supported: the page updates
+   by itself, the app's Electron only with a new installer. */
 [data-app-window] {
   --titlebar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --titlebar-x: env(titlebar-area-x, 0px);
+  transition: --titlebar-x 0s linear 100ms;
+  /* The top row is as high as the app draws the system's buttons for: an older app says 48px. */
+  --window-bar: env(titlebar-area-height, 3.5rem);
 
   body::before {
     content: '';
     position: fixed;
     inset: 0 0 auto;
-    height: 3rem;
+    height: var(--window-bar);
     pointer-events: none;
     app-region: drag;
   }
@@ -1008,9 +1034,9 @@
 
   /* A dialog stays below the top row: the system draws its buttons over the dialog, too. */
   :is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
-    max-height: calc(100dvh - 6rem);
+    max-height: calc(100dvh - 2 * var(--window-bar));
   }
   [data-slot='dialog-content'][data-anchor='top'] {
-    top: max(5dvh, 3rem);
+    top: max(5dvh, var(--window-bar));
   }
 }

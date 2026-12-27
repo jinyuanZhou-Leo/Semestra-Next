@@ -1,11 +1,10 @@
 import type { Course, Program, Term } from '@semestra/api-client'
-import { ChevronDown, Pin, PinOff, Settings } from 'lucide-react'
+import { ChevronDown, Pin, PinOff } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { Scope } from '@/app/extensions'
 import { formatHotkey } from '@/app/hotkeys'
 import { PageHeader } from '@/app/host/PageHeader'
 import { ScopeNav } from '@/app/host/ScopeNav'
-import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
 import { HistoryLink } from '@/components/HistoryLink'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -106,7 +105,8 @@ function Crumb({
  * term pages are in the sidebar, so their header is the page's title (a term page names its term
  * in the subtitle). A course page has its parents as breadcrumbs (the Program is in the sidebar,
  * so it is left out), the course as the title with a menu to switch to another course of the
- * term, and the course's page tabs. Terms and courses also have pin and settings buttons.
+ * term, and the course's page tabs. Terms and courses also have a pin button. There is no settings button: the sidebar's "Settings"
+ * lists the settings of the Program, term and course on screen (M11 §5.2).
  */
 export function ScopeHeader({
   scope,
@@ -131,7 +131,6 @@ export function ScopeHeader({
   title?: string
   subtitle?: ReactNode
 }) {
-  const settings = useSettingsDialog()
   const { isPinned, toggle } = usePins(program.id)
   const pin =
     scope.kind === 'term'
@@ -197,29 +196,17 @@ export function ScopeHeader({
       }
       subtitle={subtitle}
       actions={
-        <>
-          {pin ? (
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              aria-pressed={pinned}
-              aria-label={pinLabel}
-              onClick={() => toggle(pin)}
-            >
-              {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
-            </Button>
-          ) : null}
+        pin ? (
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label={m.academics_scope_settings()}
-            onClick={() => settings.open({ level: scope.kind })}
-            onPointerEnter={() => settings.prepare({ level: scope.kind })}
-            onFocus={() => settings.prepare({ level: scope.kind })}
+            aria-pressed={pinned}
+            aria-label={pinLabel}
+            onClick={() => toggle(pin)}
           >
-            <Settings aria-hidden />
+            {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
           </Button>
-        </>
+        ) : null
       }
     >
       {scope.kind === 'course' ? <ScopeNav scope={scope} activePageId={activePageId} /> : null}

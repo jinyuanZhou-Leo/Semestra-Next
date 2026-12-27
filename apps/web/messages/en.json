@@ -622,7 +622,6 @@
   "academics_timezone_empty": "No matching time zone",
   "academics_programs": "Programs",
   "academics_required": "Required",
-  "academics_scope_settings": "Settings",
   "academics_select_all": "Select all",
   "academics_select_course": "Select {name}",
   "academics_selected_count": "{count} selected",

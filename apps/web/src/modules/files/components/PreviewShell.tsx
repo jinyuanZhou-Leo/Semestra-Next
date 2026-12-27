@@ -92,7 +92,7 @@ export function PreviewShell({
             first letters, and the find field narrows (then moves) instead of being covered. */}
       <DialogHeader
         data-window-bar
-        className="h-16 shrink-0 flex-row items-center gap-3 px-4 app-window:h-12 app-window:pr-[max(1rem,calc(var(--titlebar-right)+0.5rem))] app-window:pl-[max(1rem,calc(env(titlebar-area-x,0px)+0.5rem))]"
+        className="h-16 shrink-0 flex-row items-center gap-3 px-4 app-window:h-(--window-bar) app-window:pr-[max(1rem,calc(var(--titlebar-right)+0.5rem))] app-window:pl-[max(1rem,calc(var(--titlebar-x,0px)+0.5rem))]"
       >
         <div className="flex min-w-28 flex-1 basis-0 items-center gap-3">
           {sidebar ? (

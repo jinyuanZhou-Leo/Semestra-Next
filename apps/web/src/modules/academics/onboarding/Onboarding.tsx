@@ -220,7 +220,7 @@ function Header({
     // for them, only for the name.
     <header
       data-window-bar
-      className="grid h-14 shrink-0 grid-cols-[auto_1fr_minmax(0,8rem)] md:grid-cols-[1fr_minmax(0,36rem)_1fr] items-center gap-4 px-6 app-window:pr-[calc(1.5rem+var(--titlebar-right))] app-window:pl-[max(1.5rem,env(titlebar-area-x,0px))]"
+      className="grid h-14 shrink-0 grid-cols-[auto_1fr_minmax(0,8rem)] md:grid-cols-[1fr_minmax(0,36rem)_1fr] items-center gap-4 px-6 app-window:pr-[calc(1.5rem+var(--titlebar-right))] app-window:pl-[max(1.5rem,var(--titlebar-x,0px))]"
     >
       <GraduationCap aria-hidden className="size-5 shrink-0 text-primary" />
       <ol
