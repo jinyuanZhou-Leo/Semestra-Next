@@ -125,7 +125,7 @@ test('an account without sign-in, out of reach, has no settings for either', asy
     renderHook(() => useAllSettingsSections().map((section) => section.id), {
       wrapper: ({ children }) => <AuthContext value={auth(change)}>{children}</AuthContext>,
     }).result.current
-  const others = ['sign-in', 'passkeys', 'sessions', 'assistant-mcp', 'assistant-mcp-permissions']
+  const others = ['sign-in', 'passkeys', 'sessions', 'sign-out', 'assistant-mcp']
   expect(groups({})).toEqual(expect.arrayContaining(others))
   const own = groups({ signs_in: false, reachable: false, connectable: false })
   expect(own.filter((id) => others.includes(id))).toEqual([])

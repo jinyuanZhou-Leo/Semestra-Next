@@ -409,6 +409,12 @@ export type FieldOverrides = {
    * (quiet hours' times under "Quiet hours"). They open below the switch's row.
    */
   when?: Readonly<Record<string, string>>
+  /**
+   * Pairs of time fields that are one setting, as `{ start: { end, sameDay? } }`: one row with
+   * "from – to", named by `settings_<namespace>_<start>_range`. `sameDay`: the end comes after
+   * the start (up to midnight); otherwise the range may run past midnight.
+   */
+  ranges?: Readonly<Record<string, { end: string; sameDay?: boolean }>>
 }
 
 type SettingsSectionBase = {
@@ -419,11 +425,9 @@ type SettingsSectionBase = {
   description?: Message
   icon?: LucideIcon
   order: number
-  /** Irreversible actions of the group (delete…): the title turns red. Give it the highest `order`. */
-  danger?: boolean
   /**
-   * The section is its group's own page (Plugins, About…): the pane's title already names it, so
-   * in its group it shows no heading of its own. Settings search still shows its title.
+   * The section is its group's own page (Plugins, About…), or its rows say it all (Delete
+   * program): in its group it shows no heading of its own; the pane's title names it.
    */
   untitled?: boolean
   /** Marks a plugin's section: shown on its plugin page (M10), not in the settings navigation. */

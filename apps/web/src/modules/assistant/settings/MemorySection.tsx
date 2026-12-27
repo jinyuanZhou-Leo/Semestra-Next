@@ -11,13 +11,7 @@ import { Bookmark, Pencil, Tag, Trash2 } from 'lucide-react'
 import { createContext, type FormEvent, use, useId, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
-import {
-  DangerZone,
-  RowMenu,
-  SettingRow,
-  SettingsTable,
-  settingsTableFeatures,
-} from '@/app/settings'
+import { ActionRow, RowMenu, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -243,6 +237,7 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
           columns={columns}
           getRowId={(r) => r.id}
           columnClassName={COLUMN_CLASS}
+          footer={<ClearMemories />}
         />
       </RowContext>
       <Dialog {...editing.props}>
@@ -431,7 +426,7 @@ function MemoryForm({
 }
 
 /** The last section of the Memory page: forget everything at once. */
-export function ClearMemoriesSection() {
+function ClearMemories() {
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   const clear = useMutation({
@@ -448,17 +443,9 @@ export function ClearMemoriesSection() {
   })
   return (
     <>
-      <DangerZone>
-        <SettingRow
-          searchId="clear"
-          label={m.assistant_memory_clear()}
-          description={m.assistant_memory_clear_description()}
-        >
-          <Button variant="destructive" onClick={() => setOpen(true)}>
-            {m.assistant_memory_clear()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
+      <ActionRow searchId="clear" destructive onClick={() => setOpen(true)}>
+        {m.assistant_memory_clear()}
+      </ActionRow>
       <ConfirmDialog
         open={open}
         onOpenChange={setOpen}

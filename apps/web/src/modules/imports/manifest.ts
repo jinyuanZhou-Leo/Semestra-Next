@@ -68,7 +68,6 @@ export default defineModule({
       // What was imported into the Program, from anywhere: not only files.
       group: 'general',
       title: m.imports_history,
-      description: m.imports_history_description,
       icon: History,
       order: 800,
       component: preloadable(() =>

@@ -17,16 +17,13 @@ export function McpSection() {
   const url = useMcpUrl()
   const labelId = useId()
   const { copied, copy } = useCopy()
+  const preferences = useQuery(agentPreferenceGetOptions())
+  const update = useUpdatePreferences()
 
   return (
     <>
       <SettingsGroup>
-        <SettingRow
-          searchId="endpoint"
-          label={m.assistant_mcp_endpoint()}
-          description={m.assistant_mcp_endpoint_description()}
-          labelId={labelId}
-        >
+        <SettingRow searchId="endpoint" label={m.assistant_mcp_endpoint()} labelId={labelId}>
           <InputGroup className="w-72">
             <InputGroupInput
               readOnly
@@ -45,11 +42,18 @@ export function McpSection() {
             </InputGroupAddon>
           </InputGroup>
         </SettingRow>
-        <SettingRow
-          searchId="reference"
-          label={m.assistant_mcp_reference()}
-          description={m.assistant_mcp_reference_description()}
-        >
+        {/* Asking before each call is up to the client; deleting also needs this (M12 §6.2). */}
+        <SettingRow searchId="destructive" label={m.assistant_mcp_allow_delete()}>
+          {(id) => (
+            <Switch
+              aria-labelledby={id}
+              disabled={!preferences.data}
+              checked={preferences.data?.mcp_allow_destructive ?? false}
+              onCheckedChange={(checked) => update({ mcp_allow_destructive: checked })}
+            />
+          )}
+        </SettingRow>
+        <SettingRow searchId="reference" label={m.assistant_mcp_reference()}>
           <Button
             variant="link"
             nativeButton={false}
@@ -62,48 +66,5 @@ export function McpSection() {
         </SettingRow>
       </SettingsGroup>
     </>
-  )
-}
-
-/**
- * What MCP clients may do (M12 §6.2): reading needs any API token, changes a read-write token,
- * and deleting also this switch. Asking before each call is up to the client.
- */
-export function McpPermissionsSection() {
-  const preferences = useQuery(agentPreferenceGetOptions())
-  const update = useUpdatePreferences()
-  return (
-    <div className="space-y-3">
-      <SettingsGroup>
-        <SettingRow
-          searchId="read"
-          label={m.assistant_permissions_read()}
-          description={m.assistant_mcp_read_description()}
-        >
-          {null}
-        </SettingRow>
-        <SettingRow
-          searchId="write"
-          label={m.assistant_permissions_write()}
-          description={m.assistant_mcp_write_description()}
-        >
-          {null}
-        </SettingRow>
-        <SettingRow
-          searchId="destructive"
-          label={m.assistant_permissions_destructive()}
-          description={m.assistant_mcp_destructive_description()}
-        >
-          {(labelId) => (
-            <Switch
-              aria-labelledby={labelId}
-              disabled={!preferences.data}
-              checked={preferences.data?.mcp_allow_destructive ?? false}
-              onCheckedChange={(checked) => update({ mcp_allow_destructive: checked })}
-            />
-          )}
-        </SettingRow>
-      </SettingsGroup>
-    </div>
   )
 }

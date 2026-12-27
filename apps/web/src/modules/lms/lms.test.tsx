@@ -30,7 +30,7 @@ import { ConnectionStatus, ConnectionsSection } from './settings/ConnectionsSect
 import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
-import { MaterialsSection } from './settings/MaterialsSection'
+import { CourseMaterialsSection, MaterialsSection } from './settings/MaterialsSection'
 import { TermStep } from '@/modules/academics/onboarding/steps'
 import ConnectLmsStep from './onboarding/ConnectLmsStep'
 
@@ -125,10 +125,10 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   // than a query waits (CI, 2026-12-07), so it is imported up front.
   await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   // With one platform there is nothing to pick: the dialog opens on its form (M09 §7.1).
-  expect(await within(dialog).findByText('Add Canvas connection')).toBeInTheDocument()
+  expect(await within(dialog).findByText('Add Canvas account')).toBeInTheDocument()
   expect(within(dialog).queryByRole('button', { name: 'Back' })).toBeNull()
   // The form's code loads after the dialog opens (a spinner meanwhile): wait for it.
   const save = await within(dialog).findByRole('button', { name: 'Check and save' })
@@ -182,7 +182,7 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     ...materialsHandlers(),
   )
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
@@ -230,7 +230,7 @@ test('in the desktop app a token is made by signing in, unless the school refuse
   onTestFinished(removeApp)
   await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.type(await within(dialog).findByLabelText('Canvas address'), 'q.utoronto.ca')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
@@ -279,7 +279,7 @@ test('closing the dialog during a sign-in closes its window and saves nothing', 
   onTestFinished(removeApp)
   await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   const address = await within(dialog).findByLabelText('Canvas address')
   await userEvent.type(address, 'q.utoronto.ca')
@@ -434,7 +434,7 @@ test('in the desktop app the school sign-in takes the address back itself', asyn
   onTestFinished(removeApp)
   await import('./providers/CanvasForm')
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
@@ -469,7 +469,7 @@ test('school sign-in errors mark the field they are about', async () => {
     http.post(`${API}/lms/connections`, () => refused('lms.sign_in_failed')),
   )
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(within(dialog).getByRole('button', { name: /School account/ }))
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
@@ -508,10 +508,10 @@ test('platforms the frontend has no form for are not offered', async () => {
     http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
   )
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   // Moodle has no form here, so Canvas is the only platform and its form opens directly.
-  expect(await within(dialog).findByText('Add Canvas connection')).toBeInTheDocument()
+  expect(await within(dialog).findByText('Add Canvas account')).toBeInTheDocument()
   expect(within(dialog).queryByText(/Moodle/)).toBeNull()
 })
 
@@ -521,7 +521,7 @@ test('without an offered platform the first step says so instead of staying blan
     http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
   )
   renderWithRouter(<ConnectionsSection />)
-  await userEvent.click(await screen.findByRole('button', { name: 'Add connection' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
   const dialog = await screen.findByRole('dialog')
   expect(await within(dialog).findByText('No LMS available')).toBeInTheDocument()
 })
@@ -600,9 +600,9 @@ test("Program settings: how the Program's courses take in their materials", asyn
     ),
   )
   renderWithRouter(<MaterialsSection scope={{ kind: 'program', programId: 'p1' }} />)
-  expect(await screen.findByRole('switch', { name: 'Bring in course materials' })).toBeChecked()
+  expect(await screen.findByRole('switch', { name: 'Sync course materials' })).toBeChecked()
   // Named after the platform of the account's connections.
-  expect(screen.getByText(/from Canvas into course files/)).toBeInTheDocument()
+  expect(screen.getByText(/from Canvas to course files/)).toBeInTheDocument()
   expect(screen.queryByText('Synced materials')).toBeNull()
 })
 
@@ -636,9 +636,7 @@ test('onboarding: choosing a connection shows how materials come in before going
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Use' }))
   // The step stays: the first sync follows these as soon as the term wizard links courses.
-  expect(
-    await screen.findByRole('switch', { name: 'Bring in course materials' }),
-  ).toBeInTheDocument()
+  expect(await screen.findByRole('switch', { name: 'Sync course materials' })).toBeInTheDocument()
   expect(next).not.toHaveBeenCalled()
   await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
   expect(next).toHaveBeenCalled()
@@ -903,7 +901,7 @@ test('program course links: a failed read says so and can be retried', async () 
   expect(await screen.findByRole('region', { name: 'Not linked · 1' })).toBeInTheDocument()
 })
 
-test('course settings: guidance without a binding, then the switches, materials and unlink', async () => {
+test('course settings: guidance without a binding, then the sync switch and unlink', async () => {
   const scope = { kind: 'course', programId: 'p1', courseId: 'c1' } as const
   server.use(
     http.get(`${API}/courses/c1/lms-link`, () =>
@@ -1009,22 +1007,6 @@ test('course settings: guidance without a binding, then the switches, materials 
   )
   await userEvent.click(screen.getByRole('switch', { name: 'Sync this course' }))
   await waitFor(() => expect(patched).toHaveBeenCalledWith({ sync_enabled: false }))
-  // Course materials: each setting follows the Program's until the course picks its own.
-  const [materials] = await screen.findAllByRole('region', { name: 'Course materials' })
-  if (!materials) throw new Error('no materials block')
-  expect(within(materials).getByText('Material storage')).toBeInTheDocument()
-  // The first choice: whether materials come in (then scanned pages).
-  await userEvent.click(
-    within(materials).getByRole('combobox', { name: 'Bring in course materials' }),
-  )
-  await userEvent.click(await screen.findByRole('option', { name: 'Off' }))
-  await waitFor(() =>
-    expect(settingsPatched).toHaveBeenCalledWith({
-      scope_type: 'course',
-      scope_id: 'c1',
-      values: { sync: false },
-    }),
-  )
   await userEvent.click(screen.getByRole('button', { name: /^Actions for/ }))
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Unlink…' }))
   const confirm = await screen.findByRole('alertdialog')
@@ -1043,6 +1025,65 @@ test('course settings: guidance without a binding, then the switches, materials 
   await waitFor(() =>
     expect(screen.queryByText('APS105H1 · Computer Fundamentals')).not.toBeInTheDocument(),
   )
+})
+
+test("course settings: the course's materials use the Program's settings until it has its own", async () => {
+  const scope = { kind: 'course', programId: 'p1', courseId: 'c1' } as const
+  const patched = vi.fn<(body: unknown) => void>()
+  const answer = (sources: Record<string, string>) => ({
+    namespace: 'lms.materials',
+    scope_type: 'course',
+    scope_id: 'c1',
+    values: { sync: true, store: 'local' },
+    sources,
+    inherited: {
+      sync: { value: true, source: 'default' },
+      store: { value: 'local', source: 'program' },
+    },
+  })
+  server.use(
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({
+        course_id: 'c1',
+        link: link(),
+        program_connection_id: 'k1',
+        materials: { local: 0, online: 0 },
+      }),
+    ),
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({
+        program_id: 'p1',
+        connection_id: 'k1',
+        connection: connection(),
+        link_count: 1,
+      }),
+    ),
+    http.get(`${API}/me/lms/materials/held`, () =>
+      HttpResponse.json({ courses: 0, local: 0, online: 0 }),
+    ),
+    http.get(`${API}/me/settings-schemas`, () => HttpResponse.json({ items: [MATERIALS_SCHEMA] })),
+    http.get(`${API}/me/settings/lms.materials`, () =>
+      HttpResponse.json(answer({ sync: 'default', store: 'program' })),
+    ),
+    http.patch(`${API}/me/settings/lms.materials`, async ({ request }) => {
+      patched(await request.json())
+      return HttpResponse.json(answer({ sync: 'course', store: 'course' }))
+    }),
+  )
+  renderWithRouter(<CourseMaterialsSection scope={scope} />)
+  const sync = await screen.findByRole('switch', { name: 'Sync course materials' })
+  expect(sync).toBeChecked()
+  expect(sync).toHaveAttribute('aria-disabled', 'true')
+
+  await userEvent.click(screen.getByRole('switch', { name: 'Use program settings' }))
+  await waitFor(() =>
+    expect(patched).toHaveBeenCalledWith({
+      scope_type: 'course',
+      scope_id: 'c1',
+      values: { sync: true, store: 'local' },
+    }),
+  )
+  await waitFor(() => expect(sync).not.toHaveAttribute('aria-disabled', 'true'))
 })
 
 test.each([

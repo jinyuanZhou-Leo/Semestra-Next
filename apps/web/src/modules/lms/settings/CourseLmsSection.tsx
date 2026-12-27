@@ -22,7 +22,6 @@ import { useId, useState } from 'react'
 import { toast } from 'sonner'
 import type { SettingsSectionProps } from '@/app/extensions'
 import { RowMenu, SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
-import { NamespaceForm } from '@/app/settings/NamespaceForm'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -47,12 +46,9 @@ import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
-import { MATERIALS } from '../queries'
 import { syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus, LogoTile } from './ConnectionsSection'
-import { HeldMaterials } from './HeldMaterials'
-import { MATERIAL_FIELDS } from './material-fields'
 import { PlatformCoursePicker } from './PlatformCoursePicker'
 import { useOpenConnections, useProgramBinding } from './ProgramLmsSection'
 import { UnlinkMaterials } from './UnlinkMaterials'
@@ -61,8 +57,8 @@ export { pickerGroups } from './PlatformCoursePicker'
 
 /**
  * Course settings → LMS (M09 §7.1): which course on the platform this one is and whether its
- * calendar and assignment changes show up; or, without a link, a searchable picker and the
- * course's materials settings, so they can be chosen before the first sync.
+ * calendar and assignment changes show up; or, without a link, a
+ * searchable picker.
  */
 export function CourseLmsSection({ scope }: SettingsSectionProps) {
   const courseId = scope?.kind === 'course' ? scope.courseId : ''
@@ -71,7 +67,6 @@ export function CourseLmsSection({ scope }: SettingsSectionProps) {
   // Names the connection the list comes from (a student may have several).
   const binding = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } }))
   const [changing, setChanging] = useState(false)
-  const provider = useProviderName(binding.data?.connection?.provider) ?? m.lms_name()
 
   return (
     <AsyncBoundary query={state}>
@@ -83,7 +78,6 @@ export function CourseLmsSection({ scope }: SettingsSectionProps) {
             <LinkedCourse
               link={data.link}
               materials={data.materials ?? null}
-              scope={scope}
               courseId={courseId}
               connection={binding.data?.connection ?? null}
               onChange={() => setChanging(true)}
@@ -91,30 +85,13 @@ export function CourseLmsSection({ scope }: SettingsSectionProps) {
           )
         }
         return (
-          <div className="space-y-6">
-            <CoursePicker
-              programId={programId}
-              courseId={courseId}
-              connection={connection}
-              current={data.link}
-              onDone={() => setChanging(false)}
-            />
-            {data.link ? null : (
-              // Chosen before linking: the first sync starts as soon as the course is linked.
-              <SettingsBlock
-                title={m.lms_materials_group()}
-                description={m.lms_course_materials_before_link()}
-              >
-                <NamespaceForm
-                  namespace={MATERIALS}
-                  level="course"
-                  scope={scope}
-                  fields={MATERIAL_FIELDS}
-                  params={{ provider }}
-                />
-              </SettingsBlock>
-            )}
-          </div>
+          <CoursePicker
+            programId={programId}
+            courseId={courseId}
+            connection={connection}
+            current={data.link}
+            onDone={() => setChanging(false)}
+          />
         )
       }}
     </AsyncBoundary>
@@ -178,7 +155,6 @@ function ProgramUnbound({ programId }: { programId: string }) {
 function LinkedCourse({
   link,
   materials,
-  scope,
   courseId,
   connection,
   onChange,
@@ -186,7 +162,6 @@ function LinkedCourse({
   link: CourseLink
   /** The course's materials by where they are kept, for what unlinking does to them. */
   materials: MaterialCounts | null
-  scope: SettingsSectionProps['scope']
   courseId: string
   connection: Connection | null
   onChange: () => void
@@ -346,18 +321,6 @@ function LinkedCourse({
             </Button>
           </AlertAction>
         </Alert>
-      ) : null}
-      {link.sync_enabled ? (
-        <SettingsBlock searchId="materials" title={m.lms_materials_group()}>
-          <NamespaceForm
-            namespace={MATERIALS}
-            level="course"
-            scope={scope}
-            fields={MATERIAL_FIELDS}
-            params={{ provider }}
-          />
-          <HeldMaterials scope={{ course_id: courseId }} provider={provider} />
-        </SettingsBlock>
       ) : null}
       <ConfirmDialog
         open={unlinking}

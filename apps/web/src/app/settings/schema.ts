@@ -29,6 +29,10 @@ export type FieldDescriptor = {
   max?: number
   nullable: boolean
   defaultValue: unknown
+  /** The other end of a range of times, set in the same row (`FieldOverrides.ranges`). */
+  end?: FieldDescriptor
+  /** The range's end comes after its start, up to midnight. */
+  sameDay?: boolean
 }
 
 function resolve(root: JsonSchema, schema: JsonSchema): JsonSchema {
@@ -90,5 +94,13 @@ export function describeFields(
       defaultValue: schema.default,
     })
   }
+  const ranges = overrides.ranges ?? {}
+  const ends = new Set(Object.values(ranges).map((range) => range.end))
   return fields
+    .filter((field) => !ends.has(field.key))
+    .map((field) => {
+      const range = ranges[field.key]
+      const end = range && fields.find((other) => other.key === range.end)
+      return end ? { ...field, end, sameDay: range.sameDay } : field
+    })
 }

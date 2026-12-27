@@ -2,6 +2,7 @@ import type { ExternalCourse } from '@semestra/api-client'
 import { lmsCourseListOptions } from '@semestra/api-client/react-query'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
+import { SELECT_BUTTON } from '@/lib/select-button'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -106,7 +107,10 @@ export function PlatformCoursePicker({
       <ComboboxTrigger
         aria-labelledby={labelId}
         render={
-          <Button variant="outline" className={cn('justify-between font-normal', className)} />
+          <Button
+            variant="outline"
+            className={cn(SELECT_BUTTON, 'justify-between font-normal', className)}
+          />
         }
       >
         <span className="truncate text-muted-foreground">{m.lms_course_pick_placeholder()}</span>

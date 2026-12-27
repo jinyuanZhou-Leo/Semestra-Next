@@ -45,7 +45,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/ui/select'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import {
   Dialog,
@@ -76,14 +75,22 @@ import { invalidateAi } from '../queries'
 import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 import { AddProviderFlow, CapabilityChecks, type FlowHeader, LogoTile } from './ProviderForm'
 
-function StatusBadge({ provider }: { provider: Provider }) {
-  if (!provider.enabled) return <Badge variant="outline">{m.ai_provider_status_off()}</Badge>
+/** How the provider is doing, in words (only what can be pressed looks like a button). */
+function StatusText({ provider }: { provider: Provider }) {
+  if (!provider.enabled) {
+    return <span className="text-muted-foreground">{m.ai_provider_status_off()}</span>
+  }
   const code = provider.last_error_code
   if (code) {
-    // The badge names the problem; the full sentence, with what to do about it, is its tooltip.
+    // The text names the problem; the full sentence, with what to do about it, is its tooltip.
     return (
       <Tooltip>
-        <TooltipTrigger render={<Badge variant="destructive" tabIndex={0} />}>
+        <TooltipTrigger
+          render={
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- its tooltip has more
+            <span tabIndex={0} className="text-destructive" />
+          }
+        >
           {PROVIDER_ERROR[code]?.label() ?? m.ai_provider_status_error()}
         </TooltipTrigger>
         <TooltipContent className="max-w-64">
@@ -92,7 +99,7 @@ function StatusBadge({ provider }: { provider: Provider }) {
       </Tooltip>
     )
   }
-  return <Badge variant="secondary">{m.ai_provider_status_ok()}</Badge>
+  return <span>{m.ai_provider_status_ok()}</span>
 }
 
 function AddDialogHeader({ title, description, logo }: FlowHeader) {
@@ -362,7 +369,7 @@ function NameCell({ row }: CellProps) {
 function StatusCell({ row }: CellProps) {
   const { testingId } = useRowHandlers()
   const provider = row.original
-  // One line: the badge (a spinner while testing), then how long ago it was last checked. The
+  // One line: the status (a spinner while testing), then how long ago it was last checked. The
   // time stays while testing and the column has a fixed width, so nothing shifts.
   return (
     <div className="flex h-5 items-center gap-2">
@@ -372,7 +379,7 @@ function StatusCell({ row }: CellProps) {
           {m.ai_provider_checking()}
         </span>
       ) : (
-        <StatusBadge provider={provider} />
+        <StatusText provider={provider} />
       )}
       {provider.last_checked_at ? (
         <TimeAgo value={provider.last_checked_at} label={m.common_checked_ago} />

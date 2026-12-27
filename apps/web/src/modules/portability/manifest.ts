@@ -31,7 +31,6 @@ export default defineModule({
       level: 'account',
       group: 'data',
       title: m.portability_storage_title,
-      description: m.portability_storage_desc,
       icon: HardDrive,
       order: 5,
       component: preloadable(() => sections().then((s) => ({ default: s.StorageSection }))),
@@ -87,8 +86,8 @@ export default defineModule({
       id: 'delete-account',
       level: 'account',
       group: 'account',
-      title: m.settings_danger_zone,
-      danger: true,
+      title: m.portability_delete_title,
+      untitled: true,
       icon: Trash2,
       order: 900,
       component: preloadable(() =>

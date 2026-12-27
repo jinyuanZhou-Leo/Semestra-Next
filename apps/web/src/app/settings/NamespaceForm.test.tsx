@@ -83,12 +83,6 @@ function backend(initial: Resolved) {
   return state
 }
 
-/** Picks `option` in the select of the setting named `field`. */
-async function choose(field: string, option: string | RegExp) {
-  await userEvent.click(await screen.findByRole('combobox', { name: field }))
-  await userEvent.click(await screen.findByRole('option', { name: option }))
-}
-
 const defaults = (): Resolved => ({
   values: { compact: false, greeting: 'casual', countdown_steps: 3 },
   sources: { compact: 'default', greeting: 'default', countdown_steps: 'default' },
@@ -135,6 +129,9 @@ test('a value outside the allowed range is flagged and never sent', async () => 
   await userEvent.clear(input)
   await userEvent.type(input, '99')
   expect(await screen.findByRole('alert')).toHaveTextContent('Enter a number from 1 to 20.')
+  // Screen readers hear it with the field.
+  expect(input).toBeInvalid()
+  expect(input).toHaveAccessibleDescription(/Enter a number from 1 to 20\./)
 
   await userEvent.clear(input)
   await userEvent.type(input, '7')
@@ -181,18 +178,24 @@ test('a server error shows a retry that sends the same change again', async () =
   expect(store.patches).toEqual([{ compact: true }])
 })
 
-const scoped = (): Resolved => ({
-  values: { compact: true, greeting: 'casual', countdown_steps: 3 },
-  sources: { compact: 'program', greeting: 'account', countdown_steps: 'default' },
+/** A Program that uses the account's settings, or has the values of `own` here. */
+const scoped = (own: Record<string, unknown> = {}): Resolved => ({
+  values: { compact: false, greeting: 'casual', countdown_steps: 3, ...own },
+  sources: {
+    compact: 'account',
+    greeting: 'account',
+    countdown_steps: 'default',
+    ...Object.fromEntries(Object.keys(own).map((key) => [key, 'program'])),
+  },
   inherited: {
     compact: { value: false, source: 'account' },
     greeting: { value: 'casual', source: 'account' },
     countdown_steps: { value: 3, source: 'default' },
   },
 })
+const OWN = { compact: true, greeting: 'formal', countdown_steps: 5 }
 
-test('scoped fields start with "follow" and following removes the value set here', async () => {
-  const store = backend(scoped())
+const mountScoped = () =>
   renderWithQuery(
     <NamespaceForm
       namespace={NAMESPACE}
@@ -200,82 +203,87 @@ test('scoped fields start with "follow" and following removes the value set here
       scope={{ kind: 'program', programId: 'p1' }}
     />,
   )
+const follow = () => screen.findByRole('switch', { name: 'Use global settings' })
+const compact = () => screen.getByRole('switch', { name: 'Compact task list' })
 
-  // A field that can follow is a select whose trigger shows the followed value.
-  expect(await screen.findByRole('combobox', { name: 'Compact task list' })).toHaveTextContent('On')
-  expect(screen.getByRole('combobox', { name: 'Greeting tone' })).toHaveTextContent(
-    'Follow (Casual)',
-  )
-  // A typed field names the level it follows; a default comes from the nearest level above.
-  expect(screen.getByText('Follow global settings (3)')).toBeInTheDocument()
-  expect(screen.queryByRole('spinbutton')).toBeNull()
+test('using the settings of the level above shows them, not to be changed here', async () => {
+  const store = backend(scoped())
+  mountScoped()
+  expect(await follow()).toBeChecked()
+  expect(compact()).toHaveAttribute('aria-disabled', 'true')
+  expect(screen.getByRole('button', { name: 'Casual' })).toBeDisabled()
+  expect(screen.getByRole('spinbutton', { name: 'Countdown steps' })).toBeDisabled()
+  await userEvent.click(compact())
+  expect(compact()).not.toBeChecked()
   expect(store.scopes).toEqual(['program'])
-
-  await choose('Compact task list', /^Follow/)
-  await waitFor(() => expect(store.resets).toEqual(['compact']))
-  await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Compact task list' })).toHaveTextContent(
-      'Follow (Off)',
-    ),
-  )
+  expect(store.patches).toEqual([])
 })
 
-test('choosing the same value as the level above sets it here instead of following', async () => {
+test('switched off, the values so far become this level’s own to change', async () => {
   const store = backend(scoped())
-  renderWithQuery(
-    <NamespaceForm
-      namespace={NAMESPACE}
-      level="program"
-      scope={{ kind: 'program', programId: 'p1' }}
-    />,
-  )
-  await choose('Greeting tone', 'Casual')
-  await waitFor(() => expect(store.patches).toEqual([{ greeting: 'casual' }]))
+  mountScoped()
+  await userEvent.click(await follow())
+  // All at once, so a later change above no longer reaches some of them.
   await waitFor(() =>
-    expect(screen.getByRole('combobox', { name: 'Greeting tone' })).not.toHaveTextContent('Follow'),
+    expect(store.patches).toEqual([{ compact: false, greeting: 'casual', countdown_steps: 3 }]),
   )
-  expect(screen.getByRole('combobox', { name: 'Greeting tone' })).toHaveTextContent('Casual')
+  await waitFor(() => expect(compact()).not.toHaveAttribute('aria-disabled', 'true'))
+  expect(await follow()).not.toBeChecked()
+  await userEvent.click(compact())
+  await waitFor(() => expect(store.patches.at(-1)).toEqual({ compact: true }))
 })
 
-test('following drops a value that failed to save, so it is not sent again later', async () => {
-  const store = backend(scoped())
-  let failures = 1
+test('switched on, every value set here is removed', async () => {
+  const store = backend(scoped(OWN))
+  mountScoped()
+  expect(await follow()).not.toBeChecked()
+  expect(compact()).toBeChecked()
+  await userEvent.click(await follow())
+  await waitFor(() => expect(store.resets).toEqual(['compact', 'greeting', 'countdown_steps']))
+  await waitFor(() => expect(screen.getByRole('spinbutton')).toHaveValue(3))
+  expect(compact()).not.toBeChecked()
+  expect(await follow()).toBeChecked()
+})
+
+test('a change gives the fields without a value here theirs too', async () => {
+  // As Sem leaves it, which sets one field at a time.
+  const store = backend(scoped({ compact: true }))
+  mountScoped()
+  expect(await follow()).not.toBeChecked()
+  await userEvent.click(screen.getByRole('button', { name: 'Formal' }))
+  await waitFor(() => expect(store.patches).toEqual([{ countdown_steps: 3, greeting: 'formal' }]))
+})
+
+test('switching on drops a value that failed to save, so it is not sent again later', async () => {
+  const store = backend(scoped(OWN))
   server.use(
-    http.patch(`${API}/me/settings/${NAMESPACE}`, async ({ request }) => {
-      const body = (await request.json()) as { values: Record<string, unknown> }
-      store.patches.push(body.values)
-      if (failures-- > 0) {
-        return HttpResponse.json(
+    http.patch(
+      `${API}/me/settings/${NAMESPACE}`,
+      () =>
+        HttpResponse.json(
           { error: { code: 'common.internal', params: {}, request_id: 'r' } },
           { status: 500 },
-        )
-      }
-      return HttpResponse.json({
-        namespace: NAMESPACE,
-        scope_type: 'program',
-        scope_id: 'p1',
-        values: { ...store.values, ...body.values },
-        sources: store.sources,
-        inherited: store.inherited,
-      })
-    }),
+        ),
+      { once: true },
+    ),
   )
   renderWithQuery(
-    <NamespaceForm
-      namespace={NAMESPACE}
-      level="program"
+    <SectionFrame
+      section={{ ...section, level: 'program' }}
       scope={{ kind: 'program', programId: 'p1' }}
     />,
   )
-  await choose('Compact task list', 'Off')
-  await waitFor(() => expect(store.patches).toEqual([{ compact: false }]))
+  await follow()
+  await userEvent.click(compact())
+  expect(await screen.findByText("Couldn't save")).toBeInTheDocument()
 
-  await choose('Compact task list', /^Follow/)
-  await waitFor(() => expect(store.resets).toEqual(['compact']))
-  // A later change of another field goes out alone.
-  await choose('Greeting tone', 'Formal')
-  await waitFor(() => expect(store.patches).toHaveLength(2))
-  expect(store.patches[1]).toEqual({ greeting: 'formal' })
+  await userEvent.click(await follow())
+  await waitFor(() => expect(store.resets).toHaveLength(3))
+  await waitFor(async () => expect(await follow()).toBeEnabled())
+  await userEvent.click(await follow())
+  await waitFor(() =>
+    expect(store.patches).toEqual([{ compact: false, greeting: 'formal', countdown_steps: 5 }]),
+  )
 })
 
 test('a page without the scope the level needs renders nothing and asks for nothing', async () => {
@@ -286,54 +294,41 @@ test('a page without the scope the level needs renders nothing and asks for noth
   expect(store.scopes).toEqual([])
 })
 
-test('Follow waits for a save that is still running, so the reset is applied last', async () => {
-  const store = backend(scoped())
+test('switching on waits for a save that is still running, so the reset is applied last', async () => {
+  const store = backend(scoped(OWN))
   const order: string[] = []
   let release: () => void = () => {}
   const gate = new Promise<void>((resolve) => (release = resolve))
+  const answer = (from: Resolved) =>
+    HttpResponse.json({
+      namespace: NAMESPACE,
+      scope_type: 'program',
+      scope_id: 'p1',
+      inherited: {},
+      ...from,
+    })
   server.use(
     http.patch(`${API}/me/settings/${NAMESPACE}`, async ({ request }) => {
       const body = (await request.json()) as { values: Record<string, unknown> }
       order.push(`patch ${JSON.stringify(body.values)}`)
       await gate
-      store.values = { ...store.values, ...body.values }
-      return HttpResponse.json({
-        namespace: NAMESPACE,
-        scope_type: 'program',
-        scope_id: 'p1',
-        values: store.values,
-        sources: {
-          ...store.sources,
-          ...Object.fromEntries(Object.keys(body.values).map((k) => [k, 'program'])),
-        },
-        inherited: store.inherited,
-      })
+      return answer(scoped({ ...OWN, ...body.values }))
     }),
-    http.delete(`${API}/me/settings/${NAMESPACE}/keys/:key`, () => {
-      order.push('reset')
-      return HttpResponse.json({
-        namespace: NAMESPACE,
-        scope_type: 'program',
-        scope_id: 'p1',
-        values: { compact: false, greeting: 'casual', countdown_steps: 3 },
-        sources: { compact: 'account', greeting: 'default', countdown_steps: 'default' },
-        inherited: store.inherited,
-      })
+    http.delete(`${API}/me/settings/${NAMESPACE}/keys/:key`, ({ params }) => {
+      order.push(`reset ${String(params.key)}`)
+      return answer(scoped())
     }),
   )
-  renderWithQuery(
-    <NamespaceForm
-      namespace={NAMESPACE}
-      level="program"
-      scope={{ kind: 'program', programId: 'p1' }}
-    />,
-  )
-
-  await choose('Greeting tone', 'Formal')
+  mountScoped()
+  await follow()
+  await userEvent.click(compact())
   await waitFor(() => expect(order).toHaveLength(1)) // the save is in flight
-  await choose('Greeting tone', /^Follow/)
+  await userEvent.click(await follow())
   await new Promise((resolve) => setTimeout(resolve, 50))
-  expect(order).toEqual(['patch {"greeting":"formal"}']) // the reset has not raced ahead
+  expect(order).toEqual(['patch {"compact":false}']) // the reset has not raced ahead
   release()
-  await waitFor(() => expect(order).toEqual(['patch {"greeting":"formal"}', 'reset']))
+  await waitFor(() =>
+    expect(order.slice(1)).toEqual(['reset compact', 'reset greeting', 'reset countdown_steps']),
+  )
+  expect(store.patches).toEqual([])
 })

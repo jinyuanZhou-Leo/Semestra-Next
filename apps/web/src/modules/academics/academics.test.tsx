@@ -1167,18 +1167,16 @@ test('new term dates refetch its weeks and the courses with no event from the se
 test("search finds a setting of the page's course from the account settings, and opens it", async () => {
   const { router } = mount('/p/p1/c/c1?settings=account')
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
-  await userEvent.type(await within(dialog).findByRole('searchbox'), 'runs in')
+  await userEvent.type(await within(dialog).findByRole('searchbox'), 'terms')
   const results = within(dialog).getByRole('navigation', { name: 'Search results' })
-  const found = await within(results).findByRole('button', { name: /^Runs in/ })
+  const found = await within(results).findByRole('button', { name: /^Terms.*APS105H1/ })
   // Where it is: the course, its group and its section.
-  expect(found).toHaveTextContent(/APS105H1.* · General · Basics/)
+  expect(found).toHaveTextContent(/APS105H1.* · General/)
   await userEvent.click(found)
   await waitFor(() =>
     expect(router.state.location.search).toEqual({ settings: 'course/general', scope: 'c1' }),
   )
-  await waitFor(() =>
-    expect(within(dialog).getByRole('combobox', { name: 'Runs in' })).toHaveFocus(),
-  )
+  await waitFor(() => expect(within(dialog).getByRole('combobox', { name: 'Terms' })).toHaveFocus())
 })
 
 test('the sidebar switches levels and courses in the same dialog, with the scope in the URL', async () => {
@@ -1289,7 +1287,7 @@ test('a course takes any terms, and spans the terms picked', async () => {
   )
   mount('/p/p1/c/c1?settings=course/general')
   const dialog = await settingsAt(/APS105H1/)
-  await userEvent.click(await within(dialog).findByRole('combobox', { name: 'Runs in' }))
+  await userEvent.click(await within(dialog).findByRole('combobox', { name: 'Terms' }))
   await userEvent.click(await screen.findByRole('option', { name: 'Fall 2025' }))
   await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1', 't2'], planned_terms: 2 }]))
   expect(within(dialog).queryByRole('switch', { name: 'Year-long course' })).not.toBeInTheDocument()
@@ -1315,7 +1313,7 @@ test("leaving a term asks first when the course's schedule there is deleted with
   mount('/p/p1/c/c3?settings=course/general')
   const dialog = await settingsAt(/ESC180Y1/)
   const removeWinter = async () => {
-    await within(dialog).findByRole('combobox', { name: 'Runs in' })
+    await within(dialog).findByRole('combobox', { name: 'Terms' })
     const chip = [...dialog.querySelectorAll<HTMLElement>('[data-slot="combobox-chip"]')].find(
       (c) => c.textContent === 'Winter 2026',
     )!

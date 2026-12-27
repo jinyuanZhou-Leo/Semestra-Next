@@ -8,14 +8,12 @@ import {
   RowMenu,
   SettingRow,
   SettingsGroup,
-  SettingsNote,
   SettingsTable,
   settingsTableFeatures,
 } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 import { Switch } from '@/ui/switch'
@@ -35,7 +33,6 @@ function withAll(chosen: ReadonlySet<string>, tools: readonly AgentToolInfo[], o
   return [...next].toSorted()
 }
 
-/** A rule that cannot be changed, such as "No approval needed", in place of a control. */
 type ModuleRow = ToolGroup & { on: number }
 
 type ModuleActions = {
@@ -53,15 +50,11 @@ function useModuleActions() {
 
 function ModuleSwitch({ row }: { row: ModuleRow }) {
   const { setTools } = useModuleActions()
-  const all = row.on === row.tools.length
   return (
-    <div className="flex items-center justify-end gap-2">
-      {row.on > 0 && !all ? (
-        <Badge variant="secondary">{m.assistant_permissions_partial()}</Badge>
-      ) : null}
+    <div className="flex justify-end">
       <Switch
         aria-label={m.assistant_permissions_auto_module({ module: row.title })}
-        checked={all}
+        checked={row.on === row.tools.length}
         onCheckedChange={(on) => setTools(row.tools, on)}
       />
     </div>
@@ -232,8 +225,6 @@ export function ApprovalsSection() {
                   )}
                 </SettingRow>
               </SettingsGroup>
-              {/* Not settings: reading never asks and deleting always does. */}
-              <SettingsNote>{m.assistant_permissions_fixed_note()}</SettingsNote>
               {mode === 'module' ? (
                 <ModuleContext value={actions}>
                   <SettingsTable
@@ -246,9 +237,6 @@ export function ApprovalsSection() {
                   />
                 </ModuleContext>
               ) : null}
-              {mode === 'ask' ? null : (
-                <SettingsNote>{m.assistant_settings_approvals_note()}</SettingsNote>
-              )}
               <ToolsDialog
                 group={chosenGroup}
                 open={choosing}

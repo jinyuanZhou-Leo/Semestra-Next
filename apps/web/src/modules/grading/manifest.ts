@@ -163,9 +163,9 @@ export default defineModule({
     {
       id: 'program-grading',
       level: 'program',
+      untitled: true,
       group: 'grades',
       title: m.grading_settings_program,
-      description: m.grading_settings_program_description,
       icon: Percent,
       order: 30,
       component: preloadable(() => settings().then((s) => ({ default: s.ProgramGradingSection }))),

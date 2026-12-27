@@ -2013,10 +2013,7 @@ test('Sem changes ask every time, by feature or all auto-approved', async () => 
   )
   renderWithRouter(<ApprovalsSection />)
   const segment = (name: string) => screen.getByRole('button', { name })
-  expect(await screen.findByRole('button', { name: 'Ask every time' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  expect(await screen.findByRole('button', { name: 'Ask' })).toHaveAttribute('aria-pressed', 'true')
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
   // By feature: a table of features; a backend module without a frontend module is still named.
@@ -2043,13 +2040,13 @@ test('Sem changes ask every time, by feature or all auto-approved', async () => 
   await userEvent.keyboard('{Escape}')
 
   // Auto-approving everything asks first; cancelling changes nothing.
-  await userEvent.click(segment('Auto-approve all'))
+  await userEvent.click(segment('Auto-approve'))
   let confirm = await screen.findByRole('alertdialog', {
     name: 'Auto-approve all 3 modifications?',
   })
   await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
   expect(patches).toHaveLength(2)
-  await userEvent.click(segment('Auto-approve all'))
+  await userEvent.click(segment('Auto-approve'))
   confirm = await screen.findByRole('alertdialog', { name: 'Auto-approve all 3 modifications?' })
   await userEvent.click(within(confirm).getByRole('button', { name: 'Auto-approve' }))
   await waitFor(() =>
@@ -2057,11 +2054,11 @@ test('Sem changes ask every time, by feature or all auto-approved', async () => 
       auto_approve: ['grading.assessment.create', 'grading.assessment.update', 'layouts.card.add'],
     }),
   )
-  await waitFor(() => expect(segment('Auto-approve all')).toHaveAttribute('aria-pressed', 'true'))
+  await waitFor(() => expect(segment('Auto-approve')).toHaveAttribute('aria-pressed', 'true'))
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
 
   // Going back needs no confirmation.
-  await userEvent.click(segment('Ask every time'))
+  await userEvent.click(segment('Ask'))
   await waitFor(() => expect(patches.at(-1)).toEqual({ auto_approve: [] }))
 })
 

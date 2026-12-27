@@ -18,6 +18,18 @@ export function fieldLabel(namespace: string, field: string, locale?: Locale): s
   return lookup(`settings_${part(namespace)}_${field}_label`, undefined, locale) ?? field
 }
 
+/** The name of a row: the field's label, or that of the range it starts (`FieldOverrides.ranges`). */
+export function rowLabel(
+  namespace: string,
+  field: { key: string; end?: unknown },
+  locale?: Locale,
+): string {
+  const range = field.end
+    ? lookup(`settings_${part(namespace)}_${field.key}_range`, undefined, locale)
+    : undefined
+  return range ?? fieldLabel(namespace, field.key, locale)
+}
+
 export function fieldDescription(
   namespace: string,
   field: string,

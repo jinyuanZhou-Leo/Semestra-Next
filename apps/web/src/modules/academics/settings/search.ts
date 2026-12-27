@@ -10,17 +10,14 @@ export const programBasics: readonly SettingsSearchRow[] = [
   {
     id: 'timezone',
     label: m.academics_program_timezone,
-    description: m.academics_program_timezone_hint,
   },
   {
     id: 'default-credits',
     label: m.academics_program_default_credits,
-    description: m.academics_program_default_credits_hint,
   },
   {
     id: 'credit-requirement',
     label: m.academics_program_credit_requirement,
-    description: m.academics_program_credit_requirement_hint,
   },
 ]
 
@@ -42,7 +39,6 @@ export const courseBasics: readonly SettingsSearchRow[] = [
   {
     id: 'subject',
     label: m.academics_course_subject,
-    description: m.academics_course_subject_hint,
   },
   { id: 'credits', label: m.academics_course_credits },
   { id: 'color', label: m.academics_course_color },
@@ -50,7 +46,6 @@ export const courseBasics: readonly SettingsSearchRow[] = [
   { id: 'description', label: m.academics_course_description },
   { id: 'instructors', label: m.academics_course_instructors },
   { id: 'terms', label: m.academics_course_terms },
-  { id: 'terms-in', label: m.academics_course_terms_in },
 ]
 
 export const programDanger: readonly SettingsSearchRow[] = [
@@ -61,7 +56,6 @@ export const termDanger: readonly SettingsSearchRow[] = [
   {
     id: 'delete',
     label: m.academics_term_delete,
-    description: m.academics_term_delete_description,
   },
 ]
 
@@ -69,6 +63,5 @@ export const courseDanger: readonly SettingsSearchRow[] = [
   {
     id: 'delete',
     label: m.academics_course_delete,
-    description: m.academics_course_delete_description,
   },
 ]

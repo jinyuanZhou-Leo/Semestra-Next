@@ -7,11 +7,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import type { SettingsSectionProps } from '@/app/extensions'
 import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
-import { DangerZone, SettingRow, SettingsGroup, TextRow, useAutosave } from '@/app/settings'
+import { ActionRow, SettingRow, SettingsGroup, TextRow, useAutosave } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
 import { BreaksTable, completeBreaks } from '../components/BreaksTable'
 import { DateRangeField } from '../components/DateRangeField'
@@ -186,17 +185,11 @@ function TermDanger({ term }: { term: Term }) {
   const [deleting, setDeleting] = useState(false)
   return (
     <>
-      <DangerZone>
-        <SettingRow
-          searchId="delete"
-          label={m.academics_term_delete()}
-          description={m.academics_term_delete_description()}
-        >
-          <Button variant="destructive" onClick={() => setDeleting(true)}>
-            {m.common_delete()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
+      <SettingsGroup>
+        <ActionRow searchId="delete" destructive onClick={() => setDeleting(true)}>
+          {m.academics_term_delete()}
+        </ActionRow>
+      </SettingsGroup>
       <DeleteTermDialog term={term} open={deleting} onOpenChange={setDeleting} />
     </>
   )
