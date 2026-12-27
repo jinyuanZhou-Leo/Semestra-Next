@@ -44,5 +44,8 @@ export const sessions: readonly SettingsSearchRow[] = [
         await queryClient.ensureQueryData({ ...accountSessionListOptions(), retry: false })
       ).items.some((session) => !session.current),
   },
+]
+
+export const signOut: readonly SettingsSearchRow[] = [
   { id: 'sign-out', label: m.auth_account_signout },
 ]

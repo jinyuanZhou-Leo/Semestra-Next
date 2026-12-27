@@ -1,28 +1,26 @@
-import type {
-  Connection,
-  CourseLink,
-  CourseLinkState,
-  ExternalCourse,
-  MaterialCounts,
-} from '@semestra/api-client'
+import type { Connection, CourseLink, CourseLinkState, MaterialCounts } from '@semestra/api-client'
 import {
-  lmsConnectionListOptions,
   lmsCourseLinkDeleteMutation,
   lmsCourseLinkGetOptions,
   lmsCourseLinkGetQueryKey,
-  lmsCourseLinkSetMutation,
   lmsCourseLinkUpdateMutation,
   lmsCourseListOptions,
   lmsProgramBindingGetOptions,
   lmsSyncRequestMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ExternalLink, Lightbulb, Link2, Link2Off, RefreshCw, TriangleAlert } from 'lucide-react'
+import {
+  ExternalLink,
+  Lightbulb,
+  Link2,
+  Link2Off,
+  RefreshCw,
+  Replace,
+  TriangleAlert,
+} from 'lucide-react'
 import { useId, useState } from 'react'
-import { toast } from 'sonner'
 import type { SettingsSectionProps } from '@/app/extensions'
-import { RowMenu, SettingRow, SettingsBlock, SettingsGroup } from '@/app/settings'
-import { NamespaceForm } from '@/app/settings/NamespaceForm'
+import { RowMenu, SettingRow, SettingsGroup } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useDialogTarget } from '@/lib/dialog-target'
@@ -32,14 +30,6 @@ import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
-import {
-  Empty,
-  EmptyContent,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from '@/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Skeleton } from '@/ui/skeleton'
 import { Switch } from '@/ui/switch'
@@ -47,22 +37,16 @@ import { markUpToDate, requestIdOf, withRequestId } from '@/app/own-requests'
 import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { externalLabel } from '../external'
 import { useProviderName, useProviderUis } from '../providers'
-import { MATERIALS } from '../queries'
 import { syncedAgo } from '../sync/status'
-import { ConnectionItem } from './ConnectionItem'
 import { ConnectionStatus, LogoTile } from './ConnectionsSection'
-import { HeldMaterials } from './HeldMaterials'
-import { MATERIAL_FIELDS } from './material-fields'
-import { PlatformCoursePicker } from './PlatformCoursePicker'
-import { useOpenConnections, useProgramBinding } from './ProgramLmsSection'
+import { LinkCourseDialog, type LinkTarget, useLinkCourse } from './LinkCourseDialog'
+import { ChooseConnection, useOpenConnections } from './ProgramLmsSection'
 import { UnlinkMaterials } from './UnlinkMaterials'
-
-export { pickerGroups } from './PlatformCoursePicker'
 
 /**
  * Course settings → LMS (M09 §7.1): which course on the platform this one is and whether its
- * calendar and assignment changes show up; or, without a link, a searchable picker and the
- * course's materials settings, so they can be chosen before the first sync.
+ * calendar and assignment changes show up; or, without a link, a
+ * button that chooses it.
  */
 export function CourseLmsSection({ scope }: SettingsSectionProps) {
   const courseId = scope?.kind === 'course' ? scope.courseId : ''
@@ -70,126 +54,59 @@ export function CourseLmsSection({ scope }: SettingsSectionProps) {
   const state = useQuery(lmsCourseLinkGetOptions({ path: { course_id: courseId } }))
   // Names the connection the list comes from (a student may have several).
   const binding = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } }))
-  const [changing, setChanging] = useState(false)
+
   const provider = useProviderName(binding.data?.connection?.provider) ?? m.lms_name()
+  // Kept out of what it switches: linking replaces the row it was opened from.
+  const linking = useDialogTarget<LinkTarget>()
 
   return (
-    <AsyncBoundary query={state}>
-      {(data) => {
-        if (!data.program_connection_id) return <ProgramUnbound programId={programId} />
-        const connection = binding.data?.connection?.display_name ?? null
-        if (data.link && !changing) {
-          return (
+    <>
+      <AsyncBoundary query={state}>
+        {(data) =>
+          !data.program_connection_id ? (
+            <ChooseConnection programId={programId} />
+          ) : data.link ? (
             <LinkedCourse
               link={data.link}
               materials={data.materials ?? null}
-              scope={scope}
               courseId={courseId}
               connection={binding.data?.connection ?? null}
-              onChange={() => setChanging(true)}
+              choose={linking.show}
+            />
+          ) : (
+            <UnlinkedCourse
+              programId={programId}
+              courseId={courseId}
+              provider={provider}
+              choose={linking.show}
             />
           )
         }
-        return (
-          <div className="space-y-6">
-            <CoursePicker
-              programId={programId}
-              courseId={courseId}
-              connection={connection}
-              current={data.link}
-              onDone={() => setChanging(false)}
-            />
-            {data.link ? null : (
-              // Chosen before linking: the first sync starts as soon as the course is linked.
-              <SettingsBlock
-                title={m.lms_materials_group()}
-                description={m.lms_course_materials_before_link()}
-              >
-                <NamespaceForm
-                  namespace={MATERIALS}
-                  level="course"
-                  scope={scope}
-                  fields={MATERIAL_FIELDS}
-                  params={{ provider }}
-                />
-              </SettingsBlock>
-            )}
-          </div>
-        )
-      }}
-    </AsyncBoundary>
-  )
-}
-
-/**
- * The Program has no connection yet. With connections in the account, one can be chosen here for
- * the Program (the way the course links); without any, the way out is adding one.
- */
-function ProgramUnbound({ programId }: { programId: string }) {
-  const openConnections = useOpenConnections()
-  const connections = useQuery(lmsConnectionListOptions())
-  const binding = useProgramBinding(programId)
-  return (
-    <AsyncBoundary
-      query={connections}
-      isEmpty={(data) => data.items.length === 0}
-      empty={
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Link2 aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>{m.lms_connections_empty()}</EmptyTitle>
-            <EmptyDescription>{m.lms_course_needs_connection()}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="sm" onClick={openConnections}>
-              {m.lms_connection_add()}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      }
-    >
-      {(data) => (
-        <SettingsBlock
-          searchId="connection"
-          title={m.lms_course_unbound_title()}
-          description={m.lms_course_unbound_hint()}
-        >
-          <SettingsGroup>
-            {data.items.map((connection) => (
-              <ConnectionItem key={connection.id} connection={connection}>
-                <Button
-                  size="sm"
-                  disabled={binding.pending}
-                  onClick={() => binding.bind(connection.id)}
-                >
-                  {m.lms_course_use_connection()}
-                </Button>
-              </ConnectionItem>
-            ))}
-          </SettingsGroup>
-        </SettingsBlock>
-      )}
-    </AsyncBoundary>
+      </AsyncBoundary>
+      <LinkCourseDialog
+        {...linking.props}
+        programId={programId}
+        provider={provider}
+        target={linking.target}
+        close={linking.close}
+      />
+    </>
   )
 }
 
 function LinkedCourse({
   link,
   materials,
-  scope,
   courseId,
   connection,
-  onChange,
+  choose,
 }: {
   link: CourseLink
   /** The course's materials by where they are kept, for what unlinking does to them. */
   materials: MaterialCounts | null
-  scope: SettingsSectionProps['scope']
   courseId: string
   connection: Connection | null
-  onChange: () => void
+  choose: (target: LinkTarget) => void
 }) {
   const queryClient = useQueryClient()
   const syncId = useId()
@@ -281,7 +198,7 @@ function LinkedCourse({
               )}
               {/* When it last synced: next to a problem it would read as when it broke. */}
               {link.synced_at && link.sync_state === 'ok' && !broken
-                ? syncedAgo(link.synced_at, now)
+                ? m.lms_sync_panel_synced({ ago: syncedAgo(link.synced_at, now) })
                 : null}
             </span>
             {link.web_url ? (
@@ -300,12 +217,16 @@ function LinkedCourse({
               </Button>
             ) : null}
             <RowMenu label={m.lms_course_actions({ course: title })}>
-              <DropdownMenuItem disabled={sync.isPending} onClick={syncNow}>
+              <DropdownMenuItem disabled={sync.isPending || !link.sync_enabled} onClick={syncNow}>
                 <RefreshCw aria-hidden />
                 {m.lms_sync_now()}
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={onChange}>
-                <Link2 aria-hidden />
+              <DropdownMenuItem
+                onClick={() =>
+                  choose({ courseId, current: { label: title, id: link.external_course_id } })
+                }
+              >
+                <Replace aria-hidden />
                 {m.lms_course_change_menu()}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -347,22 +268,10 @@ function LinkedCourse({
           </AlertAction>
         </Alert>
       ) : null}
-      {link.sync_enabled ? (
-        <SettingsBlock searchId="materials" title={m.lms_materials_group()}>
-          <NamespaceForm
-            namespace={MATERIALS}
-            level="course"
-            scope={scope}
-            fields={MATERIAL_FIELDS}
-            params={{ provider }}
-          />
-          <HeldMaterials scope={{ course_id: courseId }} provider={provider} />
-        </SettingsBlock>
-      ) : null}
       <ConfirmDialog
         open={unlinking}
         onOpenChange={setUnlinking}
-        title={m.lms_course_unlink_title()}
+        title={m.lms_course_unlink_title({ course: title })}
         description={m.lms_course_unlink_desc()}
         extra={materials ? <UnlinkMaterials counts={materials} provider={provider} /> : undefined}
         confirmLabel={m.lms_course_unlink()}
@@ -374,85 +283,46 @@ function LinkedCourse({
 }
 
 /**
- * Links the course to a platform course from one searchable list; a course whose code matches is
- * suggested under it, apart from the setting so it does not read as one. Moving an existing link
- * drops the tracking of what was imported through it, so that is confirmed first.
+ * The course is not linked yet: a button that chooses the platform's course. One whose code
+ * matches is suggested under it, apart from the setting so it does not read as one.
  */
-function CoursePicker({
+function UnlinkedCourse({
   programId,
   courseId,
-  connection,
-  current,
-  onDone,
+  provider,
+  choose,
 }: {
   programId: string
   courseId: string
-  connection: string | null
-  current: CourseLink | null
-  onDone: () => void
+  provider: string
+  choose: (target: LinkTarget) => void
 }) {
-  const queryClient = useQueryClient()
-  const replacing = useDialogTarget<ExternalCourse>()
-  const all = useQuery({
-    ...lmsCourseListOptions({ path: { program_id: programId }, query: { include_past: true } }),
-    enabled: current === null,
-  })
-  const provider = useProviderName(all.data?.provider) ?? m.lms_name()
-  const link = useMutation({
-    ...withRequestId(lmsCourseLinkSetMutation()),
-    onSuccess: (state, variables) => {
-      replacing.close()
-      // The course's link at once; the rest follows `lms.course.linked`.
-      const queryKey = lmsCourseLinkGetQueryKey({ path: { course_id: courseId } })
-      queryClient.setQueryData(queryKey, state)
-      markUpToDate(queryClient, requestIdOf(variables), { queryKey, exact: true })
-      toast.success(m.lms_course_linked())
-      onDone()
-    },
-    onError: (err) => (replacing.close(), toastError(err)),
-  })
-  const submit = (chosen: ExternalCourse) =>
-    link.mutate({
-      path: { course_id: courseId },
-      // Changing an existing link was confirmed in the dialog below.
-      body: { external_course_id: chosen.external_id, replace: current !== null },
-    })
-  const suggestion =
-    current === null ? all.data?.items.find((c) => c.suggested_course_id === courseId) : undefined
+  const all = useQuery(
+    lmsCourseListOptions({ path: { program_id: programId }, query: { include_past: true } }),
+  )
+  const { link, pending } = useLinkCourse(programId)
+  const suggestion = all.data?.items.find((c) => c.suggested_course_id === courseId)
 
-  // The suggestion goes under the picker: wait for it, so what follows doesn't move down after.
-  if (current === null && all.isPending) return <Skeleton className="h-16 rounded-2xl" />
+  // The suggestion goes under the row: wait for it, so what follows doesn't move down after.
+  if (all.isPending) return <Skeleton className="h-16 rounded-2xl" />
 
   return (
     <div className="space-y-3">
       <SettingsGroup>
         <SettingRow
-          label={current ? m.lms_course_change_to() : m.lms_course_pick({ provider })}
-          description={
-            current
-              ? undefined
-              : connection
-                ? m.lms_course_pick_from({ connection })
-                : m.lms_course_pick_description({ provider })
-          }
+          label={m.lms_course_pick({ provider })}
+          description={m.lms_course_pick_description({ provider })}
         >
           {(labelId) => (
-            <div className="flex items-center gap-2">
-              {current ? (
-                <Button variant="ghost" size="sm" onClick={onDone}>
-                  {m.common_cancel()}
-                </Button>
-              ) : null}
-              <PlatformCoursePicker
-                programId={programId}
-                courseId={courseId}
-                currentId={current?.external_course_id}
-                labelId={labelId}
-                disabled={link.isPending}
-                onPick={(chosen) => (current ? replacing.show(chosen) : submit(chosen))}
-                className="w-full sm:w-72"
-              />
-            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              aria-describedby={labelId}
+              disabled={pending}
+              onClick={() => choose({ courseId })}
+            >
+              {m.lms_course_choose()}
+            </Button>
           )}
         </SettingRow>
       </SettingsGroup>
@@ -466,20 +336,16 @@ function CoursePicker({
             {[suggestion.term, m.lms_course_suggestion_why()].filter(Boolean).join(' · ')}
           </AlertDescription>
           <AlertAction>
-            <Button size="sm" disabled={link.isPending} onClick={() => submit(suggestion)}>
+            <Button
+              size="sm"
+              disabled={pending}
+              onClick={() => void link(courseId, suggestion).catch(() => undefined)}
+            >
               {m.lms_course_link()}
             </Button>
           </AlertAction>
         </Alert>
       ) : null}
-      <ConfirmDialog
-        {...replacing.props}
-        title={m.lms_course_change_title()}
-        description={m.lms_course_change_desc()}
-        confirmLabel={m.lms_course_change()}
-        pending={link.isPending}
-        onConfirm={() => (replacing.target ? submit(replacing.target) : undefined)}
-      />
     </div>
   )
 }

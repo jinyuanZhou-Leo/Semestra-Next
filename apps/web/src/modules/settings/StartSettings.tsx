@@ -49,11 +49,7 @@ function StartForm({ value, keepCourseTab }: { value: StartPage; keepCourseTab: 
   }))
   return (
     <SettingsGroup>
-      <SettingRow
-        searchId="start-page"
-        label={m.settings_start_page_label()}
-        description={m.settings_start_page_description()}
-      >
+      <SettingRow searchId="start-page" label={m.settings_start_page_label()}>
         {(labelId) => (
           <ChoiceControl
             labelId={labelId}

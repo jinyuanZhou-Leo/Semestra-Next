@@ -1,3 +1,4 @@
+import { agentMemoryListOptions } from '@semestra/api-client/react-query'
 import type { SettingsSearchRow } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
@@ -17,41 +18,19 @@ export const approvals: readonly SettingsSearchRow[] = [
   },
 ]
 
-export const mcpPermissions: readonly SettingsSearchRow[] = [
-  {
-    id: 'read',
-    label: m.assistant_permissions_read,
-    description: m.assistant_mcp_read_description,
-  },
-  {
-    id: 'write',
-    label: m.assistant_permissions_write,
-    description: m.assistant_mcp_write_description,
-  },
-  {
-    id: 'destructive',
-    label: m.assistant_permissions_destructive,
-    description: m.assistant_mcp_destructive_description,
-  },
-]
-
 export const mcp: readonly SettingsSearchRow[] = [
-  {
-    id: 'endpoint',
-    label: m.assistant_mcp_endpoint,
-    description: m.assistant_mcp_endpoint_description,
-  },
-  {
-    id: 'reference',
-    label: m.assistant_mcp_reference,
-    description: m.assistant_mcp_reference_description,
-  },
+  { id: 'endpoint', label: m.assistant_mcp_endpoint },
+  { id: 'destructive', label: m.assistant_mcp_allow_delete },
+  { id: 'reference', label: m.assistant_mcp_reference },
 ]
 
-export const clearMemories: readonly SettingsSearchRow[] = [
+export const memories: readonly SettingsSearchRow[] = [
   {
     id: 'clear',
     label: m.assistant_memory_clear,
-    description: m.assistant_memory_clear_description,
+    available: async (_scope, queryClient) => {
+      const list = await queryClient.ensureQueryData({ ...agentMemoryListOptions(), retry: false })
+      return list.items.length > 0
+    },
   },
 ]

@@ -8,13 +8,14 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useParams, useRouter } from '@tanstack/react-router'
 import { Palette } from 'lucide-react'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
-import { createContext, use, useState } from 'react'
+import { createContext, use, useId, useState } from 'react'
 import type { SettingsSectionProps } from '@/app/extensions'
 import {
-  DangerZone,
+  ActionRow,
   NumberRow,
   SettingRow,
   SettingsGroup,
+  SettingsNote,
   SettingsTable,
   settingsTableFeatures,
   TextRow,
@@ -24,7 +25,6 @@ import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { ColorPickerButton } from '@/components/ColorPicker'
 import { type ColorRef, fromColorRef, toColorRef } from '../color'
@@ -74,11 +74,7 @@ function ProgramBasics({ program }: { program: Program }) {
         value={program.institution ?? ''}
         onChange={(text) => queue({ institution: text.trim() || null })}
       />
-      <SettingRow
-        searchId="timezone"
-        label={m.academics_program_timezone()}
-        description={m.academics_program_timezone_hint()}
-      >
+      <SettingRow searchId="timezone" label={m.academics_program_timezone()}>
         {(labelId) => (
           <TimezoneSelect
             aria-labelledby={labelId}
@@ -93,7 +89,6 @@ function ProgramBasics({ program }: { program: Program }) {
       <NumberRow
         searchId="default-credits"
         label={m.academics_program_default_credits()}
-        description={m.academics_program_default_credits_hint()}
         value={program.default_course_credits}
         max={100}
         onChange={(value) => value !== null && queue({ default_course_credits: value })}
@@ -101,7 +96,6 @@ function ProgramBasics({ program }: { program: Program }) {
       <NumberRow
         searchId="credit-requirement"
         label={m.academics_program_credit_requirement()}
-        description={m.academics_program_credit_requirement_hint()}
         value={program.credit_requirement}
         max={10_000}
         nullable
@@ -128,6 +122,7 @@ function ProgramDanger({ program }: { program: Program }) {
   const pageProgramId = useParams({ strict: false }).programId
   // A user always keeps one Program (M02 §2); the last one goes only with the account.
   const last = (usePrograms().data?.items.length ?? 1) <= 1
+  const noteId = useId()
   const [confirming, setConfirming] = useState(false)
   const remove = useMutation({
     ...academicsProgramDeleteMutation(),
@@ -141,19 +136,20 @@ function ProgramDanger({ program }: { program: Program }) {
   })
   return (
     <>
-      <DangerZone>
-        <SettingRow
-          searchId="delete"
-          label={m.academics_program_delete()}
-          description={
-            last ? m.academics_program_delete_last() : m.academics_program_delete_description()
-          }
-        >
-          <Button variant="destructive" disabled={last} onClick={() => setConfirming(true)}>
-            {m.common_delete()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
+      <div className="space-y-3">
+        <SettingsGroup>
+          <ActionRow
+            searchId="delete"
+            destructive
+            disabled={last}
+            aria-describedby={last ? noteId : undefined}
+            onClick={() => setConfirming(true)}
+          >
+            {m.academics_program_delete()}
+          </ActionRow>
+        </SettingsGroup>
+        {last ? <SettingsNote id={noteId}>{m.academics_program_delete_last()}</SettingsNote> : null}
+      </div>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}

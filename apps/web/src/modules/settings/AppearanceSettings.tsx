@@ -191,12 +191,7 @@ function AppearanceForm({
           ))}
         </RadioGroup>
       </SettingRow>
-      <SettingRow
-        searchId="motion"
-        label={m.settings_motion_label()}
-        labelId={`${id}-motion`}
-        description={m.settings_motion_description()}
-      >
+      <SettingRow searchId="motion" label={m.settings_motion_label()} labelId={`${id}-motion`}>
         <ChoiceControl
           labelId={`${id}-motion`}
           options={MOTIONS.map((o) => ({ value: o.value, label: o.label() }))}

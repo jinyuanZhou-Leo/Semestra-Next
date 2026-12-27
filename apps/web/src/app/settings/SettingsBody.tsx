@@ -43,7 +43,7 @@ import {
 } from './search'
 import { SearchResults } from './SearchResults'
 import { type NavLevels, SettingsNav } from './SettingsNav'
-import { PANE_TITLE_ID, SettingsSections } from './SettingsSections'
+import { PaneAsideContext, SettingsSections } from './SettingsSections'
 import { type PageScope, type SettingsTarget, useSettingsDialog } from './use-settings-dialog'
 
 const LEVELS = ['account', 'program', 'term', 'course'] as const
@@ -179,6 +179,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
   const [opened, setOpened] = useState<string>()
   const searchBox = useRef<HTMLDivElement>(null)
   const pane = useRef<HTMLDivElement>(null)
+  const [paneAside, setPaneAside] = useState<HTMLElement | null>(null)
   const results = useRef<HTMLDivElement>(null)
   const firstResult = () => results.current?.querySelector<HTMLElement>('[data-search-result]')
   const searchKeys = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -336,10 +337,9 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
                   {crumbs.slice(0, -1).join(' · ')}
                 </p>
               ) : null}
-              <h2 id={PANE_TITLE_ID} className="truncate font-heading text-lg font-semibold">
-                {crumbs.at(-1)}
-              </h2>
+              <h2 className="truncate font-heading text-lg font-semibold">{crumbs.at(-1)}</h2>
             </div>
+            <div ref={setPaneAside} className="order-last ml-auto empty:hidden" />
             {/* Without the sidebar column, one select lists every group of every level. */}
             {current ? (
               <NativeSelect
@@ -380,7 +380,9 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
           <div ref={pane} className="flex min-h-full flex-col px-4 pb-8 md:px-6">
             {kept ? (
               <div className="mx-auto w-full max-w-3xl">
-                <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
+                <PaneAsideContext value={paneAside}>
+                  <SettingsSections level={kept.level} scope={kept.scope} group={kept.group} />
+                </PaneAsideContext>
               </div>
             ) : current || path.pending ? null : (
               <Empty>

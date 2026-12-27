@@ -9,7 +9,6 @@ import { createColumnHelper } from '@tanstack/react-table'
 import {
   Bot,
   CalendarCheck,
-  ChartPie,
   FileText,
   GraduationCap,
   type LucideIcon,
@@ -17,13 +16,7 @@ import {
 } from 'lucide-react'
 import { createContext, use, useState } from 'react'
 import { Label, Pie, PieChart } from 'recharts'
-import {
-  SettingsBlock,
-  SettingsGroup,
-  SettingsNote,
-  SettingsTable,
-  settingsTableFeatures,
-} from '@/app/settings'
+import { SettingsBlock, SettingsGroup, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { pinnedTooltipBelow } from '@/lib/chart-tooltip'
 import { formatBytes, formatCount, formatPercent } from '@/lib/format'
@@ -31,7 +24,6 @@ import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { subjectColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from '@/ui/chart'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
 import { Progress } from '@/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '@/ui/toggle-group'
@@ -206,7 +198,6 @@ function StorageSummary({ usage }: { usage: StorageUsage }) {
             </dd>
           </div>
         </dl>
-        <SettingsNote>{m.portability_storage_hint()}</SettingsNote>
       </div>
     </div>
   )
@@ -380,50 +371,37 @@ function UsageDetails({
     <SettingsBlock
       title={m.portability_storage_details()}
       action={
-        usage.used_bytes > 0 ? (
-          <ToggleGroup
-            aria-label={m.portability_storage_details()}
-            value={[grouping]}
-            onValueChange={(next) => {
-              if (next[0]) setGrouping(next[0] as Grouping)
-            }}
-            className={SEGMENTED}
-          >
-            <ToggleGroupItem value="course" className={SEGMENT}>
-              {m.portability_storage_by_course()}
-            </ToggleGroupItem>
-            <ToggleGroupItem value="type" className={SEGMENT}>
-              {m.portability_storage_by_type()}
-            </ToggleGroupItem>
-          </ToggleGroup>
-        ) : null
+        <ToggleGroup
+          aria-label={m.portability_storage_details()}
+          value={[grouping]}
+          onValueChange={(next) => {
+            if (next[0]) setGrouping(next[0] as Grouping)
+          }}
+          className={SEGMENTED}
+        >
+          <ToggleGroupItem value="course" className={SEGMENT}>
+            {m.portability_storage_by_course()}
+          </ToggleGroupItem>
+          <ToggleGroupItem value="type" className={SEGMENT}>
+            {m.portability_storage_by_type()}
+          </ToggleGroupItem>
+        </ToggleGroup>
       }
     >
-      {usage.used_bytes === 0 ? (
-        <Empty className="rounded-2xl border border-solid border-border p-6">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ChartPie aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>{m.portability_storage_empty()}</EmptyTitle>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <AsyncBoundary query={breakdown}>
-          {(data) => (
-            <GroupingContext value={grouping}>
-              <SettingsTable
-                fill="name"
-                label={m.portability_storage_details()}
-                data={usageRows(grouping, usage, data, counts)}
-                columns={columns}
-                getRowId={(row) => row.key}
-                columnClassName={COLUMN_CLASS}
-              />
-            </GroupingContext>
-          )}
-        </AsyncBoundary>
-      )}
+      <AsyncBoundary query={breakdown}>
+        {(data) => (
+          <GroupingContext value={grouping}>
+            <SettingsTable
+              fill="name"
+              label={m.portability_storage_details()}
+              data={usageRows(grouping, usage, data, counts)}
+              columns={columns}
+              getRowId={(row) => row.key}
+              columnClassName={COLUMN_CLASS}
+            />
+          </GroupingContext>
+        )}
+      </AsyncBoundary>
     </SettingsBlock>
   )
 }
@@ -509,10 +487,7 @@ function memoryUse(counts: DataCounts): { used: number; limit: number; text: str
 
 function DataOverview({ counts }: { counts: UseQueryResult<DataCounts, unknown> }) {
   return (
-    <SettingsBlock
-      title={m.portability_storage_overview()}
-      description={m.portability_storage_overview_desc()}
-    >
+    <SettingsBlock title={m.portability_storage_overview()}>
       <AsyncBoundary query={counts}>
         {(data) => (
           <SettingsGroup>
@@ -560,7 +535,9 @@ export function StorageSection() {
         {(data) => (
           <div className="space-y-6">
             <StorageSummary usage={data} />
-            <UsageDetails usage={data} breakdown={breakdown} counts={counts.data} />
+            {data.used_bytes > 0 ? (
+              <UsageDetails usage={data} breakdown={breakdown} counts={counts.data} />
+            ) : null}
           </div>
         )}
       </AsyncBoundary>

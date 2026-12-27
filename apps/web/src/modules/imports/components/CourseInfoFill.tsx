@@ -1,7 +1,7 @@
 import type { ImportSession } from '@semestra/api-client'
 import { importsSessionDiscardMutation } from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { FileText, Upload } from 'lucide-react'
+import { FileText } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { invalidateOperations } from '@/app/api'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
@@ -9,26 +9,21 @@ import { AiAction } from '@/components/AiAction'
 import { AiRequired, useAiProblem } from '@/components/AiRequired'
 import { useJob } from '@/hooks/use-job'
 import { errorCode, errorMessage, toastError } from '@/lib/errors'
-import { formatDate } from '@/lib/format'
-import { FilePicker } from '@/modules/files/components/FilePicker'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
-import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { openImport } from '../launcher'
 import { storeSession, useImportSession } from '../queries'
-import { pickerOf, readableCourseFile } from '../sources'
+import { pickerOf } from '../sources'
 import { isReading } from '../status'
 import type { FileImportRequest } from '../types'
 import { type ImportKey, sessionRequest, useUnfinishedImport } from '../unfinished'
+import { ReadFileDialog } from './ReadFileDialog'
 import { uploadAndCreate } from './SourcePicker'
 
 /** What the upload picker offers: the syllabus source's types and extensions. */
 const ACCEPT = Object.entries(pickerOf('syllabus').accept ?? {})
   .flatMap(([type, extensions]) => [type, ...extensions])
   .join(',')
-
-/** File names that are most likely the syllabus; their rows say so. */
-const SYLLABUS_NAME = /syllabus|outline|course[ _-]?info|大纲|教学大纲/i
 
 /**
  * "Read from a file" at the top of a course's basics (M08 §6.1): pick a course file or upload
@@ -142,40 +137,12 @@ export function CourseInfoFill({
   const problem = useAiProblem('extraction', failedCode)
 
   const picker = (
-    <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
-      <AiRequired purpose="extraction">
-        <PopoverTrigger render={<Button variant="outline" size="sm" />}>
-          <FileText aria-hidden />
-          {m.imports_course_info_pick()}
-        </PopoverTrigger>
-      </AiRequired>
-      <PopoverContent align="end" className="w-96 gap-2 p-2">
-        <FilePicker
-          courseId={courseId}
-          mode="single"
-          filter={readableCourseFile}
-          onPick={(file) => start({ fileItemIds: [file.id], upload: [] })}
-          meta={(file) =>
-            SYLLABUS_NAME.test(file.display_name)
-              ? m.imports_course_info_syllabus()
-              : formatDate(file.created_at, { short: true })
-          }
-          emptyTitle={m.imports_course_files_empty()}
-          className="h-80"
-        />
-        <Button
-          variant="ghost"
-          className="justify-start"
-          onClick={() => {
-            setPickerOpen(false)
-            fileInput.current?.click()
-          }}
-        >
-          <Upload aria-hidden />
-          {m.imports_course_info_upload()}
-        </Button>
-      </PopoverContent>
-    </Popover>
+    <AiRequired purpose="extraction">
+      <Button variant="outline" size="sm" onClick={() => setPickerOpen(true)}>
+        <FileText aria-hidden />
+        {m.imports_course_info_pick()}
+      </Button>
+    </AiRequired>
   )
 
   let control
@@ -234,6 +201,13 @@ export function CourseInfoFill({
           {() => control}
         </SettingRow>
       </SettingsGroup>
+      <ReadFileDialog
+        open={pickerOpen}
+        onOpenChange={setPickerOpen}
+        courseId={courseId}
+        onPick={(id) => start({ fileItemIds: [id], upload: [] })}
+        onUpload={() => fileInput.current?.click()}
+      />
       {/* Outside the group, which puts a separator before every child. */}
       <input
         ref={fileInput}

@@ -15,7 +15,6 @@ export const appearance: readonly SettingsSearchRow[] = [
   {
     id: 'motion',
     label: m.settings_motion_label,
-    description: m.settings_motion_description,
   },
   {
     id: 'holidays',
@@ -38,19 +37,17 @@ export const start: readonly SettingsSearchRow[] = [
   {
     id: 'start-page',
     label: m.settings_start_page_label,
-    description: m.settings_start_page_description,
   },
   { id: 'keep-course-tab', label: m.settings_keep_course_tab_label },
 ]
 
 export const about: readonly SettingsSearchRow[] = [
   { id: 'version', label: m.settings_about_version },
-  { id: 'build-time', label: m.settings_about_build_time },
-  { id: 'docs', label: m.settings_about_docs, description: m.settings_about_docs_note },
+  { id: 'docs', label: m.settings_about_docs },
   {
     id: 'tour',
     label: m.settings_about_tour,
     available: () => Promise.resolve(!isPhone()),
   },
-  { id: 'source', label: m.settings_about_source, description: m.settings_about_license_note },
+  { id: 'source', label: m.settings_about_source },
 ]

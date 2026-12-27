@@ -123,14 +123,8 @@ const searchRows = () => import('./settings/search')
  * without asking, the to-dos it completes). Each hides the fields of the other.
  */
 const LMS_FIELDS = {
-  general: ['sync_every', 'allow_writes', 'display'],
-  assignments: [
-    'follow_title',
-    'follow_due_at',
-    'follow_weight',
-    'follow_score',
-    'complete_submitted',
-  ],
+  general: ['sync_every', 'complete_submitted', 'allow_writes', 'display'],
+  assignments: ['follow_title', 'follow_due_at', 'follow_weight', 'follow_score'],
 } as const
 
 const onboardingSteps: readonly OnboardingStep[] = [
@@ -266,7 +260,7 @@ export default defineModule({
       order: 20,
       namespace: 'lms',
       // How often courses sync, what Semestra may change on the platform, how its content shows.
-      fields: { hidden: [...LMS_FIELDS.assignments] },
+      fields: { order: [...LMS_FIELDS.general], hidden: [...LMS_FIELDS.assignments] },
     },
     {
       id: 'lms-follow',
@@ -277,7 +271,6 @@ export default defineModule({
       icon: ArrowDownToLine,
       order: 30,
       namespace: 'lms',
-      // What follows the platform, then the to-do it completes.
       fields: { hidden: [...LMS_FIELDS.general] },
     },
     {
@@ -285,7 +278,6 @@ export default defineModule({
       level: 'program',
       group: 'lms',
       title: m.lms_settings_program,
-      description: m.lms_settings_program_description,
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.ProgramLmsSection }))),
@@ -297,7 +289,6 @@ export default defineModule({
       level: 'program',
       group: 'lms',
       title: m.lms_settings_program_courses,
-      description: m.lms_settings_program_courses_description,
       icon: Link2,
       order: 20,
       component: preloadable(() => sections().then((s) => ({ default: s.ProgramCoursesSection }))),
@@ -308,9 +299,9 @@ export default defineModule({
     {
       id: 'lms-materials',
       level: 'program',
-      group: 'lms',
+      // With the course files they become; the LMS pages hold the connection and the links.
+      group: 'files',
       title: m.lms_settings_materials,
-      description: m.lms_settings_materials_description,
       icon: FolderSync,
       order: 30,
       component: preloadable(() => sections().then((s) => ({ default: s.MaterialsSection }))),
@@ -318,12 +309,24 @@ export default defineModule({
       prefetch: settingsPrefetch.materials,
     },
     {
+      id: 'course-materials',
+      level: 'course',
+      group: 'files',
+      title: m.lms_settings_materials,
+      icon: FolderSync,
+      order: 30,
+      component: preloadable(() => sections().then((s) => ({ default: s.CourseMaterialsSection }))),
+      search: () => searchRows().then((s) => s.courseMaterials),
+      available: (scope, queryClient) =>
+        searchRows().then((s) => s.hasCourseMaterials(scope, queryClient)),
+      prefetch: settingsPrefetch.courseMaterials,
+    },
+    {
       id: 'course-lms',
       level: 'course',
       untitled: true,
       group: 'lms',
       title: m.lms_settings_course,
-      description: m.lms_settings_course_description,
       icon: Link2,
       order: 10,
       component: preloadable(() => sections().then((s) => ({ default: s.CourseLmsSection }))),

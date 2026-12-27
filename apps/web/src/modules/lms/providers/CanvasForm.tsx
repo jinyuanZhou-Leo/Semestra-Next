@@ -28,6 +28,16 @@ import {
   type SignInWindow,
 } from './canvas-window'
 
+/** Which field of the token form a refused save is about; anything else shows under the form. */
+const ERROR_FIELD: Record<string, 'address' | 'token'> = {
+  'lms.invalid_config': 'address',
+  'lms.blocked_address': 'address',
+  'lms.unreachable': 'address',
+  'lms.invalid_credentials': 'token',
+  'lms.credentials_missing': 'token',
+  'lms.forbidden': 'token',
+}
+
 type Method = 'sign_in' | 'token'
 /**
  * The school sign-in, one thing at a time, after a notice of what the user takes on. `saved` is
@@ -162,6 +172,7 @@ export default function CanvasForm({
   hints,
   kind,
   saveError,
+  saveErrorCode,
   onSignedIn,
   saving,
   frame,
@@ -312,26 +323,41 @@ export default function CanvasForm({
   }
 
   if (method === 'token') {
+    const wrong = saveError && saveErrorCode ? ERROR_FIELD[saveErrorCode] : undefined
+    const tokenError = wrong === 'token' ? saveError : null
     return frame(
       <>
-        {addressField()}
-        <Field>
+        {addressField(
+          wrong === 'address' && saveError
+            ? {
+                error:
+                  saveErrorCode === 'lms.unreachable' ? m.lms_connection_unreachable() : saveError,
+              }
+            : {},
+        )}
+        <Field data-invalid={tokenError ? true : undefined}>
           <FieldLabel htmlFor={`${id}-token`}>
             {editing ? m.lms_canvas_new_token() : m.lms_canvas_token()}
           </FieldLabel>
           <Input
             id={`${id}-token`}
+            aria-invalid={tokenError ? true : undefined}
+            aria-describedby={tokenError ? `${id}-token-error` : undefined}
             type="password"
             autoComplete="off"
             placeholder={editing ? hints.access_token : undefined}
             value={credentials.access_token ?? ''}
             onChange={(e) => onCredentials({ ...credentials, access_token: e.target.value })}
           />
-          {editing ? <FieldDescription>{m.lms_canvas_token_keep()}</FieldDescription> : null}
+          {tokenError ? (
+            <FieldError id={`${id}-token-error`}>{tokenError}</FieldError>
+          ) : editing ? (
+            <FieldDescription>{m.lms_canvas_token_keep()}</FieldDescription>
+          ) : null}
         </Field>
         <CanvasHelp config={config} />
       </>,
-      signInEnabled ? { back: toMethods } : undefined,
+      { ...(signInEnabled ? { back: toMethods } : {}), showsSaveError: wrong !== undefined },
     )
   }
 

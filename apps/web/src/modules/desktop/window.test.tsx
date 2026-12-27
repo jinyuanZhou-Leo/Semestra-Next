@@ -227,7 +227,7 @@ test('the settings asked for again stay as they are, and nothing takes them from
   server.use(...academicsHandlers(world))
   const { goTo } = installApp()
   const router = mount('/window/settings?program=p1&settings=program/general&scope=p1')
-  await userEvent.click(await screen.findByRole('button', { name: 'Delete' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Delete program' }))
   const dialog = await screen.findByRole('alertdialog')
   await act(async () => goTo('/window/settings?program=p1&settings=account/about'))
   expect(dialog).toBeInTheDocument()

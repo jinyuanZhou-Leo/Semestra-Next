@@ -1,6 +1,6 @@
 import { notificationsTestSendMutation } from '@semestra/api-client/react-query'
 import { useMutation } from '@tanstack/react-query'
-import { Send, Smartphone, TriangleAlert } from 'lucide-react'
+import { Smartphone, TriangleAlert } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
@@ -69,17 +69,18 @@ export default function DeviceSection() {
         }
       >
         {(labelId) => (
-          <div className="flex items-center gap-3">
-            {/* Always there, so turning the device on or off keeps the row's height. */}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!on || settling || test.isPending}
-              onClick={() => test.mutate({})}
-            >
-              {test.isPending ? <Spinner /> : <Send aria-hidden />}
-              {m.notifications_test()}
-            </Button>
+          <div className="flex min-h-8 items-center gap-3">
+            {on ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={settling || test.isPending}
+                onClick={() => test.mutate({})}
+              >
+                {test.isPending ? <Spinner /> : null}
+                {m.notifications_test()}
+              </Button>
+            ) : null}
             <Switch
               aria-labelledby={labelId}
               checked={pending ?? on}

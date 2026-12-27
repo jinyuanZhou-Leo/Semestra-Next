@@ -7,11 +7,11 @@ import {
   lmsSyncRequestMutation,
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link2, Link2Off, type LucideIcon, RefreshCw, Replace, Settings2 } from 'lucide-react'
+import { Link2, Link2Off, type LucideIcon, Plus, RefreshCw, Replace, Settings2 } from 'lucide-react'
 import { useState } from 'react'
 import { refreshed } from '@/app/refreshed'
 import type { SettingsSectionProps } from '@/app/extensions'
-import { RowMenu, SettingRow, SettingsGroup, useSettingsDialog } from '@/app/settings'
+import { RowMenu, SettingsBlock, SettingsGroup, useSettingsDialog } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useNow } from '@/hooks/use-now'
@@ -48,7 +48,7 @@ import { useProviderUis } from '../providers'
 import { programStateTargets, targetsFilter } from '../queries'
 import { syncSummaryOptions, syncedAgo } from '../sync/status'
 import { ConnectionItem } from './ConnectionItem'
-import { ConnectionStatus } from './ConnectionsSection'
+import { ConnectionStatus, useAddConnection } from './ConnectionsSection'
 
 /** Opens account settings on the LMS connections, e.g. from a Program without one. */
 export function useOpenConnections() {
@@ -90,94 +90,87 @@ function useConnectionItems(connections: readonly Connection[]) {
 }
 
 /**
- * Program settings → LMS → Connection (M09 §7.1): the connection the Program's courses link
- * through, how its sync is going, and changing it, which waits until no course is linked.
+ * Program settings → LMS → Account (M09 §7.1): the account the Program's courses link through,
+ * how its sync is going, and changing it, which waits until no course is linked.
  */
 export function ProgramLmsSection({ scope }: SettingsSectionProps) {
   const programId = scope?.programId ?? ''
-  const openConnections = useOpenConnections()
   const connections = useQuery(lmsConnectionListOptions())
-  const binding = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } }))
-
-  return (
-    <AsyncBoundary
-      query={connections}
-      isEmpty={(data) => data.items.length === 0}
-      empty={
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <Link2 aria-hidden />
-            </EmptyMedia>
-            <EmptyTitle>{m.lms_connections_empty()}</EmptyTitle>
-            <EmptyDescription>{m.lms_binding_needs_connection()}</EmptyDescription>
-          </EmptyHeader>
-          <EmptyContent>
-            <Button size="sm" onClick={openConnections}>
-              {m.lms_connection_add()}
-            </Button>
-          </EmptyContent>
-        </Empty>
-      }
-    >
-      {(data) => {
-        const bound = data.items.find((c) => c.id === binding.data?.connection_id)
-        if (!binding.data) return null
-        return bound ? (
-          <BoundConnection
-            programId={programId}
-            connection={bound}
-            connections={data.items}
-            linked={binding.data.link_count}
-          />
-        ) : (
-          <ChooseConnection programId={programId} connections={data.items} />
-        )
-      }}
-    </AsyncBoundary>
-  )
+  const state = useQuery(lmsProgramBindingGetOptions({ path: { program_id: programId } }))
+  const binding = state.data
+  // Until both are there, neither the choice nor the account shows.
+  if (!connections.data) return <AsyncBoundary query={connections}>{() => null}</AsyncBoundary>
+  if (!binding) return <AsyncBoundary query={state}>{() => null}</AsyncBoundary>
+  const bound = connections.data.items.find((c) => c.id === binding.connection_id)
+  if (bound) {
+    return (
+      <BoundConnection
+        programId={programId}
+        connection={bound}
+        connections={connections.data.items}
+        linked={binding.link_count}
+      />
+    )
+  }
+  return <ChooseConnection programId={programId} />
 }
 
-function ChooseConnection({
-  programId,
-  connections,
-}: {
-  programId: string
-  connections: readonly Connection[]
-}) {
+/**
+ * The Program has no account yet: choose one of the user's, or add the first right here (it is
+ * then the Program's). The same on the Program's page and on a course's.
+ */
+export function ChooseConnection({ programId }: { programId: string }) {
+  const connections = useQuery(lmsConnectionListOptions())
   const binding = useProgramBinding(programId)
-  const items = useConnectionItems(connections)
+  const adding = useAddConnection((connection) => binding.bind(connection.id))
   return (
-    <SettingsGroup>
-      <SettingRow
-        searchId="connection"
-        label={m.lms_binding_label()}
-        description={m.lms_binding_description()}
+    <>
+      <AsyncBoundary
+        query={connections}
+        isEmpty={(data) => data.items.length === 0}
+        empty={
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Link2 aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{m.lms_connections_empty()}</EmptyTitle>
+              <EmptyDescription>{m.lms_connections_empty_hint()}</EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <Button size="sm" onClick={adding.start}>
+                <Plus aria-hidden />
+                {m.lms_connection_add()}
+              </Button>
+            </EmptyContent>
+          </Empty>
+        }
       >
-        {(labelId) => (
-          <Select
-            value={null}
-            items={items}
-            disabled={binding.pending}
-            onValueChange={(next) => (next ? binding.bind(next) : undefined)}
+        {(data) => (
+          <SettingsBlock
+            searchId="connection"
+            title={m.lms_course_unbound_title()}
+            description={m.lms_course_unbound_hint()}
           >
-            <SelectTrigger aria-labelledby={labelId} className="w-56">
-              <SelectValue placeholder={m.lms_binding_placeholder()} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                {items.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    <item.Logo aria-hidden />
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+            <SettingsGroup>
+              {data.items.map((connection) => (
+                <ConnectionItem key={connection.id} connection={connection}>
+                  <Button
+                    size="sm"
+                    aria-label={m.lms_binding_use({ name: connection.display_name })}
+                    disabled={binding.pending}
+                    onClick={() => binding.bind(connection.id)}
+                  >
+                    {m.lms_onboarding_use()}
+                  </Button>
+                </ConnectionItem>
+              ))}
+            </SettingsGroup>
+          </SettingsBlock>
         )}
-      </SettingRow>
-    </SettingsGroup>
+      </AsyncBoundary>
+      {adding.dialog}
+    </>
   )
 }
 

@@ -20,7 +20,7 @@ import {
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, CircleAlert, Download } from 'lucide-react'
 import { useState } from 'react'
-import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
+import { SettingRow, SettingsGroup } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { JobProgress } from '@/components/JobProgress'
@@ -30,8 +30,9 @@ import { useDialogTarget } from '@/lib/dialog-target'
 import { formatBytes } from '@/lib/format'
 import { errorMessage, toastError } from '@/lib/errors'
 import { useUser } from '@/modules/auth/useAuth'
+import { SELECT_BUTTON } from '@/lib/select-button'
+import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import {
   Combobox,
@@ -457,7 +458,10 @@ function PurposeRow({
         <ComboboxTrigger
           aria-label={m.ai_models_aria({ purpose: title })}
           render={
-            <Button variant="outline" className="w-full justify-between font-normal sm:w-72" />
+            <Button
+              variant="outline"
+              className={cn(SELECT_BUTTON, 'w-full justify-between font-normal sm:w-72')}
+            />
           }
         >
           <span className="flex min-w-0 items-center gap-2">
@@ -470,9 +474,7 @@ function PurposeRow({
               </span>
             )}
             {chosen ? null : (
-              <Badge variant="secondary" className="shrink-0">
-                {m.ai_models_auto()}
-              </Badge>
+              <span className="shrink-0 text-muted-foreground">{m.ai_models_auto()}</span>
             )}
           </span>
         </ComboboxTrigger>
@@ -736,7 +738,6 @@ export function ModelsSection() {
                 : [row]
             })}
           </SettingsGroup>
-          <SettingsNote>{m.ai_models_intro()}</SettingsNote>
           <AdvancedSection
             // Embeddings have no output, and a model this server runs takes no limit.
             assignments={data.items.filter(

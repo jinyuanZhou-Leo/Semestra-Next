@@ -125,6 +125,20 @@ def values_reset(ctx: SyncCtx, inp: ValuesResetInput) -> ResolvedSettings:
 
 
 @capability(
+    name="settings.value.reset_all",
+    summary="Remove every setting of a namespace at a scope level so all are inherited again.",
+    description="""Restores all fields to the values of the level above (or the defaults).
+Not available to agents.""",
+    effect="write",
+    http=Http("DELETE", "/me/settings/{namespace}"),
+    expose=HTTP_ONLY,
+    tags=("settings",),
+)
+def values_reset_all(ctx: SyncCtx, inp: ValuesGetInput) -> ResolvedSettings:
+    return service.reset_values(ctx, inp.namespace, inp.scope_type, inp.scope_id)
+
+
+@capability(
     name="settings.ui_state.get_many",
     summary="Read several UI state entries at once.",
     description="""Reads interface state (sort orders, collapsed panels) by key or key prefix.

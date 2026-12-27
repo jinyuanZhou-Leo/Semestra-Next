@@ -1,8 +1,10 @@
 """Every registered settings field has its texts in both languages (M11 §5.1).
 
 The settings form is generated from the namespace schema; the labels come from the web app's
-messages (`settings_<namespace>_<field>_label|_description|_option_<value>`, dots and dashes in
-the namespace become underscores). A gap would show the raw field name to the user.
+messages (`settings_<namespace>_<field>_label|_option_<value>`, dots and dashes in
+the namespace become underscores). A gap would show the raw field name to the user. The
+description is optional: the form leaves the line out, and most labels need none (a field's own
+`description` is written for agents).
 """
 
 import json
@@ -38,8 +40,6 @@ def _expected_keys(definition: SettingsDef) -> set[str]:
     keys: set[str] = set()
     for name, field in definition.schema.model_fields.items():
         keys.add(f"{prefix}_{name}_label")
-        if field.description:
-            keys.add(f"{prefix}_{name}_description")
         annotation = field.annotation
         if typing.get_origin(annotation) is typing.Literal:
             keys.update(f"{prefix}_{name}_option_{_part(v)}" for v in typing.get_args(annotation))

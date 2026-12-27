@@ -7,15 +7,17 @@ import type {
   SettingsSectionContribution,
 } from '../extensions'
 import { PluginBoundary } from '@/app/host/PluginBoundary'
-import { cn } from '@/lib/utils'
 import { useModules, useSettingsSections } from '../registry'
 import { groupOf, isNavigable } from './groups'
 import { NamespaceForm } from './NamespaceForm'
 import { SearchSectionContext } from './rows'
 import { SaveIndicator, type SectionStatus, SectionStatusContext } from './status'
 
-/** The pane's title (the group's name), which names an `untitled` section. */
-export const PANE_TITLE_ID = 'settings-pane-title'
+/**
+ * Where the pane's title leaves room for the save status and action of a section without a
+ * heading, so the section starts right under the title.
+ */
+export const PaneAsideContext = createContext<HTMLElement | null>(null)
 
 const SlotContext = createContext<HTMLElement | null>(null)
 /**
@@ -42,36 +44,39 @@ export function SectionFrame({
   const headingId = `settings-${section.id}-title`
   const Custom = section.component
   const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const pane = use(PaneAsideContext)
+  const aside = (
+    <div className="flex shrink-0 items-center gap-3">
+      <SaveIndicator {...status} />
+      <div ref={setSlot} className="flex items-center gap-2 empty:hidden" />
+    </div>
+  )
   return (
     <section
       id={section.id}
       data-settings-section={section.id}
-      aria-labelledby={titleHidden ? PANE_TITLE_ID : headingId}
+      aria-label={titleHidden ? section.title() : undefined}
+      aria-labelledby={titleHidden ? undefined : headingId}
       // A custom section that renders nothing (nothing to set on this server) is left out.
       className="scroll-mt-6 space-y-4 has-[>div:empty]:hidden"
     >
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          {titleHidden ? null : (
-            <h2
-              id={headingId}
-              className={cn(
-                'font-heading text-base font-medium',
-                section.danger && 'text-destructive',
-              )}
-            >
-              {section.title()}
-            </h2>
-          )}
-          {section.description ? (
-            <p className="text-sm text-muted-foreground">{section.description()}</p>
-          ) : null}
-        </div>
-        <div className="flex items-center gap-3">
-          <SaveIndicator {...status} />
-          <div ref={setSlot} className="flex items-center gap-2 empty:hidden" />
-        </div>
-      </header>
+      {titleHidden && pane ? (
+        createPortal(aside, pane)
+      ) : (
+        <header className="flex items-start justify-between gap-4">
+          <div>
+            {titleHidden ? null : (
+              <h2 id={headingId} className="font-heading text-base font-medium">
+                {section.title()}
+              </h2>
+            )}
+            {section.description ? (
+              <p className="text-sm text-muted-foreground">{section.description()}</p>
+            ) : null}
+          </div>
+          {aside}
+        </header>
+      )}
       <SlotContext value={slot}>
         {/* Rows with a `searchId` become `#<section>.<row>`, what a search result opens. */}
         <SearchSectionContext value={section.id}>

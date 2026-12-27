@@ -23,6 +23,7 @@ import {
 import { Label } from '@/ui/label'
 import { LIST_FRAME, LIST_ROW, LIST_SEPARATOR } from '@/lib/list-row'
 import { cn } from '@/lib/utils'
+import { m } from '@/paraglide/messages'
 import { Textarea } from '@/ui/textarea'
 
 // The building blocks of every settings section (M11 §5.1). A section is a heading, then one or
@@ -50,7 +51,7 @@ export function SettingsBlock({
       {/* A title without a description sits level with the action, not on its bottom edge. */}
       <div
         className={cn(
-          'flex justify-between gap-3',
+          'flex flex-wrap justify-between gap-x-3 gap-y-2',
           description ? 'items-end' : 'min-h-8 items-center',
         )}
       >
@@ -73,7 +74,8 @@ export function SettingsBlock({
 export function SettingsGroup({ children, className, ...props }: ComponentProps<typeof ItemGroup>) {
   const rows = Children.toArray(children)
   return (
-    <ItemGroup className={cn(LIST_FRAME, className)} data-settings-rows {...props}>
+    // Not a list to screen readers: its rows are fields, not list items.
+    <ItemGroup role={undefined} className={cn(LIST_FRAME, className)} data-settings-rows {...props}>
       {rows.map((row, index) => (
         // `toArray` keys every element, so the separator can share its row's key.
         <SeparatedRow key={isValidElement(row) ? row.key : index} first={index === 0}>
@@ -94,8 +96,12 @@ function SeparatedRow({ first, children }: { first: boolean; children: ReactNode
 }
 
 /** A small note under a group: a limit, an estimate, what happens when nothing is chosen. */
-export function SettingsNote({ children }: { children: ReactNode }) {
-  return <p className="text-xs text-muted-foreground">{children}</p>
+export function SettingsNote({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} className="text-xs text-muted-foreground">
+      {children}
+    </p>
+  )
 }
 
 /** The id of the section around a row, which makes the rows' `searchId`s targets (`SectionFrame`). */
@@ -207,7 +213,7 @@ export function ActionRow({
       render={<button type="button" {...props} />}
       className={cn(
         LIST_ROW,
-        'cursor-pointer font-medium',
+        'cursor-pointer font-medium disabled:pointer-events-none disabled:opacity-50',
         destructive ? 'text-destructive' : 'text-primary',
       )}
     >
@@ -217,19 +223,13 @@ export function ActionRow({
   )
 }
 
-/** A text setting saved as typed; `required` keeps an empty value from being sent. */
-export function TextRow({
-  label,
-  description,
-  value,
-  onChange,
-  required,
-  multiline,
-  type = 'text',
-  placeholder,
-  invalid,
-  searchId,
-}: SearchIdProp & {
+/** What a typed control of a row points at: the row's help line and, while there is one, its error. */
+function useDescribedBy(errorId: string, error: string | null): string | undefined {
+  const described = useRowDescription()
+  return [described, error ? errorId : undefined].filter(Boolean).join(' ') || undefined
+}
+
+type TextRowProps = SearchIdProp & {
   label: string
   description?: string
   value: string
@@ -240,13 +240,41 @@ export function TextRow({
   placeholder?: string
   /** Shown under the field, e.g. the server's validation message. */
   invalid?: string | null
-}) {
+}
+
+/** A text setting saved as typed; `required` keeps an empty value from being sent. */
+export function TextRow({ label, description, searchId, ...field }: TextRowProps) {
   const id = useId()
+  return (
+    <SettingRow
+      searchId={searchId}
+      label={label}
+      description={description}
+      labelId={`${id}-label`}
+      htmlFor={`${id}-input`}
+    >
+      <TextField {...field} id={id} />
+    </SettingRow>
+  )
+}
+
+function TextField({
+  id,
+  value,
+  onChange,
+  required,
+  multiline,
+  type = 'text',
+  placeholder,
+  invalid,
+}: Omit<TextRowProps, 'label' | 'description' | 'searchId'> & { id: string }) {
   const [text, setText] = useState(value)
-  const error = invalid ?? (required && text.trim() === '' ? '' : null)
+  const error = invalid ?? (required && text.trim() === '' ? m.settings_text_required() : null)
+  const describedBy = useDescribedBy(`${id}-error`, error)
   const props = {
     id: `${id}-input`,
     'aria-labelledby': `${id}-label`,
+    'aria-describedby': describedBy,
     'aria-invalid': error !== null ? true : undefined,
     placeholder,
     value: text,
@@ -256,51 +284,57 @@ export function TextRow({
     },
   }
   return (
-    <SettingRow
-      searchId={searchId}
-      label={label}
-      description={description}
-      labelId={`${id}-label`}
-      htmlFor={`${id}-input`}
-    >
-      <div className="flex flex-col items-end gap-1">
-        {multiline ? (
-          <Textarea {...props} className="w-80" rows={3} />
-        ) : (
-          <Input {...props} type={type} className="w-64" />
-        )}
-        <FieldError className="text-xs">{error}</FieldError>
-      </div>
-    </SettingRow>
+    <div className="flex flex-col items-end gap-1">
+      {multiline ? (
+        <Textarea {...props} className="w-80" rows={3} />
+      ) : (
+        <Input {...props} type={type} className="w-64" />
+      )}
+      <FieldError id={`${id}-error`} className="text-xs">
+        {error}
+      </FieldError>
+    </div>
   )
 }
+
+/** What is wrong with a typed number, in words; null when it can be saved. */
+export function numberProblem(
+  text: string,
+  { min, max, nullable, integer }: NumberLimits,
+): string | null {
+  if (text.trim() === '') return nullable ? null : m.settings_number_invalid()
+  const n = Number(text)
+  if (!Number.isFinite(n) || (integer && !Number.isInteger(n))) return m.settings_number_invalid()
+  if (min !== undefined && max !== undefined && (n < min || n > max)) {
+    return m.settings_number_range({ min, max })
+  }
+  if (min !== undefined && n < min) return m.settings_number_min({ min })
+  if (max !== undefined && n > max) return m.settings_number_max({ max })
+  return null
+}
+
+type NumberLimits = { min?: number; max?: number; nullable?: boolean; integer?: boolean }
+
+type NumberRowProps = SearchIdProp &
+  NumberLimits & {
+    label: string
+    description?: string
+    value: number | null
+    onChange: (value: number | null) => void
+    /** What an empty value stands for (a nullable value that follows something else). */
+    placeholder?: string
+  }
 
 /** A number setting; values outside `min`..`max` are not sent. Empty means null when `nullable`. */
 export function NumberRow({
   label,
   description,
-  value,
-  onChange,
+  searchId,
   min = 0,
   max = 1000,
-  nullable,
-  placeholder,
-  searchId,
-}: SearchIdProp & {
-  label: string
-  description?: string
-  value: number | null
-  onChange: (value: number | null) => void
-  min?: number
-  max?: number
-  nullable?: boolean
-  /** What an empty value stands for (a nullable value that follows something else). */
-  placeholder?: string
-}) {
+  ...field
+}: NumberRowProps) {
   const id = useId()
-  const [text, setText] = useState(value == null ? '' : String(value))
-  const valid = (t: string) =>
-    t.trim() === '' ? Boolean(nullable) : Number(t) >= min && Number(t) <= max
   return (
     <SettingRow
       searchId={searchId}
@@ -309,25 +343,64 @@ export function NumberRow({
       labelId={`${id}-label`}
       htmlFor={`${id}-input`}
     >
+      <NumberField {...field} min={min} max={max} id={`${id}-input`} labelId={`${id}-label`} />
+    </SettingRow>
+  )
+}
+
+/** The input of a number setting, with what is wrong under it. */
+export function NumberField({
+  id,
+  labelId,
+  value,
+  onChange,
+  placeholder,
+  disabled,
+  ...limits
+}: NumberLimits & {
+  id: string
+  labelId: string
+  value: number | null
+  onChange: (value: number | null) => void
+  placeholder?: string
+  disabled?: boolean
+}) {
+  const [text, setText] = useState(value == null ? '' : String(value))
+  // Follow outside changes (a reset, a refetch) but never overwrite what is being typed.
+  const [seen, setSeen] = useState(value)
+  if (seen !== value) {
+    setSeen(value)
+    const typed = text.trim() === '' ? null : Number(text)
+    if (typed !== value) setText(value == null ? '' : String(value))
+  }
+  const problem = numberProblem(text, limits)
+  const describedBy = useDescribedBy(`${id}-error`, problem)
+  return (
+    <div className="flex flex-col items-end gap-1">
       <Input
-        id={`${id}-input`}
+        id={id}
         type="number"
-        inputMode="decimal"
-        step="any"
-        min={min}
-        max={max}
+        inputMode={limits.integer ? 'numeric' : 'decimal'}
+        step={limits.integer ? 1 : 'any'}
+        min={limits.min}
+        max={limits.max}
         className="w-28"
         placeholder={placeholder}
-        aria-labelledby={`${id}-label`}
-        aria-invalid={valid(text) ? undefined : true}
+        disabled={disabled}
+        aria-labelledby={labelId}
+        aria-describedby={describedBy}
+        aria-invalid={problem ? true : undefined}
         value={text}
         onChange={(event) => {
           setText(event.target.value)
-          if (valid(event.target.value)) {
+          if (numberProblem(event.target.value, limits) === null) {
             onChange(event.target.value.trim() === '' ? null : Number(event.target.value))
           }
         }}
       />
-    </SettingRow>
+      <FieldError id={`${id}-error`} className="text-xs">
+        {problem}
+      </FieldError>
+    </div>
   )
 }

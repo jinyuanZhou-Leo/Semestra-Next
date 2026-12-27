@@ -13,6 +13,7 @@ import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/ui/collapsible'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
+import { RadioGroup, RadioGroupItem } from '@/ui/radio-group'
 import { ScrollArea } from '@/ui/scroll-area'
 import { Skeleton } from '@/ui/skeleton'
 import { courseFilesOptions } from '../queries'
@@ -21,6 +22,9 @@ import { compareNatural } from '@/lib/compare'
 
 /** Courses with up to this many files open with every folder expanded. */
 const EXPAND_ALL_UP_TO = 15
+
+/** At most this many `suggest`ed files come before the tree. */
+const MAX_SUGGESTED = 3
 
 /** Each level of the tree is indented by this much. */
 const INDENT_REM = 1.25
@@ -79,9 +83,7 @@ type TreeState = {
   full: boolean
   disabled: boolean
   toggle: (id: string, on: boolean) => void
-  pick: (item: ItemOut) => void
   meta?: (item: ItemOut) => ReactNode
-  baseId: string
 }
 
 function BranchRow({ node, depth, state }: { node: Branch; depth: number; state: TreeState }) {
@@ -132,6 +134,7 @@ function BranchRow({ node, depth, state }: { node: Branch; depth: number; state:
 }
 
 function FileRow({ item, depth, state }: { item: ItemOut; depth: number; state: TreeState }) {
+  const id = useId()
   const indent = { paddingLeft: `${depth * INDENT_REM + 0.5}rem` }
   const meta = state.meta?.(item)
   const body = (
@@ -143,20 +146,6 @@ function FileRow({ item, depth, state }: { item: ItemOut; depth: number; state: 
       {meta ? <span className="shrink-0 text-xs text-muted-foreground">{meta}</span> : null}
     </>
   )
-  if (state.mode === 'single') {
-    return (
-      <button
-        type="button"
-        className={cn(ROW, 'w-full text-left outline-none hover:bg-muted focus-visible:bg-muted')}
-        style={indent}
-        onClick={() => state.pick(item)}
-      >
-        <span aria-hidden className="size-4 shrink-0" />
-        {body}
-      </button>
-    )
-  }
-  const id = `${state.baseId}-${item.id}`
   const checked = state.selected.has(item.id)
   return (
     <label
@@ -164,12 +153,16 @@ function FileRow({ item, depth, state }: { item: ItemOut; depth: number; state: 
       className={cn(ROW, 'cursor-pointer hover:bg-muted', checked && 'bg-primary/5')}
       style={indent}
     >
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={state.disabled || (!checked && state.full)}
-        onCheckedChange={(on) => state.toggle(item.id, on)}
-      />
+      {state.mode === 'single' ? (
+        <RadioGroupItem id={id} value={item.id} />
+      ) : (
+        <Checkbox
+          id={id}
+          checked={checked}
+          disabled={state.disabled || (!checked && state.full)}
+          onCheckedChange={(on) => state.toggle(item.id, on)}
+        />
+      )}
       {body}
     </label>
   )
@@ -185,6 +178,33 @@ function Rows({ nodes, depth, state }: { nodes: Node[]; depth: number; state: Tr
   )
 }
 
+/** One file at a time: the rows are radio buttons of one group, across the folders. */
+function Choice({
+  mode,
+  label,
+  value,
+  onChange,
+  children,
+}: {
+  mode: 'multiple' | 'single'
+  label: string
+  value: string | undefined
+  onChange: (id: string) => void
+  children: ReactNode
+}) {
+  if (mode === 'multiple') return children
+  return (
+    <RadioGroup
+      aria-label={label}
+      value={value ?? null}
+      onValueChange={(id) => onChange(id as string)}
+      className="block"
+    >
+      {children}
+    </RadioGroup>
+  )
+}
+
 /**
  * Pick course files: one course's folders, or each course of a term at the top. A search box
  * above filters by file and folder names; folders holding picked files say how many.
@@ -195,9 +215,9 @@ export function FilePicker({
   mode = 'multiple',
   selected = [],
   onChange,
-  onPick,
   max,
   filter,
+  suggest,
   meta,
   emptyTitle,
   className,
@@ -210,11 +230,11 @@ export function FilePicker({
   mode?: 'multiple' | 'single'
   selected?: readonly string[]
   onChange?: (selected: string[]) => void
-  /** Single mode: the file clicked. */
-  onPick?: (item: ItemOut) => void
   max?: number
   /** Which files and links can be picked; others are not shown. */
   filter?: (item: ItemOut) => boolean
+  /** One course: the likely files, listed first whatever folder they are in. */
+  suggest?: (item: ItemOut) => boolean
   /** Short text at the end of a file's row (its date, "Processing"). */
   meta?: (item: ItemOut) => ReactNode
   emptyTitle: string
@@ -223,7 +243,6 @@ export function FilePicker({
   /** Ticks cannot change (while the picked files are being sent). */
   disabled?: boolean
 }) {
-  const baseId = useId()
   const [search, setSearch] = useState('')
   const ids = courseId ? [courseId] : courses.map((course) => course.id)
   const lists = useQueries({ queries: ids.map((id) => courseFilesOptions(id)) })
@@ -232,11 +251,20 @@ export function FilePicker({
   const failed = lists.filter((list) => list.isError)
   const pickable = (index: number) =>
     (lists[index]?.data?.items ?? []).filter((i) => filter?.(i) ?? true)
+  const likely =
+    courseId && suggest && !needle
+      ? pickable(0)
+          .filter(suggest)
+          .toSorted((a, b) => compareNatural(a.display_name, b.display_name))
+          .slice(0, MAX_SUGGESTED)
+      : []
+  // Each file is listed once: a suggested one is not in its folder as well.
+  const inTree = (index: number) => pickable(index).filter((item) => !likely.includes(item))
   const branches = ids.map((id, index) => ({
     id,
-    ...buildBranch(lists[index]?.data?.folders ?? [], pickable(index), null, [], needle),
+    ...buildBranch(lists[index]?.data?.folders ?? [], inTree(index), null, [], needle),
   }))
-  const total = branches.reduce((sum, b) => sum + b.files.length, 0)
+  const total = branches.reduce((sum, b) => sum + b.files.length, likely.length)
   // What starts open is worked out from the files as they are and the picks the picker opened
   // with: a small course opens whole, a large one only where picked files are. Ticking or
   // unticking later never opens or closes anything; once the user opens or closes a folder, the
@@ -272,6 +300,15 @@ export function FilePicker({
   const changeSearch = (value: string) => {
     setSearch(value)
     setClosedInSearch(new Set())
+    // A single choice is acted on by a button outside: never on a file out of sight.
+    if (mode !== 'single' || selected.length === 0) return
+    const next = value.trim().toLowerCase()
+    const found = ids.flatMap(
+      (_id, index) =>
+        buildBranch(lists[index]?.data?.folders ?? [], pickable(index), null, [], next).files,
+    )
+    const kept = selected.filter((id) => found.includes(id))
+    if (kept.length < selected.length) onChange?.(kept)
   }
   const chosen = new Set(selected)
   const state: TreeState = {
@@ -295,9 +332,7 @@ export function FilePicker({
     disabled,
     toggle: (id, on) =>
       onChange?.(on ? [...selected.filter((x) => x !== id), id] : selected.filter((x) => x !== id)),
-    pick: (item) => onPick?.(item),
     meta,
-    baseId,
   }
   const problem =
     failed.length > 0 ? (
@@ -341,7 +376,8 @@ export function FilePicker({
       {/* The padding sits outside the scrolling area, so rows scrolled under the frame are cut
           along the rows' own radius, not the frame's. */}
       <div className="flex min-h-0 flex-1 flex-col rounded-2xl border p-1">
-        <ScrollArea className={cn('min-h-0 flex-1 rounded-xl', FRAMED_SCROLLBAR)}>
+        {/* A search starts from the top, with a scroll bar measured for its own results. */}
+        <ScrollArea key={needle} className={cn('min-h-0 flex-1 rounded-xl', FRAMED_SCROLLBAR)}>
           <div className="pr-1.5">
             {pending ? (
               <div className="flex flex-col gap-1 p-1">
@@ -354,7 +390,21 @@ export function FilePicker({
                 {m.files_picker_no_match()}
               </p>
             ) : courseId ? (
-              <Rows nodes={branches[0]?.nodes ?? []} depth={0} state={state} />
+              <Choice
+                mode={mode}
+                label={m.files_picker_search()}
+                value={selected[0]}
+                onChange={(id) => onChange?.([id])}
+              >
+                {likely.length > 0 ? (
+                  <div className="mb-1 border-b pb-1">
+                    {likely.map((item) => (
+                      <FileRow key={item.id} item={item} depth={0} state={state} />
+                    ))}
+                  </div>
+                ) : null}
+                <Rows nodes={branches[0]?.nodes ?? []} depth={0} state={state} />
+              </Choice>
             ) : (
               courses.map((course, index) => {
                 const branch = branches[index]

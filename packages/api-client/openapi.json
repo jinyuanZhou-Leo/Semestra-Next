@@ -20135,6 +20135,93 @@
           }
         }
       },
+      "delete": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Remove every setting of a namespace at a scope level so all are inherited again.",
+        "description": "Restores all fields to the values of the level above (or the defaults).\nNot available to agents.",
+        "operationId": "settingsValueResetAll",
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "accessToken": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "namespace",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Settings namespace, e.g. 'calendar' or 'plugin.pomodoro'",
+              "title": "Namespace"
+            },
+            "description": "Settings namespace, e.g. 'calendar' or 'plugin.pomodoro'"
+          },
+          {
+            "name": "scope_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "account",
+                "program",
+                "term",
+                "course"
+              ],
+              "type": "string",
+              "description": "Scope level to resolve for",
+              "default": "account",
+              "title": "Scope Type"
+            },
+            "description": "Scope level to resolve for"
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Id of the scope; omit for 'account'",
+              "title": "Scope Id"
+            },
+            "description": "Id of the scope; omit for 'account'"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolvedSettings"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        }
+      },
       "patch": {
         "tags": [
           "settings"

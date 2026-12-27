@@ -1,13 +1,12 @@
 import { accountDeleteMutation, accountReauthStatusOptions } from '@semestra/api-client/react-query'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState } from 'react'
-import { DangerZone, SettingRow } from '@/app/settings'
+import { ActionRow, SettingsGroup } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { useAuth, useUser } from '@/modules/auth/useAuth'
 import { ReauthGate, needsReauth, useReauthRequired } from '@/modules/auth/components/ReauthGate'
 import { errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
-import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
@@ -19,17 +18,11 @@ export function DeleteAccountSection() {
   useQuery(accountReauthStatusOptions())
   return (
     <>
-      <DangerZone>
-        <SettingRow
-          searchId="delete"
-          label={m.portability_delete_title()}
-          description={m.portability_delete_desc()}
-        >
-          <Button variant="destructive" onClick={() => setOpen(true)}>
-            {m.portability_delete_title()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
+      <SettingsGroup>
+        <ActionRow searchId="delete" destructive onClick={() => setOpen(true)}>
+          {m.portability_delete_title()}
+        </ActionRow>
+      </SettingsGroup>
       {open ? <DeleteAccountDialog onClose={() => setOpen(false)} /> : null}
     </>
   )

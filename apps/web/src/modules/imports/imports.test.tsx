@@ -1156,7 +1156,10 @@ test('reading course info from settings applies only the ticked fields', async (
     </>,
   )
   await userEvent.click(await screen.findByRole('button', { name: 'Choose file…' }))
-  await userEvent.click(await screen.findByRole('button', { name: /syllabus\.pdf/ }))
+  const picking = await screen.findByRole('dialog', { name: 'Read from a file' })
+  await userEvent.click(await within(picking).findByRole('radio', { name: /syllabus\.pdf/ }))
+  expect(created).toBeNull()
+  await userEvent.click(within(picking).getByRole('button', { name: 'Read file' }))
   await waitFor(() => expect(created).not.toBeNull())
   expect(created).toMatchObject({
     source_kind: 'syllabus',

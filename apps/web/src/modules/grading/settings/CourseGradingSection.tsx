@@ -108,12 +108,7 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
   return (
     <div className="space-y-6">
       <SettingsGroup>
-        <SettingRow
-          searchId="basis"
-          label={m.grading_basis()}
-          labelId={basisId}
-          description={m.grading_basis_hint()}
-        >
+        <SettingRow searchId="basis" label={m.grading_basis()} labelId={basisId}>
           <ChoiceControl
             labelId={basisId}
             options={basisItems}
@@ -192,7 +187,6 @@ function CourseGrading({ gradebook }: { gradebook: Gradebook }) {
               searchId="forecast"
               label={m.grading_forecast_model()}
               labelId={forecastId}
-              description={m.grading_forecast_model_hint()}
             >
               <ChoiceControl
                 labelId={forecastId}
@@ -367,7 +361,6 @@ function Categories({ gradebook }: { gradebook: Gradebook }) {
     <SettingsBlock
       searchId="categories"
       title={m.grading_categories()}
-      description={m.grading_categories_hint()}
       action={
         <Button
           size="sm"

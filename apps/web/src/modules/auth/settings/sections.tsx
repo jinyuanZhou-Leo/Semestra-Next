@@ -1,7 +1,7 @@
 import { useUser } from '../useAuth'
 import { PasskeysSection } from './PasskeysSection'
 import { ProfileSection } from './ProfileSection'
-import { SessionsSection } from './SessionsSection'
+import { SessionsSection, SignOutSection } from './SessionsSection'
 import { SignInMethodsSection } from './SignInMethodsSection'
 
 // The account sections as settings-framework components (M11 hosts them; the title and
@@ -21,4 +21,8 @@ export function SessionsSettings() {
 
 export function PasskeysSettings() {
   return <PasskeysSection />
+}
+
+export function SignOutSettings() {
+  return <SignOutSection />
 }

@@ -17,7 +17,6 @@ import { toastError } from '@/lib/errors'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { useUser } from '@/modules/auth/useAuth'
 import { m } from '@/paraglide/messages'
-import { Badge } from '@/ui/badge'
 import { Button } from '@/ui/button'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Empty, EmptyContent, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
@@ -107,11 +106,11 @@ const columns = column.columns([
     id: 'scope',
     header: () => m.auth_account_tokens_scope_label(),
     cell: ({ row }) => (
-      <Badge variant="secondary">
+      <span>
         {row.original.scopes.includes('write')
           ? m.auth_account_tokens_scope_write()
           : m.auth_account_tokens_scope_read()}
-      </Badge>
+      </span>
     ),
   }),
   column.display({

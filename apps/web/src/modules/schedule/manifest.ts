@@ -193,7 +193,6 @@ export default defineModule({
       level: 'program',
       group: 'calendar',
       title: m.schedule_settings_event_types,
-      description: m.schedule_settings_event_types_description,
       icon: Tags,
       order: 30,
       component: preloadable(() =>
@@ -224,6 +223,7 @@ export default defineModule({
           'min_column_width',
           'cancelled_display',
         ],
+        ranges: { day_start: { end: 'day_end', sameDay: true } },
       },
     },
   ],

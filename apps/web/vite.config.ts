@@ -65,11 +65,14 @@ const vendorGroups = [
       '@tanstack[\\\\/](?:router-core|history|react-router|query-core|react-query|store|react-store)|sonner|semver|class-variance-authority|clsx',
     ),
   },
-  // Base UI's positioning engine and shared utilities: every popup and the sign-in page use them.
+  // Base UI's positioning engine and shared utilities (its keyboard, focus and button helpers too): every
+  // popup and the sign-in page use them.
   // Its components stay with the pages that use them: Combobox, Menu and Select are not for sign-in.
   {
     name: 'vendor-floating',
-    test: nodeModules('@floating-ui[\\\\/][^\\\\/]+|@base-ui[\\\\/]utils'),
+    test: nodeModules(
+      '@floating-ui[\\\\/][^\\\\/]+|@base-ui[\\\\/](?:utils|react[\\\\/](?:floating-ui-react[\\\\/]utils|merge-props|internals[\\\\/]use-button))',
+    ),
   },
   // Icons that two or more chunks share (one chunk per icon was the alternative); the rest stay
   // inside the chunk that uses them. The sign-in page's are a group of their own, so it does not

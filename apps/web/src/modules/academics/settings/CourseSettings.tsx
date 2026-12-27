@@ -17,7 +17,7 @@ import { createColumnHelper } from '@tanstack/react-table'
 import { createContext, use, useState } from 'react'
 import type { SettingsSectionProps } from '@/app/extensions'
 import {
-  DangerZone,
+  ActionRow,
   NumberRow,
   SettingRow,
   SettingsBlock,
@@ -263,9 +263,13 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         <TextRow
           searchId="subject"
           label={m.academics_course_subject()}
-          description={m.academics_course_subject_hint()}
           value={course.subject_code}
           onChange={(text) => queue({ subject_code: text.trim().toUpperCase() })}
+        />
+        <CourseTermsRow
+          terms={terms}
+          termIds={course.term_ids}
+          onChange={(termIds) => void changeTerms(termIds)}
         />
         <NumberRow
           searchId="credits"
@@ -341,13 +345,6 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
         )}
       </SettingsBlock>
 
-      <SettingsBlock searchId="terms" title={m.academics_course_terms()}>
-        <CourseTerms
-          terms={terms}
-          termIds={course.term_ids}
-          onChange={(termIds) => void changeTerms(termIds)}
-        />
-      </SettingsBlock>
       <ConfirmDialog
         {...leaving.props}
         title={m.academics_course_leave_terms_title({ terms: leavingTerms })}
@@ -379,17 +376,11 @@ function CourseDanger({ course }: { course: Course }) {
   const [deleting, setDeleting] = useState(false)
   return (
     <>
-      <DangerZone>
-        <SettingRow
-          searchId="delete"
-          label={m.academics_course_delete()}
-          description={m.academics_course_delete_description()}
-        >
-          <Button variant="destructive" onClick={() => setDeleting(true)}>
-            {m.common_delete()}
-          </Button>
-        </SettingRow>
-      </DangerZone>
+      <SettingsGroup>
+        <ActionRow searchId="delete" destructive onClick={() => setDeleting(true)}>
+          {m.academics_course_delete()}
+        </ActionRow>
+      </SettingsGroup>
       <DeleteCourseDialog course={course} open={deleting} onOpenChange={setDeleting} />
     </>
   )
@@ -400,7 +391,7 @@ function CourseDanger({ course }: { course: Course }) {
  * is simply in two terms; one still waiting for its next term is continued from that term's
  * "Add course" menu.
  */
-function CourseTerms({
+function CourseTermsRow({
   terms,
   termIds,
   onChange,
@@ -417,45 +408,43 @@ function CourseTerms({
   }
 
   return (
-    <SettingsGroup>
-      <SettingRow searchId="terms-in" label={m.academics_course_terms_in()}>
-        {(labelId) => (
-          <Combobox
-            multiple
-            items={terms}
-            value={selected}
-            onValueChange={pick}
-            itemToStringLabel={(t: Term) => t.name}
-            isItemEqualToValue={(a: Term, b: Term) => a.id === b.id}
-          >
-            <ComboboxChips ref={anchor} className="w-72">
-              <ComboboxValue>
-                {(values: Term[]) =>
-                  values.map((t) => (
-                    <ComboboxChip key={t.id} showRemove={values.length > 1}>
-                      {t.name}
-                    </ComboboxChip>
-                  ))
-                }
-              </ComboboxValue>
-              <ComboboxChipsInput
-                aria-labelledby={labelId}
-                placeholder={m.academics_course_terms_add()}
-              />
-            </ComboboxChips>
-            <ComboboxContent anchor={anchor}>
-              <ComboboxEmpty>{m.academics_course_terms_none()}</ComboboxEmpty>
-              <ComboboxList>
-                {(t: Term) => (
-                  <ComboboxItem key={t.id} value={t}>
+    <SettingRow searchId="terms" label={m.academics_course_terms()}>
+      {(labelId) => (
+        <Combobox
+          multiple
+          items={terms}
+          value={selected}
+          onValueChange={pick}
+          itemToStringLabel={(t: Term) => t.name}
+          isItemEqualToValue={(a: Term, b: Term) => a.id === b.id}
+        >
+          <ComboboxChips ref={anchor} className="w-72">
+            <ComboboxValue>
+              {(values: Term[]) =>
+                values.map((t) => (
+                  <ComboboxChip key={t.id} showRemove={values.length > 1}>
                     {t.name}
-                  </ComboboxItem>
-                )}
-              </ComboboxList>
-            </ComboboxContent>
-          </Combobox>
-        )}
-      </SettingRow>
-    </SettingsGroup>
+                  </ComboboxChip>
+                ))
+              }
+            </ComboboxValue>
+            <ComboboxChipsInput
+              aria-labelledby={labelId}
+              placeholder={m.academics_course_terms_add()}
+            />
+          </ComboboxChips>
+          <ComboboxContent anchor={anchor}>
+            <ComboboxEmpty>{m.academics_course_terms_none()}</ComboboxEmpty>
+            <ComboboxList>
+              {(t: Term) => (
+                <ComboboxItem key={t.id} value={t}>
+                  {t.name}
+                </ComboboxItem>
+              )}
+            </ComboboxList>
+          </ComboboxContent>
+        </Combobox>
+      )}
+    </SettingRow>
   )
 }

@@ -22,6 +22,7 @@ import { LocalModelsSection } from './settings/LocalModelsSection'
 import { ModelsSection } from './settings/ModelsSection'
 import { ProvidersSection } from './settings/ProvidersSection'
 import { BudgetSection } from './settings/BudgetSection'
+import { SectionFrame } from '@/app/settings/SettingsSections'
 import { UsageSection, buckets, tokenTicks } from './settings/UsageSection'
 
 function asUser(children: ReactNode, user = account) {
@@ -836,6 +837,15 @@ test('with no provider the models section is left out: the providers section abo
   expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
 })
 
+const usageSection = {
+  id: 'ai-usage',
+  level: 'account' as const,
+  title: () => 'Usage',
+  order: 1,
+  search: null,
+  component: UsageSection,
+}
+
 const usage: UsageSummary = {
   since: '2025-12-17T00:00:00Z',
   until: '2026-01-15',
@@ -935,7 +945,7 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
     }),
   )
   const user = userEvent.setup()
-  const { container } = renderWithQuery(<UsageSection />)
+  const { container } = renderWithQuery(<SectionFrame section={usageSection} />)
   expect(await screen.findByText('at least $0.21')).toBeInTheDocument()
   // Over the chat calls only: 10k of their 30k input tokens came from the prompt cache.
   expect(screen.getByText('Cache hit rate').nextSibling).toHaveTextContent('33.3%')
@@ -971,7 +981,7 @@ test('usage shows totals, a chart per day and a table that can be grouped and so
 test('a usage row with an unknown cost stays last whichever way the cost sorts', async () => {
   server.use(http.get(`${API}/ai/usage`, () => HttpResponse.json(usage)))
   const user = userEvent.setup()
-  renderWithQuery(<UsageSection />)
+  renderWithQuery(<SectionFrame section={usageSection} />)
   const table = await screen.findByRole('table')
   const names = () =>
     within(screen.getByRole('table'))
@@ -1071,7 +1081,7 @@ test('usage over a long range is drawn a week per bar', async () => {
       HttpResponse.json({ ...usage, since: '2025-06-01T00:00:00Z' }),
     ),
   )
-  renderWithQuery(<UsageSection />)
+  renderWithQuery(<SectionFrame section={usageSection} />)
   expect(await screen.findByRole('heading', { name: 'Tokens per week' })).toBeInTheDocument()
 })
 
@@ -1089,7 +1099,7 @@ test('usage without any requests says so', async () => {
       }),
     ),
   )
-  renderWithQuery(<UsageSection />)
+  renderWithQuery(<SectionFrame section={usageSection} />)
   expect(await screen.findByText('No AI requests in the last 30 days.')).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
   await userEvent.setup().click(screen.getByRole('button', { name: '13 months' }))
