@@ -12,9 +12,11 @@ in the settings payload) to the Anthropic providers, as the migration does. Migr
 (`_0124`) replaces the local models that are gone.
 """
 
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from semestra.core.context import SyncCtx
+from semestra.modules.ai import retention
 from semestra.modules.ai.llm import PURPOSES
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.portability import ImportOptions, Table, table_adapter
@@ -34,15 +36,19 @@ def _provider(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict
     return row
 
 
-def _usage(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any] | None:
-    """Leaves out calls for a purpose only a newer version knows: the usage page cannot name it."""
-    del ctx, options
-    return row if row.get("purpose") in PURPOSES else None
+def _usage_kept(ctx: SyncCtx) -> Callable[[Mapping[str, Any]], bool]:
+    """Leaves out calls the daily cleanup would delete again (`retention`), and calls for a purpose
+    only a newer version knows: the usage page cannot name it."""
+    since = retention.kept_since(ctx)
+    return lambda row: row["created_at"] >= since and row["purpose"] in PURPOSES
 
 
 ADAPTER = table_adapter(
     module="ai",
     schema_version=1,
+    # The restored Programs, and which one is open, decide the time zone usage months are in
+    # (`retention.kept_since`).
+    depends_on=("academics", "settings"),
     tables=(
         Table(
             AiProvider,
@@ -76,7 +82,7 @@ ADAPTER = table_adapter(
                 "output_tokens",
                 "duration_ms",
             ),
-            transform=_usage,
+            log_keeps=_usage_kept,
         ),
     ),
 )

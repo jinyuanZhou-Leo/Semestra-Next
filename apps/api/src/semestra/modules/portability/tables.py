@@ -74,6 +74,9 @@ class Table:
     # "replace" import keeps the account's own. Nothing refers to such rows, so their new ids are
     # not mapped. Name columns that never change once written and tell two records apart.
     log_key: tuple[str, ...] | None = None
+    # Called once per import: which records of a log to restore, by their column values. The others
+    # are left out on purpose.
+    log_keeps: Callable[[SyncCtx], Callable[[Mapping[str, Any]], bool]] | None = None
     # Runs on each row before it is written; returns None to leave the row out on purpose.
     transform: Transform | None = None
     # Adds computed fields to an exported row (they reach `transform` on import).
@@ -84,6 +87,8 @@ class Table:
     def __post_init__(self) -> None:
         if self.transform is not None and is_async(self.transform):
             raise TypeError(f"{self.transform!r}: a row transform is synchronous")
+        if self.log_key is not None and self.transform is not None:
+            raise ValueError(f"{self.key}: a log's rows are chosen by `log_keeps`, not `transform`")
 
 
 def remap_value(value: Any, id_map: Mapping[str, str]) -> Any:
@@ -185,7 +190,7 @@ class TableAdapter:
                 continue
             report.imported[table.key] = 0
             if table.log_key is not None:
-                self._import_log(ctx, table, table.log_key, payload, id_map, opts, report)
+                self._import_log(ctx, table, table.log_key, payload, id_map, report)
                 continue
             for raw in payload.get(table.key) or []:
                 outcome = self._import_row(ctx, table, raw, id_map, opts)
@@ -203,7 +208,6 @@ class TableAdapter:
         log_key: tuple[str, ...],
         payload: dict[str, Any],
         id_map: IdMap,
-        opts: ImportOptions,
         report: ImportReport,
     ) -> None:
         """Adds the records that are not here yet, read and written in bulk: a log can hold tens
@@ -214,17 +218,15 @@ class TableAdapter:
             tuple(row)
             for row in ctx.db.execute(select(*columns).where(model.user_id == ctx.user_id))
         }
+        keeps = table.log_keeps(ctx) if table.log_keeps is not None else None
         added: list[dict[str, Any]] = []
         for raw in payload.get(table.key) or []:
             if not isinstance(raw, dict):
                 report.skipped[table.key] = report.skipped.get(table.key, 0) + 1
                 continue
-            row: dict[str, Any] | None = dict(raw)  # pyright: ignore[reportUnknownArgumentType]
-            if table.transform is not None:
-                row = table.transform(ctx, row, opts)
-            if row is None:
+            values = self._values(table, raw, id_map)  # pyright: ignore[reportUnknownArgumentType]
+            if keeps is not None and not keeps(values):
                 continue
-            values = self._values(table, row, id_map)
             if tuple(values.get(key) for key in log_key) in here:
                 continue
             if table.id_column:

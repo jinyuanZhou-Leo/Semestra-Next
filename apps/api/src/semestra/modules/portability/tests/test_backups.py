@@ -6,7 +6,7 @@ import re
 import zipfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import anyio
@@ -625,6 +625,47 @@ async def test_ai_usage_is_restored_once_and_survives_a_replace(
         call(bob, 30, 2.0)
         assert await restore(bob_client, archive, "replace") == 0
         assert await usage(bob_client) == (5, 3.0)
+
+
+async def test_ai_usage_past_its_retention_is_not_restored(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """A restore adds no usage details the daily cleanup would delete again. The test clock is
+    2026-01-15 and the restored Program is in Toronto, so they are kept from 2025-01-01 there."""
+    kept_from = datetime(2025, 1, 1, 5, tzinfo=UTC)
+    alice = await make_user(email="alice@example.com")
+    with direct_session(app) as db:
+        db.add(AcademicsProgram(user_id=alice.id, name="Eng", timezone="America/Toronto"))
+        for at in (kept_from - timedelta(seconds=1), kept_from):
+            db.add(
+                AiUsageEvent(
+                    user_id=alice.id,
+                    purpose="chat",
+                    provider_kind="anthropic",
+                    model="a-model",
+                    source_module="agent",
+                    status="ok",
+                    created_at=at,
+                )
+            )
+        db.commit()
+    await login_as(client, alice)
+    archive = await _export(client, run_jobs)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, archive)).json()["id"]
+        await bob_client.post(f"/me/imports/{upload_id}:start", json={"mode": "merge"})
+        await run_jobs()
+        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
+    assert done["status"] == "imported", done
+    assert done["report"]["imported"]["ai"]["usage_events"] == 1
+    with direct_session(app) as db:
+        restored = db.scalars(
+            select(AiUsageEvent.created_at).where(AiUsageEvent.user_id == bob.id)
+        ).all()
+    assert restored == [kept_from]
 
 
 async def test_a_failed_replace_rolls_back_everything(
