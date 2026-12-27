@@ -22,6 +22,7 @@ from semestra.modules.lms.models import (
 from semestra.modules.lms.schemas.dto import LmsCourse
 from semestra.modules.lms.schemas.io import CoursesImportInput
 from semestra.modules.lms.tests.conftest import Api, FakeProvider
+from semestra.modules.portability import ImportOptions
 from semestra.modules.schedule import calendar
 from semestra.testing import collect_events
 
@@ -507,7 +508,9 @@ async def test_portability_round_trip(api: Api, app: FastAPI):
     }  # fmt: skip
     identity = {program_id: program_id, course: course}
     async with system_ctx(app.state, user_id) as ctx:
-        report = await ctx.run(portability.import_, writer.payload, identity)
+        report = await ctx.run(
+            portability.import_, writer.payload, identity, ImportOptions("merge", None, True)
+        )
         await ctx.commit()
     assert report.imported == {
         "connections": 1, "bindings": 1, "links": 1, "refs": 0, "materials": 0,

@@ -329,6 +329,10 @@ class SignInProvider(Protocol):
         """Whether dropping these credentials should end them on the platform too."""
         ...
 
+    def same_sign_in(self, a: BaseModel, b: BaseModel) -> bool:
+        """Whether ending one on the platform ends the other too."""
+        ...
+
     async def revoke_credentials(
         self, io: Io, cfg: BaseModel, creds: BaseModel, now: datetime
     ) -> None:

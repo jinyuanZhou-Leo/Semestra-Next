@@ -31,6 +31,12 @@ class PortabilityArchive(Base, OwnedMixin):
     preview: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     # Import: what each module imported and skipped.
     report: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
+    # The account's credentials, sealed with the backup's password (`credentials.py`): of an export,
+    # what goes into the file; of an upload, what the file brought. None without.
+    sealed_credentials: Mapped[str | None] = mapped_column(String, default=None)
+    # An import's credentials once its password was right, under this server's key; only until
+    # the import ends.
+    opened_credentials: Mapped[str | None] = mapped_column(String, default=None)
     error_code: Mapped[str | None] = mapped_column(String, default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime)
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime)

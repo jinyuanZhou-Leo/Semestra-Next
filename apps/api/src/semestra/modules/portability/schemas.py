@@ -1,11 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 # Typed confirmations (M13 §4, §5), accepted in any supported language whatever the UI shows.
 DELETE_ACCOUNT_PHRASES = ("delete my account", "删除我的账户")
 REPLACE_DATA_PHRASES = ("replace my data", "替换我的数据")
+
+
+BackupPassword = Annotated[SecretStr, Field(min_length=1, max_length=256)]
 
 
 class ExportStartInput(BaseModel):
@@ -14,12 +17,19 @@ class ExportStartInput(BaseModel):
         description="Pack the stored files, and the text read from the course files, into the "
         "backup too.",
     )
+    credentials_password: BackupPassword | None = Field(
+        default=None,
+        description="Pack the AI providers' API keys and the LMS sign-ins into the backup too, "
+        "encrypted with this password. It is not stored and cannot be recovered. Needs a recent "
+        "confirmation of who the user is.",
+    )
 
 
 class ExportOut(BaseModel):
     id: str
     status: Literal["pending", "ready", "failed"]
     include_files: bool
+    include_credentials: bool
     size_bytes: int | None
     job_id: str | None
     created_at: datetime
@@ -41,6 +51,9 @@ class ImportPreview(BaseModel):
     exported_at: datetime
     app_version: str
     include_files: bool
+    include_credentials: bool = Field(
+        default=False, description="Has API keys and LMS sign-ins, encrypted with a password."
+    )
     files_bytes: int
     # module → entity → count
     counts: dict[str, dict[str, int]]
@@ -81,6 +94,11 @@ class ImportStartInput(BaseModel):
     )
     include_preferences: bool = Field(
         default=False, description="Also import preferences, layouts and account-level settings."
+    )
+    credentials_password: BackupPassword | None = Field(
+        default=None,
+        description="The password of the backup's API keys and LMS sign-ins; without it they are "
+        "left out and everything else is imported.",
     )
     confirmation: Annotated[str, Field(max_length=100)] | None = Field(
         default=None, description="The typed confirmation sentence; required for replace."

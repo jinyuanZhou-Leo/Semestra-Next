@@ -1,6 +1,7 @@
-"""M13 export/import adapter: AI providers and model assignments, without their keys, and usage.
+"""M13 export/import adapter: AI providers and model assignments, and usage.
 
-A provider that had a key comes back disabled until the user enters one again.
+Keys are only in a backup the user asked to hold credentials. A provider that had a key and comes
+back without it is disabled until the user enters one again.
 
 Usage records name the kind of provider and the model as text, so they need neither the provider
 nor its model to be restored. They are what the monthly limit (`usage_limit`) adds up: restoring
@@ -15,12 +16,16 @@ in the settings payload) to the Anthropic providers, as the migration does. Migr
 from collections.abc import Callable, Mapping
 from typing import Any
 
+from cryptography.fernet import InvalidToken
+
 from semestra.core.context import SyncCtx
+from semestra.core.security import decrypt, encrypt, mask
 from semestra.modules.ai import retention
 from semestra.modules.ai.llm import PURPOSES
 from semestra.modules.ai.models import AiModelAssignment, AiProvider, AiUsageEvent
 from semestra.modules.portability import ImportOptions, Table, table_adapter
 from semestra.modules.portability.registry import OlderArchive, register_reshape
+from semestra.modules.portability.tables import Credential
 
 SECRET_COLUMNS = ("api_key_encrypted", "key_hint", "last_checked_at", "last_error_code")
 
@@ -30,10 +35,23 @@ def _mark_key(obj: Any, row: dict[str, Any]) -> dict[str, Any]:
 
 
 def _provider(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any]:
-    del ctx, options
-    if row.pop("had_key", False):
+    del ctx
+    if row.pop("had_key", False) and options.credential("ai", row.get("id")) is None:
         row["enabled"] = False
     return row
+
+
+def _key(ctx: SyncCtx, provider: Any) -> str | None:
+    if provider.api_key_encrypted is None:
+        return None
+    try:
+        return decrypt(ctx.settings, provider.api_key_encrypted)
+    except InvalidToken:  # the encryption key changed: it is of no use here either
+        return None
+
+
+def _key_columns(ctx: SyncCtx, key: str) -> dict[str, Any]:
+    return {"api_key_encrypted": encrypt(ctx.settings, key), "key_hint": mask(key)}
 
 
 def _usage_kept(ctx: SyncCtx) -> Callable[[Mapping[str, Any]], bool]:
@@ -54,6 +72,7 @@ ADAPTER = table_adapter(
             AiProvider,
             "providers",
             exclude=SECRET_COLUMNS,
+            credential=Credential(read=_key, columns=_key_columns),
             preferences=True,
             on_export=_mark_key,
             transform=_provider,

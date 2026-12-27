@@ -231,6 +231,71 @@ test('previews an uploaded backup and asks for the sentence before replacing', a
   })
 })
 
+test('asks for a password before exporting API keys and LMS sign-ins', async () => {
+  const bodies: unknown[] = []
+  server.use(
+    http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/me/exports`, async ({ request }) => {
+      bodies.push(await request.json())
+      return HttpResponse.json(exportRow({ status: 'pending', include_credentials: true }))
+    }),
+  )
+  mount()
+  await userEvent.click(
+    await screen.findByRole('switch', { name: 'Include API keys and LMS sign-ins' }),
+  )
+  await userEvent.click(screen.getByRole('button', { name: 'Export' }))
+  const dialog = await screen.findByRole('dialog')
+  const send = within(dialog).getByRole('button', { name: 'Export' })
+  await userEvent.type(within(dialog).getByLabelText('Password'), 'violet-harbour-42')
+  await userEvent.type(within(dialog).getByLabelText('Confirm password'), 'violet-harbour-4')
+  expect(send).toBeDisabled()
+  await userEvent.type(within(dialog).getByLabelText('Confirm password'), '2')
+  expect(bodies).toEqual([])
+  await userEvent.click(send)
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(bodies).toEqual([{ include_files: false, credentials_password: 'violet-harbour-42' }])
+})
+
+test('restores API keys and LMS sign-ins with the backup password, and says when it is wrong', async () => {
+  const withKeys = upload({ preview: { ...preview, include_credentials: true } })
+  const bodies: { credentials_password?: string }[] = []
+  server.use(
+    http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/me/imports`, () => HttpResponse.json(withKeys)),
+    http.get(`${API}/me/imports/:id`, () => HttpResponse.json(withKeys)),
+    http.post(`${API}/me/imports/:id\\:start`, async ({ request }) => {
+      const body = (await request.json()) as { credentials_password?: string }
+      bodies.push(body)
+      if (body.credentials_password !== 'right') {
+        const { status, body: refused } = apiError('portability.wrong_password', 400)
+        return HttpResponse.json(refused, { status })
+      }
+      return HttpResponse.json({ ...withKeys, status: 'importing', job_id: 'j2' })
+    }),
+    http.get(`${API}/jobs/:id`, () =>
+      HttpResponse.json(job({ id: 'j2', kind: 'portability.import', step: 'importing' })),
+    ),
+  )
+  mount()
+  const input = await screen.findByLabelText('Drop a backup file here, or choose one', {
+    selector: 'input',
+  })
+  await userEvent.upload(input, new File(['zip'], 'backup.zip', { type: 'application/zip' }))
+
+  const password = await screen.findByLabelText('API keys and LMS sign-ins')
+  await userEvent.type(password, 'wrong')
+  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  await waitFor(() => expect(password).toBeInvalid())
+
+  await userEvent.clear(password)
+  await userEvent.type(password, 'right')
+  expect(password).toBeValid()
+  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  await waitFor(() => expect(bodies.at(-1)?.credentials_password).toBe('right'))
+})
+
 test('shows why a backup was refused', async () => {
   server.use(
     http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),

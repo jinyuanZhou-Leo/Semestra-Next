@@ -10,6 +10,7 @@ import { RESTORE_KEY } from './keys'
 
 export const exportRows: readonly SettingsSearchRow[] = [
   { id: 'files', label: m.portability_export_files },
+  { id: 'keys', label: m.portability_export_keys, description: m.portability_export_keys_desc },
   {
     id: 'export',
     label: m.portability_export_action_label,
@@ -22,13 +23,14 @@ export const exportRows: readonly SettingsSearchRow[] = [
  * kept value will do (`displayOnly`, like the section's `prefetch`): the backup it names is read
  * from the server right after, so search does not wait for the interface state's answer too.
  */
-async function waiting(queryClient: QueryClient): Promise<boolean> {
+async function waiting(queryClient: QueryClient, withKeys = false): Promise<boolean> {
   const id = await readUiPref<string | null>(queryClient, RESTORE_KEY, { displayOnly: true })
   if (!id) return false
   const backup = await queryClient.ensureQueryData({
     ...portabilityImportGetOptions({ path: { id } }),
     retry: false,
   })
+  if (withKeys && !backup.preview.include_credentials) return false
   return !(backup.status === 'importing' && backup.job_id) && backup.status !== 'imported'
 }
 
@@ -46,6 +48,12 @@ export const restore: readonly SettingsSearchRow[] = [
     label: m.portability_restore_preferences,
     description: m.portability_restore_preferences_desc,
     available: (_scope, queryClient) => waiting(queryClient),
+  },
+  {
+    id: 'keys',
+    label: m.portability_restore_keys,
+    description: m.portability_restore_keys_desc,
+    available: (_scope, queryClient) => waiting(queryClient, true),
   },
 ]
 

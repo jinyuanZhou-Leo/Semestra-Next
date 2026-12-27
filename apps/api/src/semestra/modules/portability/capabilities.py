@@ -50,8 +50,8 @@ def counts_get(ctx: SyncCtx, inp: NoInput) -> DataCounts:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-def export_start(ctx: SyncCtx, inp: ExportStartInput) -> ExportOut:
-    return service.start_export(ctx, inp.include_files)
+async def export_start(ctx: Ctx, inp: ExportStartInput) -> ExportOut:
+    return await service.start_export(ctx, inp)
 
 
 @capability(
@@ -89,8 +89,8 @@ def import_get(ctx: SyncCtx, inp: ImportRef) -> ImportOut:
     expose=HTTP_ONLY,
     tags=TAGS,
 )
-def import_start(ctx: SyncCtx, inp: ImportStartInput) -> ImportOut:
-    return service.start_import(ctx, inp)
+async def import_start(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
+    return await service.start_import(ctx, inp)
 
 
 @capability(

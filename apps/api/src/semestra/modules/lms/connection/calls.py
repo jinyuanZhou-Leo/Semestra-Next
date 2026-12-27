@@ -50,12 +50,16 @@ log = structlog.get_logger()
 CREDENTIALS_VERSION = "v1"
 
 
-def seal(ctx: AnyCtx, creds: BaseModel) -> str:
+def plain(creds: BaseModel) -> str:
+    """Credentials as JSON with their secrets, to be encrypted."""
     dumped = {
         k: v.get_secret_value() if isinstance(v, SecretStr) else v for k, v in dict(creds).items()
     }
-    plain = json.dumps(dumped, default=lambda v: v.isoformat())  # datetimes (expiry)
-    return f"{CREDENTIALS_VERSION}:{encrypt(ctx.settings, plain)}"
+    return json.dumps(dumped, default=lambda v: v.isoformat())  # datetimes (expiry)
+
+
+def seal(ctx: AnyCtx, creds: BaseModel) -> str:
+    return f"{CREDENTIALS_VERSION}:{encrypt(ctx.settings, plain(creds))}"
 
 
 def open_credentials(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> BaseModel:

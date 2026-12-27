@@ -15,7 +15,7 @@ import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FileDropzone } from '@/components/FileDropzone'
 import { JobProgress } from '@/components/JobProgress'
 import { useJob } from '@/hooks/use-job'
-import { errorMessage, toastError } from '@/lib/errors'
+import { errorCode, errorMessage, toastError } from '@/lib/errors'
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format'
 import { portabilityEntityMessages } from '@/lib/message-groups/portability-entities.gen'
 import { m } from '@/paraglide/messages'
@@ -23,7 +23,7 @@ import { RESTORE_KEY } from './keys'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
-import { Field, FieldLabel } from '@/ui/field'
+import { Field, FieldError, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
@@ -200,11 +200,16 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
   )
   const [mode, setMode] = useState<'merge' | 'replace'>('merge')
   const [includePreferences, setIncludePreferences] = useState(false)
+  const [password, setPassword] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [phrase, setPhrase] = useState('')
   const start = useMutation({
     ...portabilityImportStartMutation(),
-    onError: toastError,
+    onError: (error) => {
+      // Said at the password's row, under the confirmation.
+      if (errorCode(error) === 'portability.wrong_password') setConfirming(false)
+      else toastError(error)
+    },
     onSuccess: (data) => {
       setConfirming(false)
       queryClient.setQueryData(portabilityImportGetQueryKey({ path: { id: data.id } }), data)
@@ -225,6 +230,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
             ? null
             : preview.programs.filter((p) => selected.has(p.id)).map((p) => p.id),
         include_preferences: includePreferences,
+        ...(password ? { credentials_password: password } : {}),
         confirmation: confirmation ?? null,
       },
     })
@@ -234,6 +240,10 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
     else next.delete(programId)
     setSelected(next)
   }
+  const wrongPassword =
+    start.error && errorCode(start.error) === 'portability.wrong_password'
+      ? errorMessage(start.error)
+      : null
   const nothingSelected = preview.programs.length > 0 && selected.size === 0
   const phraseMatches = phrase.trim().toLowerCase() === m.portability_replace_phrase().toLowerCase()
 
@@ -319,7 +329,11 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
         <SettingRow
           searchId="preferences"
           label={m.portability_restore_preferences()}
-          description={m.portability_restore_preferences_desc()}
+          description={
+            preview.include_credentials
+              ? m.portability_restore_preferences_desc_keys()
+              : m.portability_restore_preferences_desc()
+          }
           labelId={`${id}-prefs`}
         >
           <Switch
@@ -328,6 +342,40 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
             onCheckedChange={setIncludePreferences}
           />
         </SettingRow>
+        {preview.include_credentials ? (
+          <SettingRow
+            searchId="keys"
+            label={m.portability_restore_keys()}
+            description={
+              includePreferences
+                ? m.portability_restore_keys_desc()
+                : m.portability_restore_keys_desc_lms()
+            }
+            labelId={`${id}-keys`}
+            htmlFor={`${id}-password`}
+          >
+            <div className="flex flex-col items-end gap-1">
+              <Input
+                id={`${id}-password`}
+                type="password"
+                autoComplete="off"
+                maxLength={256}
+                className="w-64"
+                placeholder={m.portability_password_title()}
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value)
+                  if (wrongPassword) start.reset()
+                }}
+                aria-invalid={wrongPassword ? true : undefined}
+                aria-describedby={wrongPassword ? `${id}-wrong` : undefined}
+              />
+              <FieldError id={`${id}-wrong`} className="text-xs">
+                {wrongPassword}
+              </FieldError>
+            </div>
+          </SettingRow>
+        ) : null}
       </SettingsGroup>
       {preview.quota_exceeded ? (
         <Alert variant="destructive">

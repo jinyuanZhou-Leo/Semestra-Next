@@ -16,10 +16,22 @@ tasks, settings, plugin data and AI usage records. Turn on **Include files** to 
 text read from course files, including text recognized in scans and handwriting. You can download a
 backup for 24 hours after it's created.
 
+### API keys and LMS sign-ins
+
+By default a backup leaves out provider API keys and LMS sign-ins, and you enter them again after
+restoring. Turn on **Include API keys and LMS sign-ins** to bring them along: you choose a backup
+password when you export, they are encrypted with it, and you enter it when you restore.
+
 <Callout type="warn">
-  For your security, backups never include provider API keys, LMS access tokens or API tokens.
-  Enter them again after restoring.
+  Semestra doesn't keep the backup password, so it can't be recovered. Without it you can still
+  restore everything else. The rest of the backup isn't encrypted, so keep the file somewhere safe.
 </Callout>
+
+After restoring, both places use the same LMS sign-in: deleting the LMS connection in one may sign
+the other out too. The sign-in still expires when it would have.
+
+API tokens, calendar subscription links and Apple Reminders connections are never exported. Create
+them again after restoring.
 
 ## Restore
 
@@ -47,6 +59,9 @@ Drop the `.zip` on **Restore from backup** to see what it holds.
   records count toward your [monthly limit](/docs/ai#monthly-limit).
 - **Also import preferences and layouts**: theme, language, page order, layouts, installed plugins
   and providers.
+- **API keys and LMS sign-ins** appears when the backup has them. Enter the backup password to
+  restore them, or leave it empty to skip them. API keys come back with their providers, so also turn
+  on **Also import preferences and layouts**.
 
 </Step>
 <Step>

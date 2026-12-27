@@ -16,27 +16,34 @@ import {
   SettingsTable,
   settingsTableFeatures,
 } from '@/app/settings'
+import { preload } from '@/app/extensions'
 import { JobProgress } from '@/components/JobProgress'
+import { OnDemand } from '@/components/OnDemand'
 import { useJob } from '@/hooks/use-job'
 import { toastError } from '@/lib/errors'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Switch } from '@/ui/switch'
+import { BackupPasswordDialog } from './on-demand'
 
 /** Export everything to a backup file (M13 §7); the last few exports stay downloadable. */
 export function ExportSection() {
   const queryClient = useQueryClient()
   const id = useId()
   const [includeFiles, setIncludeFiles] = useState(false)
+  const [includeKeys, setIncludeKeys] = useState(false)
+  // null until it is first needed: it mounts then, and stays for its closing animation.
+  const [asking, setAsking] = useState<boolean | null>(null)
   const usage = useQuery(coreStorageGetOptions())
   const exports = useQuery(portabilityExportListOptions())
+  const started = () => {
+    void queryClient.invalidateQueries({ queryKey: portabilityExportListQueryKey() })
+  }
   const start = useMutation({
     ...portabilityExportStartMutation(),
     onError: toastError,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: portabilityExportListQueryKey() })
-    },
+    onSuccess: () => started(),
   })
   const filesBytes = usage.data?.used_bytes ?? 0
   const items = exports.data?.items ?? []
@@ -62,18 +69,50 @@ export function ExportSection() {
           />
         </SettingRow>
         <SettingRow
+          searchId="keys"
+          label={m.portability_export_keys()}
+          description={m.portability_export_keys_desc()}
+          labelId={`${id}-keys`}
+        >
+          <Switch
+            aria-labelledby={`${id}-keys`}
+            checked={includeKeys}
+            onCheckedChange={(checked) => {
+              setIncludeKeys(checked)
+              if (checked) void preload(BackupPasswordDialog)
+            }}
+          />
+        </SettingRow>
+        <SettingRow
           searchId="export"
           label={m.portability_export_action_label()}
           description={m.portability_export_contents()}
         >
           <Button
             disabled={start.isPending || running}
-            onClick={() => start.mutate({ body: { include_files: includeFiles } })}
+            onClick={() =>
+              includeKeys
+                ? setAsking(true)
+                : start.mutate({ body: { include_files: includeFiles } })
+            }
           >
             {m.portability_export_action()}
           </Button>
         </SettingRow>
       </SettingsGroup>
+      {asking !== null ? (
+        <OnDemand open={asking} onFailed={() => setAsking(false)}>
+          <BackupPasswordDialog
+            open={asking}
+            onOpenChange={setAsking}
+            includeFiles={includeFiles}
+            onStarted={() => {
+              setAsking(false)
+              started()
+            }}
+          />
+        </OnDemand>
+      ) : null}
       {items.length > 0 ? (
         <SettingsBlock
           title={m.portability_export_recent()}
@@ -109,6 +148,7 @@ function ExportCell({ item }: { item: ExportOut }) {
 
   const details = [
     item.include_files ? m.portability_export_with_files() : m.portability_export_without_files(),
+    item.include_credentials ? m.portability_export_with_keys() : null,
     item.size_bytes != null ? formatBytes(item.size_bytes) : null,
   ].filter(Boolean)
 

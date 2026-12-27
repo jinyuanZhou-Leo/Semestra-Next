@@ -11041,6 +11041,10 @@ export const ExportOutSchema = {
             type: 'boolean',
             title: 'Include Files'
         },
+        include_credentials: {
+            type: 'boolean',
+            title: 'Include Credentials'
+        },
         size_bytes: {
             anyOf: [
                 {
@@ -11080,6 +11084,7 @@ export const ExportOutSchema = {
         'id',
         'status',
         'include_files',
+        'include_credentials',
         'size_bytes',
         'job_id',
         'created_at',
@@ -11095,6 +11100,15 @@ export const ExportStartInputBodySchema = {
             title: 'Include Files',
             description: 'Pack the stored files, and the text read from the course files, into the backup too.',
             default: false
+        },
+        credentials_password: {
+            anyOf: [
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credentials Password',
+            description: 'Pack the AI providers\' API keys and the LMS sign-ins into the backup too, encrypted with this password. It is not stored and cannot be recovered. Needs a recent confirmation of who the user is.'
         }
     },
     type: 'object',
@@ -13129,6 +13143,12 @@ export const ImportPreviewSchema = {
             type: 'boolean',
             title: 'Include Files'
         },
+        include_credentials: {
+            type: 'boolean',
+            title: 'Include Credentials',
+            description: 'Has API keys and LMS sign-ins, encrypted with a password.',
+            default: false
+        },
         files_bytes: {
             type: 'integer',
             title: 'Files Bytes'
@@ -13603,6 +13623,15 @@ export const ImportStartInputBodySchema = {
             title: 'Include Preferences',
             description: 'Also import preferences, layouts and account-level settings.',
             default: false
+        },
+        credentials_password: {
+            anyOf: [
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credentials Password',
+            description: 'The password of the backup\'s API keys and LMS sign-ins; without it they are left out and everything else is imported.'
         },
         confirmation: {
             anyOf: [
@@ -34228,6 +34257,104 @@ export const ConnectionValidateInputBodyWritableSchema = {
     },
     type: 'object',
     title: 'ConnectionValidateInputBody'
+} as const;
+
+export const ExportStartInputBodyWritableSchema = {
+    properties: {
+        include_files: {
+            type: 'boolean',
+            title: 'Include Files',
+            description: 'Pack the stored files, and the text read from the course files, into the backup too.',
+            default: false
+        },
+        credentials_password: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 256,
+                    minLength: 1,
+                    format: 'password',
+                    writeOnly: true
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credentials Password',
+            description: 'Pack the AI providers\' API keys and the LMS sign-ins into the backup too, encrypted with this password. It is not stored and cannot be recovered. Needs a recent confirmation of who the user is.'
+        }
+    },
+    type: 'object',
+    title: 'ExportStartInputBody'
+} as const;
+
+export const ImportStartInputBodyWritableSchema = {
+    properties: {
+        mode: {
+            type: 'string',
+            enum: [
+                'merge',
+                'replace'
+            ],
+            title: 'Mode',
+            description: 'merge adds the backup as new data; replace deletes the current data first.'
+        },
+        program_ids: {
+            anyOf: [
+                {
+                    items: {
+                        type: 'string'
+                    },
+                    type: 'array'
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Program Ids',
+            description: 'Ids (from the preview) of the Programs to import; all if null.'
+        },
+        include_preferences: {
+            type: 'boolean',
+            title: 'Include Preferences',
+            description: 'Also import preferences, layouts and account-level settings.',
+            default: false
+        },
+        credentials_password: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 256,
+                    minLength: 1,
+                    format: 'password',
+                    writeOnly: true
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Credentials Password',
+            description: 'The password of the backup\'s API keys and LMS sign-ins; without it they are left out and everything else is imported.'
+        },
+        confirmation: {
+            anyOf: [
+                {
+                    type: 'string',
+                    maxLength: 100
+                },
+                {
+                    type: 'null'
+                }
+            ],
+            title: 'Confirmation',
+            description: 'The typed confirmation sentence; required for replace.'
+        }
+    },
+    type: 'object',
+    required: [
+        'mode'
+    ],
+    title: 'ImportStartInputBody'
 } as const;
 
 export const ProviderCreateInputBodyWritableSchema = {

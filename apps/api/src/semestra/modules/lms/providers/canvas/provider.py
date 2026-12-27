@@ -479,6 +479,9 @@ class CanvasProvider:
     def can_revoke(self, creds: BaseModel) -> bool:
         return _creds(creds).issued or self.can_refresh(creds)
 
+    def same_sign_in(self, a: BaseModel, b: BaseModel) -> bool:
+        return sign_in.same(_creds(a), _creds(b))
+
     async def refresh_credentials(
         self, io: Io, cfg: BaseModel, creds: BaseModel, now: datetime
     ) -> BaseModel:

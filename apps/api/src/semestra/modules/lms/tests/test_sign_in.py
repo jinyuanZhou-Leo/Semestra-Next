@@ -395,6 +395,23 @@ async def test_only_a_token_made_for_semestra_is_deleted(
         assert deleted.calls[0].request.headers["Authorization"] == f"Bearer {TOKEN}"
 
 
+async def test_a_sign_in_another_connection_has_too_is_not_ended(
+    api: Api, app, mock: respx.MockRouter
+):
+    """A backup with credentials restored into the account that made it: two connections, one
+    sign-in. It ends with the last of them."""
+    revoked = mock.delete(f"{CANVAS}/login/oauth2/token").mock(return_value=Response(200, json={}))
+    mock.post(f"{CANVAS}/login/oauth2/token").mock(
+        return_value=Response(200, json={"access_token": "new-access", "expires_in": 3600})
+    )
+    first, second = await _saved_sign_in(api, app), await _saved_sign_in(api, app)
+
+    await api.call("DELETE", f"/lms/connections/{first}?detach_all=true")
+    assert not revoked.called
+    await api.call("DELETE", f"/lms/connections/{second}?detach_all=true")
+    assert revoked.called
+
+
 async def test_a_made_token_the_check_refuses_is_deleted(api: Api, mock: respx.MockRouter):
     mock.get(f"{CANVAS}/api/v1/users/self/profile").mock(return_value=Response(404))
     deleted = mock.delete(f"{CANVAS}/login/oauth2/token").mock(return_value=Response(200, json={}))

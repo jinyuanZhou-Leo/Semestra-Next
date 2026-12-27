@@ -148,6 +148,13 @@ def refreshable(creds: CanvasCredentials) -> bool:
     return bool(creds.refresh_token and creds.client_id and creds.client_secret)
 
 
+def same(a: CanvasCredentials, b: CanvasCredentials) -> bool:
+    """A sign-in keeps its refresh token through every renewal; a token is itself."""
+    if a.refresh_token or b.refresh_token:
+        return a.refresh_token == b.refresh_token
+    return a.access_token == b.access_token
+
+
 def stale(creds: CanvasCredentials, now: datetime) -> bool:
     return (
         refreshable(creds)

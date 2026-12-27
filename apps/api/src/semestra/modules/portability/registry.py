@@ -12,6 +12,9 @@ tables with `tables.table_adapter(...)`; a module with special rules writes the 
   `imported` and `skipped` counts per entity. `id_map` maps every archive id to the id it got
   here; ids of rows that were left out on purpose are in `id_map.excluded`.
 * `preview(payload)` counts what the payload holds per entity.
+* `credentials(ctx)` gives the secrets of the module's rows, by row id, for a backup the user
+  asked to hold them (`credentials.py`). They never go through `write_json`; `import_` finds
+  them again with `options.credential(module, archive_id)`.
 * `purge(ctx)` deletes all of the user's rows in the module (account deletion).
 * `purge_content(ctx, preferences)` deletes what a "replace" import replaces: the data that goes
   into backups, preferences only when they are imported too. Defaults to `purge`.
@@ -88,6 +91,12 @@ class ImportOptions:
     program_ids: frozenset[str] | None
     include_preferences: bool
     files: FileSource | None = None
+    # The backup's credentials, when it has them and the user gave its password.
+    credentials: Mapping[str, Mapping[str, str]] = field(default_factory=lambda: {})
+
+    def credential(self, module: str, archive_id: Any) -> str | None:
+        """The secret of the row with this id in the archive, if it is to be restored."""
+        return self.credentials.get(module, {}).get(archive_id)
 
 
 class IdMap(dict[str, str]):
@@ -128,6 +137,8 @@ PreviewFn = (
     Callable[[dict[str, Any]], Awaitable[dict[str, int]]]
     | Callable[[dict[str, Any]], dict[str, int]]
 )
+# Row id → secret, of the rows that have one this server can read.
+CredentialsFn = Callable[[SyncCtx], dict[str, str]]
 PurgeFn = Callable[[Ctx], Awaitable[None]] | Callable[[SyncCtx], None]
 PurgeContentFn = Callable[[Ctx, bool], Awaitable[None]] | Callable[[SyncCtx, bool], None]
 
@@ -178,6 +189,7 @@ class Adapter:
     purge_content: PurgeContentFn
     tables: tuple[str, ...]
     prepare: PrepareFn | None = None
+    credentials: CredentialsFn | None = None
     # Row caps by table name (e.g. Sem memories), for the data overview.
     limits: Mapping[str, int] = field(default_factory=lambda: {})
     # Version n → n + 1 of the payload, for backups made by older versions.
@@ -214,6 +226,7 @@ def register_portability(
     purge_content: PurgeContentFn | None = None,
     tables: tuple[str, ...] = (),
     prepare: PrepareFn | None = None,
+    credentials: CredentialsFn | None = None,
     limits: Mapping[str, int] | None = None,
     upgrades: Mapping[int, UpgradeFn] | None = None,
 ) -> None:
@@ -241,6 +254,7 @@ def register_portability(
         purge_content=purge_content or purge_all,
         tables=tuple(tables),
         prepare=prepare,
+        credentials=credentials,
         limits=dict(limits or {}),
         upgrades=dict(upgrades or {}),
     )

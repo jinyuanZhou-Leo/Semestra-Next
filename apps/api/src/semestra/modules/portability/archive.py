@@ -1,5 +1,5 @@
-"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json`, `files/<key>` and
-`texts/<key>.json`.
+"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json`, `files/<key>`,
+`texts/<key>.json` and, when the user asked for them, `credentials.json` (`credentials.py`).
 
 Archives are built in and read from a temporary file on disk: `zipfile` needs to seek, and the
 stored objects are only reachable as streams.
@@ -22,6 +22,8 @@ from semestra.core.errors import AppError
 FORMAT = "semestra-backup"
 VERSION = 1
 MANIFEST = "manifest.json"
+CREDENTIALS = "credentials.json"
+CREDENTIALS_MAX_BYTES = 1024 * 1024
 CHUNK = 64 * 1024
 LEGACY_MAX_BYTES = 64 * 1024 * 1024  # old JSON backups are only parsed to recognise them
 # `manifest.json` and each `data/<module>.json` are read whole, at most this much of each, so a
@@ -94,6 +96,9 @@ class ArchiveWriter:
             raise ValueError(f"invalid archive file key {key!r}")
         await anyio.to_thread.run_sync(self.zip.writestr, f"texts/{key}.json", data)
 
+    def add_credentials(self, sealed: str) -> None:
+        self.zip.writestr(CREDENTIALS, sealed)
+
     def finish(self, manifest: Manifest) -> None:
         self.zip.writestr(MANIFEST, manifest.model_dump_json(indent=2))
         self.zip.close()
@@ -160,6 +165,15 @@ class ArchiveReader:
         if not isinstance(data, dict):
             raise invalid()
         return data  # pyright: ignore[reportUnknownVariableType]
+
+    def credentials(self) -> str | None:
+        """The sealed credentials, if the backup has them."""
+        try:
+            return self._read(CREDENTIALS, CREDENTIALS_MAX_BYTES).decode()
+        except KeyError:
+            return None
+        except ValueError:
+            raise invalid() from None
 
     def files_size(self) -> int:
         return sum(i.file_size for i in self.zip.infolist() if i.filename.startswith("files/"))
