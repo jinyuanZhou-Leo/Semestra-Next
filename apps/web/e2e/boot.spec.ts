@@ -47,7 +47,11 @@ test("the app's window keeps links in place and ignores a passing place of its b
     const link = document.body.appendChild(document.createElement('a'))
     link.href = '/login'
     const held = () => getComputedStyle(root).getPropertyValue('--titlebar-x')
-    const settle = () => new Promise((done) => setTimeout(done, 300))
+    // The page's own transitions, among them the wait before a new place is taken over.
+    const settle = async () => {
+      held()
+      await Promise.all(root.getAnimations().map((animation) => animation.finished))
+    }
     root.style.setProperty('--titlebar-x', '96px')
     await settle()
     // What a step of a resize on macOS does: another place, for one frame.

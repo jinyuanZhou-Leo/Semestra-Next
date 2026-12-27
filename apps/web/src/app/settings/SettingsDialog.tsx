@@ -124,7 +124,8 @@ function SettingsInDialog() {
             document.querySelector<HTMLElement>('[data-slot="dialog-content"]') ??
             true
           }
-          className="gap-0 overflow-hidden p-0 h-[min(46rem,calc(100svh-2rem))] md:w-[72rem] md:max-w-[calc(100%-2rem)]"
+          // The close button's middle on the line of the pane's title (`SettingsBody`, h-24).
+          className="gap-0 overflow-hidden p-0 *:data-[slot=dialog-close]:top-8 h-[min(46rem,calc(100svh-2rem))] md:w-[72rem] md:max-w-[calc(100%-2rem)]"
           showCloseButton
         >
           <DialogTitle className="sr-only">{m.settings_title()}</DialogTitle>
