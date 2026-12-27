@@ -622,7 +622,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     assert staged is not None
     ctx.after_commit.append(staged.discard_unclaimed)
     # The importing page knows when its job ends; other tabs, devices and the desktop app's main
-    # window only hear it from here.
+    # window only hear it from here (their UI state stays as read until they are reopened).
     resync_after_commit(ctx)
     await ctx.run(_flush)
 

@@ -182,8 +182,9 @@ async def stream(
 
 
 def resync_after_commit(ctx: Ctx) -> None:
-    """Once `ctx` has committed, every open page of its user refetches everything: for a write
-    that replaces the account's data without an event for what changed (a restored backup)."""
+    """Once `ctx` has committed, every open page of its user refetches its queries: for a write
+    that replaces the account's data without an event for what changed (a restored backup). UI
+    state (`useUiPref`) is not among them: a page goes on with what it has read until reopened."""
     broadcaster: Broadcaster = ctx.state.realtime
     user_id = ctx.user_id
 

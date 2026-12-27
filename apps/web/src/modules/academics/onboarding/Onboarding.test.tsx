@@ -298,6 +298,27 @@ test("another tab's first run does not take this one out of onboarding", async (
   expect(router.state.location.pathname).toBe('/onboarding')
 })
 
+test('a marker that could not be read is read again at the next refresh', async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  let reads = 0
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () => {
+      reads += 1
+      return HttpResponse.error()
+    }),
+  )
+  world.programs = [program({ name: 'From the backup' })]
+  const resync = () => act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  resync()
+  await waitFor(() => expect(reads).toBe(1))
+  // Unread is never taken for finished.
+  expect(router.state.location.pathname).toBe('/onboarding')
+  server.resetHandlers(...server.listHandlers().slice(1))
+  resync()
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
 test('moving about in the settings after a restore does not end onboarding under them', async () => {
   world.uiState['onboarding.progress'] = { step: 'welcome', program: { name: 'Physics' } }
   const { router, queryClient } = mount('/onboarding')
