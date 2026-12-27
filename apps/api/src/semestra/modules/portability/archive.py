@@ -8,6 +8,7 @@ stored objects are only reachable as streams.
 import json
 import re
 import zipfile
+import zlib
 from collections.abc import AsyncGenerator, AsyncIterable
 from datetime import datetime
 from pathlib import Path
@@ -23,8 +24,8 @@ VERSION = 1
 MANIFEST = "manifest.json"
 CHUNK = 64 * 1024
 LEGACY_MAX_BYTES = 64 * 1024 * 1024  # old JSON backups are only parsed to recognise them
-# `manifest.json` and each `data/<module>.json` are read whole: refuse larger declared sizes so a
-# small, highly compressed upload cannot fill memory (zipfile stops at the declared size).
+# `manifest.json` and each `data/<module>.json` are read whole, at most this much of each, so a
+# small, highly compressed upload cannot fill memory.
 DATA_MAX_BYTES = 64 * 1024 * 1024
 # A stored file's text (`texts/`): one entry is read whole, and they take no quota, so both one and
 # all of them are bounded. 256 MB is about 100,000 pages.
@@ -44,6 +45,10 @@ class Manifest(BaseModel):
     modules: dict[str, int]
     include_files: bool
     counts: dict[str, int]
+
+
+# What reading an entry raises when its bytes are damaged, or packed in a way zipfile cannot read.
+_UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
 
 
 def invalid() -> AppError:
@@ -111,7 +116,7 @@ class ArchiveReader:
     def _manifest(self) -> Manifest:
         try:
             raw = json.loads(self._read(MANIFEST))
-        except KeyError, ValueError, zipfile.BadZipFile:
+        except KeyError, ValueError:
             raise invalid() from None
         if not isinstance(raw, dict) or raw.get("format") != FORMAT:  # pyright: ignore[reportUnknownMemberType]
             raise invalid()
@@ -126,11 +131,20 @@ class ArchiveReader:
         except ValidationError:
             raise invalid() from None
 
-    def _read(self, name: str) -> bytes:
-        """Raises `KeyError` when the entry is missing."""
-        if self.zip.getinfo(name).file_size > DATA_MAX_BYTES:
+    def _read(self, name: str, limit: int | None = None) -> bytes:
+        """An entry whole, refused when it is damaged or over `limit`
+        (`DATA_MAX_BYTES`). The size it declares is not
+        to be trusted, and `ZipFile.read` unpacks everything before it looks: here nothing past
+        the limit is unpacked. Raises `KeyError` when the entry is missing."""
+        limit = DATA_MAX_BYTES if limit is None else limit
+        try:
+            with self.zip.open(name) as src:
+                data = src.read(limit + 1)
+        except _UNREADABLE:
+            raise invalid() from None
+        if len(data) > limit:
             raise invalid()
-        return self.zip.read(name)
+        return data
 
     def payload(self, module: str) -> dict[str, Any] | None:
         try:
@@ -154,19 +168,20 @@ class ArchiveReader:
         return True
 
     async def open_file(self, key: str) -> AsyncGenerator[bytes]:
-        with self.zip.open(f"files/{key}") as src:
-            while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
-                yield chunk
-
-    def text_size(self, key: str) -> int | None:
-        """The declared size of a text, which reading it stops at; None without one."""
         try:
-            return self.zip.getinfo(f"texts/{key}.json").file_size
-        except KeyError:
-            return None
+            with self.zip.open(f"files/{key}") as src:
+                while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
+                    yield chunk
+        except _UNREADABLE:
+            raise invalid() from None
 
-    async def read_text(self, key: str) -> bytes:
-        return await anyio.to_thread.run_sync(self.zip.read, f"texts/{key}.json")
+    async def read_text(self, key: str, limit: int) -> bytes | None:
+        """A stored file's text; None without one, or when it is damaged or over `limit`: the file
+        is read again instead."""
+        try:
+            return await anyio.to_thread.run_sync(self._read, f"texts/{key}.json", limit)
+        except KeyError, AppError:
+            return None
 
     def close(self) -> None:
         self.zip.close()

@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import select
 
+from semestra.modules.files import pipeline
 from semestra.modules.files.models import FilesDocumentPage, FilesItem
 from semestra.modules.files.tests.conftest import FakeAi, Fx, make_pdf
 from semestra.modules.portability import service as portability
@@ -97,6 +98,46 @@ async def test_a_damaged_text_has_the_file_read_again(fx: Fx, broken: bytes):
     item = await _restore(fx, _edited(await _backup(fx), "texts/", broken))
     assert item["doc_status"] == "ready"
     assert (await fx.search("week notes"))["results"]
+    assert _left(fx) == []
+
+
+def _altered(archive: bytes, name: str) -> bytes:
+    """The archive with one byte of the packed entry whose name starts with `name` flipped."""
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        [entry] = [e for e in z.infolist() if e.filename.startswith(name)]
+    out = bytearray(archive)
+    # Past the local header (30 bytes and the name), in the middle of the packed data.
+    out[entry.header_offset + 30 + len(entry.filename) + entry.compress_size // 2] ^= 0xFF
+    return bytes(out)
+
+
+async def test_a_text_damaged_in_the_archive_has_the_file_read_again(fx: Fx):
+    await fx.upload_ready("notes.txt", b"week 1 notes")
+    item = await _restore(fx, _altered(await _backup(fx), "texts/"))
+    assert item["doc_status"] == "ready"
+    assert (await fx.search("week notes"))["results"]
+
+
+async def test_processing_again_reads_the_file_not_the_backup(
+    fx: Fx, fake_ai: FakeAi, monkeypatch: pytest.MonkeyPatch
+):
+    """Restored from a backup made before any model read pages, and first processed in vain."""
+    await fx.upload_ready("scan.pdf", SCANNED)
+    archive = await _backup(fx)
+    write = pipeline._write_document  # pyright: ignore[reportPrivateUsage]
+
+    def broken(*_: Any) -> None:
+        raise ValueError("broken")
+
+    monkeypatch.setattr(pipeline, "_write_document", broken)
+    item = await _restore(fx, archive)
+    assert item["doc_status"] == "failed"
+    monkeypatch.setattr(pipeline, "_write_document", write)
+    fake_ai.enabled = {"ocr"}
+    await fx.call("POST", f"/files/{item['id']}:reprocess")
+    await fx.run_jobs()
+    assert fake_ai.ocr_calls == 1
+    assert (await fx.search("photosynthesis"))["results"]
     assert _left(fx) == []
 
 

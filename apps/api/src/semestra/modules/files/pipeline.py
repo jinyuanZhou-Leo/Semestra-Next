@@ -284,9 +284,11 @@ async def run(ctx: JobCtx, item_id: str, version: str | None = None, *, fresh: b
 
 async def _run(ctx: JobCtx, work: _Work) -> int:
     storage: Storage = ctx.state.storage
-    restored = await readings.restored(storage, work.user_id, work.item_id, work.version)
-    if restored is not None:
-        return await _run_restored(ctx, work, restored)
+    # Asked for by the user (`_Work.fresh`): the file itself is read, or the reading fails.
+    if not work.fresh:
+        restored = await readings.restored(storage, work.user_id, work.item_id, work.version)
+        if restored is not None:
+            return await _run_restored(ctx, work, restored)
     await ctx.stage("detecting")
     source = FilesItem(
         id=work.item_id,

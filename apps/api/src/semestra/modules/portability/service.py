@@ -537,11 +537,10 @@ class _StagedFiles:
         return size
 
     async def read_text(self, key: str) -> bytes | None:
-        size = self.reader.text_size(key)
-        if size is None or size > min(TEXT_MAX_BYTES, self.texts_left):
-            return None
-        self.texts_left -= size
-        return await self.reader.read_text(key)
+        data = await self.reader.read_text(key, min(TEXT_MAX_BYTES, self.texts_left))
+        if data is not None:
+            self.texts_left -= len(data)
+        return data
 
     async def store_text(self, final_key: str, data: bytes) -> None:
         self._check_key(final_key)
