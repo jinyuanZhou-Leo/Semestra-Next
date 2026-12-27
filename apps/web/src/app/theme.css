@@ -268,7 +268,7 @@
 }
 
 /* A text link or an action row in dark mode: the button color itself is too dark to read there. */
-.dark :is([data-slot='button'], [data-slot='item']).text-primary {
+.dark :is([data-slot='button'], [data-settings-row]).text-primary {
   color: var(--sidebar-primary);
 }
 
