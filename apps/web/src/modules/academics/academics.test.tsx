@@ -960,16 +960,11 @@ test("on a phone the courses tab lists the term's courses, each opening its page
   expect(router.state.location.search).toEqual({ import: 's1' })
 })
 
-/** The "Settings" buttons on screen: the sidebar entry and the gear of the page header. */
-async function settingsButtons() {
-  const inSidebar = (button: HTMLElement) => button.closest('[data-slot="sidebar"]') !== null
-  // The page header loads after the sidebar.
-  const buttons = await waitFor(() => {
-    const found = screen.getAllByRole('button', { name: 'Settings' })
-    expect(found.some((b) => !inSidebar(b))).toBe(true)
-    return found
-  })
-  return { sidebar: buttons.find(inSidebar)!, gear: buttons.find((b) => !inSidebar(b))! }
+/** The sidebar's "Settings", the only settings button a page has. */
+async function settingsButton() {
+  const found = await screen.findByRole('button', { name: 'Settings' })
+  expect(found.closest('[data-slot="sidebar"]')).not.toBeNull()
+  return found
 }
 
 /** The settings dialog once its title names `place` (the scope and group shown). */
@@ -1001,13 +996,17 @@ function navSection(dialog: HTMLElement, heading: string) {
   return within(label.closest<HTMLElement>('[data-slot="sidebar-group"]')!)
 }
 
-test("the gear of a page header opens that scope's settings as a dialog, and Back closes it", async () => {
+test("a term page's settings are listed in the sidebar's Settings, and Back closes them", async () => {
   const { router } = mount('/p/p1/t/t2')
-  await userEvent.click((await settingsButtons()).gear)
-  const dialog = await settingsAt('Winter 2026')
+  // Once the page's header is up: it has no settings button of its own.
+  await screen.findByRole('button', { name: 'Pin to sidebar' })
+  await userEvent.click(await settingsButton())
+  const dialog = await screen.findByRole('dialog', { name: 'Settings' })
+  const section = await waitFor(() => navSection(dialog, 'Terms & courses'))
+  await userEvent.click(await section.findByRole('button', { name: 'General' }))
+  await settingsAt('Winter 2026')
   expect(router.state.location.pathname).toBe('/p/p1/t/t2')
-  expect(router.state.location.search).toEqual({ settings: 'term' })
-  expect(await within(dialog).findByRole('heading', { name: 'Basics' })).toBeInTheDocument()
+  expect(router.state.location.search).toEqual({ settings: 'term/general', scope: 't2' })
 
   // Back goes to the page without the dialog.
   act(() => router.history.back())
@@ -1017,12 +1016,12 @@ test("the gear of a page header opens that scope's settings as a dialog, and Bac
 
 test('the sidebar Settings entry opens the account settings and closing leaves the page', async () => {
   const { router } = mount('/p/p1/summary')
-  await userEvent.click((await settingsButtons()).sidebar)
+  await userEvent.click(await settingsButton())
   const dialog = await screen.findByRole('dialog', { name: 'Settings' })
   expect(router.state.location.search).toEqual({ settings: 'account' })
 
   // Switching groups replaces the entry instead of stacking history.
-  await userEvent.click(within(dialog).getByRole('button', { name: 'About' }))
+  await userEvent.click(await within(dialog).findByRole('button', { name: 'About' }))
   expect(router.state.location.search).toEqual({ settings: 'account/about' })
   await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())

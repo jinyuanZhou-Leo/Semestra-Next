@@ -46,7 +46,7 @@ export function PageHeader({
   // "Edit cards" acts on the page, the other buttons on what the page is about: a line between.
   const board = useHasHostAction('board.shown')
   return (
-    <header className="space-y-0.5 px-6 pt-1">
+    <header className="space-y-0.5 px-6 pt-1 app-window:pt-2">
       {breadcrumb ? (
         <ShellToolbar>
           <div data-shell-breadcrumb className="flex min-w-0 items-center">

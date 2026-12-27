@@ -21,7 +21,7 @@ export function SidebarWindowBar({ children }: { children: ReactNode }) {
   return (
     <div
       data-window-bar
-      className="flex h-12 shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background mac-window:group-data-[collapsible=icon]:border-b"
+      className="flex h-(--window-bar) shrink-0 items-center justify-between px-2 group-data-[collapsible=icon]:w-[calc(100%+1px)] group-data-[collapsible=icon]:bg-background mac-window:group-data-[collapsible=icon]:border-b"
     >
       {isApple() ? (
         <span />

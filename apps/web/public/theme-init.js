@@ -20,6 +20,7 @@
   if (accent && /^[a-z]+$/.test(accent)) root.setAttribute('data-accent', accent)
   var motion = read('semestra.reduce-motion')
   if (motion === 'on' || motion === 'off') root.setAttribute('data-reduce-motion', motion)
+  if (window.semestraDesktop) root.setAttribute('data-desktop-app', '')
   // The desktop app's window (M19 §6): it has no title bar, so the page makes room for the
   // window's buttons and is what it is dragged by (theme.css). Its panel has neither.
   // On macOS those buttons are at the left and wider than the sidebar's icon rail.

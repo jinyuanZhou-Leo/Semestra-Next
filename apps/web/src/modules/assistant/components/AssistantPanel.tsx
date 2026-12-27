@@ -28,7 +28,7 @@ export function AssistantPanel() {
     >
       <header
         data-window-bar
-        className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2 app-window:h-12 app-window:pr-[calc(0.5rem+var(--titlebar-right))]"
+        className="flex h-10 shrink-0 items-center gap-0.5 border-b px-2 app-window:h-(--window-bar) app-window:pr-[calc(0.5rem+var(--titlebar-right))]"
       >
         <h2 className="flex min-w-0 flex-1 items-center gap-1 px-1.5 text-sm font-medium">
           <span className="truncate">{title}</span>

@@ -29,7 +29,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
       <header
         data-window-bar
         className={cn(
-          'group/shell-header flex h-12 shrink-0 items-center gap-2',
+          'group/shell-header flex h-12 shrink-0 items-center gap-2 app-window:h-(--window-bar)',
           // One bar with the top of the rail, under macOS's buttons (`SidebarWindowBar`).
           !beside && 'mac-window:border-b',
         )}
@@ -38,8 +38,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
           className={cn(
             'flex min-w-0 items-center gap-2 px-4 app-window:gap-1',
             // Past the window's buttons, which reach over a collapsed sidebar.
-            !beside &&
-              'app-window:pl-[max(1rem,calc(env(titlebar-area-x,0px)-var(--sidebar-rail)))]',
+            !beside && 'app-window:pl-[max(1rem,calc(var(--titlebar-x)-var(--sidebar-rail)))]',
           )}
           style={
             { '--sidebar-rail': isMobile ? '0px' : 'var(--sidebar-width-icon)' } as CSSProperties

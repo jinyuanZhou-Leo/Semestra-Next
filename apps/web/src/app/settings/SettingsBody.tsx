@@ -275,7 +275,8 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
       <Sidebar collapsible="none" className="hidden border-r md:flex">
         <SidebarHeader
           data-window-bar
-          className={cn('px-3 pt-3 pb-0', desktopApp() && (isApple() ? 'pt-12' : 'pt-1.5'))}
+          // The search box level with the pane's title; on macOS below the window's buttons.
+          className={cn('px-3 pt-7 pb-0', desktopApp() && isApple() && 'pt-(--window-bar)')}
         >
           <div ref={searchBox}>
             <SearchInput
@@ -325,7 +326,7 @@ export function SettingsBody({ target, page }: { target: SettingsTarget; page: P
         {/* Lined up with the column of sections below, clear of the close button. */}
         <header
           data-window-bar
-          className="flex h-16 shrink-0 items-center px-4 md:px-6 app-window:mb-3 app-window:h-12 app-window:max-md:pl-[max(1rem,env(titlebar-area-x,0px))]"
+          className="flex h-24 shrink-0 items-center px-4 md:px-6 app-window:max-md:pl-[max(1rem,var(--titlebar-x,0px))]"
         >
           <div className="mx-auto flex w-full max-w-3xl min-w-0 items-center gap-3 pr-10 app-window:pr-(--titlebar-right)">
             {/* The group as the pane's title, where it lives above it (like System Settings). */}

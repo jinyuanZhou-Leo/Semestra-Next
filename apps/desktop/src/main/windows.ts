@@ -30,7 +30,7 @@ const locked = {
  * No title bar (M19 §6): the page goes up to the top edge and leaves room for the system's window
  * buttons, whose place it knows from CSS (`env(titlebar-area-*)`). As high as the page's top row.
  */
-const BAR = 48
+const BAR = 56
 
 const background = () => (nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff')
 
@@ -57,7 +57,7 @@ const shared = () =>
     show: false,
     titleBarStyle: 'hidden',
     // The middle of the buttons in the middle of the row.
-    trafficLightPosition: { x: 18, y: 17 },
+    trafficLightPosition: { x: 18, y: 21 },
     webPreferences: { ...locked, preload },
   }) satisfies Electron.BrowserWindowConstructorOptions
 
