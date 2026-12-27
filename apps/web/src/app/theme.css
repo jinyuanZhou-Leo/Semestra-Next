@@ -1004,6 +1004,9 @@
   initial-value: 0px;
 }
 
+/* `--titlebar-x` and its delay work around that Electron bug. Remove them (M19) once the desktop app
+   runs an Electron with the fix and no installed app with the bug is still supported: the page updates
+   by itself, the app's Electron only with a new installer. */
 [data-app-window] {
   --titlebar-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
   --titlebar-x: env(titlebar-area-x, 0px);
