@@ -13,8 +13,8 @@ tables with `tables.table_adapter(...)`; a module with special rules writes the 
   here; ids of rows that were left out on purpose are in `id_map.excluded`.
 * `preview(payload)` counts what the payload holds per entity.
 * `credentials(ctx)` gives the secrets of the module's rows, by row id, for a backup the user
-  asked to hold them (`credentials.py`). They never go through `write_json`; `import_` finds
-  them again with `options.credential(module, archive_id)`.
+  asked to hold them (`credentials.py`), each with where it is sent. They never go through
+  `write_json`; `import_` finds them again with `options.credential(module, archive_id, goes_to)`.
 * `purge(ctx)` deletes all of the user's rows in the module (account deletion).
 * `purge_content(ctx, preferences)` deletes what a "replace" import replaces: the data that goes
   into backups, preferences only when they are imported too. Defaults to `purge`.
@@ -41,6 +41,8 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from pydantic import BaseModel
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
@@ -84,6 +86,15 @@ class FileSource(Protocol):
     def claim_text(self, final_key: str) -> bool: ...
 
 
+class Secret(BaseModel):
+    """A credential of a backup and where it is sent (a provider's kind and address). Both are
+    sealed: the rows beside them in the archive are not, so whoever has the file could otherwise
+    point a row elsewhere and have the restored secret sent there."""
+
+    value: str
+    goes_to: dict[str, Any]
+
+
 @dataclass
 class ImportOptions:
     mode: Literal["merge", "replace"]
@@ -92,11 +103,13 @@ class ImportOptions:
     include_preferences: bool
     files: FileSource | None = None
     # The backup's credentials, when it has them and the user gave its password.
-    credentials: Mapping[str, Mapping[str, str]] = field(default_factory=lambda: {})
+    credentials: Mapping[str, Mapping[str, Secret]] = field(default_factory=lambda: {})
 
-    def credential(self, module: str, archive_id: Any) -> str | None:
-        """The secret of the row with this id in the archive, if it is to be restored."""
-        return self.credentials.get(module, {}).get(archive_id)
+    def credential(self, module: str, archive_id: Any, goes_to: Mapping[str, Any]) -> str | None:
+        """The secret of the row with this id in the archive, if it is to be restored. `goes_to` is
+        where the row being written would send it: None when it was made for somewhere else."""
+        found = self.credentials.get(module, {}).get(archive_id)
+        return found.value if found is not None and found.goes_to == dict(goes_to) else None
 
 
 class IdMap(dict[str, str]):
@@ -138,7 +151,7 @@ PreviewFn = (
     | Callable[[dict[str, Any]], dict[str, int]]
 )
 # Row id → secret, of the rows that have one this server can read.
-CredentialsFn = Callable[[SyncCtx], dict[str, str]]
+CredentialsFn = Callable[[SyncCtx], dict[str, Secret]]
 PurgeFn = Callable[[Ctx], Awaitable[None]] | Callable[[SyncCtx], None]
 PurgeContentFn = Callable[[Ctx, bool], Awaitable[None]] | Callable[[SyncCtx, bool], None]
 

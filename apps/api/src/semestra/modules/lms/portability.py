@@ -46,9 +46,9 @@ from semestra.modules.lms.models import (
     LmsProgramBinding,
     LmsSyncChange,
 )
-from semestra.modules.lms.providers import get_provider
+from semestra.modules.lms.providers import get_provider, sign_in_support
 from semestra.modules.portability import ImportOptions, register_portability
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.portability.registry import OlderArchive, Secret
 
 SCHEMA_VERSION = 2
 
@@ -302,13 +302,18 @@ def export(ctx: SyncCtx, writer: Writer) -> None:
     )
 
 
-def _credentials(ctx: SyncCtx) -> dict[str, str]:
-    out: dict[str, str] = {}
+def _goes_to(provider: str, config: dict[str, Any]) -> dict[str, Any]:
+    return {"provider": provider, "config": config}
+
+
+def _credentials(ctx: SyncCtx) -> dict[str, Secret]:
+    out: dict[str, Secret] = {}
     for row in ctx.db.scalars(select(LmsConnection).where(LmsConnection.user_id == ctx.user_id)):
         try:
-            out[row.id] = calls.plain(calls.bound(ctx, row).creds)
+            secret = calls.plain(calls.bound(ctx, row).creds)
         except AppError, ValidationError:  # none, or not readable with this server's key
             continue
+        out[row.id] = Secret(value=secret, goes_to=_goes_to(row.provider, row.config_json))
     return out
 
 
@@ -317,6 +322,15 @@ def _restore_credentials(ctx: SyncCtx, row: LmsConnection, secret: str) -> None:
         provider = get_provider(row.provider)
         creds = provider.credentials_model.model_validate_json(secret)
     except AppError, ValidationError:
+        return
+    support = sign_in_support(provider)
+    if (
+        support is not None
+        and support.can_refresh(creds)
+        and not support.sign_in_enabled(ctx.settings)
+    ):
+        # This server never renews a sign-in (`calls.fresh`): it would stop working within the
+        # hour, and dropping it then would end it where the backup came from too.
         return
     row.credentials_encrypted = calls.seal(ctx, creds)
     row.credentials_hint_json = provider.mask_credentials(creds)
@@ -359,7 +373,7 @@ def import_(
             created_at=ctx.now,
             updated_at=ctx.now,
         )
-        if (secret := options.credential("lms", c.id)) is not None:
+        if (secret := options.credential("lms", c.id, _goes_to(c.provider, c.config))) is not None:
             _restore_credentials(ctx, row, secret)
         ctx.db.add(row)
         connections[c.id] = row.id

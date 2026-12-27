@@ -3174,6 +3174,7 @@
   "error_portability_import_not_ready": "This backup cannot be imported now.",
   "error_portability_import_running": "This backup is being imported.",
   "error_portability_wrong_password": "Wrong password.",
+  "error_portability_credentials_damaged": "The API keys and LMS sign-ins in this backup are damaged. Clear the password to restore everything else.",
   "error_portability_no_credentials": "There are no API keys or LMS sign-ins to export.",
   "common_drag_to_reorder": "Drag to reorder",
   "common_order": "Order",

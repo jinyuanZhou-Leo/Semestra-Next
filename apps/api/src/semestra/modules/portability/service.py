@@ -504,7 +504,8 @@ async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
     told at once, before anything is replaced."""
     if inp.credentials_password is None:
         return await ctx.run(_start_import, inp, None)
-    row = await ctx.run(_own_import, inp.id)
+    # Checked before the password too: opening the credentials is slow on purpose.
+    row = await ctx.run(_startable, inp)
     if row.sealed_credentials is None:
         raise AppError("portability.no_credentials", 409)
     opened = await credentials.open_sealed(
@@ -513,15 +514,20 @@ async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
     return await ctx.run(_start_import, inp, credentials.keep(ctx.settings, opened))
 
 
-def _start_import(ctx: SyncCtx, inp: ImportStartInput, opened: str | None) -> ImportOut:
+def _startable(ctx: SyncCtx, inp: ImportStartInput) -> PortabilityArchive:
     row = _own_import(ctx, inp.id)
     if row.status not in ("uploaded", "failed") or row.storage_key is None:
         raise AppError("portability.import_not_ready", 409)
     if inp.mode == "replace" and not _matches(inp.confirmation, REPLACE_DATA_PHRASES):
         raise AppError("portability.confirmation_mismatch", 400)
-    preview = ImportPreview.model_validate(row.preview)
-    if preview.quota_exceeded and inp.mode == "merge":
+    if ImportPreview.model_validate(row.preview).quota_exceeded and inp.mode == "merge":
         raise AppError("common.quota_exceeded", 413)
+    return row
+
+
+def _start_import(ctx: SyncCtx, inp: ImportStartInput, opened: str | None) -> ImportOut:
+    row = _startable(ctx, inp)
+    preview = ImportPreview.model_validate(row.preview)
     known = {p.id for p in preview.programs}
     program_ids = None if inp.program_ids is None else [p for p in inp.program_ids if p in known]
     job = enqueue(

@@ -34,6 +34,7 @@ from semestra.modules.portability.registry import (
     IdMap,
     ImportOptions,
     ImportReport,
+    Secret,
     UpgradeFn,
     Writer,
     register_portability,
@@ -53,10 +54,15 @@ Transform = Callable[[SyncCtx, dict[str, Any], ImportOptions], dict[str, Any] | 
 class Credential:
     """A row's secret, for backups that hold credentials: `read` gives it (None without one, or
     when this server cannot decrypt it), `columns` the columns of the restored row it fills, which
-    are among the table's `exclude`."""
+    are among the table's `exclude`. `goes_to` names the columns that decide where the secret is
+    sent: it is only restored to a row in which they are unchanged (`Secret`)."""
 
     read: Callable[[SyncCtx, Any], str | None]
     columns: Callable[[SyncCtx, str], dict[str, Any]]
+    goes_to: tuple[str, ...]
+
+    def destination(self, row: Mapping[str, Any]) -> dict[str, Any]:
+        return {column: row.get(column) for column in self.goes_to}
 
 
 @dataclass(frozen=True)
@@ -182,15 +188,21 @@ class TableAdapter:
             out[table.key] = items
         writer.write_json(out)
 
-    def credentials(self, ctx: SyncCtx) -> dict[str, str]:
-        out: dict[str, str] = {}
+    def credentials(self, ctx: SyncCtx) -> dict[str, Secret]:
+        out: dict[str, Secret] = {}
         for table in self.tables:
-            if table.credential is None or table.id_column is None:
+            credential = table.credential
+            if credential is None or table.id_column is None:
                 continue
             model: Any = table.model
             for obj in ctx.db.scalars(select(model).where(model.user_id == ctx.user_id)):
-                if (secret := table.credential.read(ctx, obj)) is not None:
-                    out[getattr(obj, table.id_column)] = secret
+                if (secret := credential.read(ctx, obj)) is not None:
+                    out[getattr(obj, table.id_column)] = Secret(
+                        value=secret,
+                        goes_to=credential.destination(
+                            {c: getattr(obj, c) for c in credential.goes_to}
+                        ),
+                    )
         return out
 
     def preview(self, payload: dict[str, Any]) -> dict[str, int]:
@@ -288,9 +300,10 @@ class TableAdapter:
             if not isinstance(old_id, str) or not old_id:
                 return "skipped"
             values[table.id_column] = id_map.setdefault(old_id, new_id())
-        secret = opts.credential(self.module, old_id)
-        if table.credential is not None and secret is not None:
-            values.update(table.credential.columns(ctx, secret))
+        if (credential := table.credential) is not None:
+            secret = opts.credential(self.module, old_id, credential.destination(row))
+            if secret is not None:
+                values.update(credential.columns(ctx, secret))
         values["user_id"] = ctx.user_id
         if not _upsert(ctx, table, values, old_id, id_map):
             model: Any = table.model

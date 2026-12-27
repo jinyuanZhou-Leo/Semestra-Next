@@ -31,6 +31,12 @@ import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
 import { ChoiceControl } from '@/app/settings/choice'
 
+/** Said at the password's row, not in a toast. */
+const KEYS_ERRORS: ReadonlySet<string> = new Set([
+  'portability.wrong_password',
+  'portability.credentials_damaged',
+])
+
 type Counts = Record<string, Record<string, number>>
 const labels = portabilityEntityMessages
 
@@ -206,8 +212,8 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
   const start = useMutation({
     ...portabilityImportStartMutation(),
     onError: (error) => {
-      // Said at the password's row, under the confirmation.
-      if (errorCode(error) === 'portability.wrong_password') setConfirming(false)
+      // The password's row is under the confirmation.
+      if (KEYS_ERRORS.has(errorCode(error))) setConfirming(false)
       else toastError(error)
     },
     onSuccess: (data) => {
@@ -240,10 +246,8 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
     else next.delete(programId)
     setSelected(next)
   }
-  const wrongPassword =
-    start.error && errorCode(start.error) === 'portability.wrong_password'
-      ? errorMessage(start.error)
-      : null
+  const keysError =
+    start.error && KEYS_ERRORS.has(errorCode(start.error)) ? errorMessage(start.error) : null
   const nothingSelected = preview.programs.length > 0 && selected.size === 0
   const phraseMatches = phrase.trim().toLowerCase() === m.portability_replace_phrase().toLowerCase()
 
@@ -365,13 +369,13 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
                 value={password}
                 onChange={(e) => {
                   setPassword(e.target.value)
-                  if (wrongPassword) start.reset()
+                  if (keysError) start.reset()
                 }}
-                aria-invalid={wrongPassword ? true : undefined}
-                aria-describedby={wrongPassword ? `${id}-wrong` : undefined}
+                aria-invalid={keysError ? true : undefined}
+                aria-describedby={keysError ? `${id}-wrong` : undefined}
               />
-              <FieldError id={`${id}-wrong`} className="text-xs">
-                {wrongPassword}
+              <FieldError id={`${id}-wrong`} className="max-w-64 text-right text-xs">
+                {keysError}
               </FieldError>
             </div>
           </SettingRow>

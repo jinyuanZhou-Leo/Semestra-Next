@@ -153,6 +153,7 @@ export const errorMessages = {
   error_pomodoro_range_invalid: m.error_pomodoro_range_invalid,
   error_pomodoro_session_invalid: m.error_pomodoro_session_invalid,
   error_portability_confirmation_mismatch: m.error_portability_confirmation_mismatch,
+  error_portability_credentials_damaged: m.error_portability_credentials_damaged,
   error_portability_import_not_ready: m.error_portability_import_not_ready,
   error_portability_import_running: m.error_portability_import_running,
   error_portability_invalid_archive: m.error_portability_invalid_archive,

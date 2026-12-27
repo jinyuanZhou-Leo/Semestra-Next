@@ -167,13 +167,14 @@ class ArchiveReader:
         return data  # pyright: ignore[reportUnknownVariableType]
 
     def credentials(self) -> str | None:
-        """The sealed credentials, if the backup has them."""
+        """The sealed credentials, if the backup has them; empty when they are damaged, which only
+        matters once the user asks for them (`open_sealed`): the rest can still be restored."""
         try:
             return self._read(CREDENTIALS, CREDENTIALS_MAX_BYTES).decode()
         except KeyError:
             return None
-        except ValueError:
-            raise invalid() from None
+        except AppError, ValueError:
+            return ""
 
     def files_size(self) -> int:
         return sum(i.file_size for i in self.zip.infolist() if i.filename.startswith("files/"))

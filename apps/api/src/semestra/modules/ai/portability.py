@@ -36,7 +36,8 @@ def _mark_key(obj: Any, row: dict[str, Any]) -> dict[str, Any]:
 
 def _provider(ctx: SyncCtx, row: dict[str, Any], options: ImportOptions) -> dict[str, Any]:
     del ctx
-    if row.pop("had_key", False) and options.credential("ai", row.get("id")) is None:
+    goes_to = _CREDENTIAL.destination(row)
+    if row.pop("had_key", False) and options.credential("ai", row.get("id"), goes_to) is None:
         row["enabled"] = False
     return row
 
@@ -52,6 +53,9 @@ def _key(ctx: SyncCtx, provider: Any) -> str | None:
 
 def _key_columns(ctx: SyncCtx, key: str) -> dict[str, Any]:
     return {"api_key_encrypted": encrypt(ctx.settings, key), "key_hint": mask(key)}
+
+
+_CREDENTIAL = Credential(read=_key, columns=_key_columns, goes_to=("kind", "base_url"))
 
 
 def _usage_kept(ctx: SyncCtx) -> Callable[[Mapping[str, Any]], bool]:
@@ -72,7 +76,7 @@ ADAPTER = table_adapter(
             AiProvider,
             "providers",
             exclude=SECRET_COLUMNS,
-            credential=Credential(read=_key, columns=_key_columns),
+            credential=_CREDENTIAL,
             preferences=True,
             on_export=_mark_key,
             transform=_provider,

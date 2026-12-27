@@ -6,6 +6,7 @@ import zipfile
 from collections.abc import Awaitable, Callable
 from typing import Any
 
+import anyio
 import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
@@ -16,8 +17,15 @@ from semestra.core.jobs import CoreJob
 from semestra.core.security import decrypt, encrypt
 from semestra.modules.ai.models import AiProvider
 from semestra.modules.lms.models import LmsConnection
+from semestra.modules.portability import credentials
 from semestra.modules.portability.models import PortabilityArchive
 from semestra.testing import Clock, MakeUser, UserHandle, direct_session
+
+
+@pytest.fixture(autouse=True)
+def _renews_sign_ins(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
+    monkeypatch.setattr(app.state.settings, "lms_canvas_sign_in", True)
+
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
 RunJobs = Callable[[], Awaitable[None]]
@@ -205,6 +213,110 @@ async def test_a_running_backup_without_credentials_does_not_stand_in(
     assert (await client.post("/me/exports", json={})).json()["id"] == plain["id"]
 
 
+def _rewritten(archive: bytes, change: Callable[[str, bytes], bytes]) -> bytes:
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(archive)) as old, zipfile.ZipFile(out, "w") as new:
+        for name in old.namelist():
+            new.writestr(name, change(name, old.read(name)))
+    return out.getvalue()
+
+
+async def test_a_backup_pointed_elsewhere_gives_up_no_secret(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+):
+    """The addresses are not sealed: someone who had the file may have changed them."""
+    alice, bob = await make_user(email="a@example.com"), await make_user(email="b@example.com")
+    _connect(app, alice)
+    await login_as(client, alice)
+    archive = _rewritten(
+        await _export(client, run_jobs),
+        lambda name, data: data.replace(b"ai.example.com", b"evil.example.net").replace(
+            b"q.example.edu", b"evil.example.net"
+        ),
+    )
+    await login_as(client, bob)
+    upload = await _upload(client, archive)
+    assert (await _start(client, upload["id"], credentials_password=PASSWORD)).status_code == 200
+    await run_jobs()
+    providers, connection = _restored(app, bob)
+    provider = providers["With a key"]
+    assert provider.base_url == "https://evil.example.net/v1"
+    assert (provider.enabled, provider.api_key_encrypted) == (False, None)
+    assert connection.config_json == {"base_url": "https://evil.example.net"}
+    assert (connection.last_error_code, connection.credentials_encrypted) == (
+        "lms.credentials_missing",
+        None,
+    )
+
+
+async def test_a_sign_in_this_server_cannot_renew_is_left_out(
+    app: FastAPI,
+    client: AsyncClient,
+    make_user: MakeUser,
+    login_as: LoginAs,
+    run_jobs: RunJobs,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    alice, bob = await make_user(email="a@example.com"), await make_user(email="b@example.com")
+    _connect(app, alice)
+    await login_as(client, alice)
+    archive = await _export(client, run_jobs)
+    monkeypatch.setattr(app.state.settings, "lms_canvas_sign_in", False)
+    await login_as(client, bob)
+    upload = await _upload(client, archive)
+    assert (await _start(client, upload["id"], credentials_password=PASSWORD)).status_code == 200
+    await run_jobs()
+    providers, connection = _restored(app, bob)
+    assert providers["With a key"].api_key_encrypted is not None
+    assert (connection.last_error_code, connection.credentials_encrypted) == (
+        "lms.credentials_missing",
+        None,
+    )
+
+
+async def test_one_key_is_derived_at_a_time(monkeypatch: pytest.MonkeyPatch):
+    running = most = 0
+    derive = credentials._key  # pyright: ignore[reportPrivateUsage]
+
+    def counted(password: str, salt: bytes) -> bytes:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        try:
+            return derive(password, salt)
+        finally:
+            running -= 1
+
+    monkeypatch.setattr(credentials, "_key", counted)
+    sealed = await credentials.seal({}, PASSWORD)
+    async with anyio.create_task_group() as tasks:
+        for _ in range(3):
+            tasks.start_soon(credentials.seal, {}, PASSWORD)
+            tasks.start_soon(credentials.open_sealed, sealed, PASSWORD)
+    assert most == 1
+
+
+async def test_a_damaged_entry_only_costs_the_credentials(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+):
+    alice, bob = await make_user(email="a@example.com"), await make_user(email="b@example.com")
+    _connect(app, alice)
+    await login_as(client, alice)
+    archive = bytearray(await _export(client, run_jobs))
+    with zipfile.ZipFile(io.BytesIO(archive)) as z:
+        entry = z.getinfo("credentials.json")
+    start = entry.header_offset + 30 + len(entry.filename)
+    archive[start + entry.compress_size // 2] ^= 0xFF
+    await login_as(client, bob)
+    upload = await _upload(client, bytes(archive))
+    refused = await _start(client, upload["id"], credentials_password=PASSWORD)
+    assert refused.json()["error"]["code"] == "portability.credentials_damaged"
+    assert (await _start(client, upload["id"])).status_code == 200
+    await run_jobs()
+    providers, _ = _restored(app, bob)
+    assert set(providers) == {"With a key", "Local"}
+
+
 @pytest.mark.parametrize("damage", ["salt", "nonce", "data", "all"])
 async def test_damaged_credentials_are_refused_before_anything_is_replaced(
     app: FastAPI,
@@ -218,14 +330,13 @@ async def test_damaged_credentials_are_refused_before_anything_is_replaced(
     _connect(app, user)
     await login_as(client, user)
     archive = await _export(client, run_jobs)
-    out = io.BytesIO()
-    with zipfile.ZipFile(io.BytesIO(archive)) as old, zipfile.ZipFile(out, "w") as new:
-        for name in old.namelist():
-            data = old.read(name)
-            if name == "credentials.json":
-                data = b"[]" if damage == "all" else json.dumps({**json.loads(data), damage: "?"})
-            new.writestr(name, data)
-    upload = await _upload(client, out.getvalue())
+
+    def change(name: str, data: bytes) -> bytes:
+        if name != "credentials.json":
+            return data
+        return b"[]" if damage == "all" else json.dumps({**json.loads(data), damage: "?"}).encode()
+
+    upload = await _upload(client, _rewritten(archive, change))
     refused = await _start(
         client,
         upload["id"],
@@ -233,5 +344,5 @@ async def test_damaged_credentials_are_refused_before_anything_is_replaced(
         confirmation="Replace my data",
         credentials_password=PASSWORD,
     )
-    assert refused.json()["error"]["code"] == "portability.invalid_archive"
+    assert refused.json()["error"]["code"] == "portability.credentials_damaged"
     assert len(_restored(app, user)[0]) == 2

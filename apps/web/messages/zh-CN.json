@@ -3174,6 +3174,7 @@
   "error_portability_import_not_ready": "这个备份现在无法导入。",
   "error_portability_import_running": "这个备份正在导入。",
   "error_portability_wrong_password": "密码不正确。",
+  "error_portability_credentials_damaged": "备份中的 API 密钥和 LMS 登录已损坏。清空密码可以恢复其余数据。",
   "error_portability_no_credentials": "没有可以导出的 API 密钥或 LMS 登录。",
   "common_drag_to_reorder": "拖动排序",
   "common_order": "顺序",
