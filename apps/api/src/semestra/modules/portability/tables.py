@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Any, Literal
 
-from sqlalchemy import JSON, Date, DateTime, Time, delete, inspect, not_, select
+from sqlalchemy import JSON, Date, DateTime, Time, delete, insert, inspect, not_, select
 
 from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.db import Base, new_id
@@ -69,6 +69,11 @@ class Table:
     preferences: bool | tuple[str, Any] = False
     # Natural key (without user_id): an imported row overwrites an existing one with the same key.
     upsert_on: tuple[str, ...] | None = None
+    # The rows are a log of what happened (AI calls and their cost), which a restore adds to but
+    # never repeats or erases: a row equal to one already here in these columns is left out, and a
+    # "replace" import keeps the account's own. Nothing refers to such rows, so their new ids are
+    # not mapped. Name columns that never change once written and tell two records apart.
+    log_key: tuple[str, ...] | None = None
     # Runs on each row before it is written; returns None to leave the row out on purpose.
     transform: Transform | None = None
     # Adds computed fields to an exported row (they reach `transform` on import).
@@ -179,6 +184,9 @@ class TableAdapter:
             if not table.exported:
                 continue
             report.imported[table.key] = 0
+            if table.log_key is not None:
+                self._import_log(ctx, table, table.log_key, payload, id_map, opts, report)
+                continue
             for raw in payload.get(table.key) or []:
                 outcome = self._import_row(ctx, table, raw, id_map, opts)
                 if outcome == "imported":
@@ -187,6 +195,44 @@ class TableAdapter:
                     report.skipped[table.key] = report.skipped.get(table.key, 0) + 1
             ctx.db.flush()
         return report
+
+    def _import_log(
+        self,
+        ctx: SyncCtx,
+        table: Table,
+        log_key: tuple[str, ...],
+        payload: dict[str, Any],
+        id_map: IdMap,
+        opts: ImportOptions,
+        report: ImportReport,
+    ) -> None:
+        """Adds the records that are not here yet, read and written in bulk: a log can hold tens
+        of thousands of rows, and the import holds the write lock."""
+        model: Any = table.model
+        columns = [getattr(model, key) for key in log_key]
+        here = {
+            tuple(row)
+            for row in ctx.db.execute(select(*columns).where(model.user_id == ctx.user_id))
+        }
+        added: list[dict[str, Any]] = []
+        for raw in payload.get(table.key) or []:
+            if not isinstance(raw, dict):
+                report.skipped[table.key] = report.skipped.get(table.key, 0) + 1
+                continue
+            row: dict[str, Any] | None = dict(raw)  # pyright: ignore[reportUnknownArgumentType]
+            if table.transform is not None:
+                row = table.transform(ctx, row, opts)
+            if row is None:
+                continue
+            values = self._values(table, row, id_map)
+            if tuple(values.get(key) for key in log_key) in here:
+                continue
+            if table.id_column:
+                values[table.id_column] = new_id()
+            added.append({**values, "user_id": ctx.user_id})
+        if added:
+            ctx.db.execute(insert(model), added)
+        report.imported[table.key] = len(added)
 
     def _import_row(
         self, ctx: SyncCtx, table: Table, raw: Any, id_map: IdMap, opts: ImportOptions
@@ -255,7 +301,7 @@ class TableAdapter:
 
     def _purge_content(self, ctx: SyncCtx, preferences: bool) -> None:
         for table in reversed(self.tables):
-            if not table.exported:
+            if not table.exported or table.log_key is not None:
                 continue
             model: Any = table.model
             stmt = delete(model).where(model.user_id == ctx.user_id)

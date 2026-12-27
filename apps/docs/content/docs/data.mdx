@@ -12,7 +12,7 @@ files mentioned with `@`.
 ## Back up
 
 **Export all data** creates a `.zip` backup of your programs, terms, courses, grades, schedules,
-tasks, settings and plugin data. Turn on **Include files** to add your uploaded files too. You can
+tasks, settings, plugin data and AI usage records. Turn on **Include files** to add your uploaded files too. You can
 download a backup for 24 hours after it's created.
 
 <Callout type="warn">
@@ -41,6 +41,9 @@ Drop the `.zip` on **Restore from backup** to see what it holds.
 - **Merge** adds the backup next to what you have. Importing the same backup twice gives you two
   copies.
 - **Replace** deletes all your current data first. Type `replace my data` to confirm.
+- AI usage records are always added to the ones you have, never repeated: restoring the same backup
+  again doesn't count its cost twice, and **Replace** keeps your current records. This month's
+  records count toward your [monthly limit](/docs/ai#monthly-limit).
 - **Also import preferences and layouts**: theme, language, page order, layouts, installed plugins
   and providers.
 
