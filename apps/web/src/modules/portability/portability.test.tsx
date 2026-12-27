@@ -176,10 +176,10 @@ test('starts an export and offers the finished file for download', async () => {
   )
   mount()
 
-  const files = await screen.findByRole('switch', { name: 'Include files' })
-  expect(files).toHaveAttribute('data-disabled')
+  // Offered with nothing stored too: an LMS file's text is packed all the same.
+  await userEvent.click(await screen.findByRole('switch', { name: 'Include files' }))
   await userEvent.click(screen.getByRole('button', { name: 'Export' }))
-  expect(started).toHaveBeenCalledWith({ include_files: false })
+  expect(started).toHaveBeenCalledWith({ include_files: true })
   const download = await screen.findByRole('button', { name: 'Download' })
   expect(download).toHaveAttribute('href', `${API}/me/exports/e1/download`)
 })
