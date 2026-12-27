@@ -796,8 +796,44 @@ test("the first account added from a Program's settings becomes the Program's", 
   expect(bound).toBe('k1')
 })
 
+test('an account being checked keeps its dialog open, so it is never used after closing', async () => {
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const none = { program_id: 'p1', connection_id: null, connection: null, link_count: 0 }
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/lms/connections`, async () => {
+      await gate
+      return HttpResponse.json(
+        { error: { code: 'lms.unreachable', params: {}, request_id: 'r' } },
+        { status: 502 },
+      )
+    }),
+    http.get(`${API}/programs/p1/lms-binding`, () => HttpResponse.json(none)),
+  )
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ProgramLmsSection scope={{ kind: 'program', programId: 'p1' }} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(await within(dialog).findByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.type(within(dialog).getByLabelText('Access token'), '7~abcdefghxy')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
+  const closed = () => dialog.hasAttribute('data-closed') || !dialog.isConnected
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await userEvent.keyboard('{Escape}')
+  expect(closed()).toBe(false)
+  // Answered, it closes as usual.
+  release()
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled())
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await waitFor(() => expect(closed()).toBe(true))
+})
+
 test('changing the linked course waits for the button in its dialog', async () => {
   const put = vi.fn<(body: unknown) => void>()
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
   server.use(
     http.get(`${API}/courses/c1/lms-link`, () =>
       HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' }),
@@ -823,6 +859,7 @@ test('changing the linked course waits for the button in its dialog', async () =
     ),
     http.put(`${API}/courses/c1/lms-link`, async ({ request }) => {
       put(await request.json())
+      await gate
       return HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' })
     }),
   )
@@ -838,7 +875,10 @@ test('changing the linked course waits for the button in its dialog', async () =
   )
   await userEvent.click(within(dialog).getByRole('radio', { name: /APS106H1/ }))
   expect(change).toBeEnabled()
-  // Searching past the chosen course drops the choice: the button acts only on what shows.
+  // A search that still shows the chosen course keeps it; past it, the choice is dropped: the
+  // button acts only on what shows.
+  await userEvent.type(within(dialog).getByRole('searchbox'), 'next')
+  expect(change).toBeEnabled()
   await userEvent.type(within(dialog).getByRole('searchbox'), 'zzz')
   expect(change).toBeDisabled()
   await userEvent.clear(within(dialog).getByRole('searchbox'))
@@ -848,6 +888,11 @@ test('changing the linked course waits for the button in its dialog', async () =
   await waitFor(() =>
     expect(put).toHaveBeenCalledWith({ external_course_id: '102', replace: true }),
   )
+  // Under way it cannot be closed (and opened for another course, which this one would close).
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  await userEvent.keyboard('{Escape}')
+  expect(dialog).not.toHaveAttribute('data-closed')
+  release()
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })
 

@@ -364,7 +364,6 @@
   "settings_status_saving": "Saving…",
   "settings_status_saved": "Saved",
   "settings_status_error": "Couldn't save",
-  "settings_danger_zone": "Danger zone",
   "settings_no_options": "There is nothing to configure here.",
   "settings_level_account": "global",
   "settings_level_program": "program",
@@ -1962,7 +1961,7 @@
   "assistant_field_category": "Category",
   "assistant_field_assessments": "Assessments",
   "assistant_field_scores": "Recorded scores",
-  "assistant_field_connection": "LMS connection",
+  "assistant_field_connection": "LMS account",
   "assistant_field_content": "Content",
   "assistant_field_course": "Course",
   "assistant_field_program": "Program",
@@ -4248,5 +4247,6 @@
   "lms_course_pick_title": "Choose a {provider} course",
   "lms_course_choose": "Choose course…",
   "imports_course_info_start": "Read file",
-  "lms_course_pick_for": "The course on {provider} that matches {course}."
+  "lms_course_pick_for": "The course on {provider} that matches {course}.",
+  "settings_still_follows": "Still uses {level} settings"
 }

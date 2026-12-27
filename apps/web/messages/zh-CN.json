@@ -364,7 +364,6 @@
   "settings_status_saving": "保存中…",
   "settings_status_saved": "已保存",
   "settings_status_error": "保存失败",
-  "settings_danger_zone": "危险区域",
   "settings_no_options": "这里没有可配置的选项。",
   "settings_level_account": "全局",
   "settings_level_program": "Program",
@@ -1962,7 +1961,7 @@
   "assistant_field_category": "成绩分类",
   "assistant_field_assessments": "考核",
   "assistant_field_scores": "已有成绩",
-  "assistant_field_connection": "LMS 连接",
+  "assistant_field_connection": "LMS 账号",
   "assistant_field_content": "内容",
   "assistant_field_course": "课程",
   "assistant_field_program": "Program",
@@ -4248,5 +4247,6 @@
   "lms_course_pick_title": "选择 {provider} 课程",
   "lms_course_choose": "选择课程…",
   "imports_course_info_start": "开始识别",
-  "lms_course_pick_for": "{course} 在 {provider} 上对应的课程。"
+  "lms_course_pick_for": "{course} 在 {provider} 上对应的课程。",
+  "settings_still_follows": "仍使用 {level} 的设置"
 }

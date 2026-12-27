@@ -377,8 +377,9 @@ export function AddConnectionDialog({
   const kind = picked ?? (providers.length === 1 ? (providers[0]?.kind ?? null) : null)
   const ui = useProviderUis().get(kind ?? '')
   const name = useProviderName(kind)
+  const [saving, setSaving] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={open} onOpenChange={(next) => !next && !saving && onClose()}>
       <DialogContent>
         <DialogHeader>
           <div className="flex items-center gap-3">
@@ -395,6 +396,7 @@ export function AddConnectionDialog({
           <ConnectionForm
             key={kind}
             kind={kind}
+            onSaving={setSaving}
             onSaved={(connection) => {
               onSaved?.(connection)
               onClose()
@@ -445,6 +447,7 @@ export function ConnectionsSection() {
   const connections = useQuery(lmsConnectionListOptions())
   const adding = useAddConnection()
   const editing = useDialogTarget<Connection>()
+  const [saving, setSaving] = useState(false)
   const deleting = useDialogTarget<Connection>()
   const check = useMutation({
     ...lmsConnectionValidateMutation(),
@@ -518,7 +521,10 @@ export function ConnectionsSection() {
         )}
       </AsyncBoundary>
       {adding.dialog}
-      <Dialog {...editing.props}>
+      <Dialog
+        {...editing.props}
+        onOpenChange={(open) => !saving && editing.props.onOpenChange(open)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{m.lms_connection_edit()}</DialogTitle>
@@ -528,6 +534,7 @@ export function ConnectionsSection() {
               key={editing.target.id}
               kind={editing.target.provider}
               connection={editing.target}
+              onSaving={setSaving}
               onSaved={() => editing.close()}
             />
           ) : null}

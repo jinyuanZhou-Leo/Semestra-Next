@@ -251,11 +251,20 @@ export function FilePicker({
   const failed = lists.filter((list) => list.isError)
   const pickable = (index: number) =>
     (lists[index]?.data?.items ?? []).filter((i) => filter?.(i) ?? true)
+  const likely =
+    courseId && suggest && !needle
+      ? pickable(0)
+          .filter(suggest)
+          .toSorted((a, b) => compareNatural(a.display_name, b.display_name))
+          .slice(0, MAX_SUGGESTED)
+      : []
+  // Each file is listed once: a suggested one is not in its folder as well.
+  const inTree = (index: number) => pickable(index).filter((item) => !likely.includes(item))
   const branches = ids.map((id, index) => ({
     id,
-    ...buildBranch(lists[index]?.data?.folders ?? [], pickable(index), null, [], needle),
+    ...buildBranch(lists[index]?.data?.folders ?? [], inTree(index), null, [], needle),
   }))
-  const total = branches.reduce((sum, b) => sum + b.files.length, 0)
+  const total = branches.reduce((sum, b) => sum + b.files.length, likely.length)
   // What starts open is worked out from the files as they are and the picks the picker opened
   // with: a small course opens whole, a large one only where picked files are. Ticking or
   // unticking later never opens or closes anything; once the user opens or closes a folder, the
@@ -292,16 +301,15 @@ export function FilePicker({
     setSearch(value)
     setClosedInSearch(new Set())
     // A single choice is acted on by a button outside: never on a file out of sight.
-    if (mode === 'single' && selected.length > 0) onChange?.([])
+    if (mode !== 'single' || selected.length === 0) return
+    const next = value.trim().toLowerCase()
+    const found = ids.flatMap(
+      (_id, index) =>
+        buildBranch(lists[index]?.data?.folders ?? [], pickable(index), null, [], next).files,
+    )
+    const kept = selected.filter((id) => found.includes(id))
+    if (kept.length < selected.length) onChange?.(kept)
   }
-  const likely =
-    courseId && suggest && !needle
-      ? pickable(0)
-          .filter(suggest)
-          .toSorted((a, b) => compareNatural(a.display_name, b.display_name))
-          .slice(0, MAX_SUGGESTED)
-      : []
-  const likelyIds = new Set(likely.map((item) => item.id))
   const chosen = new Set(selected)
   const state: TreeState = {
     mode,
@@ -395,14 +403,7 @@ export function FilePicker({
                     ))}
                   </div>
                 ) : null}
-                {/* One at the top level would show twice in a row. */}
-                <Rows
-                  nodes={(branches[0]?.nodes ?? []).filter(
-                    (node) => node.kind !== 'file' || !likelyIds.has(node.item.id),
-                  )}
-                  depth={0}
-                  state={state}
-                />
+                <Rows nodes={branches[0]?.nodes ?? []} depth={0} state={state} />
               </Choice>
             ) : (
               courses.map((course, index) => {

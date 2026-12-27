@@ -72,12 +72,14 @@ function backend(initial: Resolved) {
       }
       return HttpResponse.json(resolved(body.scope_type))
     }),
-    http.delete(`${API}/me/settings/${NAMESPACE}/keys/:key`, ({ params, request }) => {
-      const key = String(params.key)
-      state.resets.push(key)
-      state.values[key] = key === 'compact' ? false : state.values[key]
-      state.sources[key] = 'account'
-      return HttpResponse.json(resolved(new URL(request.url).searchParams.get('scope_type')!))
+    http.delete(`${API}/me/settings/${NAMESPACE}`, ({ request }) => {
+      const type = new URL(request.url).searchParams.get('scope_type')!
+      state.resets.push(type)
+      for (const [key, above] of Object.entries(state.inherited ?? {})) {
+        state.values[key] = above.value
+        state.sources[key] = above.source
+      }
+      return HttpResponse.json(resolved(type))
     }),
   )
   return state
@@ -233,29 +235,45 @@ test('switched off, the values so far become this level’s own to change', asyn
   await waitFor(() => expect(store.patches.at(-1)).toEqual({ compact: true }))
 })
 
-test('switched on, every value set here is removed', async () => {
+test('switched on, every value set here is removed at once', async () => {
   const store = backend(scoped(OWN))
   mountScoped()
   expect(await follow()).not.toBeChecked()
   expect(compact()).toBeChecked()
   await userEvent.click(await follow())
-  await waitFor(() => expect(store.resets).toEqual(['compact', 'greeting', 'countdown_steps']))
+  await waitFor(() => expect(store.resets).toEqual(['program']))
   await waitFor(() => expect(screen.getByRole('spinbutton')).toHaveValue(3))
   expect(compact()).not.toBeChecked()
   expect(await follow()).toBeChecked()
 })
 
-test('a change gives the fields without a value here theirs too', async () => {
+test('switching on fails as a whole: the switch goes back and nothing else changed', async () => {
+  const store = backend(scoped(OWN))
+  server.use(
+    http.delete(`${API}/me/settings/${NAMESPACE}`, () => HttpResponse.error(), { once: true }),
+  )
+  mountScoped()
+  await userEvent.click(await follow())
+  await waitFor(async () => expect(await follow()).toBeEnabled())
+  expect(await follow()).not.toBeChecked()
+  expect(compact()).toBeChecked()
+  expect(store.resets).toEqual([])
+})
+
+test('fields without a value here say so, until a change gives them theirs too', async () => {
   // As Sem leaves it, which sets one field at a time.
   const store = backend(scoped({ compact: true }))
   mountScoped()
   expect(await follow()).not.toBeChecked()
+  expect(screen.getAllByText('Still uses global settings')).toHaveLength(2)
+  expect(compact().closest('[data-settings-row]')).not.toHaveTextContent('Still uses')
   await userEvent.click(screen.getByRole('button', { name: 'Formal' }))
   await waitFor(() => expect(store.patches).toEqual([{ countdown_steps: 3, greeting: 'formal' }]))
+  await waitFor(() => expect(screen.queryByText('Still uses global settings')).toBeNull())
 })
 
 test('switching on drops a value that failed to save, so it is not sent again later', async () => {
-  const store = backend(scoped(OWN))
+  const store = backend(scoped({ ...OWN, compact: false }))
   server.use(
     http.patch(
       `${API}/me/settings/${NAMESPACE}`,
@@ -278,11 +296,11 @@ test('switching on drops a value that failed to save, so it is not sent again la
   expect(await screen.findByText("Couldn't save")).toBeInTheDocument()
 
   await userEvent.click(await follow())
-  await waitFor(() => expect(store.resets).toHaveLength(3))
+  await waitFor(() => expect(store.resets).toHaveLength(1))
   await waitFor(async () => expect(await follow()).toBeEnabled())
   await userEvent.click(await follow())
   await waitFor(() =>
-    expect(store.patches).toEqual([{ compact: false, greeting: 'formal', countdown_steps: 5 }]),
+    expect(store.patches).toEqual([{ compact: false, greeting: 'casual', countdown_steps: 3 }]),
   )
 })
 
@@ -314,8 +332,8 @@ test('switching on waits for a save that is still running, so the reset is appli
       await gate
       return answer(scoped({ ...OWN, ...body.values }))
     }),
-    http.delete(`${API}/me/settings/${NAMESPACE}/keys/:key`, ({ params }) => {
-      order.push(`reset ${String(params.key)}`)
+    http.delete(`${API}/me/settings/${NAMESPACE}`, () => {
+      order.push('reset')
       return answer(scoped())
     }),
   )
@@ -327,8 +345,6 @@ test('switching on waits for a save that is still running, so the reset is appli
   await new Promise((resolve) => setTimeout(resolve, 50))
   expect(order).toEqual(['patch {"compact":false}']) // the reset has not raced ahead
   release()
-  await waitFor(() =>
-    expect(order.slice(1)).toEqual(['reset compact', 'reset greeting', 'reset countdown_steps']),
-  )
+  await waitFor(() => expect(order.slice(1)).toEqual(['reset']))
   expect(store.patches).toEqual([])
 })

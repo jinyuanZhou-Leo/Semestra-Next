@@ -3013,6 +3013,35 @@ async def test_ways_in_turned_off_bring_nothing_new(api: Api, fake: FakeProvider
     assert status["materials"] == []
 
 
+async def test_following_the_program_with_the_same_settings_changes_nothing(
+    api: Api, fake: FakeProvider, app: FastAPI
+):
+    """A course set to its own settings and back to its Program's, all the same values: files
+    kept one by one stay kept, what the user has seen stays seen, and no sync is queued."""
+    _materials(fake)
+    program_id, course = await _course(api)
+    await api.sync(program_id)
+    kept = (await _files(api, course))[1]["Lecture 1.pdf"]["id"]
+    await api.call("POST", f"/files/{kept}:keep-copy")
+    await api.run_jobs()
+
+    def state() -> tuple[object, object, int]:
+        with direct_session(app) as db:
+            item = db.get(FilesItem, kept)
+            link = db.scalar(select(LmsCourseLink).where(LmsCourseLink.course_id == course))
+            jobs = db.scalar(select(func.count()).select_from(CoreJob))
+            assert item is not None and link is not None and jobs is not None
+            return item.keep_copy, link.materials_settled_at, jobs
+
+    before = state()
+    assert before[0] is True and before[1] is not None
+    scope = {"scope_type": "course", "scope_id": course}
+    values = (await api.call("GET", "/me/settings/lms.materials", params=scope))["values"]
+    await _materials_setting(api, course, **values)
+    await api.call("DELETE", "/me/settings/lms.materials", params=scope)
+    assert state() == before
+
+
 async def test_formulas_on_a_page_are_read_as_latex(api: Api, fake: FakeProvider):
     fake.page_list = [PageSummary(external_id="p1", ref="notes", title="Notes", updated_at=JAN)]
     fake.page_texts = {

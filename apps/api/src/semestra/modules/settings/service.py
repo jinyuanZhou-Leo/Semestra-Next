@@ -320,31 +320,49 @@ def update_values(
 def reset_value(
     ctx: SyncCtx, namespace: str, key: str, scope_type: ScopeType, scope_id: str | None
 ) -> ResolvedSettings:
-    definition = settings_registry.get(namespace)
-    registry.require_plugin(ctx, definition.plugin_id)
-    _check_level(definition, scope_type)
-    if key not in definition.schema.model_fields:
+    if key not in settings_registry.get(namespace).schema.model_fields:
         raise AppError(
             "settings.invalid_value", 422, errors=[{"loc": [key], "code": "extra_forbidden"}]
         )
+    return _reset(ctx, namespace, scope_type, scope_id, key)
+
+
+def reset_values(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, scope_id: str | None
+) -> ResolvedSettings:
+    """Every value set at the scope goes at once, so it follows the level above again."""
+    return _reset(ctx, namespace, scope_type, scope_id, None)
+
+
+def _reset(
+    ctx: SyncCtx, namespace: str, scope_type: ScopeType, scope_id: str | None, key: str | None
+) -> ResolvedSettings:
+    definition = settings_registry.get(namespace)
+    registry.require_plugin(ctx, definition.plugin_id)
+    _check_level(definition, scope_type)
     chain = resolve_scope(ctx, scope_type, scope_id)
     stored_id = _scope_id_for_storage(scope_type, chain.id_for(scope_type))
     row = _own_row(ctx, namespace, scope_type, stored_id)
-    if row is not None and key in row.data:
-        remaining = {k: v for k, v in row.data.items() if k != key}
-        if remaining:
-            row.data = remaining
-        else:
-            ctx.db.delete(row)
-        ctx.db.flush()
-        _publish_values_updated(ctx, namespace, scope_type, stored_id, [key])
-    return _resolved(ctx, definition, chain, scope_type, scope_id)
+    if row is None or (key is not None and key not in row.data):
+        return _resolved(ctx, definition, chain, scope_type, scope_id)
+    before = _resolved(ctx, definition, chain, scope_type, scope_id).values
+    remaining = {k: v for k, v in row.data.items() if k != key} if key is not None else {}
+    if remaining:
+        row.data = remaining
+    else:
+        ctx.db.delete(row)
+    ctx.db.flush()
+    after = _resolved(ctx, definition, chain, scope_type, scope_id)
+    changed = sorted(k for k, value in after.values.items() if before.get(k) != value)
+    _publish_values_updated(ctx, namespace, scope_type, stored_id, changed)
+    return after
 
 
 def _publish_values_updated(
     ctx: SyncCtx, namespace: str, scope_type: ScopeType, stored_id: str, changed: list[str]
 ) -> None:
-    """`changed`: the keys whose effective value at this scope changed (or was reset).
+    """`changed`: the keys whose effective value at this scope changed; empty when only where the
+    values come from did (set to, or reset to, the same value).
     Subscribers that must change with the settings (or stop the change) run in this
     transaction (`in_transaction=True`), the rest after it commits."""
     data = {

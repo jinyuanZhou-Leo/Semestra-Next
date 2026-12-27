@@ -34,11 +34,14 @@ export function ConnectionForm({
   kind,
   connection,
   onSaved,
+  onSaving,
   onBack,
 }: {
   kind: string
   connection?: Connection
   onSaved: (connection: Connection) => void
+  /** Saving started or ended: its dialog stays open meanwhile, as what is saved is then used. */
+  onSaving: (saving: boolean) => void
   /** Back to the platform list (adding only). */
   onBack?: () => void
 }) {
@@ -68,6 +71,7 @@ export function ConnectionForm({
     const trimmed = Object.fromEntries(Object.entries(values.config).map(([k, v]) => [k, v.trim()]))
     const displayName = name.trim() || null
     const pasted = values.signIn.trim()
+    onSaving(true)
     const save = connection
       ? update.mutateAsync({
           path: { id: connection.id },
@@ -87,6 +91,7 @@ export function ConnectionForm({
           },
         })
     const result = await save.catch(() => null) // the error is shown below the form
+    onSaving(false)
     if (!result) return
     setCredentials({})
     setSignIn('')

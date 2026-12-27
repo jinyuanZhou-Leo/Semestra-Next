@@ -267,8 +267,8 @@
   --accent-chroma: 0.85;
 }
 
-/* A text link in dark mode: the button color itself is too dark to read there. */
-.dark [data-slot='button'].text-primary {
+/* A text link or an action row in dark mode: the button color itself is too dark to read there. */
+.dark :is([data-slot='button'], [data-slot='item']).text-primary {
   color: var(--sidebar-primary);
 }
 

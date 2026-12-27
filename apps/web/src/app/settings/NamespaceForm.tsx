@@ -1,6 +1,6 @@
 import {
   settingsValueGetQueryKey,
-  settingsValueResetMutation,
+  settingsValueResetAllMutation,
   settingsValueUpdateMutation,
 } from '@semestra/api-client/react-query'
 import type { ResolvedSettings } from '@semestra/api-client'
@@ -12,7 +12,7 @@ import { COLLAPSE } from '@/lib/collapse'
 import { toastError } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
-import { ItemSeparator } from '@/ui/item'
+import { ItemDescription, ItemSeparator } from '@/ui/item'
 import { Switch } from '@/ui/switch'
 import type { FieldOverrides, Scope, SettingsLevel } from '../extensions'
 import { useAutosave } from './autosave'
@@ -119,7 +119,7 @@ function Form({
   const [switching, setSwitching] = useState<boolean>()
   const valuesKey = settingsValueGetQueryKey({ path: { namespace }, query: params })
   const update = useMutation(settingsValueUpdateMutation())
-  const reset = useMutation(settingsValueResetMutation())
+  const reset = useMutation(settingsValueResetAllMutation())
 
   const forget = (patch: Record<string, unknown>) =>
     setDraft((current) => {
@@ -158,8 +158,8 @@ function Form({
     following ? (data.inherited[key]?.value ?? data.values[key]) : (draft[key] ?? data.values[key])
 
   const change = (key: string, value: unknown) => {
-    // The fields still without a value here (set by Sem one at a time) get theirs along with it,
-    // so none keeps following unseen.
+    // The fields still without a value here (set by Sem one at a time), which their rows say, get
+    // theirs along with it: the form is then all this level's own.
     const rest =
       from === undefined
         ? {}
@@ -180,12 +180,8 @@ function Form({
         // An unsent value must not be sent after the reset and undo it.
         discard(keys)
         if (await flush()) {
-          let result: ResolvedSettings | undefined
-          // Read again: a save that was still running has set values since.
-          const latest = queryClient.getQueryData<ResolvedSettings>(valuesKey) ?? data
-          for (const key of keys.filter((k) => latest.sources[k] === level))
-            result = await reset.mutateAsync({ path: { namespace, key }, query: params })
-          if (result) queryClient.setQueryData(valuesKey, result)
+          const result = await reset.mutateAsync({ path: { namespace }, query: params })
+          queryClient.setQueryData(valuesKey, result)
           setDraft({})
         }
       } else {
@@ -200,8 +196,6 @@ function Form({
       }
     } catch (err) {
       toastError(err)
-      // Some values may have been reset before the failure.
-      void queryClient.invalidateQueries({ queryKey: valuesKey })
     }
     setSwitching(undefined)
   }
@@ -215,6 +209,11 @@ function Form({
     const id = `${idBase}-${field.key}`
     const labelId = `${id}-label`
     const value = valueOf(field.key)
+    // Off, a field without a value here still changes with the level above: its row says so.
+    const follows =
+      from !== undefined &&
+      !busy &&
+      (!own.includes(field.key) || (field.end !== undefined && !own.includes(field.end.key)))
     return {
       value,
       element: (
@@ -226,6 +225,13 @@ function Form({
           labelId={labelId}
           htmlFor={field.end ? undefined : id}
           description={fieldDescription(namespace, field.key, texts)}
+          note={
+            follows ? (
+              <ItemDescription>
+                {m.settings_still_follows({ level: LEVEL_NAMES[from]() })}
+              </ItemDescription>
+            ) : undefined
+          }
         >
           {field.end ? (
             <TimeRangeControl

@@ -291,6 +291,40 @@ async def test_updates_are_published(
     ]
 
 
+async def test_reset_all_follows_the_level_above_at_once(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs
+):
+    user = await signed_in(client, make_user, login_as)
+    await patch(client, ("account", None), {"default_view": "month"})
+    own = {"default_view": "month", "show_weekends": False, "start_hour": 8}
+    await patch(client, ("term", "T1"), own)
+    term = {"scope_type": "term", "scope_id": "T1"}
+    with collect_events(app, user.id) as messages:
+        r = await client.delete(NS, params=term)
+        again = await client.delete(NS, params=term)
+    assert r.status_code == again.status_code == 200
+    assert r.json() == again.json() == await get(client, ("term", "T1"))
+    assert r.json()["values"] == {"default_view": "month", "show_weekends": True, "start_hour": 8}
+    assert "term" not in r.json()["sources"].values()
+    # One event, naming only what is different now; nothing left to reset, none.
+    updates = [m["data"] for m in messages if m["type"] == "settings.values.updated"]
+    assert [u["changed"] for u in updates] == [["show_weekends"]]
+
+
+async def test_a_reset_to_the_same_value_changes_nothing(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs
+):
+    user = await signed_in(client, make_user, login_as)
+    await patch(client, ("term", "T1"), {"default_view": "week"})
+    with collect_events(app, user.id) as messages:
+        await client.delete(
+            f"{NS}/keys/default_view", params={"scope_type": "term", "scope_id": "T1"}
+        )
+    # Still told, since where the value comes from is shown.
+    updates = [m["data"] for m in messages if m["type"] == "settings.values.updated"]
+    assert [u["changed"] for u in updates] == [[]]
+
+
 async def test_schemas_list_describes_every_namespace(
     client: AsyncClient, make_user: MakeUser, login_as: LoginAs
 ):

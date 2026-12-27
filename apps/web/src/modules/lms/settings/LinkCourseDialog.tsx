@@ -32,19 +32,20 @@ import { courseLinkTargets, targetsFilter } from '../queries'
  */
 export function useLinkCourse(programId: string) {
   const queryClient = useQueryClient()
-  const link = useMutation({ ...lmsCourseLinkSetMutation(), onError: toastError })
-  // Resolves once the Program's lists show the link (1 s at most), so its button stays busy and
-  // cannot link the course twice.
-  const refetch = (courseId: string) =>
-    refreshed(queryClient, targetsFilter(courseLinkTargets(courseId, programId)))
+  const link = useMutation({
+    ...lmsCourseLinkSetMutation(),
+    onError: toastError,
+    // Pending until the Program's lists show the link (1 s at most), so its button stays busy and
+    // cannot link the course twice.
+    onSuccess: (_data, { path }) =>
+      refreshed(queryClient, targetsFilter(courseLinkTargets(path.course_id, programId))),
+  })
   return {
     link: (courseId: string, external: ExternalCourse, replace = false) =>
-      link
-        .mutateAsync({
-          path: { course_id: courseId },
-          body: { external_course_id: external.external_id, replace },
-        })
-        .then(() => refetch(courseId)),
+      link.mutateAsync({
+        path: { course_id: courseId },
+        body: { external_course_id: external.external_id, replace },
+      }),
     pending: link.isPending,
   }
 }
@@ -102,11 +103,25 @@ export function LinkCourseDialog({
   target: LinkTarget | null
   close: () => void
 } & DialogTargetProps) {
+  const { link, pending } = useLinkCourse(programId)
   return (
-    <Dialog {...props}>
+    // While it links, it stays: closed, it could be opened again for another course.
+    <Dialog {...props} onOpenChange={(open) => !pending && props.onOpenChange(open)}>
       <DialogContent className="sm:max-w-lg">
         {target ? (
-          <PickCourse programId={programId} provider={provider} target={target} close={close} />
+          <PickCourse
+            programId={programId}
+            provider={provider}
+            target={target}
+            close={close}
+            pending={pending}
+            onLink={(external) =>
+              void link(target.courseId, external, Boolean(target.current)).then(
+                close,
+                () => undefined, // toasted
+              )
+            }
+          />
         ) : null}
       </DialogContent>
     </Dialog>
@@ -118,23 +133,22 @@ function PickCourse({
   provider,
   target,
   close,
+  pending,
+  onLink,
 }: {
   programId: string
   provider: string
   target: LinkTarget
   close: () => void
+  pending: boolean
+  onLink: (external: ExternalCourse) => void
 }) {
-  const { current, course, courseId } = target
+  const { current, course } = target
   // Every term's courses: the match may be in a term that is over or has not begun.
   const courses = useQuery(
     lmsCourseListOptions({ path: { program_id: programId }, query: { include_past: true } }),
   )
-  const { link, pending } = useLinkCourse(programId)
   const [chosen, setChosen] = useState<ExternalCourse | null>(null)
-  const submit = () =>
-    chosen
-      ? void link(courseId, chosen, Boolean(current)).then(close, () => undefined) // toasted
-      : undefined
 
   return (
     <>
@@ -184,7 +198,7 @@ function PickCourse({
         <Button variant="outline" disabled={pending} onClick={close}>
           {m.common_cancel()}
         </Button>
-        <Button disabled={!chosen || pending} onClick={submit}>
+        <Button disabled={!chosen || pending} onClick={() => chosen && onLink(chosen)}>
           {pending ? <Spinner aria-hidden /> : null}
           {current ? m.lms_course_change() : m.lms_course_link()}
         </Button>
@@ -192,6 +206,9 @@ function PickCourse({
     </>
   )
 }
+
+const matches = (c: ExternalCourse, needle: string) =>
+  [c.code, c.name, c.term].some((text) => text?.toLowerCase().includes(needle))
 
 function CourseList({
   label,
@@ -211,10 +228,8 @@ function CourseList({
   const id = useId()
   const [search, setSearch] = useState('')
   const needle = search.trim().toLowerCase()
-  const matches = (c: ExternalCourse) =>
-    [c.code, c.name, c.term].some((text) => text?.toLowerCase().includes(needle))
   const groups = pickerGroups(
-    needle ? items.filter(matches) : items,
+    items.filter((c) => matches(c, needle)),
     target.courseId,
     target.current?.id,
   )
@@ -227,7 +242,7 @@ function CourseList({
         onValueChange={(value) => {
           setSearch(value)
           // The button never acts on a course that is out of sight.
-          onChoose(null)
+          if (chosen && !matches(chosen, value.trim().toLowerCase())) onChoose(null)
         }}
       />
       <div className="flex min-h-0 flex-1 flex-col rounded-2xl border p-1">
