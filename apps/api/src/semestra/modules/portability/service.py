@@ -22,6 +22,7 @@ from semestra.core.context import Ctx, SyncCtx, own_session
 from semestra.core.db import Base, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.jobs import CoreJob, JobCtx, JobOut, enqueue
+from semestra.core.realtime import resync_after_commit
 from semestra.core.storage import (
     delete_after_commit,
     discard_on_error,
@@ -620,6 +621,9 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     row.storage_key = None
     assert staged is not None
     ctx.after_commit.append(staged.discard_unclaimed)
+    # The importing page knows when its job ends; other tabs, devices and the desktop app's main
+    # window only hear it from here (their UI state stays as read until they are reopened).
+    resync_after_commit(ctx)
     await ctx.run(_flush)
 
 
