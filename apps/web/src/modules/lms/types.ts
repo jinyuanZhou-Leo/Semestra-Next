@@ -76,6 +76,8 @@ export type LmsConfigFormProps = {
   saving: boolean
   /** Why the last save failed, in words. */
   saveError: string | null
+  /** Its code, to show it on the field it is about. */
+  saveErrorCode: string | null
   /** Lays out the form's fields with the rest of the form; what the provider's form returns. */
   frame: (fields: ReactNode, step?: LmsFormStep) => ReactNode
 }

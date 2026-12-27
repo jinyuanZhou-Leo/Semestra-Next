@@ -4,7 +4,6 @@ import {
   lmsCourseLinkDeleteMutation,
   lmsCourseLinkGetOptions,
   lmsCourseLinkListOptions,
-  lmsCourseLinkSetMutation,
   lmsCourseListOptions,
   lmsProgramBindingGetOptions,
   lmsSyncRequestMutation,
@@ -41,7 +40,6 @@ import { courseColor } from '@/modules/academics/color'
 import { m } from '@/paraglide/messages'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/ui/dialog'
 import { DropdownMenuItem, DropdownMenuSeparator } from '@/ui/dropdown-menu'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/ui/empty'
 import { Item, ItemActions, ItemContent, ItemMedia, ItemTitle } from '@/ui/item'
@@ -51,15 +49,15 @@ import { externalLabel } from '../external'
 import { useProviderName } from '../providers'
 import { courseLinkTargets, targetsFilter } from '../queries'
 import { syncedAgo } from '../sync/status'
-import { PlatformCoursePicker } from './PlatformCoursePicker'
+import { LinkCourseDialog, type LinkTarget, useLinkCourse } from './LinkCourseDialog'
 import { UnlinkMaterials } from './UnlinkMaterials'
 
 type Linked = { course: Course; link: CourseLink }
 
 /**
  * Program settings → LMS → Course links (M09 §7.1): every course of the Program and the platform
- * course it is linked to. The courses not linked come first, each with a picker, and the matches
- * by code above them to link at once; then the linked courses as a table.
+ * course it is linked to. The courses not linked come first, each with a button to choose one, and
+ * the matches by code above them to link at once; then the linked courses as a table.
  */
 export function ProgramCoursesSection({ scope }: SettingsSectionProps) {
   const programId = scope?.programId ?? ''
@@ -126,6 +124,8 @@ function CourseLinks({
   links: readonly CourseLink[]
   externals: readonly ExternalCourse[]
 }) {
+  // One dialog for both lists: linking moves the course from one to the other.
+  const linking = useDialogTarget<LinkTarget>()
   const byCourse = new Map(links.map((l) => [l.course_id, l]))
   const sorted = courses.toSorted((a, b) => (a.code ?? a.title).localeCompare(b.code ?? b.title))
   const unlinked = sorted.filter((c) => !byCourse.has(c.id))
@@ -145,35 +145,26 @@ function CourseLinks({
           provider={provider}
           courses={unlinked}
           suggested={suggested}
+          choose={linking.show}
         />
       ) : null}
       {linked.length ? (
-        <LinkedTable programId={programId} provider={provider} rows={linked} />
+        <LinkedTable
+          programId={programId}
+          provider={provider}
+          rows={linked}
+          choose={linking.show}
+        />
       ) : null}
+      <LinkCourseDialog
+        {...linking.props}
+        programId={programId}
+        provider={provider}
+        target={linking.target}
+        close={linking.close}
+      />
     </div>
   )
-}
-
-/**
- * Links a course, then refetches what its link changes; its own event then fetches nothing more.
- */
-function useLinkCourse(programId: string) {
-  const queryClient = useQueryClient()
-  const link = useMutation({ ...lmsCourseLinkSetMutation(), onError: toastError })
-  // Resolves once the Program's lists show the link (1 s at most), so its button stays busy and
-  // cannot link the course twice.
-  const refetch = (courseId: string) =>
-    refreshed(queryClient, targetsFilter(courseLinkTargets(courseId, programId)))
-  return {
-    link: (courseId: string, external: ExternalCourse, replace = false) =>
-      link
-        .mutateAsync({
-          path: { course_id: courseId },
-          body: { external_course_id: external.external_id, replace },
-        })
-        .then(() => refetch(courseId)),
-    pending: link.isPending,
-  }
 }
 
 function Unlinked({
@@ -181,11 +172,13 @@ function Unlinked({
   provider,
   courses,
   suggested,
+  choose,
 }: {
   programId: string
   provider: string
   courses: readonly Course[]
   suggested: Map<string, ExternalCourse>
+  choose: (target: LinkTarget) => void
 }) {
   const { link, pending } = useLinkCourse(programId)
   const [linkingAll, setLinkingAll] = useState(false)
@@ -225,7 +218,7 @@ function Unlinked({
           <AlertAction>
             <Button size="sm" disabled={linkingAll || pending} onClick={() => void linkAll()}>
               {linkingAll ? <Spinner aria-hidden /> : null}
-              {m.lms_links_link_all()}
+              {pairs.length === 1 ? m.lms_course_link() : m.lms_links_link_all()}
             </Button>
           </AlertAction>
         </Alert>
@@ -249,14 +242,15 @@ function Unlinked({
               </ItemTitle>
             </ItemContent>
             <ItemActions>
-              <PlatformCoursePicker
-                programId={programId}
-                courseId={course.id}
-                labelId={`lms-link-${course.id}`}
+              <Button
+                variant="outline"
+                size="sm"
+                aria-describedby={`lms-link-${course.id}`}
                 disabled={linkingAll}
-                onPick={(external) => void link(course.id, external).catch(() => undefined)}
-                className="w-56"
-              />
+                onClick={() => choose({ courseId: course.id, course: course.code ?? course.title })}
+              >
+                {m.lms_course_choose()}
+              </Button>
             </ItemActions>
           </Item>
         ))}
@@ -264,6 +258,10 @@ function Unlinked({
     </SettingsBlock>
   )
 }
+
+/** The platform course a course is linked to, as its page names it. */
+const linkLabel = (link: CourseLink) =>
+  externalLabel({ code: link.external_code, name: link.external_name ?? '' })
 
 type RowActions = {
   provider: string
@@ -402,14 +400,15 @@ function LinkedTable({
   programId,
   provider,
   rows,
+  choose,
 }: {
   programId: string
   provider: string
   rows: readonly Linked[]
+  choose: (target: LinkTarget) => void
 }) {
   const queryClient = useQueryClient()
   const settings = useSettingsDialog()
-  const changing = useDialogTarget<Linked>()
   const unlinking = useDialogTarget<Linked>()
   // Runs in the background; the sync's status line tells how it went.
   const sync = useMutation({ ...lmsSyncRequestMutation(), onError: toastError })
@@ -427,7 +426,11 @@ function LinkedTable({
     syncing: sync.isPending,
     sync: ({ course }) =>
       sync.mutate({ path: { program_id: programId }, body: { course_id: course.id, force: true } }),
-    change: changing.show,
+    change: ({ course, link }) =>
+      choose({
+        courseId: course.id,
+        current: { label: linkLabel(link), id: link.external_course_id },
+      }),
     unlink: unlinking.show,
     settings: ({ course }) => settings.open({ level: 'course', group: 'lms', scope: course.id }),
   }
@@ -444,15 +447,11 @@ function LinkedTable({
           columnClassName={COLUMN_CLASS}
         />
       </RowContext>
-      <ChangeCourseDialog
-        {...changing.props}
-        programId={programId}
-        row={changing.target}
-        close={changing.close}
-      />
       <ConfirmDialog
         {...unlinking.props}
-        title={m.lms_course_unlink_title()}
+        title={m.lms_course_unlink_title({
+          course: unlinking.target ? linkLabel(unlinking.target.link) : '',
+        })}
         description={m.lms_course_unlink_desc()}
         extra={
           unlinking.target ? (
@@ -475,46 +474,4 @@ function LinkedTable({
 function UnlinkCounts({ courseId, provider }: { courseId: string; provider: string }) {
   const state = useQuery(lmsCourseLinkGetOptions({ path: { course_id: courseId } })).data
   return state?.materials ? <UnlinkMaterials counts={state.materials} provider={provider} /> : null
-}
-
-/**
- * Moves a course's link to another platform course: picking one is the confirmation, since the
- * dialog says first what moving drops.
- */
-function ChangeCourseDialog({
-  programId,
-  row,
-  close,
-  ...props
-}: {
-  programId: string
-  row: Linked | null
-  close: () => void
-  open: boolean
-  onOpenChange: (open: boolean) => void
-}) {
-  const { link, pending } = useLinkCourse(programId)
-  const label = row ? (row.course.code ?? row.course.title) : ''
-  return (
-    <Dialog {...props}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>{m.lms_links_change_title({ course: label })}</DialogTitle>
-          <DialogDescription>{m.lms_course_change_desc()}</DialogDescription>
-        </DialogHeader>
-        {row ? (
-          <PlatformCoursePicker
-            programId={programId}
-            courseId={row.course.id}
-            currentId={row.link.external_course_id}
-            disabled={pending}
-            onPick={(external) =>
-              void link(row.course.id, external, true).then(close, () => undefined)
-            }
-            className="w-full"
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  )
 }

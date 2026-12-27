@@ -37,7 +37,7 @@ async function choosing(scope: Scope | undefined, queryClient: QueryClient): Pro
 export const programLms: readonly SettingsSearchRow[] = [
   {
     id: 'connection',
-    label: m.lms_binding_label,
+    label: m.lms_course_unbound_title,
     available: choosing,
   },
 ]

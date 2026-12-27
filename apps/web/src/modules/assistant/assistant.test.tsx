@@ -2046,6 +2046,8 @@ test('Sem changes ask every time, by feature or all auto-approved', async () => 
   })
   await userEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }))
   expect(patches).toHaveLength(2)
+  // Closed for good first: while it fades out its own "Auto-approve" button is still there.
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   await userEvent.click(segment('Auto-approve'))
   confirm = await screen.findByRole('alertdialog', { name: 'Auto-approve all 3 modifications?' })
   await userEvent.click(within(confirm).getByRole('button', { name: 'Auto-approve' }))

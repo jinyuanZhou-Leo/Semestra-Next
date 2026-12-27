@@ -6,7 +6,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { errorMessage } from '@/lib/errors'
+import { errorCode, errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DialogClose, DialogFooter } from '@/ui/dialog'
@@ -112,7 +112,7 @@ export function ConnectionForm({
         {fields}
         {last ? (
           <Field>
-            <FieldLabel htmlFor={`${id}-name`}>{m.lms_connection_name()}</FieldLabel>
+            <FieldLabel htmlFor={`${id}-name`}>{m.lms_connection_name_optional()}</FieldLabel>
             <Input
               id={`${id}-name`}
               placeholder={ui?.label()}
@@ -170,6 +170,7 @@ export function ConnectionForm({
               hints={connection?.credentials_hint ?? {}}
               kind={kind}
               saveError={saveError}
+              saveErrorCode={error ? errorCode(error) : null}
               onSignedIn={(values) => void send(values)}
               saving={pending}
               frame={frame}

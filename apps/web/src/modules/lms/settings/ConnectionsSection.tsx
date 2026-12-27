@@ -409,23 +409,41 @@ export function AddConnectionDialog({
   )
 }
 
-/** Account settings → Integrations → LMS connections (M09 §7.1). Tokens are only shown masked. */
-export function ConnectionsSection() {
-  const queryClient = useQueryClient()
-  const connections = useQuery(lmsConnectionListOptions())
+/**
+ * "Add account" wherever one is missing: `start` for its button, `dialog` to render outside what
+ * the new account replaces (an empty state), so closing keeps its animation.
+ */
+export function useAddConnection(onSaved?: (connection: Connection) => void) {
   const [adding, setAdding] = useState(false)
   const [addKey, setAddKey] = useState(0)
-  const startAdding = () => {
-    setAddKey((k) => k + 1)
-    setAdding(true)
-  }
-  // Fetched with the list, so the platform step opens with its rows already there.
+  // The platforms first, so the platform step opens with its rows already there; likewise their
+  // forms, which load on demand (`LmsProviderUi.ConfigForm`).
   useQuery(lmsProviderListOptions())
-  // Likewise the platforms' forms, which load on demand (`LmsProviderUi.ConfigForm`).
   const uis = useProviderUis()
   useEffect(() => {
     for (const ui of uis.values()) void preload(ui.ConfigForm)
   })
+  return {
+    start: () => {
+      setAddKey((k) => k + 1)
+      setAdding(true)
+    },
+    dialog: (
+      <AddConnectionDialog
+        key={addKey}
+        open={adding}
+        onClose={() => setAdding(false)}
+        onSaved={onSaved}
+      />
+    ),
+  }
+}
+
+/** Account settings → Integrations → LMS connections (M09 §7.1). Tokens are only shown masked. */
+export function ConnectionsSection() {
+  const queryClient = useQueryClient()
+  const connections = useQuery(lmsConnectionListOptions())
+  const adding = useAddConnection()
   const editing = useDialogTarget<Connection>()
   const deleting = useDialogTarget<Connection>()
   const check = useMutation({
@@ -471,7 +489,7 @@ export function ConnectionsSection() {
               <EmptyDescription>{m.lms_connections_empty_hint()}</EmptyDescription>
             </EmptyHeader>
             <EmptyContent>
-              <Button size="sm" onClick={startAdding}>
+              <Button size="sm" onClick={adding.start}>
                 <Plus aria-hidden />
                 {m.lms_connection_add()}
               </Button>
@@ -482,7 +500,7 @@ export function ConnectionsSection() {
         {(data) => (
           <RowContext value={handlers}>
             <SectionAction>
-              <Button size="sm" onClick={startAdding}>
+              <Button size="sm" onClick={adding.start}>
                 <Plus aria-hidden />
                 {m.lms_connection_add()}
               </Button>
@@ -499,7 +517,7 @@ export function ConnectionsSection() {
           </RowContext>
         )}
       </AsyncBoundary>
-      <AddConnectionDialog key={addKey} open={adding} onClose={() => setAdding(false)} />
+      {adding.dialog}
       <Dialog {...editing.props}>
         <DialogContent>
           <DialogHeader>

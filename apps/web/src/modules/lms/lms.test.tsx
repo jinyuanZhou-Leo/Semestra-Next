@@ -27,7 +27,8 @@ import { AssignmentPicker } from './import/AssignmentPicker'
 import { CoursePicker } from './import/CoursePicker'
 import { SyllabusPicker } from './import/SyllabusPicker'
 import { ConnectionStatus, ConnectionsSection } from './settings/ConnectionsSection'
-import { CourseLmsSection, pickerGroups } from './settings/CourseLmsSection'
+import { CourseLmsSection } from './settings/CourseLmsSection'
+import { pickerGroups } from './settings/LinkCourseDialog'
 import { ProgramCoursesSection } from './settings/ProgramCoursesSection'
 import { ProgramLmsSection } from './settings/ProgramLmsSection'
 import { CourseMaterialsSection, MaterialsSection } from './settings/MaterialsSection'
@@ -140,7 +141,10 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   ).toHaveAttribute('href', 'https://q.utoronto.ca/profile/settings')
   await userEvent.type(within(dialog).getByLabelText('Access token'), 'wrong-token')
   await userEvent.click(save)
+  // The error is the token's: it shows there, not under the address.
   expect(await within(dialog).findByText("The LMS credentials aren't valid")).toBeInTheDocument()
+  expect(within(dialog).getByLabelText('Access token')).toBeInvalid()
+  expect(within(dialog).getByLabelText('Canvas address')).toBeValid()
 
   await userEvent.clear(within(dialog).getByLabelText('Access token'))
   await userEvent.type(within(dialog).getByLabelText('Access token'), '7~abcdefghxy')
@@ -756,6 +760,97 @@ test('materials left after turning the sync off can be removed', async () => {
   await waitFor(() => expect(screen.queryByText('Synced materials')).toBeNull())
 })
 
+test("the first account added from a Program's settings becomes the Program's", async () => {
+  let saved: Connection[] = []
+  let bound: string | null = null
+  const binding = () => ({
+    program_id: 'p1',
+    connection_id: bound,
+    connection: saved.find((c) => c.id === bound) ?? null,
+    link_count: 0,
+  })
+  server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: saved })),
+    http.post(`${API}/lms/connections`, () => {
+      saved = [connection()]
+      return HttpResponse.json(saved[0])
+    }),
+    http.get(`${API}/programs/p1/lms-binding`, () => HttpResponse.json(binding())),
+    http.put(`${API}/programs/p1/lms-binding`, async ({ request }) => {
+      bound = ((await request.json()) as { connection_id: string }).connection_id
+      return HttpResponse.json(binding())
+    }),
+    http.get(`${API}/programs/p1/lms/sync/summary`, () => HttpResponse.json({ synced_at: null })),
+  )
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ProgramLmsSection scope={{ kind: 'program', programId: 'p1' }} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  const dialog = await screen.findByRole('dialog')
+  await userEvent.type(await within(dialog).findByLabelText('Canvas address'), 'q.utoronto.ca')
+  await userEvent.type(within(dialog).getByLabelText('Access token'), '7~abcdefghxy')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Check and save' }))
+  expect(
+    await screen.findByRole('button', { name: 'Actions for U of T Quercus' }),
+  ).toBeInTheDocument()
+  expect(bound).toBe('k1')
+})
+
+test('changing the linked course waits for the button in its dialog', async () => {
+  const put = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.get(`${API}/courses/c1/lms-link`, () =>
+      HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' }),
+    ),
+    http.get(`${API}/programs/p1/lms-binding`, () =>
+      HttpResponse.json({
+        program_id: 'p1',
+        connection_id: 'k1',
+        connection: connection(),
+        link_count: 1,
+      }),
+    ),
+    http.get(`${API}/programs/p1/lms/courses`, () =>
+      HttpResponse.json({
+        connection_id: 'k1',
+        provider: 'canvas',
+        truncated: false,
+        items: [
+          external({ external_id: '101', name: 'This course', linked_course_id: 'c1' }),
+          external({ external_id: '102', code: 'APS106H1', name: 'Next course' }),
+        ],
+      }),
+    ),
+    http.put(`${API}/courses/c1/lms-link`, async ({ request }) => {
+      put(await request.json())
+      return HttpResponse.json({ course_id: 'c1', link: link(), program_connection_id: 'k1' })
+    }),
+  )
+  renderWithRouter(<CourseLmsSection scope={{ kind: 'course', programId: 'p1', courseId: 'c1' }} />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Actions for/ }))
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Change course…' }))
+  const dialog = await screen.findByRole('dialog', { name: /^Change “APS105H1/ })
+  const change = within(dialog).getByRole('button', { name: 'Change' })
+  expect(change).toBeDisabled()
+  expect(await within(dialog).findByRole('radio', { name: /This course/ })).toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await userEvent.click(within(dialog).getByRole('radio', { name: /APS106H1/ }))
+  expect(change).toBeEnabled()
+  // Searching past the chosen course drops the choice: the button acts only on what shows.
+  await userEvent.type(within(dialog).getByRole('searchbox'), 'zzz')
+  expect(change).toBeDisabled()
+  await userEvent.clear(within(dialog).getByRole('searchbox'))
+  await userEvent.click(within(dialog).getByRole('radio', { name: /APS106H1/ }))
+  expect(put).not.toHaveBeenCalled()
+  await userEvent.click(change)
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith({ external_course_id: '102', replace: true }),
+  )
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+})
+
 test("a program's connection waits to change until no course is linked through it", async () => {
   server.use(
     http.get(`${API}/lms/connections`, () =>
@@ -776,10 +871,10 @@ test("a program's connection waits to change until no course is linked through i
   renderWithRouter(<ProgramLmsSection scope={{ kind: 'program', programId: 'p1' }} />)
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()
   await userEvent.click(screen.getByRole('button', { name: 'Actions for U of T Quercus' }))
-  const change = await screen.findByRole('menuitem', { name: /Change connection…/ })
+  const change = await screen.findByRole('menuitem', { name: /Change account…/ })
   expect(change).toHaveAttribute('aria-disabled', 'true')
   expect(change).toHaveTextContent('Unlink its courses first (2)')
-  expect(screen.getByRole('menuitem', { name: /Stop using for this program…/ })).toHaveAttribute(
+  expect(screen.getByRole('menuitem', { name: /Stop using…/ })).toHaveAttribute(
     'aria-disabled',
     'true',
   )
@@ -861,7 +956,7 @@ test('program course links: matches by code are linked at once, the rest each pi
   // The linked course is in the table, not offered again.
   const table = screen.getByRole('region', { name: 'Linked · 1' })
   expect(within(table).getByText('Electrical Fundamentals')).toBeInTheDocument()
-  await userEvent.click(within(unlinked).getByRole('button', { name: 'Link all' }))
+  await userEvent.click(within(unlinked).getByRole('button', { name: 'Link' }))
   await waitFor(() =>
     expect(linked).toHaveBeenCalledWith('c1', { external_course_id: '101', replace: false }),
   )
@@ -904,6 +999,7 @@ test('program course links: a failed read says so and can be retried', async () 
 test('course settings: guidance without a binding, then the sync switch and unlink', async () => {
   const scope = { kind: 'course', programId: 'p1', courseId: 'c1' } as const
   server.use(
+    http.get(`${API}/lms/providers`, () => HttpResponse.json(PROVIDERS)),
     http.get(`${API}/courses/c1/lms-link`, () =>
       HttpResponse.json({ course_id: 'c1', link: null, program_connection_id: null }),
     ),
@@ -925,9 +1021,8 @@ test('course settings: guidance without a binding, then the sync switch and unli
     }),
   )
   const first = renderWithRouter(<CourseLmsSection scope={scope} />)
-  // The account's connection can be chosen for the program right here.
-  expect(await screen.findByText('Choose a connection for this program')).toBeInTheDocument()
-  await userEvent.click(screen.getByRole('button', { name: 'Use for this program' }))
+  // The Program's account can be chosen right here.
+  await userEvent.click(await screen.findByRole('button', { name: 'Use U of T Quercus' }))
   await waitFor(() => expect(bound).toHaveBeenCalledWith({ connection_id: 'k1' }))
   first.unmount()
 
@@ -1284,7 +1379,7 @@ test('the picker suggests a match from any term and lists courses linked elsewhe
     linked_course_name: 'ECE110H1',
   })
   const shown = [external({ external_id: '2', code: 'MAT188H1', name: 'Linear Algebra' }), taken]
-  const groups = pickerGroups(shown, 'c1', undefined, [...shown, next])
+  const groups = pickerGroups([...shown, next], 'c1')
   expect(groups.map((g) => [g.label, g.items.map((c) => c.external_id)])).toEqual([
     ['Suggested', ['3']],
     ['2026 Fall', ['2']],

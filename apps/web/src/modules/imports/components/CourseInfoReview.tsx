@@ -22,6 +22,11 @@ export function CourseInfoReview({
 }) {
   const actions = useSessionActions(session.id)
   const patch = session.items.find((i) => i.type === 'course_patch')
+  // With every change left out there is nothing to apply (closing or discarding ends it).
+  const ticked =
+    patch && 'changes' in patch.data
+      ? Object.values(patch.data.changes).some((change) => change.apply !== false)
+      : false
   const busy = actions.committing || actions.discarding
   const unsure = patch ? unsureFields(patch).length : 0
   const showUnsure = () =>
@@ -55,7 +60,7 @@ export function CourseInfoReview({
             <ArrowDown aria-hidden />
           </Button>
         ) : null}
-        <Button disabled={busy || !patch} onClick={() => void apply()}>
+        <Button disabled={busy || !ticked} onClick={() => void apply()}>
           {m.imports_course_info_apply()}
         </Button>
       </DialogFooter>

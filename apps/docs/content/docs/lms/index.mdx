@@ -10,7 +10,7 @@ Semestra only reads from Canvas and doesn't change anything there. Only if you t
 announcement read status** in Settings → **LMS accounts** does it mark announcements
 you read in Semestra as read on Canvas.
 
-## 1. Add a connection
+## 1. Add an account
 
 <Steps>
 <Step>
@@ -21,7 +21,7 @@ integrations_. Copy the token; Canvas shows it only once.
 </Step>
 <Step>
 
-In Settings → **LMS accounts**, add a connection, choose **Canvas**, and enter your school's Canvas
+In Settings → **LMS accounts**, add an account, choose **Canvas**, and enter your school's Canvas
 address (for example `https://school.instructure.com`) and the access token. Semestra checks that it
 works before saving.
 
@@ -38,21 +38,21 @@ The first sync after you link courses follows this; you can change it later in s
 Access tokens are stored encrypted. If a token expires or is revoked, the sidebar and the course
 settings ask you to reconnect.
 
-New users can also add a connection and choose how course materials sync during onboarding, then
+New users can also add an account and choose how course materials sync during onboarding, then
 import courses from Canvas when creating their first term, whose dates are filled in from those courses.
 
 ### Sign in from the desktop app
 
-In the [desktop app](/docs/desktop) you don't need to create a token yourself. When adding a connection, enter your Canvas address and select **Sign in to Canvas**, then sign in with your school account in the window that opens. Semestra creates an access token named Semestra for you and never sees your password. Removing the connection also deletes that token from Canvas.
+In the [desktop app](/docs/desktop) you don't need to create a token yourself. When adding an account, enter your Canvas address and select **Sign in to Canvas**, then sign in with your school account in the window that opens. Semestra creates an access token named Semestra for you and never sees your password. Removing the account also deletes that token from Canvas.
 
-The token expires, and the connection list asks you to **Sign in again** shortly before it does. If your school doesn't let students create tokens, use the school account sign-in instead. You can still paste a token by hand.
+The token expires, and the account list asks you to **Sign in again** shortly before it does. If your school doesn't let students create tokens, use the school account sign-in instead. You can still paste a token by hand.
 
 In the desktop app, the **School account** sign-in also happens in that window, with no address to copy and paste. See the warning below about its risks.
 
 ### Sign in with a school account
 
 Some self-hosted instances let you sign in to Canvas with your school account instead of creating
-a token. When adding a connection, choose **School account**, enter your Canvas address, sign in on
+a token. When adding an account, choose **School account**, enter your Canvas address, sign in on
 your school's page, and paste back the full address of the page you end up on. That last page
 saying “Page Not Found” is expected.
 
@@ -65,28 +65,27 @@ saying “Page Not Found” is expected.
 For how an administrator turns it on, see
 [Self-hosting → Optional features](/docs/self-hosting/features#canvas-school-account-sign-in).
 
-## 2. Choose a connection for a program
+## 2. Choose an account for a program
 
-In program settings → **LMS → Connection**, choose the connection this program's courses use. You
-can also choose it right from a course's settings → **LMS**.
+In program settings → **LMS → Account**, choose the account this program's courses use, or add one
+there. You can also do this right from a course's settings → **LMS**.
 
-The section also shows the connection's status and when it last synced. While courses are linked
-through it, the connection can't be changed or removed; unlink those courses first.
+The section also shows the account's status and when it last synced. While courses are linked
+through it, the account can't be changed or removed; unlink those courses first.
 
 ## 3. Link courses
 
 Courses you [import from Canvas](./imports.mdx) are linked automatically. Link your other courses
 all at once in program settings → **LMS → Course links**:
 
-- Each **unlinked** course has a picker where you can search Canvas courses, grouped by term. Turn
-  on **Show past courses** to find courses from earlier terms.
+- Each **unlinked** course has **Choose course…**: search the Canvas courses or find one in the list,
+  which is grouped by term, then click **Link**.
 - Courses with a matching code on Canvas are listed together above the list; choose **Link all** to
-  link them in one go. The match also comes first in the picker, under **Suggested**.
+  link them in one go. The match also comes first in the list, under **Suggested**.
 - **Linked** courses are listed in a table with when each last synced. Each row's menu lets you sync
   now, open the course in Canvas, change the course, or unlink it.
 
-You can also choose a course's Canvas course in its own course settings → **LMS**. Before you do,
-you can set that course's own materials settings below it.
+You can also choose a course's Canvas course in its own course settings → **LMS**.
 
 To stop syncing a course, turn off **Sync this course**. It then no longer updates and its Canvas
 calendar events are hidden, but you can still read it in the Canvas tab and ask Sem about it.
@@ -95,8 +94,7 @@ calendar events are hidden, but you can still read it in the Canvas tab and ask 
 
 Linked courses sync in the background, without you opening anything. Change how often in Settings
 → **LMS accounts**, or choose **Sync now** at any time. How course materials come in is set in
-program settings → **LMS → Course materials**; a course can set its own in course settings →
-**LMS**.
+program settings → **Files → Course materials**; a course can have its own there too.
 
 - **Imported assignments follow Canvas**: when a name, due date, weight or grade changes on Canvas,
   Semestra updates it, and an assignment excused on Canvas no longer counts. Values you changed yourself aren't overwritten; if both sides changed, you
@@ -131,7 +129,7 @@ usual. Nothing stays out of date without saying so:
   fixed; copy the error ID to report the problem.
 
 The sync status line and the course's settings show when a course has something not updated or a
-sync error. A sync stops early only when the Canvas account or connection itself has a problem,
+sync error. A sync stops early only when the Canvas account itself has a problem,
 such as an expired access token or too many requests.
 
 ## Assignment details

@@ -208,13 +208,13 @@ test('previews an uploaded backup and asks for the sentence before replacing', a
   expect(await screen.findByText('Engineering')).toBeInTheDocument()
   expect(screen.getByText('2 terms · 4 courses')).toBeInTheDocument()
   // Entities without a label (course_terms) are not listed.
-  expect(screen.getByText('Courses')).toBeInTheDocument()
-  expect(screen.queryByText('course_terms')).not.toBeInTheDocument()
+  expect(screen.queryByText(/course_terms/)).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('checkbox', { name: 'Minor' }))
-  await userEvent.click(screen.getByRole('combobox', { name: 'Import as' }))
-  await userEvent.click(await screen.findByRole('option', { name: /Replace/ }))
-  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  // Merging starts at once; replacing says so on its button and asks first.
+  expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Replace all data…' }))
 
   const dialog = await screen.findByRole('alertdialog')
   const confirm = within(dialog).getByRole('button', { name: 'Replace' })
