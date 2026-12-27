@@ -1,5 +1,6 @@
 import { academicsProgramListOptions } from '@semestra/api-client/react-query'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
 import {
   CalendarRange,
   ChevronDown,
@@ -10,11 +11,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AnimatePresence, MotionConfig, type Variants, motion } from 'motion/react'
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { usePhone } from '@/app/device'
 import { useExtensions } from '@/app/registry'
 import { useMotionPreference } from '@/app/theme'
-import { useUiPref } from '@/app/ui-pref'
+import { refetchUiPrefs, useUiPref } from '@/app/ui-pref'
 import { SignOutDialog } from '@/modules/auth/components/SignOutDialog'
 import { useAuth } from '@/modules/auth/useAuth'
 import { focusOnMount } from '@/lib/focus'
@@ -116,6 +117,22 @@ export function Onboarding() {
   const programs = useQuery(academicsProgramListOptions()).data?.items ?? []
   const firstRun = firstRunOf(programs, firstProgram)
   const programId = firstRun.state === 'under-way' ? firstRun.program?.id : undefined
+  // The account can be set up while this page stays put: a backup restored in the desktop app's
+  // settings window, in another tab, or after the dialog was closed. The route's guard decides
+  // where to go, but only a navigation runs it, so run it again. With the marker read anew: another
+  // tab's first run makes a Program too, and when it can't be read nothing is concluded.
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const setUp = firstRun.state === 'finished'
+  useEffect(() => {
+    if (!setUp) return
+    void refetchUiPrefs(queryClient, [FIRST_PROGRAM_KEY]).then(
+      () => {
+        void router.invalidate()
+      },
+      () => undefined,
+    )
+  }, [setUp, queryClient, router])
   // Which way the steps last moved; 0 until they have.
   const [direction, setDirection] = useState(0)
   // A step opened from the summary goes back to it.

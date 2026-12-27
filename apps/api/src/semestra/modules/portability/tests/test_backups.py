@@ -205,7 +205,10 @@ async def test_round_trip_into_another_account(
             json={"mode": "merge", "include_preferences": True},
         )
         assert started.status_code == 200, started.text
-        await run_jobs()
+        with collect_events(app, bob.id) as pushed:
+            await run_jobs()
+        # Rows were written with no event of their own: every open page refetches everything.
+        assert "core.resync" in [message["type"] for message in pushed]
         done = (await bob_client.get(f"/me/imports/{uploaded.json()['id']}")).json()
         assert done["status"] == "imported", done
         assert done["report"]["imported"]["academics"]["programs"] == 1

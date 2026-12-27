@@ -14,6 +14,7 @@ import { ModuleRegistry, builtInModules } from '@/app/registry'
 import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
+import { FakeEventSource } from '@/test-event-source'
 import { API, apiError, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import academics from '../manifest'
 import { type World, academicsHandlers, defaultWorld, program } from '../test-data'
@@ -272,6 +273,29 @@ test('a backup restored from the first step ends onboarding when the settings cl
   expect(router.state.location.pathname).toBe('/onboarding')
   await userEvent.keyboard('{Escape}')
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+// The desktop app restores in the settings' own window, and a browser may close the dialog while
+// the import runs: this page never navigates, it only hears that the account changed.
+test('a backup restored somewhere else ends onboarding with nothing to click', async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  world.programs = [program({ name: 'From the backup' })]
+  act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+test("another tab's first run does not take this one out of onboarding", async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  world.programs = [program()]
+  world.uiState['onboarding.program_id'] = 'p1'
+  act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  // Its Program is this run's too now, so a backup is no longer offered.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /backup/ })).not.toBeInTheDocument(),
+  )
+  expect(router.state.location.pathname).toBe('/onboarding')
 })
 
 test('moving about in the settings after a restore does not end onboarding under them', async () => {
