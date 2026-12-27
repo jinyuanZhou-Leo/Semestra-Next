@@ -3030,11 +3030,14 @@ async def test_following_the_program_with_the_same_settings_changes_nothing(
             item = db.get(FilesItem, kept)
             link = db.scalar(select(LmsCourseLink).where(LmsCourseLink.course_id == course))
             jobs = db.scalar(select(func.count()).select_from(CoreJob))
-            assert item is not None and link is not None and jobs is not None
+            assert item is not None
+            assert link is not None
+            assert jobs is not None
             return item.keep_copy, link.materials_settled_at, jobs
 
     before = state()
-    assert before[0] is True and before[1] is not None
+    assert before[0] is True
+    assert before[1] is not None
     scope = {"scope_type": "course", "scope_id": course}
     values = (await api.call("GET", "/me/settings/lms.materials", params=scope))["values"]
     await _materials_setting(api, course, **values)
