@@ -47,8 +47,11 @@ class Manifest(BaseModel):
     counts: dict[str, int]
 
 
-# What reading an entry raises when its bytes are damaged, or packed in a way zipfile cannot read.
-_UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError)
+# How backups are packed. zipfile unpacks other methods (bzip2, LZMA) without a bound on how much
+# comes out at once, so a file using them is not taken for a backup.
+_COMPRESSION = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# What reading an entry raises when its bytes are damaged or encrypted.
+_UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError)
 
 
 def invalid() -> AppError:
@@ -108,6 +111,8 @@ class ArchiveReader:
         except ValueError, zipfile.BadZipFile:
             raise invalid() from None
         try:
+            if any(e.compress_type not in _COMPRESSION for e in self.zip.infolist()):
+                raise invalid()
             self.manifest = self._manifest()
         except BaseException:
             self.zip.close()  # Windows deletes no file still open
@@ -132,10 +137,9 @@ class ArchiveReader:
             raise invalid() from None
 
     def _read(self, name: str, limit: int | None = None) -> bytes:
-        """An entry whole, refused when it is damaged or over `limit`
-        (`DATA_MAX_BYTES`). The size it declares is not
-        to be trusted, and `ZipFile.read` unpacks everything before it looks: here nothing past
-        the limit is unpacked. Raises `KeyError` when the entry is missing."""
+        """An entry whole, refused when it is damaged or over `limit` (`DATA_MAX_BYTES`). The size
+        it declares is not to be trusted, and `ZipFile.read` unpacks everything before it looks:
+        here nothing past the limit is unpacked. Raises `KeyError` when the entry is missing."""
         limit = DATA_MAX_BYTES if limit is None else limit
         try:
             with self.zip.open(name) as src:

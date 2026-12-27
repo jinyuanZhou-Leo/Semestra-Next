@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from semestra.core.errors import AppError
 from semestra.modules.portability import archive
 from semestra.modules.portability.archive import ArchiveReader
 
@@ -53,3 +54,26 @@ async def test_an_entry_declaring_too_little_is_unpacked_no_further_than_the_lim
     finally:
         reader.close()
     assert asked == [archive.DATA_MAX_BYTES + 1, 1001]
+
+
+@pytest.mark.parametrize(
+    ("method", "accepted"),
+    [
+        (zipfile.ZIP_STORED, True),
+        (zipfile.ZIP_DEFLATED, True),
+        (zipfile.ZIP_BZIP2, False),
+        (zipfile.ZIP_LZMA, False),
+    ],
+)
+def test_only_methods_with_a_bound_on_what_they_unpack_are_read(
+    tmp_path: Path, method: int, accepted: bool
+):
+    path = tmp_path / "backup.zip"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("manifest.json", json.dumps(MANIFEST))
+        z.writestr("texts/f1.json", "{}", compress_type=method)
+    if accepted:
+        ArchiveReader(path).close()
+        return
+    with pytest.raises(AppError, match=r"portability\.invalid_archive"):
+        ArchiveReader(path)
