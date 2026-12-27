@@ -84,7 +84,9 @@ const icons = [PanelTop, WifiOff, Bot]
   import { buttonVariants } from '@/ui/button'
 
   const ua = navigator.userAgent
-  const os = /Android|iPhone|iPad|Mobile/.test(ua)
+  // iPadOS Safari calls itself a Mac; only its touch screen tells them apart.
+  const tablet = ua.includes('Macintosh') && navigator.maxTouchPoints > 1
+  const os = tablet || /Android|iPhone|iPad|Mobile/.test(ua)
     ? null
     : ua.includes('Windows')
       ? 'windows'

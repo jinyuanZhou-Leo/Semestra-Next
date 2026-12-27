@@ -178,10 +178,10 @@ export const copy = {
       guide: '安装与首次打开说明',
       features: [
         ['常驻菜单栏与托盘', '无需打开主窗口，即可查看下一节课、完成待办。'],
-        ['离线可用', '完成初次设置后，无网络连接也可使用。'],
+        ['离线可用', '完成初次设置后，离线也可打开和使用。'],
         ['连接 AI 工具', '通过 MCP 接入 Claude Code、Cursor 等工具。'],
       ] as Item[],
-      web: '需要在手机上查看或订阅日历？',
+      web: '需要手机访问或日历订阅？',
       webLink: '使用网页版',
     },
   },
@@ -405,10 +405,7 @@ export const copy = {
           'Menu bar and tray',
           'Check your next class and complete tasks without opening the main window.',
         ],
-        [
-          'Available offline',
-          'After initial setup, no network connection is needed to use the app.',
-        ],
+        ['Available offline', 'After initial setup, the app opens and works offline.'],
         ['Connect AI tools', 'Use Claude Code, Cursor and other clients through MCP.'],
       ] as Item[],
       web: 'Need phone access or calendar subscriptions?',
@@ -425,7 +422,8 @@ export const asset = (path: string) => `${BASE}${path}`
 /** A page of the docs site in the visitor's language, e.g. `docs('en', 'mcp')`. */
 export const docs = (lang: Lang, section = '') =>
   `${DOCS_URL}/${lang === 'en' ? 'en' : 'zh'}${section ? `/${section}` : ''}`
-export const download = (lang: Lang) => `${home(lang)}download/`
+// No trailing slash: the app's `/landing/:path*` rewrite (apps/web/vercel.json) does not match one.
+export const download = (lang: Lang) => `${home(lang)}download`
 /** An installer of the latest release; the names are electron-builder's (`apps/desktop`). */
 export const installer = (file: string) => `${GITHUB_URL}/releases/latest/download/${file}`
 export const langName: Record<Lang, string> = { en: 'English', 'zh-CN': '简体中文' }

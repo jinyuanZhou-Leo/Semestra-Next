@@ -31,7 +31,7 @@ export function Nav({ lang, page = 'home' }: { lang: Lang; page?: 'home' | 'down
           <GraduationCap aria-hidden className="size-5.5 text-primary" />
           Semestra
         </a>
-        <NavigationMenu className="max-[900px]:hidden">
+        <NavigationMenu className="max-[940px]:hidden">
           <NavigationMenuList>
             {[
               [section('#today'), t.product],
@@ -69,7 +69,7 @@ export function Nav({ lang, page = 'home' }: { lang: Lang; page?: 'home' | 'down
           </DropdownMenu>
           <a
             href={`${APP_URL}/login`}
-            className={buttonVariants({ variant: 'ghost', className: 'max-[900px]:hidden' })}
+            className={buttonVariants({ variant: 'ghost', className: 'max-[940px]:hidden' })}
           >
             {t.login}
           </a>
