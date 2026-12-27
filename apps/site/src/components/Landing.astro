@@ -1,8 +1,6 @@
 ---
-import '@/styles/site.css'
 import {
   ArrowUpDown,
-  ArrowUpRight,
   Blocks,
   BellRing,
   Bookmark,
@@ -13,6 +11,7 @@ import {
   Code,
   Cpu,
   Download,
+  Monitor,
   FolderOpen,
   Flag,
   GraduationCap,
@@ -37,12 +36,12 @@ import {
   Layers,
   ListTodo,
 } from 'lucide-react'
-import { Nav } from '@/components/Nav'
-import { ExploreButton, GitHubButton, StartButton, StartLink } from '@/components/Cta'
+import Layout from '@/layouts/Layout.astro'
+import { DesktopButton, ExploreButton, GitHubButton, StartButton, StartLink } from '@/components/Cta'
 import Clip from '@/components/Clip.astro'
 import clips from '@/clips.json'
 import Shot from '@/components/Shot.astro'
-import { APP_URL, GITHUB_URL, asset, copy, docs, home, shotLang, type Lang } from '@/i18n'
+import { asset, copy, download, shotLang, type Lang } from '@/i18n'
 import { buttonVariants } from '@/ui/button'
 
 interface Props {
@@ -51,7 +50,6 @@ interface Props {
 const { lang } = Astro.props
 const t = copy[lang]
 const l = shotLang(lang)
-const other: Lang = lang === 'en' ? 'zh-CN' : 'en'
 const integrations = [
   'Canvas',
   'Google Calendar',
@@ -85,32 +83,8 @@ const more = [
   [Download, t.more.data],
   [ListTodo, t.more.reminders],
 ] as const
-const login = `${APP_URL}/login`
 ---
-<!doctype html>
-<html lang={lang}>
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <title>{t.title}</title>
-    <link rel="icon" type="image/svg+xml" href={`${import.meta.env.BASE_URL.replace(/\/$/, "")}/icon.svg`} />
-    <meta name="description" content={t.description} />
-    <link rel="alternate" hreflang={other} href={new URL(home(other), Astro.site)} />
-    <link rel="canonical" href={new URL(home(lang), Astro.site)} />
-    <meta property="og:title" content={t.title} />
-    <meta property="og:description" content={t.description} />
-    <meta property="og:image" content={new URL(asset(`/shots/today-light-${l}.webp`), Astro.site)} />
-    <script is:inline>
-      // Follow the system theme, as shadcn's `.dark` class.
-      const q = matchMedia('(prefers-color-scheme: dark)')
-      const apply = () => document.documentElement.classList.toggle('dark', q.matches)
-      apply()
-      q.addEventListener('change', apply)
-      document.documentElement.classList.add('js')
-    </script>
-  </head>
-  <body>
-    <Nav client:load lang={lang} />
+<Layout lang={lang} title={t.title} description={t.description} image={asset(`/shots/today-light-${l}.webp`)}>
     <main id="top">
       <div class="hero">
         <div class="wrap">
@@ -123,9 +97,14 @@ const login = `${APP_URL}/login`
             <StartButton label={t.hero.start} />
             <ExploreButton label={t.hero.explore} />
           </div>
-          <a class="small" href="#more" data-reveal style="--d: 4">
-            {t.hero.small}<ChevronRight aria-hidden="true" />
-          </a>
+          <div class="smalls" data-reveal style="--d: 4">
+            <a class="small" href={download(lang)}>
+              <Monitor aria-hidden="true" />{t.hero.desktop}<ChevronRight aria-hidden="true" />
+            </a>
+            <a class="small" href="#more">
+              {t.hero.small}<ChevronRight aria-hidden="true" />
+            </a>
+          </div>
         </div>
         <div class="wrap">
           <div class="stage">
@@ -416,57 +395,10 @@ const login = `${APP_URL}/login`
           <p>{t.close.sub}</p>
           <div class="ctas">
             <StartButton label={t.hero.start} />
+            <DesktopButton lang={lang} label={t.close.desktop} />
             <GitHubButton />
           </div>
         </div>
       </section>
     </main>
-
-    <footer>
-      <div class="wrap cols">
-        <div class="about">
-          <a class="mark" href={home(lang)}><GraduationCap aria-hidden="true" />Semestra</a>
-          <p>{t.footer.about}</p>
-        </div>
-        <div>
-          <h4>{t.footer.product}</h4>
-          <ul>
-            <li><a href="#today">{t.footer.today}</a></li>
-            <li><a href="#calendar">{t.footer.calendar}</a></li>
-            <li><a href="#grades">{t.footer.grades}</a></li>
-            <li><a href="#sem">Sem</a></li>
-            <li><a href="#lms">{t.footer.lms}</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>{t.footer.open}</h4>
-          <ul>
-            <li><a href={GITHUB_URL}>GitHub<ArrowUpRight aria-hidden="true" /></a></li>
-            <li><a href={docs(lang, 'self-hosting')}>{t.footer.selfHost}</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>{t.footer.docs}</h4>
-          <ul>
-            <li><a href={docs(lang)}>{t.footer.guide}</a></li>
-            <li><a href={docs(lang, 'mcp')}>{t.footer.mcp}</a></li>
-            <li><a href={docs(lang, 'api')}>{t.footer.api}</a></li>
-            <li><a href={docs(lang, 'plugins')}>{t.footer.plugins}</a></li>
-          </ul>
-        </div>
-        <div>
-          <h4>{t.footer.account}</h4>
-          <ul>
-            <li><a href={login}>{t.footer.login}</a></li>
-            <li><a href={login}>{t.footer.signup}</a></li>
-          </ul>
-        </div>
-      </div>
-      <div class="wrap legal"><span>© 2026 Semestra</span></div>
-    </footer>
-
-    <script>
-      import '@/scripts/landing.ts'
-    </script>
-  </body>
-</html>
+</Layout>

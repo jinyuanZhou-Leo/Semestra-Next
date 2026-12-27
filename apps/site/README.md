@@ -9,7 +9,7 @@
 | `pnpm --filter @semestra/site check`   | 类型检查                                   |
 | `pnpm --filter @semestra/site capture` | 从真实应用重新截取产品画面                 |
 
-- 路由：站点挂在 `/landing` 下（`astro.config.mjs` 的 `base`）：`/landing/` 英文，`/landing/zh/` 中文；文案在 `src/i18n.ts`。
+- 路由：站点挂在 `/landing` 下（`astro.config.mjs` 的 `base`）：`/landing/` 英文，`/landing/zh/` 中文；桌面版下载页在各自的 `download/` 下（`src/components/Download.astro`）；文案在 `src/i18n.ts`。下载链接指向最新一次 Release 里的安装包，文件名与 `apps/desktop/electron-builder.yml` 的 `artifactName` 对应。
 - 外链：应用和文档的地址在 `src/i18n.ts`（`APP_URL`、`DOCS_URL`）。默认是同源路径（`/login`、`/docs/<en|zh>/…`）；`site:dev` 时指向本地的应用（:5173）和文档站（:3001/docs）；构建时可用 `PUBLIC_APP_URL`、`PUBLIC_DOCS_URL`、`PUBLIC_SITE_URL` 覆盖。
 - 引用 `public/` 里的文件要经过 `asset()`，带上 `/landing` 前缀。
 - 主题：跟随系统，深色时给 `<html>` 加 `.dark`（和 shadcn 一致）；令牌在 `src/styles/theme.css`，复制自应用的 `apps/web/src/app/theme.css`，应用改了主题要同步。

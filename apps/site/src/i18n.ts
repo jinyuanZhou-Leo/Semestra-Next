@@ -18,6 +18,7 @@ export const copy = {
     nav: {
       product: '功能',
       open: '开源',
+      download: '下载',
       docs: '文档',
       login: '登录',
       start: '免费开始',
@@ -30,6 +31,7 @@ export const copy = {
       start: '免费开始使用',
       explore: '了解产品',
       small: '开源 · 可私有化部署',
+      desktop: '下载桌面版',
     },
     logos: '接入你常用的平台',
     today: {
@@ -123,7 +125,7 @@ export const copy = {
     },
     more: {
       h2: '还有这些。',
-      local: ['端侧 AI', '私有化部署时，文字识别与搜索都在本地完成，数据不出你的服务器。'] as Item,
+      local: ['端侧 AI', '桌面版与私有化部署支持在本地完成文字识别与搜索。'] as Item,
       open: ['开源，可私有化部署', '一条 Docker 命令，部署到你自己的服务器。'] as Item,
       mobile: ['口袋里的今天', '在手机上看安排、清待办、问 Sem。'] as Item,
       plugins: ['看板，由你布置', '卡片随意排列，小工具按需添加。'] as Item,
@@ -135,7 +137,8 @@ export const copy = {
     },
     close: {
       h2: '下一个学期，从容开始。',
-      sub: '免费使用，也可私有化部署。',
+      sub: '提供网页版与桌面版，也支持私有化部署。',
+      desktop: '下载桌面版',
     },
     footer: {
       about: '面向大学生的学期管理平台。',
@@ -146,6 +149,7 @@ export const copy = {
       lms: 'LMS 集成',
       open: '开源',
       selfHost: '私有化部署',
+      desktop: '下载桌面版',
       docs: '文档',
       guide: '使用指南',
       mcp: 'MCP',
@@ -155,6 +159,31 @@ export const copy = {
       login: '登录',
       signup: '注册',
     },
+    download: {
+      title: '下载 Semestra 桌面版',
+      description: '适用于 macOS、Windows 和 Linux 的 Semestra 桌面版。无需注册，数据保存在本机。',
+      h1: 'Semestra 桌面版',
+      sub: '无需注册，数据保存在本机。',
+      systems: {
+        mac: { name: 'macOS', needs: 'macOS 14 或更高版本 · Apple 芯片', button: '下载 macOS 版' },
+        windows: {
+          name: 'Windows',
+          needs: 'Windows 10 或更高版本 · 64 位',
+          button: '下载 Windows 版',
+        },
+        linux: { name: 'Linux', needs: 'Ubuntu、Debian · 64 位', button: '下载 .deb' },
+      },
+      appImage: '其他发行版：下载 AppImage',
+      first: '首次启动需联网下载组件（约 150 MB）。',
+      guide: '安装与首次打开说明',
+      features: [
+        ['常驻菜单栏与托盘', '无需打开主窗口，即可查看下一节课、完成待办。'],
+        ['离线可用', '完成初次设置后，离线也可打开和使用。'],
+        ['连接 AI 工具', '通过 MCP 接入 Claude Code、Cursor 等工具。'],
+      ] as Item[],
+      web: '需要手机访问或日历订阅？',
+      webLink: '使用网页版',
+    },
   },
   en: {
     title: 'Semestra: your whole semester, handled',
@@ -163,6 +192,7 @@ export const copy = {
     nav: {
       product: 'Product',
       open: 'Open source',
+      download: 'Download',
       docs: 'Docs',
       login: 'Log in',
       start: 'Get started',
@@ -175,6 +205,7 @@ export const copy = {
       start: 'Get started for free',
       explore: 'Explore the product',
       small: 'Open source · Self-hostable',
+      desktop: 'Get the desktop app',
     },
     logos: 'Works with the tools you already use',
     today: {
@@ -306,7 +337,7 @@ export const copy = {
       h2: "And there's more.",
       local: [
         'On-device AI',
-        'Self-host, and text recognition and search run on your own server. Your data stays there.',
+        'The desktop app and self-hosting support local text recognition and search.',
       ] as Item,
       open: [
         'Open source. Self-hostable.',
@@ -325,7 +356,8 @@ export const copy = {
     },
     close: {
       h2: 'Next semester starts calmer.',
-      sub: 'Free to use. Self-hostable.',
+      sub: 'Available on the web and desktop, or self-hosted.',
+      desktop: 'Get the desktop app',
     },
     footer: {
       about: 'The semester workspace for university students.',
@@ -336,6 +368,7 @@ export const copy = {
       lms: 'LMS integration',
       open: 'Open source',
       selfHost: 'Self-hosting',
+      desktop: 'Desktop app',
       docs: 'Docs',
       guide: 'Guides',
       mcp: 'MCP',
@@ -344,6 +377,39 @@ export const copy = {
       account: 'Account',
       login: 'Log in',
       signup: 'Sign up',
+    },
+    download: {
+      title: 'Download Semestra for desktop',
+      description:
+        'Semestra for macOS, Windows and Linux. No account required, and your data is stored on your computer.',
+      h1: 'Semestra for desktop',
+      sub: 'No account required. Your data is stored on your computer.',
+      systems: {
+        mac: {
+          name: 'macOS',
+          needs: 'macOS 14 or later · Apple silicon',
+          button: 'Download for macOS',
+        },
+        windows: {
+          name: 'Windows',
+          needs: 'Windows 10 or later · 64-bit',
+          button: 'Download for Windows',
+        },
+        linux: { name: 'Linux', needs: 'Ubuntu, Debian · 64-bit', button: 'Download .deb' },
+      },
+      appImage: 'Other distributions: AppImage',
+      first: 'The first launch downloads about 150 MB of components.',
+      guide: 'Installation and first launch',
+      features: [
+        [
+          'Menu bar and tray',
+          'Check your next class and complete tasks without opening the main window.',
+        ],
+        ['Available offline', 'After initial setup, the app opens and works offline.'],
+        ['Connect AI tools', 'Use Claude Code, Cursor and other clients through MCP.'],
+      ] as Item[],
+      web: 'Need phone access or calendar subscriptions?',
+      webLink: 'Use it on the web',
     },
   },
 } satisfies Record<Lang, unknown>
@@ -356,5 +422,9 @@ export const asset = (path: string) => `${BASE}${path}`
 /** A page of the docs site in the visitor's language, e.g. `docs('en', 'mcp')`. */
 export const docs = (lang: Lang, section = '') =>
   `${DOCS_URL}/${lang === 'en' ? 'en' : 'zh'}${section ? `/${section}` : ''}`
+// No trailing slash: the app's `/landing/:path*` rewrite (apps/web/vercel.json) does not match one.
+export const download = (lang: Lang) => `${home(lang)}download`
+/** An installer of the latest release; the names are electron-builder's (`apps/desktop`). */
+export const installer = (file: string) => `${GITHUB_URL}/releases/latest/download/${file}`
 export const langName: Record<Lang, string> = { en: 'English', 'zh-CN': '简体中文' }
 export const shotLang = (lang: Lang) => (lang === 'en' ? 'en' : 'zh')

@@ -175,6 +175,12 @@ body::before {
   gap: 4px;
   align-items: center;
 }
+.smalls {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 24px;
+}
 .small:hover {
   color: var(--foreground);
 }
@@ -919,6 +925,94 @@ footer .legal {
   .layered > div {
     transform: none !important;
     animation: none !important;
+  }
+}
+
+/* Download */
+.get {
+  text-align: center;
+  padding-top: 72px;
+}
+.get h1 {
+  font-size: clamp(36px, 5.4vw, 64px);
+  line-height: 1.08;
+}
+.get .sub {
+  margin: 16px auto 0;
+}
+.systems {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 48px;
+}
+.system {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 32px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--outer-radius);
+}
+.system.current {
+  border-color: var(--primary);
+  background: var(--tint);
+}
+.system > svg {
+  width: 28px;
+  height: 28px;
+  color: var(--primary);
+}
+.system h2 {
+  font-size: 22px;
+}
+.system p {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  margin-bottom: 12px;
+}
+.system .alt {
+  color: var(--muted-foreground);
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.get .first,
+.get .web {
+  color: var(--muted-foreground);
+  font-size: 14px;
+  margin-top: 20px;
+}
+.get .web {
+  margin-top: 40px;
+}
+.get .first a,
+.get .web a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 8px;
+  color: var(--primary);
+}
+.get .first svg,
+.get .web svg {
+  width: 13px;
+  height: 13px;
+}
+.get .mini {
+  text-align: left;
+}
+.get .showcase {
+  margin-top: 64px;
+}
+.get .showcase .shot {
+  margin-top: 0;
+}
+
+@media (max-width: 900px) {
+  .systems {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
