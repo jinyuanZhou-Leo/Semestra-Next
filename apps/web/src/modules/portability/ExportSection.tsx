@@ -51,14 +51,13 @@ export function ExportSection() {
           description={
             filesBytes > 0
               ? m.portability_export_files_desc({ size: formatBytes(filesBytes) })
-              : m.portability_export_files_none()
+              : m.portability_export_files_text()
           }
           labelId={`${id}-files`}
         >
           <Switch
             aria-labelledby={`${id}-files`}
             checked={includeFiles}
-            disabled={filesBytes === 0}
             onCheckedChange={setIncludeFiles}
           />
         </SettingRow>

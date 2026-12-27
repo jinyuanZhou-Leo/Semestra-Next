@@ -22,6 +22,7 @@ from semestra.core.context import Ctx, SyncCtx, own_session
 from semestra.core.db import Base, new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.jobs import CoreJob, JobCtx, JobOut, enqueue
+from semestra.core.realtime import resync_after_commit
 from semestra.core.storage import (
     delete_after_commit,
     discard_on_error,
@@ -36,6 +37,8 @@ from semestra.modules.auth.mailer import OutgoingEmail
 from semestra.modules.auth.models import AuthUser
 from semestra.modules.portability.archive import (
     CHUNK,
+    TEXT_MAX_BYTES,
+    TEXTS_MAX_BYTES,
     VERSION,
     ArchiveReader,
     ArchiveWriter,
@@ -95,6 +98,10 @@ async def _file_chunks(path: Path) -> AsyncIterator[bytes]:
     async with await anyio.open_file(path, "rb") as fh:
         while chunk := await fh.read(CHUNK):
             yield chunk
+
+
+async def _once(data: bytes) -> AsyncIterator[bytes]:
+    yield data
 
 
 async def _download(ctx: Ctx, key: str, path: Path) -> None:
@@ -494,6 +501,8 @@ class _StagedFiles:
         self.limit = copy_limit
         self.sizes: dict[str, int] = {}
         self.claimed: set[str] = set()
+        self.texts: set[str] = set()
+        self.texts_left = TEXTS_MAX_BYTES
 
     def has(self, key: str) -> bool:
         return self.reader.has_file(key)
@@ -501,8 +510,7 @@ class _StagedFiles:
     async def store(self, key: str, final_key: str, content_type: str) -> int:
         if not self.reader.has_file(key):
             raise invalid()
-        if not final_key.startswith(f"users/{self.ctx.user_id}/"):
-            raise ValueError("imported files must go under the user's storage prefix")
+        self._check_key(final_key)
         stored = sum(self.sizes.values())
         self.sizes[final_key] = 0  # removed on failure even if the copy stops half-way
         try:
@@ -528,6 +536,27 @@ class _StagedFiles:
         self.claimed.add(final_key)
         return size
 
+    async def read_text(self, key: str) -> bytes | None:
+        data = await self.reader.read_text(key, min(TEXT_MAX_BYTES, self.texts_left))
+        if data is not None:
+            self.texts_left -= len(data)
+        return data
+
+    async def store_text(self, final_key: str, data: bytes) -> None:
+        self._check_key(final_key)
+        self.texts.add(final_key)
+        await get_storage(self.ctx).put(final_key, _once(data), "application/json")
+
+    def claim_text(self, final_key: str) -> bool:
+        if final_key not in self.texts:
+            return False
+        self.claimed.add(final_key)
+        return True
+
+    def _check_key(self, final_key: str) -> None:
+        if not final_key.startswith(f"users/{self.ctx.user_id}/"):
+            raise ValueError("imported files must go under the user's storage prefix")
+
     async def _delete(self, keys: Iterable[str]) -> None:
         storage = get_storage(self.ctx)
         for key in keys:
@@ -535,10 +564,10 @@ class _StagedFiles:
                 await storage.delete(key)
 
     async def discard(self) -> None:
-        await self._delete(self.sizes)
+        await self._delete([*self.sizes, *self.texts])
 
     async def discard_unclaimed(self) -> None:
-        await self._delete(k for k in self.sizes if k not in self.claimed)
+        await self._delete(k for k in [*self.sizes, *self.texts] if k not in self.claimed)
 
 
 async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> None:
@@ -620,6 +649,9 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     row.storage_key = None
     assert staged is not None
     ctx.after_commit.append(staged.discard_unclaimed)
+    # The importing page knows when its job ends; other tabs, devices and the desktop app's main
+    # window only hear it from here (their UI state stays as read until they are reopened).
+    resync_after_commit(ctx)
     await ctx.run(_flush)
 
 

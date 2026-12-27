@@ -1,4 +1,5 @@
-"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json` and `files/<key>`.
+"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json`, `files/<key>` and
+`texts/<key>.json`.
 
 Archives are built in and read from a temporary file on disk: `zipfile` needs to seek, and the
 stored objects are only reachable as streams.
@@ -7,6 +8,7 @@ stored objects are only reachable as streams.
 import json
 import re
 import zipfile
+import zlib
 from collections.abc import AsyncGenerator, AsyncIterable
 from datetime import datetime
 from pathlib import Path
@@ -22,9 +24,13 @@ VERSION = 1
 MANIFEST = "manifest.json"
 CHUNK = 64 * 1024
 LEGACY_MAX_BYTES = 64 * 1024 * 1024  # old JSON backups are only parsed to recognise them
-# `manifest.json` and each `data/<module>.json` are read whole: refuse larger declared sizes so a
-# small, highly compressed upload cannot fill memory (zipfile stops at the declared size).
+# `manifest.json` and each `data/<module>.json` are read whole, at most this much of each, so a
+# small, highly compressed upload cannot fill memory.
 DATA_MAX_BYTES = 64 * 1024 * 1024
+# A stored file's text (`texts/`): one entry is read whole, and they take no quota, so both one and
+# all of them are bounded. 256 MB is about 100,000 pages.
+TEXT_MAX_BYTES = 16 * 1024 * 1024
+TEXTS_MAX_BYTES = 256 * 1024 * 1024
 _FILE_KEY = re.compile(r"[A-Za-z0-9_.-]{1,200}")
 
 
@@ -39,6 +45,13 @@ class Manifest(BaseModel):
     modules: dict[str, int]
     include_files: bool
     counts: dict[str, int]
+
+
+# How backups are packed. zipfile unpacks other methods (bzip2, LZMA) without a bound on how much
+# comes out at once, so a file using them is not taken for a backup.
+_COMPRESSION = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
+# What reading an entry raises when its bytes are damaged or encrypted.
+_UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError)
 
 
 def invalid() -> AppError:
@@ -72,6 +85,15 @@ class ArchiveWriter:
                 self.file_bytes += len(chunk)
                 await anyio.to_thread.run_sync(out.write, chunk)
 
+    async def add_text(self, key: str, data: bytes) -> None:
+        """Adds what was read in a stored file (JSON); a no-op when the export leaves files out,
+        and for one too large to be restored."""
+        if not self.include_files or len(data) > TEXT_MAX_BYTES:
+            return
+        if not _FILE_KEY.fullmatch(key):
+            raise ValueError(f"invalid archive file key {key!r}")
+        await anyio.to_thread.run_sync(self.zip.writestr, f"texts/{key}.json", data)
+
     def finish(self, manifest: Manifest) -> None:
         self.zip.writestr(MANIFEST, manifest.model_dump_json(indent=2))
         self.zip.close()
@@ -89,6 +111,8 @@ class ArchiveReader:
         except ValueError, zipfile.BadZipFile:
             raise invalid() from None
         try:
+            if any(e.compress_type not in _COMPRESSION for e in self.zip.infolist()):
+                raise invalid()
             self.manifest = self._manifest()
         except BaseException:
             self.zip.close()  # Windows deletes no file still open
@@ -97,7 +121,7 @@ class ArchiveReader:
     def _manifest(self) -> Manifest:
         try:
             raw = json.loads(self._read(MANIFEST))
-        except KeyError, ValueError, zipfile.BadZipFile:
+        except KeyError, ValueError:
             raise invalid() from None
         if not isinstance(raw, dict) or raw.get("format") != FORMAT:  # pyright: ignore[reportUnknownMemberType]
             raise invalid()
@@ -112,11 +136,19 @@ class ArchiveReader:
         except ValidationError:
             raise invalid() from None
 
-    def _read(self, name: str) -> bytes:
-        """Raises `KeyError` when the entry is missing."""
-        if self.zip.getinfo(name).file_size > DATA_MAX_BYTES:
+    def _read(self, name: str, limit: int | None = None) -> bytes:
+        """An entry whole, refused when it is damaged or over `limit` (`DATA_MAX_BYTES`). The size
+        it declares is not to be trusted, and `ZipFile.read` unpacks everything before it looks:
+        here nothing past the limit is unpacked. Raises `KeyError` when the entry is missing."""
+        limit = DATA_MAX_BYTES if limit is None else limit
+        try:
+            with self.zip.open(name) as src:
+                data = src.read(limit + 1)
+        except _UNREADABLE:
+            raise invalid() from None
+        if len(data) > limit:
             raise invalid()
-        return self.zip.read(name)
+        return data
 
     def payload(self, module: str) -> dict[str, Any] | None:
         try:
@@ -140,9 +172,20 @@ class ArchiveReader:
         return True
 
     async def open_file(self, key: str) -> AsyncGenerator[bytes]:
-        with self.zip.open(f"files/{key}") as src:
-            while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
-                yield chunk
+        try:
+            with self.zip.open(f"files/{key}") as src:
+                while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
+                    yield chunk
+        except _UNREADABLE:
+            raise invalid() from None
+
+    async def read_text(self, key: str, limit: int) -> bytes | None:
+        """A stored file's text; None without one, or when it is damaged or over `limit`: the file
+        is read again instead."""
+        try:
+            return await anyio.to_thread.run_sync(self._read, f"texts/{key}.json", limit)
+        except KeyError, AppError:
+            return None
 
     def close(self) -> None:
         self.zip.close()

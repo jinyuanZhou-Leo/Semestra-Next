@@ -14,6 +14,7 @@ import { ModuleRegistry, builtInModules } from '@/app/registry'
 import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
+import { FakeEventSource } from '@/test-event-source'
 import { API, apiError, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import academics from '../manifest'
 import { type World, academicsHandlers, defaultWorld, program } from '../test-data'
@@ -271,6 +272,50 @@ test('a backup restored from the first step ends onboarding when the settings cl
   await act(() => queryClient.refetchQueries({ queryKey: academicsProgramListQueryKey() }))
   expect(router.state.location.pathname).toBe('/onboarding')
   await userEvent.keyboard('{Escape}')
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+// The desktop app restores in the settings' own window, and a browser may close the dialog while
+// the import runs: this page never navigates, it only hears that the account changed.
+test('a backup restored somewhere else ends onboarding with nothing to click', async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  world.programs = [program({ name: 'From the backup' })]
+  act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
+})
+
+test("another tab's first run does not take this one out of onboarding", async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  world.programs = [program()]
+  world.uiState['onboarding.program_id'] = 'p1'
+  act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  // Its Program is this run's too now, so a backup is no longer offered.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /backup/ })).not.toBeInTheDocument(),
+  )
+  expect(router.state.location.pathname).toBe('/onboarding')
+})
+
+test('a marker that could not be read is read again at the next refresh', async () => {
+  const { router } = mount('/onboarding')
+  await heading('Welcome to Semestra')
+  let reads = 0
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () => {
+      reads += 1
+      return HttpResponse.error()
+    }),
+  )
+  world.programs = [program({ name: 'From the backup' })]
+  const resync = () => act(() => FakeEventSource.last().emit({ type: 'core.resync', data: {} }))
+  resync()
+  await waitFor(() => expect(reads).toBe(1))
+  // Unread is never taken for finished.
+  expect(router.state.location.pathname).toBe('/onboarding')
+  server.resetHandlers(...server.listHandlers().slice(1))
+  resync()
   await waitFor(() => expect(router.state.location.pathname).toBe('/p/p1/today'))
 })
 

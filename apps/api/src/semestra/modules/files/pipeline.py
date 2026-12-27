@@ -23,7 +23,15 @@ from semestra.core.events import Event, events
 from semestra.core.jobs import CoreJob, JobCancelled, JobCtx, enqueue
 from semestra.core.storage import Storage
 from semestra.modules import ai
-from semestra.modules.files import chunking, content, documents, indexing, service, transcribe
+from semestra.modules.files import (
+    chunking,
+    content,
+    documents,
+    indexing,
+    readings,
+    service,
+    transcribe,
+)
 from semestra.modules.files.embeddings import BATCH_SIZE, embed_texts, embedding_text
 from semestra.modules.files.models import (
     FilesChunk,
@@ -40,8 +48,14 @@ from semestra.modules.files.parse.isolated import (
     parse_isolated,
     parts_digest,
     render_isolated,
+    thumbnail_isolated,
 )
-from semestra.modules.files.parse.readers import MAX_PAGES, fingerprint_reader, guess_language
+from semestra.modules.files.parse.readers import (
+    MAX_PAGES,
+    OCR_KIND_OF_MIME,
+    fingerprint_reader,
+    guess_language,
+)
 from semestra.modules.files.parse.render import PageImage
 from semestra.modules.files.schemas import ItemOut
 from semestra.modules.files.vectors import VectorRow, fingerprint, get_vector_store
@@ -58,6 +72,9 @@ LOCAL_OCR_BATCH = 32
 # Time to start the OCR child and load its model, on top of the per-page deadline.
 LOCAL_OCR_LOAD_SECONDS = 120
 OCR_CONCURRENCY = 4
+# By page index: what OCR read on it, and from what (`_ocr_key`; both None for a page read before
+# they were kept).
+type OcrPages = dict[int, tuple[str | None, str | None]]
 # Errors that would be the same for every page or document: OCR stops and the rest are
 # skipped, a reindex stops. `ai.rate_limited` only comes after the request has waited the limit
 # out for minutes (M06 `adapters.limits`): a daily quota, not a per-minute one. A provider that
@@ -267,6 +284,11 @@ async def run(ctx: JobCtx, item_id: str, version: str | None = None, *, fresh: b
 
 async def _run(ctx: JobCtx, work: _Work) -> int:
     storage: Storage = ctx.state.storage
+    # Asked for by the user (`_Work.fresh`): the file itself is read, or the reading fails.
+    if not work.fresh:
+        restored = await readings.restored(storage, work.user_id, work.item_id, work.version)
+        if restored is not None:
+            return await _run_restored(ctx, work, restored)
     await ctx.stage("detecting")
     source = FilesItem(
         id=work.item_id,
@@ -318,16 +340,65 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
     ocr_model, ocr_skipped, ocr_pages = await _ocr(ctx, work, parsed, data, detected.kind)
     await ctx.check_cancelled()
 
-    # --- chunking and full-text index ----------------------------------------------------
-    await ctx.stage("chunking")
-    pages = [(i + 1, p.markdown) for i, p in enumerate(parsed.pages)]
-    chunks = chunking.chunk_pages(pages)
-    await ctx.stage("indexing")
     fingerprint = hashlib.sha256(
         f"{ocr_model or ''}|{chunking.CHUNKER_VERSION}".encode()
     ).hexdigest()[:16]
     # The reader and its version stay readable: `jobs.reread_outdated` compares them.
     fingerprint = f"{fingerprint_reader(detected.kind)}{fingerprint}"
+    return await _index(
+        ctx, work, parsed, fingerprint, detected.mime, ocr_skipped, ocr_pages, images
+    )
+
+
+async def _run_restored(ctx: JobCtx, work: _Work, reading: readings.Reading) -> int:
+    """Makes the document from the text a backup had of this version of the file, without its
+    bytes: only a stored PDF or image is opened, for its first page's preview."""
+    for stage in ("detecting", "parsing", "ocr_model", "ocr"):
+        await ctx.skip_stage(stage)
+    parsed = reading.document()
+    images: list[str | None] = [None] * len(parsed.pages)
+    if parsed.pages and work.storage_key and (reading.mime_type in OCR_KIND_OF_MIME):
+        data = b"".join([chunk async for chunk in ctx.state.storage.open(work.storage_key)])
+        png = await thumbnail_isolated(
+            data,
+            pdf=OCR_KIND_OF_MIME[reading.mime_type] == "pdf",
+            time_limit=ctx.settings.files_parse_timeout_seconds,
+            memory_limit=ctx.settings.files_parse_memory_bytes,
+        )
+        if png is not None:
+            key = service.page_image_key(work.user_id, work.item_id, work.document_id, 1)
+            await ctx.state.storage.put(key, _once(png), "image/png")
+            work.thumbnail_keys.append(key)
+            images[0] = key
+    work.ocr_paused = reading.ocr_paused
+    return await _index(
+        ctx,
+        work,
+        parsed,
+        reading.parser_fingerprint,
+        reading.mime_type,
+        reading.ocr_skipped_pages,
+        reading.ocr_pages(),
+        images,
+    )
+
+
+async def _index(
+    ctx: JobCtx,
+    work: _Work,
+    parsed: ParsedDocument,
+    fingerprint: str,
+    mime: str | None,
+    ocr_skipped: int,
+    ocr_pages: OcrPages,
+    images: list[str | None],
+) -> int:
+    """Stores what was read as a document, searchable once it is the item's active one."""
+    # --- chunking and full-text index ----------------------------------------------------
+    await ctx.stage("chunking")
+    pages = [(i + 1, p.markdown) for i, p in enumerate(parsed.pages)]
+    chunks = chunking.chunk_pages(pages)
+    await ctx.stage("indexing")
     text_sample = "\n".join(p.markdown for p in parsed.pages[:20])
     async with system_ctx(ctx.state) as own:
         rows = await own.run(
@@ -352,7 +423,7 @@ async def _run(ctx: JobCtx, work: _Work) -> int:
     await ctx.check_cancelled()
 
     # --- switch to the new document ------------------------------------------------------
-    await _activate(ctx, work, space, detected.mime, len(parsed.pages))
+    await _activate(ctx, work, space, mime, len(parsed.pages))
     if embedded is not None:
         await _rebuild_if_model_changed(ctx, *embedded)
     return len(parsed.pages)
@@ -366,7 +437,7 @@ def _write_document(
     text_sample: str,
     pages: list[tuple[int, str]],
     ocr_skipped: int,
-    ocr_pages: dict[int, tuple[str, str]],
+    ocr_pages: OcrPages,
     images: list[str | None],
     chunks: Sequence[chunking.Chunk],
 ) -> list[FilesChunk]:
@@ -462,7 +533,7 @@ async def _unread(ctx: JobCtx, work: _Work) -> None:
 
 async def _ocr(
     ctx: JobCtx, work: _Work, parsed: ParsedDocument, data: bytes, kind: str
-) -> tuple[str | None, int, dict[int, tuple[str, str]]]:
+) -> tuple[str | None, int, OcrPages]:
     """Reads the pages that need OCR (`ParsedPage.kind`) with the user's OCR engine; returns
     the model used, how many pages were not read (no engine or model, or it failed on that page:
     the rest of the file is still read) and which were, with what OCR gave each (`_ocr_key`,
@@ -472,7 +543,7 @@ async def _ocr(
     whose OCR input is the same as when the file's current version was read (the same page
     images, engine, model and instructions) takes that reading instead (`_earlier_ocr`)."""
     needed = [i for i, p in enumerate(parsed.pages) if p.needs_ocr]
-    done: dict[int, tuple[str, str]] = {}
+    done: OcrPages = {}
     if not needed or kind not in ("pdf", "image"):
         await _skip_ocr(ctx)
         return None, 0, done
@@ -813,7 +884,9 @@ async def _store_vectors(
         await own.commit()
 
 
-def _switch(ctx: SyncCtx, work: _Work, space: str | None, mime: str) -> tuple[bool, list[str]]:
+def _switch(
+    ctx: SyncCtx, work: _Work, space: str | None, mime: str | None
+) -> tuple[bool, list[str]]:
     store = get_vector_store()
     keys: list[str] = []
     item = ctx.db.get(FilesItem, work.item_id)
@@ -842,7 +915,7 @@ def _switch(ctx: SyncCtx, work: _Work, space: str | None, mime: str) -> tuple[bo
 
 
 async def _activate(
-    ctx: JobCtx, work: _Work, space: str | None, mime: str, page_count: int
+    ctx: JobCtx, work: _Work, space: str | None, mime: str | None, page_count: int
 ) -> None:
     """The one step that changes what search sees: new document in, old document out. Not for
     a version the item no longer has: the job for its new one reads it (`request_reads`)."""
@@ -853,6 +926,8 @@ async def _activate(
         keys += work.thumbnail_keys
         await _remove_objects(ctx.state.storage, keys)
         return
+    # What a backup had of the file, used or superseded.
+    keys.append(readings.key(work.user_id, work.item_id))
     await _remove_objects(ctx.state.storage, keys)
     await _announce_status(ctx, work.item_id)
     await _announce(

@@ -1,5 +1,6 @@
 import { academicsProgramListOptions } from '@semestra/api-client/react-query'
-import { useQueries, useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRouter } from '@tanstack/react-router'
 import {
   CalendarRange,
   ChevronDown,
@@ -10,11 +11,11 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { AnimatePresence, MotionConfig, type Variants, motion } from 'motion/react'
-import { Suspense, useState } from 'react'
+import { Suspense, useEffect, useState } from 'react'
 import { usePhone } from '@/app/device'
 import { useExtensions } from '@/app/registry'
 import { useMotionPreference } from '@/app/theme'
-import { useUiPref } from '@/app/ui-pref'
+import { refetchUiPrefs, useUiPref } from '@/app/ui-pref'
 import { SignOutDialog } from '@/modules/auth/components/SignOutDialog'
 import { useAuth } from '@/modules/auth/useAuth'
 import { focusOnMount } from '@/lib/focus'
@@ -105,6 +106,28 @@ function useSteps(programId: string | undefined) {
 }
 
 /**
+ * The account can be set up while this page stays put: a backup restored in the desktop app's
+ * settings window, in another tab, or after the dialog was closed. The route's guard decides where
+ * to go, but only a navigation runs it, so it is run again. With the marker read anew first:
+ * another tab's first run makes a Program too. A query, so that a read that fails is retried, and
+ * made again at the next refresh; until it succeeds nothing is concluded.
+ */
+function useLeaveWhenSetUp(setUp: boolean) {
+  const router = useRouter()
+  const queryClient = useQueryClient()
+  const marker = useQuery({
+    queryKey: ['onboarding-marker'],
+    queryFn: () => refetchUiPrefs(queryClient, [FIRST_PROGRAM_KEY]).then(() => null),
+    enabled: setUp,
+    gcTime: 0,
+  })
+  const read = setUp && marker.isSuccess && !marker.isFetching
+  useEffect(() => {
+    if (read) void router.invalidate()
+  }, [read, router])
+}
+
+/**
  * The first run (M02 §5.7): name, language and appearance → Program → the steps other modules add
  * (AI and the learning platform first, so the term wizard can use them) → first term →
  * notifications → done, then the tour. Every step can go back with what it was given kept, and
@@ -116,6 +139,7 @@ export function Onboarding() {
   const programs = useQuery(academicsProgramListOptions()).data?.items ?? []
   const firstRun = firstRunOf(programs, firstProgram)
   const programId = firstRun.state === 'under-way' ? firstRun.program?.id : undefined
+  useLeaveWhenSetUp(firstRun.state === 'finished')
   // Which way the steps last moved; 0 until they have.
   const [direction, setDirection] = useState(0)
   // A step opened from the summary goes back to it.

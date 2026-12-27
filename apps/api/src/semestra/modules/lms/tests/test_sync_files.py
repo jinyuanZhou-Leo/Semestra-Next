@@ -1435,6 +1435,36 @@ async def test_a_backup_without_files(api: Api, fake: FakeProvider, app: FastAPI
     assert (midterm_row.keep_copy, midterm_row.doc_error_code) == (True, "files.source_unread")
 
 
+async def test_a_backup_with_files_brings_the_text_of_files_kept_on_the_platform(
+    api: Api, fake: FakeProvider, app: FastAPI, clock: Clock
+):
+    """Searchable at once, before the platform can be reached again, and not read from it
+    again when it can."""
+    fake.course_file_list = [_file("201", "Lecture 1.pdf", mime_type="application/pdf")]
+    fake.file_bytes["201"] = make_pdf(["Karnaugh maps simplify logic"])
+    program_id, _ = await _course(api)
+    await api.sync(program_id)
+    await api.run_jobs()
+    started = await api.call("POST", "/me/exports", json={"include_files": True})
+    await api.run_jobs()
+    archive = (await api.client.get(f"/me/exports/{started['id']}/download")).content
+    fake.downloads_open.clear()
+
+    program_id, course = await _restore(api, archive)
+    lecture = (await _files(api, course))[1]["Lecture 1.pdf"]
+    assert (lecture["doc_status"], lecture["stored"]) == ("ready", False)
+    found = await api.call(
+        "POST", f"/programs/{program_id}/files:search", json={"query": "karnaugh"}
+    )
+    assert [hit["item_id"] for hit in found["results"]] == [lecture["id"]]
+
+    clock.advance(minutes=1)
+    await api.sync(program_id)
+    await api.run_jobs()
+    assert (await _files(api, course))[1]["Lecture 1.pdf"]["doc_status"] == "ready"
+    assert fake.downloads_open == []
+
+
 async def _restore(api: Api, archive: bytes) -> tuple[str, str]:
     """Replaces the user's data with the backup and types the token again: (Program, course)."""
     uploaded = await api.client.post(

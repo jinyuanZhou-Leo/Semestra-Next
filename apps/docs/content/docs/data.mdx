@@ -12,8 +12,9 @@ files mentioned with `@`.
 ## Back up
 
 **Export all data** creates a `.zip` backup of your programs, terms, courses, grades, schedules,
-tasks, settings, plugin data and AI usage records. Turn on **Include files** to add your uploaded files too. You can
-download a backup for 24 hours after it's created.
+tasks, settings, plugin data and AI usage records. Turn on **Include files** to add your uploaded files and the
+text read from course files, including text recognized in scans and handwriting. You can download a
+backup for 24 hours after it's created.
 
 <Callout type="warn">
   For your security, backups never include provider API keys, LMS access tokens or API tokens.
@@ -55,8 +56,13 @@ Drop the `.zip` on **Restore from backup** to see what it holds.
 The import runs in the background and then lists what it imported and skipped. If it fails or you
 stop it, nothing changes.
 
-Files that were indexed when the backup was made are indexed again. The rest follow **Index new
-files automatically** in the course's settings.
+Your files become searchable again in the background. If the backup holds a file's text, that text is
+used: the file isn't read again, and recognizing scans doesn't cost anything a second time.
+Otherwise the file is read again. Files that hadn't been read when the backup was made follow
+**Index new files automatically** in the course's settings.
+
+LMS files that aren't stored in Semestra are searchable right after restoring. To open or preview
+them, sign in to the LMS again first.
 
 </Step>
 </Steps>
