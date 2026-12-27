@@ -1,9 +1,10 @@
 """M13 export/import adapter: course folders and files.
 
-Parsed documents, pages, chunks and the search index are derived: they are not exported, and an
-imported file is processed again. The file contents travel in the archive only when the export
-includes files; a file item without its contents is not imported (a link always is), unless
-another module keeps its contents (`content.py`, an LMS file): it is read from there again.
+The file contents travel in the archive only when the export includes files, and with them the
+text read in each file, OCR's included (`readings.py`): an imported file is processed from that
+text, not read again. The search index is made from it, not exported. A file item without its
+contents is not imported (a link always is), unless another module keeps its contents
+(`content.py`, an LMS file): without its text either, it is read from there again.
 
 The version stayed 1 since 2.0 (owner 2026-11-18): backups made before a migration that changed
 what is exported are read as it changed the tables, by the step of the same number below.
@@ -17,7 +18,7 @@ from sqlalchemy import select
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.db import new_id
 from semestra.core.storage import get_storage
-from semestra.modules.files import content, service, sources
+from semestra.modules.files import content, readings, service, sources
 from semestra.modules.files.models import (
     FilesChunk,
     FilesDocument,
@@ -121,6 +122,10 @@ class FilesAdapter(TableAdapter):
         for item in items:
             if item.kind == "file" and item.storage_key:
                 await writer.add_file(item.id, storage.open(item.storage_key))
+            if writer.include_files:
+                reading = await ctx.run(readings.export, item)
+                if reading is not None:
+                    await writer.add_text(item.id, reading)
 
     @staticmethod
     def _file_items(payload: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
@@ -135,10 +140,15 @@ class FilesAdapter(TableAdapter):
     async def prepare(
         self, ctx: Ctx, payload: dict[str, Any], id_map: IdMap, options: ImportOptions
     ) -> None:
-        """Copies the files first, under the ids their rows will get."""
+        """Copies the files and their texts first, under the ids their rows will get."""
         if options.files is None:
             return
+        assert ctx.user_id
         for old_id, raw in self._file_items(payload):
+            text = await options.files.read_text(old_id)
+            if text is not None and readings.parse(text) is not None:
+                new = id_map.setdefault(old_id, new_id())
+                await options.files.store_text(readings.key(ctx.user_id, new), text)
             if not options.files.has(old_id):
                 continue
             new = id_map.setdefault(old_id, new_id())
@@ -164,11 +174,20 @@ class FilesAdapter(TableAdapter):
                 continue
             key = service.storage_key(ctx.user_id, row.id)
             size = opts.files.claim(key) if opts.files is not None else None
-            if size is None and content.follows_source(row):
+            followed = content.follows_source(row)
+            read = (
+                (size is not None or followed)
+                and opts.files is not None
+                and opts.files.claim_text(readings.key(ctx.user_id, row.id))
+            )
+            if size is None and followed:
                 # Kept in step by its source (an LMS file; stored for it or not), whose
-                # credentials are not in a backup: read again, and stored again if the source
-                # stores it, by the source's sync once they are back (`sources.SOURCE_UNREAD`).
-                if row.doc_status != "unsupported":
+                # credentials are not in a backup: without its text it is read again, and stored
+                # again if the source stores it, by the source's sync once they are back
+                # (`sources.SOURCE_UNREAD`).
+                if read:
+                    to_read.append(row)
+                elif row.doc_status != "unsupported":
                     row.doc_status, row.doc_error_code = "failed", sources.SOURCE_UNREAD
                 continue
             if size is None:

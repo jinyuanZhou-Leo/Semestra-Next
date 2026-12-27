@@ -1,4 +1,5 @@
-"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json` and `files/<key>`.
+"""The backup file (M13 §2): a zip with `manifest.json`, `data/<module>.json`, `files/<key>` and
+`texts/<key>.json`.
 
 Archives are built in and read from a temporary file on disk: `zipfile` needs to seek, and the
 stored objects are only reachable as streams.
@@ -25,6 +26,10 @@ LEGACY_MAX_BYTES = 64 * 1024 * 1024  # old JSON backups are only parsed to recog
 # `manifest.json` and each `data/<module>.json` are read whole: refuse larger declared sizes so a
 # small, highly compressed upload cannot fill memory (zipfile stops at the declared size).
 DATA_MAX_BYTES = 64 * 1024 * 1024
+# A stored file's text (`texts/`): one entry is read whole, and they take no quota, so both one and
+# all of them are bounded. 256 MB is about 100,000 pages.
+TEXT_MAX_BYTES = 16 * 1024 * 1024
+TEXTS_MAX_BYTES = 256 * 1024 * 1024
 _FILE_KEY = re.compile(r"[A-Za-z0-9_.-]{1,200}")
 
 
@@ -71,6 +76,15 @@ class ArchiveWriter:
             async for chunk in stream:
                 self.file_bytes += len(chunk)
                 await anyio.to_thread.run_sync(out.write, chunk)
+
+    async def add_text(self, key: str, data: bytes) -> None:
+        """Adds what was read in a stored file (JSON); a no-op when the export leaves files out,
+        and for one too large to be restored."""
+        if not self.include_files or len(data) > TEXT_MAX_BYTES:
+            return
+        if not _FILE_KEY.fullmatch(key):
+            raise ValueError(f"invalid archive file key {key!r}")
+        await anyio.to_thread.run_sync(self.zip.writestr, f"texts/{key}.json", data)
 
     def finish(self, manifest: Manifest) -> None:
         self.zip.writestr(MANIFEST, manifest.model_dump_json(indent=2))
@@ -143,6 +157,16 @@ class ArchiveReader:
         with self.zip.open(f"files/{key}") as src:
             while chunk := await anyio.to_thread.run_sync(src.read, CHUNK):
                 yield chunk
+
+    def text_size(self, key: str) -> int | None:
+        """The declared size of a text, which reading it stops at; None without one."""
+        try:
+            return self.zip.getinfo(f"texts/{key}.json").file_size
+        except KeyError:
+            return None
+
+    async def read_text(self, key: str) -> bytes:
+        return await anyio.to_thread.run_sync(self.zip.read, f"texts/{key}.json")
 
     def close(self) -> None:
         self.zip.close()

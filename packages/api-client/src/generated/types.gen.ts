@@ -6230,7 +6230,7 @@ export type ExportStartInputBody = {
     /**
      * Include Files
      *
-     * Pack the stored files into the backup too.
+     * Pack the stored files, and the text read from the course files, into the backup too.
      */
     include_files?: boolean;
 };

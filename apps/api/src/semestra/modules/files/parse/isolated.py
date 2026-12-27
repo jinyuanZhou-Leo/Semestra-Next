@@ -161,6 +161,19 @@ def _child(
         conn.close()
 
 
+def _thumbnail_child(conn: Connection, data: bytes, pdf: bool, memory_limit: int) -> None:
+    limit_memory(memory_limit)
+    try:
+        renderer = PageRenderer(data, pdf=pdf)
+        conn.send(Thumbnail(0, 1, renderer.thumbnail(0)))
+        renderer.close()
+        conn.send(None)
+    except Exception:
+        conn.send(_Failed("files.parse_failed", {}))
+    finally:
+        conn.close()
+
+
 def _render_child(
     conn: Connection,
     data: bytes,
@@ -366,6 +379,21 @@ async def parse_isolated(
         except ParseError:
             if not parsed:
                 raise
+
+
+async def thumbnail_isolated(
+    data: bytes, *, pdf: bool, time_limit: float, memory_limit: int
+) -> bytes | None:
+    """The first page's preview alone, for a file whose text is known (`readings.py`); None when
+    it cannot be rendered."""
+    try:
+        async with aclosing(_run(_thumbnail_child, (data, pdf, memory_limit), time_limit)) as m:
+            async for message in m:
+                if isinstance(message, Thumbnail):
+                    return message.png
+    except ParseError:
+        pass
+    return None
 
 
 @asynccontextmanager
