@@ -6,7 +6,7 @@ import re
 import zipfile
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
-from datetime import date, time
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
 import anyio
@@ -23,7 +23,7 @@ from semestra.core.db import Base, new_id
 from semestra.core.jobs import JobRunner
 from semestra.modules.academics.models import AcademicsCourse, AcademicsProgram, AcademicsTerm
 from semestra.modules.agent.models import AgentPresetOff, AgentRoutine
-from semestra.modules.ai.models import AiProvider
+from semestra.modules.ai.models import AiProvider, AiUsageEvent
 from semestra.modules.auth.mailer import MemoryMailer
 from semestra.modules.auth.models import AuthUser
 from semestra.modules.files import service as files_service
@@ -562,6 +562,113 @@ async def test_replace_requires_the_sentence_and_replaces_everything(
     assert [
         m["data"]["program_id"] for m in pushed if m["type"] == "calendar.changed"
     ] == program_ids
+
+
+async def test_ai_usage_is_restored_once_and_survives_a_replace(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """The monthly limit adds usage records up: a backup restored again (also into the account
+    that made it) counts nothing twice, and a replace keeps what was spent since the backup."""
+
+    def call(user: UserHandle, minute: int, cost: float, **fields: Any) -> None:
+        values: dict[str, Any] = {
+            "purpose": "chat",
+            "provider_kind": "anthropic",
+            "model": "a-model",
+            "source_module": "agent",
+            "input_tokens": 1000,
+            "output_tokens": 100,
+            "duration_ms": 10,
+            "status": "ok",
+            # The test clock is 2026-01-15 12:00 UTC.
+            "created_at": datetime(2026, 1, 15, 11, minute, 0, 123456, tzinfo=UTC),
+            **fields,
+        }
+        with direct_session(app) as db:
+            db.add(AiUsageEvent(user_id=user.id, cost_usd_estimate=cost, **values))
+            db.commit()
+
+    async def restore(c: AsyncClient, archive: bytes, mode: str) -> int:
+        uploaded = (await _upload(c, archive)).json()
+        assert uploaded["preview"]["counts"]["ai"]["usage_events"] == 4
+        started = await c.post(
+            f"/me/imports/{uploaded['id']}:start",
+            json={"mode": mode, "confirmation": "replace my data"},
+        )
+        assert started.status_code == 200, started.text
+        await run_jobs()
+        done = (await c.get(f"/me/imports/{uploaded['id']}")).json()
+        assert done["status"] == "imported", done
+        assert done["report"]["skipped"] == {}
+        return done["report"]["imported"]["ai"]["usage_events"]
+
+    async def usage(c: AsyncClient) -> tuple[int, float]:
+        """Calls on the usage page, and this month's cost under the limit."""
+        summary = (await c.get("/ai/usage", params={"tz": "UTC"})).json()
+        status = (await c.get("/ai/status")).json()
+        return summary["totals"]["calls"], status["usage_limit"]["spent_usd"]
+
+    alice = await make_user(email="alice@example.com")
+    call(alice, 1, 0.5, source_ref=new_id())
+    # Two calls alike in everything are still two.
+    call(alice, 2, 0.25)
+    call(alice, 2, 0.25)
+    # Made with the server's own provider: shown, but not the user's money.
+    call(alice, 3, 4.0, instance=True)
+    await login_as(client, alice)
+    archive = await _export(client, run_jobs)
+    assert await restore(client, archive, "merge") == 0
+    assert await usage(client) == (4, 1.0)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        assert await restore(bob_client, archive, "merge") == 4
+        assert await usage(bob_client) == (4, 1.0)
+        call(bob, 30, 2.0)
+        assert await restore(bob_client, archive, "replace") == 0
+        assert await usage(bob_client) == (5, 3.0)
+
+
+async def test_ai_usage_past_its_retention_is_not_restored(
+    app: FastAPI, client: AsyncClient, make_user: MakeUser, login_as: LoginAs, run_jobs: RunJobs
+) -> None:
+    """A restore adds no usage details the daily cleanup would delete again. The test clock is
+    2026-01-15 and the restored Program is in Toronto, so they are kept from 2025-01-01 there."""
+    kept_from = datetime(2025, 1, 1, 5, tzinfo=UTC)
+    alice = await make_user(email="alice@example.com")
+    with direct_session(app) as db:
+        db.add(AcademicsProgram(user_id=alice.id, name="Eng", timezone="America/Toronto"))
+        for at in (kept_from - timedelta(seconds=1), kept_from):
+            db.add(
+                AiUsageEvent(
+                    user_id=alice.id,
+                    purpose="chat",
+                    provider_kind="anthropic",
+                    model="a-model",
+                    source_module="agent",
+                    status="ok",
+                    created_at=at,
+                )
+            )
+        db.commit()
+    await login_as(client, alice)
+    archive = await _export(client, run_jobs)
+
+    bob = await make_user(email="bob@example.com")
+    async with _client(app) as bob_client:
+        await login_as(bob_client, bob)
+        upload_id = (await _upload(bob_client, archive)).json()["id"]
+        await bob_client.post(f"/me/imports/{upload_id}:start", json={"mode": "merge"})
+        await run_jobs()
+        done = (await bob_client.get(f"/me/imports/{upload_id}")).json()
+    assert done["status"] == "imported", done
+    assert done["report"]["imported"]["ai"]["usage_events"] == 1
+    with direct_session(app) as db:
+        restored = db.scalars(
+            select(AiUsageEvent.created_at).where(AiUsageEvent.user_id == bob.id)
+        ).all()
+    assert restored == [kept_from]
 
 
 async def test_a_failed_replace_rolls_back_everything(

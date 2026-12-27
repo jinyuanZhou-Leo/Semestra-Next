@@ -28,10 +28,16 @@ def keep_since(now: datetime, zone: ZoneInfo) -> datetime:
     return datetime(year, month + 1, 1, tzinfo=zone).astimezone(UTC)
 
 
-def _clear(ctx: SyncCtx) -> None:
+def kept_since(ctx: SyncCtx) -> datetime:
+    """The oldest moment this user's usage details are kept from; a restored backup adds none
+    before it either (`portability`)."""
     from semestra.modules.academics.zone import home_zone
 
-    cutoff = keep_since(ctx.now, home_zone(ctx))
+    return keep_since(ctx.now, home_zone(ctx))
+
+
+def _clear(ctx: SyncCtx) -> None:
+    cutoff = kept_since(ctx)
     ctx.db.execute(
         delete(AiUsageEvent).where(
             AiUsageEvent.user_id == ctx.user_id, AiUsageEvent.created_at < cutoff
