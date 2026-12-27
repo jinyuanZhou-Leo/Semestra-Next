@@ -6,7 +6,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Suspense, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { errorMessage } from '@/lib/errors'
+import { errorCode, errorMessage } from '@/lib/errors'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DialogClose, DialogFooter } from '@/ui/dialog'
@@ -34,11 +34,14 @@ export function ConnectionForm({
   kind,
   connection,
   onSaved,
+  onSaving,
   onBack,
 }: {
   kind: string
   connection?: Connection
   onSaved: (connection: Connection) => void
+  /** Saving started or ended: its dialog stays open meanwhile, as what is saved is then used. */
+  onSaving: (saving: boolean) => void
   /** Back to the platform list (adding only). */
   onBack?: () => void
 }) {
@@ -68,6 +71,7 @@ export function ConnectionForm({
     const trimmed = Object.fromEntries(Object.entries(values.config).map(([k, v]) => [k, v.trim()]))
     const displayName = name.trim() || null
     const pasted = values.signIn.trim()
+    onSaving(true)
     const save = connection
       ? update.mutateAsync({
           path: { id: connection.id },
@@ -87,6 +91,7 @@ export function ConnectionForm({
           },
         })
     const result = await save.catch(() => null) // the error is shown below the form
+    onSaving(false)
     if (!result) return
     setCredentials({})
     setSignIn('')
@@ -112,7 +117,7 @@ export function ConnectionForm({
         {fields}
         {last ? (
           <Field>
-            <FieldLabel htmlFor={`${id}-name`}>{m.lms_connection_name()}</FieldLabel>
+            <FieldLabel htmlFor={`${id}-name`}>{m.lms_connection_name_optional()}</FieldLabel>
             <Input
               id={`${id}-name`}
               placeholder={ui?.label()}
@@ -170,6 +175,7 @@ export function ConnectionForm({
               hints={connection?.credentials_hint ?? {}}
               kind={kind}
               saveError={saveError}
+              saveErrorCode={error ? errorCode(error) : null}
               onSignedIn={(values) => void send(values)}
               saving={pending}
               frame={frame}

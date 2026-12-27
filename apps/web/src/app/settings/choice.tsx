@@ -1,6 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
-import { m } from '@/paraglide/messages'
 import { cn } from '@/lib/utils'
 import {
   Select,
@@ -27,22 +26,6 @@ export type ChoiceOption<T extends string> = {
 }
 
 /**
- * A first choice that stands for "follow the level above" (M11 §5.2). It is a state of its own,
- * not one of the values. A control that can follow is always a select, whose trigger shows the
- * followed value ("Follow (On)"): a segment would only say "Follow", hiding what it follows.
- */
-export type FollowChoice = {
-  selected: boolean
-  /** Where the value comes from and what it is: the segment's tooltip and the select item. */
-  full: string
-  /** The followed value, shown in a select's trigger without the level (which can cut it off). */
-  value: string
-  onSelect: () => void
-}
-
-const FOLLOW = '__follow__'
-
-/**
  * The control for a one-of-several setting (round-4 rule): up to four short options with no
  * explanation are a segmented control; options that need a line of explanation, or more than
  * four, are a select whose items carry that line, so the choice says what it does.
@@ -56,7 +39,6 @@ export function ChoiceControl<T extends string>({
   id,
   disabled,
   selectClassName,
-  follow,
   select,
 }: {
   options: readonly ChoiceOption<T>[]
@@ -69,21 +51,15 @@ export function ChoiceControl<T extends string>({
   disabled?: boolean
   /** Width of the select trigger; ignored by the segmented form. */
   selectClassName?: string
-  follow?: FollowChoice
   /** Always a select: for options that come from the user's data (terms), so their count varies. */
   select?: boolean
 }) {
   const described = useRowDescription()
-  const shown = follow?.selected ? FOLLOW : value
   const pick = (next: unknown) => {
-    if (next === FOLLOW) {
-      if (follow) follow.onSelect()
-      return
-    }
     const option = options.find((o) => o.value === next)
     if (option) onChange(option.value)
   }
-  if (!select && !follow && options.length <= 4 && options.every((o) => !o.hint)) {
+  if (!select && options.length <= 4 && options.every((o) => !o.hint)) {
     return (
       <ToggleGroup
         id={id}
@@ -91,7 +67,7 @@ export function ChoiceControl<T extends string>({
         aria-describedby={described}
         aria-label={label}
         disabled={disabled}
-        value={[shown]}
+        value={[value]}
         onValueChange={(next) => pick(next[0])}
         size="sm"
         // `Field` stretches its children (`*:w-full`); the track should hug its options.
@@ -107,11 +83,8 @@ export function ChoiceControl<T extends string>({
   }
   return (
     <Select
-      value={shown}
-      items={[
-        ...(follow ? [{ value: FOLLOW, label: follow.full }] : []),
-        ...options.map((o) => ({ value: o.value, label: o.label })),
-      ]}
+      value={value}
+      items={options.map((o) => ({ value: o.value, label: o.label }))}
       onValueChange={pick}
       disabled={disabled}
     >
@@ -125,11 +98,7 @@ export function ChoiceControl<T extends string>({
         <SelectValue>
           {(selected: string) => {
             const option = options.find((o) => o.value === selected)
-            if (!option) {
-              return follow && selected === FOLLOW
-                ? m.settings_follow_value({ value: follow.value })
-                : null
-            }
+            if (!option) return null
             return (
               <span
                 className={cn(
@@ -146,7 +115,6 @@ export function ChoiceControl<T extends string>({
       </SelectTrigger>
       <SelectContent className="w-72">
         <SelectGroup>
-          {follow ? <SelectItem value={FOLLOW}>{follow.full}</SelectItem> : null}
           {options.map((o) => (
             <SelectItem
               key={o.value}

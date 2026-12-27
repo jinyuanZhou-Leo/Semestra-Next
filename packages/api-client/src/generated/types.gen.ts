@@ -30347,6 +30347,51 @@ export type SettingsUiStateSetResponses = {
 
 export type SettingsUiStateSetResponse = SettingsUiStateSetResponses[keyof SettingsUiStateSetResponses];
 
+export type SettingsValueResetAllData = {
+    body?: never;
+    path: {
+        /**
+         * Namespace
+         *
+         * Settings namespace, e.g. 'calendar' or 'plugin.pomodoro'
+         */
+        namespace: string;
+    };
+    query?: {
+        /**
+         * Scope Type
+         *
+         * Scope level to resolve for
+         */
+        scope_type?: 'account' | 'program' | 'term' | 'course';
+        /**
+         * Scope Id
+         *
+         * Id of the scope; omit for 'account'
+         */
+        scope_id?: string | null;
+    };
+    url: '/me/settings/{namespace}';
+};
+
+export type SettingsValueResetAllErrors = {
+    /**
+     * Default Response
+     */
+    default: ErrorResponse;
+};
+
+export type SettingsValueResetAllError = SettingsValueResetAllErrors[keyof SettingsValueResetAllErrors];
+
+export type SettingsValueResetAllResponses = {
+    /**
+     * Successful Response
+     */
+    200: ResolvedSettings;
+};
+
+export type SettingsValueResetAllResponse = SettingsValueResetAllResponses[keyof SettingsValueResetAllResponses];
+
 export type SettingsValueGetData = {
     body?: never;
     path: {

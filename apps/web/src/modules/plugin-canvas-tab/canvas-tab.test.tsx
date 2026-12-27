@@ -418,7 +418,7 @@ test('an item this account may not see points to Canvas, not to the API token', 
   const alert = await screen.findByRole('alert')
   expect(within(alert).getByText("You can't view this")).toBeInTheDocument()
   expect(within(alert).getByRole('button', { name: 'Open in Canvas' })).toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: 'Open connection settings' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Manage LMS accounts' })).toBeNull()
 })
 
 test('tabs the app cannot show open straight in Canvas; a link to one gets a launch card', async () => {
@@ -467,9 +467,7 @@ test('an invalid token leads to the connection settings', async () => {
     }),
   )
   renderPage()
-  expect(
-    await screen.findByRole('button', { name: 'Open connection settings' }),
-  ).toBeInTheDocument()
+  expect(await screen.findByRole('button', { name: 'Manage LMS accounts' })).toBeInTheDocument()
 })
 
 function assignmentHandlers(body: (path: string, body: unknown) => void) {

@@ -5,7 +5,7 @@ import {
   accountSessionListOptions,
   authConfigOptions,
 } from '@semestra/api-client/react-query'
-import { KeyRound, MonitorSmartphone, ShieldCheck, UserRound } from 'lucide-react'
+import { KeyRound, MonitorSmartphone, ShieldCheck, UserRound, LogOut } from 'lucide-react'
 import { defineModule, preloadable } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
 
@@ -35,7 +35,6 @@ export default defineModule({
       level: 'account',
       group: 'account',
       title: m.auth_account_profile_title,
-      description: m.auth_account_profile_desc,
       icon: UserRound,
       order: 10,
       component: preloadable(() =>
@@ -48,7 +47,6 @@ export default defineModule({
       level: 'account',
       group: 'account',
       title: m.auth_account_signin_title,
-      description: m.auth_account_signin_desc,
       icon: ShieldCheck,
       order: 20,
       shown: signsIn,
@@ -63,7 +61,6 @@ export default defineModule({
       level: 'account',
       group: 'account',
       title: m.auth_passkeys_title,
-      description: m.auth_passkeys_desc,
       icon: KeyRound,
       order: 25,
       shown: signsIn,
@@ -84,7 +81,6 @@ export default defineModule({
       level: 'account',
       group: 'account',
       title: m.auth_account_sessions_title,
-      description: m.auth_account_sessions_desc,
       icon: MonitorSmartphone,
       order: 30,
       shown: signsIn,
@@ -93,6 +89,20 @@ export default defineModule({
       ),
       search: () => searchRows().then((s) => s.sessions),
       prefetch: (_scope, queryClient) => queryClient.ensureQueryData(accountSessionListOptions()),
+    },
+    {
+      id: 'sign-out',
+      level: 'account',
+      untitled: true,
+      group: 'account',
+      title: m.auth_account_signout,
+      icon: LogOut,
+      order: 890,
+      shown: signsIn,
+      component: preloadable(() =>
+        import('./settings/sections').then((s) => ({ default: s.SignOutSettings })),
+      ),
+      search: () => searchRows().then((s) => s.signOut),
     },
   ],
 })

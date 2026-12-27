@@ -12,7 +12,7 @@ import {
 } from '@/lib/sortable-table'
 import { SortableHead } from '@/components/SortableHead'
 import { useModules } from '@/app/registry'
-import { SettingsBlock, SettingsNote } from '@/app/settings'
+import { SectionAction, SettingsBlock, SettingsNote } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { AI_PURPOSES, type AiPurpose } from '@/hooks/use-ai-status'
@@ -447,7 +447,7 @@ export function UsageSection() {
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-end">
+      <SectionAction>
         <ToggleGroup
           aria-label={m.ai_usage_range()}
           value={[range]}
@@ -462,7 +462,7 @@ export function UsageSection() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-      </div>
+      </SectionAction>
       <AsyncBoundary query={usage}>
         {(summary) => (
           <div className="space-y-6">
@@ -524,7 +524,6 @@ export function UsageSection() {
                         ? m.ai_usage_chart_title_weekly()
                         : m.ai_usage_chart_title()
                     }
-                    description={m.ai_usage_chart_hint()}
                   >
                     <div className="rounded-2xl border p-4">
                       <UsageChart

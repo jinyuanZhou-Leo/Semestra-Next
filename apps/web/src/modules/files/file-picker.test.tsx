@@ -70,6 +70,8 @@ function Picker({
   courses?: ReturnType<typeof course>[]
   max?: number
   picked?: string[]
+  suggest?: (item: ItemOut) => boolean
+  mode?: 'single'
 }) {
   const [selected, setSelected] = useState<string[]>(picked)
   return (
@@ -95,6 +97,24 @@ test('folders stay closed in a big course, and a closed folder says how many fil
   await userEvent.click(week1)
   await userEvent.click(screen.getByRole('checkbox', { name: 'Lecture 1.pdf' }))
   expect(screen.getByRole('status')).toHaveTextContent('c1-w2-a,c1-w1-a')
+})
+
+test('the likely files come before the folders, and only once', async () => {
+  bigCourse('c1', [file('deep', 'Syllabus.pdf', 'c1-w9')])
+  renderWithQuery(
+    <Picker courseId="c1" picked={[]} suggest={(f) => /syllabus|outline/i.test(f.display_name)} />,
+  )
+  // One from a closed folder, and one from the top level, which is not listed there again.
+  const syllabus = await screen.findByRole('checkbox', { name: 'Syllabus.pdf' })
+  expect(screen.getAllByRole('checkbox')).toHaveLength(2)
+  const week1 = screen.getByRole('button', { name: /^Week 1$/ })
+  expect(syllabus.compareDocumentPosition(week1)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+  await userEvent.click(screen.getByRole('button', { name: /^Week 9$/ }))
+  expect(screen.getByRole('checkbox', { name: 'Lecture 9.pdf' })).toBeInTheDocument()
+  expect(screen.getAllByRole('checkbox', { name: 'Syllabus.pdf' })).toHaveLength(1)
+  // A search lists its matches as usual.
+  await userEvent.type(screen.getByRole('searchbox'), 'week 3')
+  expect(screen.queryByRole('checkbox', { name: 'Syllabus.pdf' })).toBeNull()
 })
 
 test('a search matches file names and the folders files are in', async () => {
@@ -152,6 +172,18 @@ test('unticking the last picked file in a folder leaves the folder open', async 
   expect(screen.getByRole('status')).toHaveTextContent('')
   expect(screen.getByRole('button', { name: /^Week 2/ })).toHaveAttribute('aria-expanded', 'true')
   expect(screen.getByRole('checkbox', { name: 'Lecture 2.pdf' })).not.toBeChecked()
+})
+
+test('one file chosen stays chosen while a search still shows it', async () => {
+  bigCourse('c1')
+  renderWithQuery(<Picker courseId="c1" picked={['c1-w2-a']} mode="single" />)
+  const search = await screen.findByRole('searchbox')
+  await userEvent.type(search, 'week 2')
+  expect(screen.getByRole('radio', { name: 'Lecture 2.pdf' })).toBeChecked()
+  expect(screen.getByRole('status')).toHaveTextContent('c1-w2-a')
+  // Out of sight, it is not what the button outside would use.
+  await userEvent.type(search, '2')
+  expect(screen.getByRole('status')).toBeEmptyDOMElement()
 })
 
 test('a folder can be closed while searching, and opens again with the next search', async () => {

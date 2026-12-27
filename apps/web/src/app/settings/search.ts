@@ -28,7 +28,7 @@ import { type Deadline, atMost, shortDeadline } from '@/lib/short-wait'
 import { namespaceQueries, scopeParamsFor } from './namespace-queries'
 import { namespaceSearchId } from './rows'
 import { type JsonSchema, describeFields } from './schema'
-import { type TextParams, fieldDescription, fieldLabel, optionLabel } from './texts'
+import { type TextParams, fieldDescription, optionLabel, rowLabel } from './texts'
 
 // Settings search (M11 §5.2): a static index of every group, section and row the sidebar lists,
 // matched like the command palette. Typing renders only the results: no section is mounted and
@@ -273,11 +273,11 @@ function namespaceRows(
   if (!definition) return []
   return describeFields(definition.json_schema as JsonSchema, fields).map((field) => ({
     id: namespaceSearchId(namespace, field.key),
-    title: fieldLabel(namespace, field.key),
+    title: rowLabel(namespace, field),
     subtitle: fieldDescription(namespace, field.key, params),
     keywords: [
       ...otherLocales().flatMap((locale) => [
-        fieldLabel(namespace, field.key, locale),
+        rowLabel(namespace, field, locale),
         fieldDescription(namespace, field.key, params, locale) ?? '',
       ]),
       ...locales.flatMap((locale) =>

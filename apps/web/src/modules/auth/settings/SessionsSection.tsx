@@ -9,7 +9,13 @@ import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { LogOut, Monitor, Smartphone } from 'lucide-react'
 import { createContext, use, useState } from 'react'
 import type { SessionOut } from '@semestra/api-client'
-import { ActionRow, RowMenu, SettingsTable, settingsTableFeatures } from '@/app/settings'
+import {
+  ActionRow,
+  RowMenu,
+  SettingsGroup,
+  SettingsTable,
+  settingsTableFeatures,
+} from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { deviceLabel } from '@/lib/device'
@@ -18,7 +24,6 @@ import { toastError } from '@/lib/errors'
 import { formatDateTime } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { SignOutDialog } from '../components/SignOutDialog'
-import { Badge } from '@/ui/badge'
 import { DropdownMenuItem } from '@/ui/dropdown-menu'
 
 const RevokeContext = createContext<(session: SessionOut) => void>(() => {})
@@ -38,15 +43,14 @@ function DeviceCell({ row }: CellProps) {
         <Icon aria-hidden className="size-4 text-muted-foreground" />
       </span>
       <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate font-medium">{deviceName(s)}</span>
-          {s.current ? <Badge>{m.common_current()}</Badge> : null}
-        </div>
+        <div className="truncate font-medium">{deviceName(s)}</div>
         <div className="truncate text-xs text-muted-foreground">
           {[
             s.kind === 'native' ? m.auth_account_sessions_native() : m.auth_account_sessions_web(),
             s.ip,
-            m.auth_account_sessions_last_active({ time: formatDateTime(s.last_used_at) }),
+            s.current
+              ? m.auth_account_sessions_current()
+              : m.auth_account_sessions_last_active({ time: formatDateTime(s.last_used_at) }),
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -126,22 +130,16 @@ export function SessionsSection() {
               columns={columns}
               getRowId={(session) => session.id}
               columnClassName={COLUMN_CLASS}
-              // Signing out sits with the devices it signs out of (this one, or all the others).
               footer={
-                <div className="divide-y">
-                  {items.some((s) => !s.current) ? (
-                    <ActionRow
-                      searchId="sign-out-others"
-                      destructive
-                      onClick={() => revoking.show({ kind: 'others' })}
-                    >
-                      {m.auth_account_sessions_revoke_others()}
-                    </ActionRow>
-                  ) : null}
-                  <ActionRow searchId="sign-out" destructive onClick={() => setSigningOut(true)}>
-                    {m.auth_account_signout()}
+                items.some((s) => !s.current) ? (
+                  <ActionRow
+                    searchId="sign-out-others"
+                    destructive
+                    onClick={() => revoking.show({ kind: 'others' })}
+                  >
+                    {m.auth_account_sessions_revoke_others()}
                   </ActionRow>
-                </div>
+                ) : null
               }
             />
           </RevokeContext>
@@ -166,6 +164,21 @@ export function SessionsSection() {
           else if (revoking.target?.kind === 'others') revokeOthers.mutate({})
         }}
       />
+    </>
+  )
+}
+
+/** Sign out of this device, at the end of the account's settings. */
+export function SignOutSection() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <SettingsGroup>
+        <ActionRow searchId="sign-out" destructive onClick={() => setOpen(true)}>
+          {m.auth_account_signout()}
+        </ActionRow>
+      </SettingsGroup>
+      <SignOutDialog open={open} onOpenChange={setOpen} />
     </>
   )
 }

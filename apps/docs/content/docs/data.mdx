@@ -27,7 +27,7 @@ password when you export, they are encrypted with it, and you enter it when you 
   restore everything else. The rest of the backup isn't encrypted, so keep the file somewhere safe.
 </Callout>
 
-After restoring, both places use the same LMS sign-in: deleting the LMS connection in one may sign
+After restoring, both places use the same LMS sign-in: deleting the LMS account in one may sign
 the other out too. The sign-in still expires when it would have. If you signed in to the LMS with
 your school account, it is restored only where [school sign-in](/docs/lms#sign-in-with-a-school-account) is turned on; otherwise
 connect again.
@@ -50,36 +50,36 @@ Drop the `.zip` on **Restore from backup** to see what it holds.
 </Step>
 <Step>
 
-### Choose what to import
+### Choose what to restore
 
-- Import all programs, or only some of them.
-- **Merge** adds the backup next to what you have. Importing the same backup twice gives you two
+- Restore all programs, or only some of them.
+- **Merge** adds the backup next to what you have. Restoring the same backup twice gives you two
   copies.
 - **Replace** deletes your current data first, except AI usage records. Type `replace my data` to confirm.
 - AI usage records are always added to the ones you have, never repeated: restoring the same backup
   again doesn't count its cost twice, and **Replace** keeps your current records. This month's
   records count toward your [monthly limit](/docs/ai#monthly-limit).
-- **Also import preferences and layouts**: theme, language, page order, layouts, installed plugins
+- **Also restore preferences and layout**: theme, language, page order, layouts, installed plugins
   and providers.
 - **API keys and LMS sign-ins** appears when the backup has them. Enter the backup password to
   restore them, or leave it empty to skip them. API keys come back with their providers, so also turn
-  on **Also import preferences and layouts**.
+  on **Also restore preferences and layout**.
 
 </Step>
 <Step>
 
-### Import
+### Restore
 
-The import runs in the background and then lists what it imported and skipped. If it fails or you
+Restoring runs in the background and then lists what was restored and skipped. If it fails or you
 stop it, nothing changes.
 
 Your files become searchable again in the background. If the backup holds a file's text, that text is
 used: the file isn't read again, and recognizing scans doesn't cost anything a second time.
 Otherwise the file is read again. Files that hadn't been read when the backup was made follow
-**Index new files automatically** in the course's settings.
+**Add new files to search** in the course's settings.
 
 LMS files that aren't stored in Semestra are searchable right after restoring. To open or preview
-them, sign in to the LMS again first.
+them, sign in to the LMS again first, unless the backup brought your LMS sign-in along.
 
 </Step>
 </Steps>

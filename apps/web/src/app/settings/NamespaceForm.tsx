@@ -1,6 +1,6 @@
 import {
   settingsValueGetQueryKey,
-  settingsValueResetMutation,
+  settingsValueResetAllMutation,
   settingsValueUpdateMutation,
 } from '@semestra/api-client/react-query'
 import type { ResolvedSettings } from '@semestra/api-client'
@@ -10,18 +10,17 @@ import { toApiError } from '@/app/api'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { COLLAPSE } from '@/lib/collapse'
 import { toastError } from '@/lib/errors'
-
-import { omitKey } from '@/lib/omit'
 import { m } from '@/paraglide/messages'
 import { Collapsible, CollapsibleContent } from '@/ui/collapsible'
-import { ItemSeparator } from '@/ui/item'
+import { ItemDescription, ItemSeparator } from '@/ui/item'
+import { Switch } from '@/ui/switch'
 import type { FieldOverrides, Scope, SettingsLevel } from '../extensions'
 import { useAutosave } from './autosave'
 import { type ScopeParams, namespaceQueries, scopeParamsFor } from './namespace-queries'
-import { FieldControlView, type Inheritance, valueText } from './fields'
+import { FieldControlView, TimeRangeControl } from './fields'
 import { SettingRow, SettingsGroup, namespaceSearchId } from './rows'
 import { type FieldDescriptor, type JsonSchema, describeFields } from './schema'
-import { type TextParams, fieldDescription, fieldLabel } from './texts'
+import { type TextParams, fieldDescription, rowLabel } from './texts'
 
 const LEVEL_ORDER: readonly SettingsLevel[] = ['account', 'program', 'term', 'course']
 
@@ -45,8 +44,8 @@ type Props = {
 
 /**
  * A settings form generated from the JSON Schema of a backend namespace (M11 §5.1): one control
- * per field, saved automatically. On a level below another that can set the namespace, each
- * control starts with "follow …" (M11 §5.2).
+ * per field, saved automatically. On a level below another that can set the namespace, one switch
+ * on top uses the settings of the level above, shown read-only (M11 §5.2).
  */
 export function NamespaceForm({
   namespace,
@@ -91,9 +90,6 @@ export function NamespaceForm({
   )
 }
 
-/** Marks a field in the draft whose own value is being removed, so it shows as following. */
-const FOLLOWING = Symbol('following')
-
 function Form({
   namespace,
   level,
@@ -119,9 +115,11 @@ function Form({
   const queryClient = useQueryClient()
   const idBase = useId()
   const [draft, setDraft] = useState<Record<string, unknown>>({})
+  // While the form switches between following and its own values, what it switches to.
+  const [switching, setSwitching] = useState<boolean>()
   const valuesKey = settingsValueGetQueryKey({ path: { namespace }, query: params })
   const update = useMutation(settingsValueUpdateMutation())
-  const reset = useMutation(settingsValueResetMutation())
+  const reset = useMutation(settingsValueResetAllMutation())
 
   const forget = (patch: Record<string, unknown>) =>
     setDraft((current) => {
@@ -150,60 +148,72 @@ function Form({
     },
   })
 
+  // Every field the form shows, with the ends of ranges.
+  const keys = fields.flatMap((field) => (field.end ? [field.key, field.end.key] : [field.key]))
+  const from = above.at(-1)
+  // Following is one choice for the whole form (M11 §5.2): none of its fields has a value here.
+  const own = keys.filter((key) => data.sources[key] === level)
+  const following = from !== undefined && (switching ?? own.length === 0)
+  const valueOf = (key: string) =>
+    following ? (data.inherited[key]?.value ?? data.values[key]) : (draft[key] ?? data.values[key])
+
   const change = (key: string, value: unknown) => {
+    // The fields still without a value here (set by Sem one at a time), which their rows say, get
+    // theirs along with it: the form is then all this level's own.
+    const rest =
+      from === undefined
+        ? {}
+        : Object.fromEntries(
+            keys
+              .filter((k) => k !== key && !own.includes(k) && !(k in draft))
+              .map((k) => [k, data.values[k]]),
+          )
     setDraft((current) => ({ ...current, [key]: value }))
-    queue({ [key]: value })
+    queue({ ...rest, [key]: value })
   }
 
-  const follow = async (key: string) => {
-    const unsaved = key in draft
-    const previous = draft[key]
-    const undo = () =>
-      setDraft((current) => (unsaved ? { ...current, [key]: previous } : omitKey(current, key)))
-    setDraft((current) => ({ ...current, [key]: FOLLOWING }))
-    // An unsent value of this field must not be sent after the reset and undo "follow".
-    discard([key])
-    // A save that failed stays pending behind "Retry"; resetting now could be overwritten by it.
-    if (!(await flush())) {
-      undo()
-      return
-    }
+  /** Follows the level above, or takes its values as this level's own to change from there. */
+  const setFollowing = async (follow: boolean) => {
+    setSwitching(follow)
     try {
-      const result = await reset.mutateAsync({ path: { namespace, key }, query: params })
-      queryClient.setQueryData(valuesKey, result)
-      setDraft((current) => omitKey(current, key))
+      if (follow) {
+        // An unsent value must not be sent after the reset and undo it.
+        discard(keys)
+        if (await flush()) {
+          const result = await reset.mutateAsync({ path: { namespace }, query: params })
+          queryClient.setQueryData(valuesKey, result)
+          setDraft({})
+        }
+      } else {
+        const result = await update.mutateAsync({
+          path: { namespace },
+          body: {
+            ...params,
+            values: Object.fromEntries(keys.map((key) => [key, data.values[key]])),
+          },
+        })
+        queryClient.setQueryData(valuesKey, result)
+      }
     } catch (err) {
-      setDraft((current) => omitKey(current, key))
       toastError(err)
     }
+    setSwitching(undefined)
   }
 
   if (fields.length === 0) {
     return <p className="text-sm text-muted-foreground">{m.settings_no_options()}</p>
   }
 
+  const busy = following || switching !== undefined
   const row = (field: FieldDescriptor) => {
     const id = `${idBase}-${field.key}`
     const labelId = `${id}-label`
-    const drafted = field.key in draft
-    const following = drafted ? draft[field.key] === FOLLOWING : data.sources[field.key] !== level
-    const inherited = data.inherited[field.key]
-    const value = drafted
-      ? following
-        ? inherited?.value
-        : draft[field.key]
-      : data.values[field.key]
-    // A value nobody set comes from the nearest level above, which itself follows the default.
-    const from = inherited && inherited.source !== 'default' ? inherited.source : above.at(-1)
-    const inherit: Inheritance | undefined =
-      from && inherited
-        ? {
-            following,
-            from: LEVEL_NAMES[from](),
-            valueText: valueText(namespace, field, inherited.value, texts),
-            follow: () => void follow(field.key),
-          }
-        : undefined
+    const value = valueOf(field.key)
+    // Off, a field without a value here still changes with the level above: its row says so.
+    const follows =
+      from !== undefined &&
+      !busy &&
+      (!own.includes(field.key) || (field.end !== undefined && !own.includes(field.end.key)))
     return {
       value,
       element: (
@@ -211,40 +221,74 @@ function Form({
           key={field.key}
           data-field={field.key}
           searchId={namespaceSearchId(namespace, field.key)}
-          label={fieldLabel(namespace, field.key)}
+          label={rowLabel(namespace, field)}
           labelId={labelId}
-          htmlFor={id}
+          htmlFor={field.end ? undefined : id}
           description={fieldDescription(namespace, field.key, texts)}
+          note={
+            follows ? (
+              <ItemDescription>
+                {m.settings_still_follows({ level: LEVEL_NAMES[from]() })}
+              </ItemDescription>
+            ) : undefined
+          }
         >
-          <FieldControlView
-            namespace={namespace}
-            field={field}
-            id={id}
-            labelId={labelId}
-            value={value}
-            onChange={(next) => change(field.key, next)}
-            inherit={inherit}
-            params={texts}
-          />
+          {field.end ? (
+            <TimeRangeControl
+              namespace={namespace}
+              field={field}
+              end={field.end}
+              labelId={labelId}
+              value={value}
+              endValue={valueOf(field.end.key)}
+              onChange={change}
+              disabled={busy}
+            />
+          ) : (
+            <FieldControlView
+              namespace={namespace}
+              field={field}
+              id={id}
+              labelId={labelId}
+              value={value}
+              onChange={(next) => change(field.key, next)}
+              disabled={busy}
+              params={texts}
+            />
+          )}
         </SettingRow>
       ),
     }
   }
 
   // A field that depends on a switch of this form opens under that switch's row.
-  const keys = new Set(fields.map((field) => field.key))
-  const dependent = (field: FieldDescriptor) => keys.has(when[field.key] ?? '')
+  const shown = new Set(fields.map((field) => field.key))
+  const dependent = (field: FieldDescriptor) => shown.has(when[field.key] ?? '')
   return (
     <SettingsGroup className={className}>
+      {from === undefined ? null : (
+        <SettingRow
+          searchId={null}
+          label={m.settings_follow({ level: LEVEL_NAMES[from]() })}
+          htmlFor={`${idBase}-follow`}
+        >
+          <Switch
+            id={`${idBase}-follow`}
+            checked={following}
+            disabled={switching !== undefined}
+            onCheckedChange={(next) => void setFollowing(next)}
+          />
+        </SettingRow>
+      )}
       {fields
         .filter((field) => !dependent(field))
         .map((field) => {
-          const own = row(field)
+          const main = row(field)
           const under = fields.filter((other) => when[other.key] === field.key)
-          if (under.length === 0) return own.element
+          if (under.length === 0) return main.element
           return (
-            <Collapsible key={field.key} open={Boolean(own.value)}>
-              {own.element}
+            <Collapsible key={field.key} open={Boolean(main.value)}>
+              {main.element}
               <CollapsibleContent className={COLLAPSE}>
                 {under.map((other) => (
                   <div key={other.key}>

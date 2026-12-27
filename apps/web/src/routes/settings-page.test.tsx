@@ -396,7 +396,7 @@ test('a search index that cannot be built (a broken schema) still gives results,
 })
 
 test('a read that never answers holds search up for SHORT_WAIT_MS at most, then counts as shown', async () => {
-  // Whether another device is signed in decides whether "Sign out all other devices" is found;
+  // Whether another device is signed in decides whether "Sign out other devices" is found;
   // here that read never answers (a slow server, or offline: TanStack Query pauses it).
   let asked = () => {}
   const sessionsAsked = new Promise<void>((resolve) => {
@@ -427,7 +427,7 @@ test('a read that never answers holds search up for SHORT_WAIT_MS at most, then 
     await act(() => vi.advanceTimersByTimeAsync(SHORT_WAIT_MS))
     // Not known: shown, so the result is there rather than nothing at all.
     expect(
-      within(results()).getByRole('button', { name: /Sign out all other devices/ }),
+      within(results()).getByRole('button', { name: /Sign out other devices/ }),
     ).toBeInTheDocument()
     fireEvent.change(search, { target: { value: 'theme' } })
     expect(within(results()).getByRole('button', { name: /^Theme/ })).toBeInTheDocument()
@@ -478,7 +478,7 @@ test('opening a result shows its group, then highlights and focuses its row; the
 test('the arrow keys move from the search box through the results, Enter opens one', async () => {
   const router = mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
-  await userEvent.type(search, 'time')
+  await userEvent.type(search, 'sign')
   const found = await within(results()).findAllByRole('button')
   expect(found.length).toBeGreaterThan(1)
 
@@ -499,7 +499,7 @@ test('the arrow keys move from the search box through the results, Enter opens o
 test('the results are one Tab stop, like the navigation they replace', async () => {
   mount('/?settings=account/account')
   const search = await screen.findByRole('searchbox', { name: 'Search settings' })
-  await userEvent.type(search, 'time')
+  await userEvent.type(search, 'sign')
   const found = await within(results()).findAllByRole('button')
   expect(found.length).toBeGreaterThan(1)
   // Tab (past the box's clear button) goes to the first result, and Tab again leaves the list;
@@ -546,7 +546,9 @@ test('search leaves out the rows that do not show here: without a provider, no A
   // The section itself is still found.
   await userEvent.clear(search)
   await userEvent.type(search, 'models')
-  expect(await within(results()).findByRole('button', { name: /^Models/ })).toBeInTheDocument()
+  expect(
+    await within(results()).findByRole('button', { name: /^Models by task/ }),
+  ).toBeInTheDocument()
 })
 
 test('a plugin installed while settings are open is found without opening them again', async () => {
@@ -730,6 +732,16 @@ function theOtherState() {
     created_at: '2026-01-15T12:00:00Z',
     updated_at: '2026-01-15T12:00:00Z',
   }
+  const memory = {
+    id: 'm1',
+    name: 'goal',
+    type: 'user',
+    description: 'Aims for a 3.7 GPA',
+    body: '',
+    source_session_id: null,
+    created_at: '2026-01-15T12:00:00Z',
+    updated_at: '2026-01-15T12:00:00Z',
+  }
   const backup = {
     id: 'i1',
     status: 'uploaded',
@@ -756,6 +768,7 @@ function theOtherState() {
     http.get(`${API}/account/sessions`, () =>
       HttpResponse.json({ items: [session('s1', true), session('s2', false)] }),
     ),
+    http.get(`${API}/agent/memories`, () => HttpResponse.json({ items: [memory] })),
     http.get(`${API}/ai/providers`, () => HttpResponse.json({ items: [provider] })),
     http.get(`${API}/ai/providers/:id/models`, () =>
       HttpResponse.json({ items: [], manual_entry: true }),
@@ -936,7 +949,18 @@ async function compareIndexWithPane(state: readonly HttpHandler[], page = '/onbo
 
 test('in two states between them showing every row, the index offers exactly what the pane shows', async () => {
   const schemas = schemasFromTexts(await sectionNamespaces())
-  const first = await compareIndexWithPane(boundToAPlatform(schemas))
+  const first = await compareIndexWithPane([
+    // Materials left in the course from a sync that was turned off; the other state's are the
+    // Program's (`theOtherState`), whose course has no materials section.
+    http.get(`${API}/me/lms/materials/held`, ({ request }) =>
+      HttpResponse.json({
+        courses: 1,
+        local: new URL(request.url).searchParams.has('course_id') ? 2 : 0,
+        online: 0,
+      }),
+    ),
+    ...boundToAPlatform(schemas),
+  ])
   // The desktop app, which shows the settings in a window of their own.
   installApp({ connections: { on: true, access: 'computer', port: 16180, portInUse: false } })
   const second = await withNotifications(() =>

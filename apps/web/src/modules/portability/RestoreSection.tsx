@@ -8,8 +8,8 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, TriangleAlert } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
-import { SettingRow, SettingsBlock, SettingsGroup, SettingsNote } from '@/app/settings'
+import { useEffect, useId, useRef, useState } from 'react'
+import { SettingRow, SettingsBlock, SettingsGroup, SettingsNote, TextRow } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FileDropzone } from '@/components/FileDropzone'
@@ -23,7 +23,7 @@ import { RESTORE_KEY } from './keys'
 import { Alert, AlertDescription, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Checkbox } from '@/ui/checkbox'
-import { Field, FieldError, FieldLabel } from '@/ui/field'
+import { Field, FieldLabel } from '@/ui/field'
 import { Input } from '@/ui/input'
 import { Label } from '@/ui/label'
 import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/item'
@@ -40,17 +40,33 @@ const KEYS_ERRORS: ReadonlySet<string> = new Set([
 type Counts = Record<string, Record<string, number>>
 const labels = portabilityEntityMessages
 
-/** `portability_entity_<module>_<entity>`; entities without a label are not listed. */
-function entityRows(counts: Counts): { key: string; label: string; count: number }[] {
-  const rows: { key: string; label: string; count: number }[] = []
-  for (const [module, entities] of Object.entries(counts)) {
-    for (const [entity, count] of Object.entries(entities)) {
+/** Named with their own rows, above the rest of what a backup holds. */
+const STRUCTURE = new Set(['academics.programs', 'academics.terms', 'academics.courses'])
+
+/** The modules whose data comes first in the line; the rest follow as the backup has them. */
+const FIRST = ['academics', 'grading', 'schedule', 'tasks', 'files']
+const rank = (module: string) => FIRST.indexOf(module) + 1 || FIRST.length + 1
+
+/**
+ * What the counts hold, in one line ("Assessments 28 · Tasks 36"): `portability_entity_<module>_
+ * <entity>`; entities without a label are left out.
+ */
+function summary(counts: Counts, { filesBytes = 0, skip }: SummaryOptions = {}): string {
+  const modules = Object.entries(counts).toSorted(([a], [b]) => rank(a) - rank(b))
+  const parts = modules.flatMap(([module, entities]) =>
+    Object.entries(entities).flatMap(([entity, count]) => {
       const label = labels[`portability_entity_${module}_${entity}`]
-      if (label && count > 0) rows.push({ key: `${module}.${entity}`, label: label(), count })
-    }
+      if (!label || count === 0 || skip?.has(`${module}.${entity}`)) return []
+      return [m.portability_storage_count({ label: label(), count: formatCount(count) })]
+    }),
+  )
+  if (filesBytes > 0) {
+    const size = formatBytes(filesBytes)
+    parts.push(m.portability_storage_count({ label: m.portability_entity_files(), count: size }))
   }
-  return rows
+  return parts.join(' · ')
 }
+type SummaryOptions = { filesBytes?: number; skip?: ReadonlySet<string> }
 
 function total(counts: Counts): number {
   return Object.values(counts).reduce(
@@ -153,11 +169,8 @@ function ImportFinished({ backup, onDone }: { backup: ImportOut; onDone: () => v
       <Alert>
         <CircleCheck aria-hidden />
         <AlertTitle>{m.portability_restore_done()}</AlertTitle>
-        <AlertDescription>
-          {m.portability_restore_done_desc({ count: formatCount(total(imported)) })}
-        </AlertDescription>
+        <AlertDescription>{summary(imported)}</AlertDescription>
       </Alert>
-      <CountList counts={imported} />
       {skipped > 0 ? (
         <SettingsNote>
           {m.portability_restore_skipped({ count: formatCount(skipped) })}
@@ -175,28 +188,6 @@ function ImportFinished({ backup, onDone }: { backup: ImportOut; onDone: () => v
   )
 }
 
-function CountList({ counts, filesBytes }: { counts: Counts; filesBytes?: number }) {
-  const rows = entityRows(counts)
-  return (
-    <SettingsGroup>
-      {[
-        ...rows.map((row) => (
-          <SettingRow key={row.key} label={row.label}>
-            <span className="text-sm tabular-nums">{formatCount(row.count)}</span>
-          </SettingRow>
-        )),
-        ...(filesBytes
-          ? [
-              <SettingRow key="files" label={m.portability_entity_files()}>
-                <span className="text-sm tabular-nums">{formatBytes(filesBytes)}</span>
-              </SettingRow>,
-            ]
-          : []),
-      ]}
-    </SettingsGroup>
-  )
-}
-
 function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: () => void }) {
   const queryClient = useQueryClient()
   const id = useId()
@@ -209,15 +200,26 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
   const [password, setPassword] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [phrase, setPhrase] = useState('')
+  const passwordRef = useRef<HTMLInputElement>(null)
+  // The confirmation closed because of the password: the focus goes to its row.
+  const passwordRefused = useRef(false)
+  const confirm = (open: boolean) => {
+    setConfirming(open)
+    setPhrase('')
+    passwordRefused.current = false
+  }
   const start = useMutation({
     ...portabilityImportStartMutation(),
     onError: (error) => {
       // The password's row is under the confirmation.
-      if (KEYS_ERRORS.has(errorCode(error))) setConfirming(false)
-      else toastError(error)
+      if (KEYS_ERRORS.has(errorCode(error))) {
+        confirm(false)
+        passwordRefused.current = true
+        passwordRef.current?.focus()
+      } else toastError(error)
     },
     onSuccess: (data) => {
-      setConfirming(false)
+      confirm(false)
       queryClient.setQueryData(portabilityImportGetQueryKey({ path: { id: data.id } }), data)
     },
   })
@@ -248,6 +250,12 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
   }
   const keysError =
     start.error && KEYS_ERRORS.has(errorCode(start.error)) ? errorMessage(start.error) : null
+  // With one Program there is nothing to pick: its row only says what the backup holds.
+  const choosing = preview.programs.length > 1
+  const others = summary(preview.counts, {
+    skip: STRUCTURE,
+    filesBytes: preview.include_files ? preview.files_bytes : 0,
+  })
   const nothingSelected = preview.programs.length > 0 && selected.size === 0
   const phraseMatches = phrase.trim().toLowerCase() === m.portability_replace_phrase().toLowerCase()
 
@@ -270,28 +278,28 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
           time: formatDateTime(preview.exported_at),
         })}
       >
-        <CountList
-          counts={preview.counts}
-          filesBytes={preview.include_files ? preview.files_bytes : 0}
-        />
-      </SettingsBlock>
-      {preview.programs.length > 0 ? (
-        <SettingsBlock searchId={null} title={m.portability_restore_programs()}>
-          <SettingsGroup>
-            {preview.programs.map((program) => (
+        <SettingsGroup>
+          {[
+            ...preview.programs.map((program) => (
               <Item key={program.id}>
-                <ItemMedia>
-                  <Checkbox
-                    id={`${id}-${program.id}`}
-                    checked={selected.has(program.id)}
-                    onCheckedChange={(checked) => toggle(program.id, checked)}
-                  />
-                </ItemMedia>
+                {choosing ? (
+                  <ItemMedia>
+                    <Checkbox
+                      id={`${id}-${program.id}`}
+                      checked={selected.has(program.id)}
+                      onCheckedChange={(checked) => toggle(program.id, checked)}
+                    />
+                  </ItemMedia>
+                ) : null}
                 <ItemContent className="min-w-0">
                   <ItemTitle className="min-w-0">
-                    <Label htmlFor={`${id}-${program.id}`} className="truncate">
-                      {program.name}
-                    </Label>
+                    {choosing ? (
+                      <Label htmlFor={`${id}-${program.id}`} className="truncate">
+                        {program.name}
+                      </Label>
+                    ) : (
+                      <span className="truncate">{program.name}</span>
+                    )}
                   </ItemTitle>
                   <ItemDescription>
                     {m.portability_restore_program_counts({
@@ -301,15 +309,29 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
                   </ItemDescription>
                 </ItemContent>
               </Item>
-            ))}
-          </SettingsGroup>
-        </SettingsBlock>
-      ) : null}
+            )),
+            ...(others
+              ? [
+                  <Item key="others">
+                    <ItemContent>
+                      <ItemTitle>{m.portability_restore_others()}</ItemTitle>
+                      <ItemDescription className="line-clamp-none">{others}</ItemDescription>
+                    </ItemContent>
+                  </Item>,
+                ]
+              : []),
+          ]}
+        </SettingsGroup>
+      </SettingsBlock>
       <SettingsGroup>
         <SettingRow
           searchId="mode"
           label={m.portability_restore_mode()}
-          description={m.portability_restore_mode_desc()}
+          description={
+            mode === 'merge'
+              ? m.portability_restore_mode_merge_hint()
+              : m.portability_restore_mode_replace_hint()
+          }
           labelId={`${id}-mode`}
         >
           <ChoiceControl
@@ -317,16 +339,8 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
             value={mode}
             onChange={setMode}
             options={[
-              {
-                value: 'merge',
-                label: m.portability_restore_mode_merge(),
-                hint: m.portability_restore_mode_merge_hint(),
-              },
-              {
-                value: 'replace',
-                label: m.portability_restore_mode_replace(),
-                hint: m.portability_restore_mode_replace_hint(),
-              },
+              { value: 'merge', label: m.portability_restore_mode_merge() },
+              { value: 'replace', label: m.portability_restore_mode_replace() },
             ]}
           />
         </SettingRow>
@@ -347,38 +361,26 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
           />
         </SettingRow>
         {preview.include_credentials ? (
-          <SettingRow
+          <TextRow
             searchId="keys"
+            type="password"
+            autoComplete="off"
+            maxLength={256}
+            inputRef={passwordRef}
             label={m.portability_restore_keys()}
             description={
               includePreferences
                 ? m.portability_restore_keys_desc()
                 : m.portability_restore_keys_desc_lms()
             }
-            labelId={`${id}-keys`}
-            htmlFor={`${id}-password`}
-          >
-            <div className="flex flex-col items-end gap-1">
-              <Input
-                id={`${id}-password`}
-                type="password"
-                autoComplete="off"
-                maxLength={256}
-                className="w-64"
-                placeholder={m.portability_password_title()}
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value)
-                  if (keysError) start.reset()
-                }}
-                aria-invalid={keysError ? true : undefined}
-                aria-describedby={keysError ? `${id}-wrong` : undefined}
-              />
-              <FieldError id={`${id}-wrong`} className="max-w-64 text-right text-xs">
-                {keysError}
-              </FieldError>
-            </div>
-          </SettingRow>
+            placeholder={m.portability_restore_password()}
+            value={password}
+            onChange={(value) => {
+              setPassword(value)
+              if (keysError) start.reset()
+            }}
+            invalid={keysError}
+          />
         ) : null}
       </SettingsGroup>
       {preview.quota_exceeded ? (
@@ -396,21 +398,22 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
           disabled={discard.isPending || start.isPending}
           onClick={() => discard.mutate({ path: { id: backup.id } })}
         >
-          {m.portability_restore_discard()}
+          {m.common_cancel()}
         </Button>
         <Button
+          variant={mode === 'replace' ? 'destructive' : 'default'}
           disabled={nothingSelected || start.isPending}
-          onClick={() => (mode === 'replace' ? setConfirming(true) : run())}
+          onClick={() => (mode === 'replace' ? confirm(true) : run())}
         >
-          {m.portability_restore_start()}
+          {mode === 'replace'
+            ? m.portability_restore_mode_replace_action()
+            : m.portability_restore_start()}
         </Button>
       </div>
       <ConfirmDialog
         open={confirming}
-        onOpenChange={(open) => {
-          setConfirming(open)
-          if (!open) setPhrase('')
-        }}
+        onOpenChange={confirm}
+        finalFocus={() => (passwordRefused.current ? passwordRef.current : true)}
         title={m.portability_replace_title()}
         description={m.portability_replace_desc()}
         confirmLabel={m.portability_restore_mode_replace()}

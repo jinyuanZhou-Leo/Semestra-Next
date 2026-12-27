@@ -71,7 +71,7 @@ test('lists devices and signs one out after confirmation', async () => {
   )
   mount()
 
-  expect(await screen.findByText('This device')).toBeInTheDocument()
+  expect(await screen.findByText(/This device/)).toBeInTheDocument()
   const buttons = await screen.findAllByRole('button', { name: /Actions for Chrome · macOS/ })
   expect(buttons).toHaveLength(2)
 

@@ -182,7 +182,7 @@ const bindingOf = (scope: Scope | undefined, queryClient: QueryClient) =>
 /** The settings namespace of how courses take in their materials (Program and course levels). */
 export const MATERIALS = 'lms.materials'
 
-/** What the materials form of the Program or course LMS section shows (the same queries). */
+/** What the materials form of a Program or course shows (the same queries). */
 const materialSettings = (
   query: { scope_type: 'program' | 'course'; scope_id: string },
   queryClient: QueryClient,
@@ -208,6 +208,16 @@ export const settingsPrefetch = {
       queryClient.ensureQueryData(
         lmsMaterialCountLeftOptions({ query: { program_id: programId } }),
       ),
+    ])
+  },
+  courseMaterials: async (scope: Scope | undefined, queryClient: QueryClient) => {
+    const courseId = scope?.kind === 'course' ? scope.courseId : ''
+    const query = { course_id: courseId }
+    await Promise.all([
+      queryClient.ensureQueryData(lmsCourseLinkGetOptions({ path: { course_id: courseId } })),
+      bindingOf(scope, queryClient),
+      materialSettings({ scope_type: 'course', scope_id: courseId }, queryClient),
+      queryClient.ensureQueryData(lmsMaterialCountLeftOptions({ query })),
     ])
   },
   program: (scope: Scope | undefined, queryClient: QueryClient) =>
@@ -242,17 +252,8 @@ export const settingsPrefetch = {
     if (!state.program_connection_id) {
       return queryClient.ensureQueryData(lmsConnectionListOptions())
     }
-    const materials = materialSettings({ scope_type: 'course', scope_id: courseId }, queryClient)
-    if (state.link) {
-      return Promise.all([
-        materials,
-        queryClient.ensureQueryData(
-          lmsMaterialCountLeftOptions({ query: { course_id: courseId } }),
-        ),
-      ])
-    }
+    if (state.link) return
     return Promise.all([
-      materials,
       queryClient.ensureQueryData(
         lmsCourseListOptions({
           path: { program_id: scope?.programId ?? '' },

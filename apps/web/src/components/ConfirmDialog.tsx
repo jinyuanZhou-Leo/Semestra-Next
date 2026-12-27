@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ComponentProps, ReactNode } from 'react'
 import { m } from '@/paraglide/messages'
 import {
   AlertDialog,
@@ -28,6 +28,8 @@ type Props = {
    * which renders a paragraph.
    */
   extra?: ReactNode
+  /** Where the focus goes once it has closed, when not back to where it was. */
+  finalFocus?: ComponentProps<typeof AlertDialogContent>['finalFocus']
   onConfirm: () => void
 }
 
@@ -42,6 +44,7 @@ export function ConfirmDialog({
   pending,
   confirmDisabled,
   extra,
+  finalFocus,
   onConfirm,
 }: Props) {
   return (
@@ -50,7 +53,7 @@ export function ConfirmDialog({
       onOpenChange={(next) => !pending && onOpenChange(next)}
       onOpenChangeComplete={onOpenChangeComplete}
     >
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={finalFocus}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description ? <AlertDialogDescription>{description}</AlertDialogDescription> : null}

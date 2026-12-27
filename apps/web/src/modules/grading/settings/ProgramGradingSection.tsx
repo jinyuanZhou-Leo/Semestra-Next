@@ -88,72 +88,69 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
   return (
     <div className="space-y-6">
       <ScaleBlock scale={scale} />
-      <SettingsGroup>
-        <SettingRow
-          searchId="year-rule"
-          label={m.grading_year_rule()}
-          labelId={attributionId}
-          description={m.grading_year_rule_hint()}
-        >
-          <ChoiceControl
-            labelId={attributionId}
-            options={attributionItems}
-            value={attribution}
-            onChange={(next) => {
-              setAttribution(next)
-              queue({ year_course_attribution: next })
-            }}
+      <SettingsBlock searchId="rules" title={m.grading_rules()}>
+        <SettingsGroup>
+          <SettingRow searchId="year-rule" label={m.grading_year_rule()} labelId={attributionId}>
+            <ChoiceControl
+              labelId={attributionId}
+              options={attributionItems}
+              value={attribution}
+              onChange={(next) => {
+                setAttribution(next)
+                queue({ year_course_attribution: next })
+              }}
+            />
+          </SettingRow>
+          <SettingRow searchId="forecast" label={m.grading_default_forecast()} labelId={forecastId}>
+            <ChoiceControl
+              labelId={forecastId}
+              options={forecastItems}
+              value={forecast}
+              onChange={(model) => {
+                setForecast(model)
+                queue({ default_forecast_model: model })
+              }}
+            />
+          </SettingRow>
+          <SettingRow
+            searchId="round"
+            label={m.grading_round_before_lookup()}
+            labelId={roundId}
+            description={m.grading_round_before_lookup_hint()}
+          >
+            <Switch
+              aria-labelledby={roundId}
+              checked={round}
+              onCheckedChange={(on) => {
+                setRound(on)
+                queue({ round_before_lookup: on })
+              }}
+            />
+          </SettingRow>
+          <SettingRow
+            searchId="hide-grades"
+            label={m.grading_hide_grades()}
+            labelId={hideId}
+            description={m.grading_hide_grades_hint()}
+          >
+            <Switch
+              aria-labelledby={hideId}
+              checked={hide}
+              onCheckedChange={(on) => {
+                setHide(on)
+                queue({ hide_grades: on })
+              }}
+            />
+          </SettingRow>
+          {/* The Program's term-GPA rule ("count courses in progress") is a settings namespace. */}
+          <NamespaceForm
+            namespace="grading"
+            level="program"
+            scope={scope}
+            className="rounded-none border-0"
           />
-        </SettingRow>
-        <SettingRow
-          searchId="forecast"
-          label={m.grading_default_forecast()}
-          labelId={forecastId}
-          description={m.grading_default_forecast_hint()}
-        >
-          <ChoiceControl
-            labelId={forecastId}
-            options={forecastItems}
-            value={forecast}
-            onChange={(model) => {
-              setForecast(model)
-              queue({ default_forecast_model: model })
-            }}
-          />
-        </SettingRow>
-        <SettingRow
-          searchId="round"
-          label={m.grading_round_before_lookup()}
-          labelId={roundId}
-          description={m.grading_round_before_lookup_hint()}
-        >
-          <Switch
-            aria-labelledby={roundId}
-            checked={round}
-            onCheckedChange={(on) => {
-              setRound(on)
-              queue({ round_before_lookup: on })
-            }}
-          />
-        </SettingRow>
-        <SettingRow
-          searchId="hide-grades"
-          label={m.grading_hide_grades()}
-          labelId={hideId}
-          description={m.grading_hide_grades_hint()}
-        >
-          <Switch
-            aria-labelledby={hideId}
-            checked={hide}
-            onCheckedChange={(on) => {
-              setHide(on)
-              queue({ hide_grades: on })
-            }}
-          />
-        </SettingRow>
-      </SettingsGroup>
-      {/* The Program's term-GPA rule ("count courses in progress") is a settings namespace. */}
-      <NamespaceForm namespace="grading" level="program" scope={scope} />
+        </SettingsGroup>
+      </SettingsBlock>
       <DefaultCategories
         initial={scale.default_categories}
         onChange={(templates) => queue({ default_categories: templates })}
@@ -274,7 +271,6 @@ function ScaleBlock({ scale }: { scale: GradingScale }) {
     <SettingsBlock
       searchId="scale"
       title={m.grading_scale()}
-      description={m.grading_scale_hint()}
       action={
         <div className="flex items-center gap-2">
           <ChoiceControl

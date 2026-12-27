@@ -267,6 +267,11 @@
   --accent-chroma: 0.85;
 }
 
+/* A text link or an action row in dark mode: the button color itself is too dark to read there. */
+.dark :is([data-slot='button'], [data-settings-row]).text-primary {
+  color: var(--sidebar-primary);
+}
+
 /* Neutral: no hue at all, a near-black (near-white in dark mode) primary. */
 [data-accent='neutral'] {
   --accent-chroma: 0;

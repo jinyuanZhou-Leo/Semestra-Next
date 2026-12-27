@@ -114,11 +114,9 @@ export function ExportSection() {
         </OnDemand>
       ) : null}
       {items.length > 0 ? (
-        <SettingsBlock
-          title={m.portability_export_recent()}
-          description={m.portability_export_recent_desc()}
-        >
+        <SettingsBlock title={m.portability_export_recent()}>
           <SettingsTable
+            hideHeader
             fill="export"
             label={m.portability_export_recent()}
             data={items}

@@ -8,16 +8,15 @@ import { m } from '@/paraglide/messages'
 
 export const programGrading: readonly SettingsSearchRow[] = [
   { id: 'scale', label: m.grading_scale },
+  { id: 'rules', label: m.grading_rules },
   {
     id: 'year-rule',
     label: m.grading_year_rule,
-    description: m.grading_year_rule_hint,
     options: [m.grading_year_rule_end_term, m.grading_year_rule_split],
   },
   {
     id: 'forecast',
     label: m.grading_default_forecast,
-    description: m.grading_default_forecast_hint,
   },
   {
     id: 'round',
@@ -44,7 +43,6 @@ export const courseGrading: readonly SettingsSearchRow[] = [
   {
     id: 'basis',
     label: m.grading_basis,
-    description: m.grading_basis_hint,
     options: [m.grading_basis_percentage, m.grading_basis_pass_fail],
   },
   // A pass/fail course has a pass line, a graded one whether it counts in the GPA.
@@ -59,6 +57,6 @@ export const courseGrading: readonly SettingsSearchRow[] = [
     description: m.grading_in_gpa_hint,
     available: async (scope, queryClient) => !(await passFail(scope, queryClient)),
   },
-  { id: 'forecast', label: m.grading_forecast_model, description: m.grading_forecast_model_hint },
+  { id: 'forecast', label: m.grading_forecast_model },
   { id: 'categories', label: m.grading_categories },
 ]

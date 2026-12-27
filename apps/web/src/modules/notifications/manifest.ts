@@ -29,7 +29,10 @@ const onboardingSteps: readonly OnboardingStep[] = [
 const form = (fields: readonly string[]) => ({ order: fields, hidden: hiddenExcept(fields) })
 
 /** The times only matter while quiet hours are on. */
-const QUIET_WHEN = { quiet_start: 'quiet_hours', quiet_end: 'quiet_hours' }
+const QUIET_TIMES = {
+  when: { quiet_start: 'quiet_hours' },
+  ranges: { quiet_start: { end: 'quiet_end' } },
+}
 
 /**
  * M18 通知: system notifications through Web Push. This device's subscription, what to be told
@@ -80,7 +83,7 @@ export default defineModule({
       icon: Moon,
       order: 40,
       namespace: NAMESPACE,
-      fields: { ...form(QUIET_FIELDS), when: QUIET_WHEN },
+      fields: { ...form(QUIET_FIELDS), ...QUIET_TIMES },
     },
   ],
   extensions: { [ONBOARDING_STEPS]: onboardingSteps },

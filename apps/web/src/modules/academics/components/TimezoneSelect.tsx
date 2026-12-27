@@ -12,7 +12,9 @@ import {
   ComboboxItem,
   ComboboxLabel,
   ComboboxList,
+  ComboboxTrigger,
 } from '@/ui/combobox'
+import { InputGroupAddon, InputGroupButton } from '@/ui/input-group'
 
 /** The browser's time zone, e.g. 'America/Toronto' (the default for a new Program). */
 export function detectTimezone(): string {
@@ -120,8 +122,20 @@ export function TimezoneSelect({
         id={id}
         className="w-72"
         placeholder={m.academics_timezone_search()}
+        // Its own trigger below: the built-in one has no name for screen readers.
+        showTrigger={false}
         {...aria}
-      />
+      >
+        <InputGroupAddon align="inline-end">
+          <InputGroupButton
+            size="icon-xs"
+            variant="ghost"
+            aria-label={m.academics_program_timezone()}
+            render={<ComboboxTrigger />}
+            className="data-pressed:bg-transparent"
+          />
+        </InputGroupAddon>
+      </ComboboxInput>
       <ComboboxContent>
         <ComboboxEmpty>{m.academics_timezone_empty()}</ComboboxEmpty>
         <ComboboxList>

@@ -39,7 +39,6 @@ export const restore: readonly SettingsSearchRow[] = [
   {
     id: 'mode',
     label: m.portability_restore_mode,
-    description: m.portability_restore_mode_desc,
     options: [m.portability_restore_mode_merge, m.portability_restore_mode_replace],
     available: (_scope, queryClient) => waiting(queryClient),
   },

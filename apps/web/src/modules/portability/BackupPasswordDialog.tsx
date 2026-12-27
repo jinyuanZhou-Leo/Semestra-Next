@@ -29,26 +29,37 @@ type Props = {
 
 /** The password a backup's API keys and LMS sign-ins are encrypted with; exports once it is set. */
 export function BackupPasswordDialog({ open, onOpenChange, ...form }: Props) {
+  // It stays open while the export is asked for: closing would not take the export back.
+  const [sending, setSending] = useState(false)
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={(next) => !sending && onOpenChange(next)}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{m.portability_password_title()}</DialogTitle>
+          <DialogTitle>{m.portability_password_dialog_title()}</DialogTitle>
           <DialogDescription>{m.portability_password_desc()}</DialogDescription>
         </DialogHeader>
         {/* Unmounts with the dialog's content: a closed dialog keeps no password. */}
-        <PasswordForm {...form} />
+        <PasswordForm {...form} onSending={setSending} />
       </DialogContent>
     </Dialog>
   )
 }
 
-function PasswordForm({ includeFiles, onStarted }: Pick<Props, 'includeFiles' | 'onStarted'>) {
+function PasswordForm({
+  includeFiles,
+  onStarted,
+  onSending,
+}: Pick<Props, 'includeFiles' | 'onStarted'> & { onSending: (sending: boolean) => void }) {
   const id = useId()
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
   const [left, setLeft] = useState(false)
-  const start = useMutation({ ...portabilityExportStartMutation(), onSuccess: onStarted })
+  const start = useMutation({
+    ...portabilityExportStartMutation(),
+    onMutate: () => onSending(true),
+    onSuccess: onStarted,
+    onSettled: () => onSending(false),
+  })
   const reauth = useReauthRequired(start.error)
   const weak = weakPasswordError(start.error)
   const matches = password === again
@@ -105,7 +116,7 @@ function PasswordForm({ includeFiles, onStarted }: Pick<Props, 'includeFiles' | 
         ) : null}
       </ReauthGate>
       <DialogFooter>
-        <DialogClose render={<Button type="button" variant="outline" />}>
+        <DialogClose disabled={start.isPending} render={<Button type="button" variant="outline" />}>
           {m.common_cancel()}
         </DialogClose>
         <Button type="submit" disabled={!password || !matches || reauth || start.isPending}>

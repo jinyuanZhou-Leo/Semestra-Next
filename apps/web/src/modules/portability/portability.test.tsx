@@ -208,13 +208,13 @@ test('previews an uploaded backup and asks for the sentence before replacing', a
   expect(await screen.findByText('Engineering')).toBeInTheDocument()
   expect(screen.getByText('2 terms · 4 courses')).toBeInTheDocument()
   // Entities without a label (course_terms) are not listed.
-  expect(screen.getByText('Courses')).toBeInTheDocument()
-  expect(screen.queryByText('course_terms')).not.toBeInTheDocument()
+  expect(screen.queryByText(/course_terms/)).not.toBeInTheDocument()
 
   await userEvent.click(screen.getByRole('checkbox', { name: 'Minor' }))
-  await userEvent.click(screen.getByRole('combobox', { name: 'Import as' }))
-  await userEvent.click(await screen.findByRole('option', { name: /Replace/ }))
-  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  // Merging starts at once; replacing says so on its button and asks first.
+  expect(screen.getByRole('button', { name: 'Restore' })).toBeEnabled()
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Replace all data…' }))
 
   const dialog = await screen.findByRole('alertdialog')
   const confirm = within(dialog).getByRole('button', { name: 'Replace' })
@@ -237,9 +237,12 @@ test('asks for a password before exporting API keys and LMS sign-ins', async () 
     http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),
     http.post(`${API}/me/exports`, async ({ request }) => {
       bodies.push(await request.json())
+      await answered
       return HttpResponse.json(exportRow({ status: 'pending', include_credentials: true }))
     }),
   )
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
   mount()
   await userEvent.click(
     await screen.findByRole('switch', { name: 'Include API keys and LMS sign-ins' }),
@@ -253,6 +256,12 @@ test('asks for a password before exporting API keys and LMS sign-ins', async () 
   await userEvent.type(within(dialog).getByLabelText('Confirm password'), '2')
   expect(bodies).toEqual([])
   await userEvent.click(send)
+  // The export is on its way: closing now would not stop it.
+  expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+  expect(dialog).toBeVisible()
+  answer()
 
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   expect(bodies).toEqual([{ include_files: false, credentials_password: 'violet-harbour-42' }])
@@ -286,13 +295,32 @@ test('restores API keys and LMS sign-ins with the backup password, and says when
 
   const password = await screen.findByLabelText('API keys and LMS sign-ins')
   await userEvent.type(password, 'wrong')
-  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
   await waitFor(() => expect(password).toBeInvalid())
+  expect(password).toHaveAccessibleDescription(/Wrong password/)
+  expect(password).toHaveFocus()
+
+  // Replacing: back at the password, and the sentence is asked for again.
+  await userEvent.click(screen.getByRole('button', { name: 'Replace' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Replace all data…' }))
+  const sentence = within(await screen.findByRole('alertdialog')).getByRole('textbox')
+  await userEvent.type(sentence, 'replace my data')
+  await userEvent.click(
+    within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Replace' }),
+  )
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  await waitFor(() => expect(password).toHaveFocus())
+  await userEvent.click(screen.getByRole('button', { name: 'Replace all data…' }))
+  const again = await screen.findByRole('alertdialog')
+  expect(within(again).getByRole('button', { name: 'Replace' })).toBeDisabled()
+  await userEvent.click(within(again).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  await userEvent.click(screen.getByRole('button', { name: 'Merge' }))
 
   await userEvent.clear(password)
   await userEvent.type(password, 'right')
   expect(password).toBeValid()
-  await userEvent.click(screen.getByRole('button', { name: 'Import' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Restore' }))
   await waitFor(() => expect(bodies.at(-1)?.credentials_password).toBe('right'))
 })
 
