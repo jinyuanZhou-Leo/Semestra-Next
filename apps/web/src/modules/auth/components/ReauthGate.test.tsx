@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { useState } from 'react'
 import { expect, test, vi } from 'vitest'
+import { save } from '@/modules/desktop/save'
 import { API, apiError, renderWithRouter, server, user } from '@/test-utils'
 import { AuthContext } from '../useAuth'
 import { ReauthGate } from './ReauthGate'
@@ -112,4 +113,39 @@ test.each([
   await waitFor(() => expect(checked).toHaveBeenCalled())
   await waitFor(() => expect(queryClient.isMutating()).toBe(0))
   expect(sent).toHaveBeenCalledTimes(1)
+})
+
+test('a check answered while its window is closing does not send the action', async () => {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  let sends = 0
+  server.use(
+    http.get(`${API}/auth/config`, () => HttpResponse.json({ google_client_id: null })),
+    http.get(`${API}/account/reauth`, () => HttpResponse.json({ remaining_seconds: 600 })),
+    http.post(`${API}/account/reauth/password`, async () => {
+      await answered
+      return HttpResponse.json({ remaining_seconds: 600 })
+    }),
+    http.post(`${API}/account/email/change-start`, () => {
+      sends += 1
+      return HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
+    }),
+  )
+  const { queryClient } = renderWithRouter(
+    <AuthContext.Provider value={{ user, isLoading: false, signOut: async () => {} }}>
+      <Action />
+    </AuthContext.Provider>,
+  )
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Act' }))
+  await userEvent.type(await screen.findByLabelText('Password'), 'correct horse{Enter}')
+  // The desktop app hides a window it closes and keeps its page until everything is answered.
+  const saved = save(queryClient)
+  answer()
+  await saved
+  expect(sends).toBe(1)
+
+  // Opened again before it was gone: confirming anew sends the action.
+  await userEvent.type(screen.getByLabelText('Password'), '{Enter}')
+  await waitFor(() => expect(sends).toBe(2))
 })

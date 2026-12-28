@@ -128,3 +128,33 @@ test('an expired request says to start over from the app', async () => {
   expect(await screen.findByText('This request has expired')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument()
 })
+
+test('denying while the identity check is on its way does not allow', async () => {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  let approvals = 0
+  server.use(
+    http.post(`${API}/account/authorizations/approve`, () => {
+      approvals += 1
+      return HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
+    }),
+    http.post(`${API}/account/authorizations/deny`, () =>
+      HttpResponse.json({ redirect_url: back('denied') }),
+    ),
+    http.post(`${API}/account/reauth/password`, async () => {
+      await answered
+      return HttpResponse.json({ remaining_seconds: 600 })
+    }),
+  )
+  const { queryClient } = mount({ scopes: ['read'] })
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+  await userEvent.type(await screen.findByLabelText('Password'), 'correct horse{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
+  await waitFor(() => expect(window.location.hash).toBe('#denied'))
+  answer()
+
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  expect(approvals).toBe(1)
+  expect(window.location.hash).toBe('#denied')
+})

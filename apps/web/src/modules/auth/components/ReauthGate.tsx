@@ -61,7 +61,8 @@ export function useReauthRequired(error: unknown, enabled = true): boolean {
  * the confirmation takes the fields' place, in the same space: both are stacked in one grid
  * cell, so the dialog or row keeps its height while one fades into the other. Confirming shows
  * the fields again; if the action had already been refused, `onVerified` sends it again. Not
- * if the gate was closed while the check was on its way: closing takes the action back.
+ * if the gate or its window was closed while the check was on its way: closing takes the action
+ * back. A caller with another way to take it back checks that in `onVerified`.
  *
  * Disable the action's own submit button while `useReauthRequired` is true.
  */
@@ -97,13 +98,26 @@ export function ReauthGate({
     if (required) setRound(round + 1)
   }
   const stack = useRef<HTMLDivElement>(null)
+  // The desktop app hides a window it closes, and keeps its page until the server has answered:
+  // the gate is still there, and `pagehide` (`modules/desktop/save.ts`) is all it hears.
+  const left = useRef(false)
+  useEffect(() => {
+    const leave = () => {
+      left.current = true
+    }
+    window.addEventListener('pagehide', leave)
+    return () => window.removeEventListener('pagehide', leave)
+  }, [])
+  const checking = () => {
+    left.current = false
+  }
   const verified = (status: ReauthStatus) => {
     queryClient.setQueryData(accountReauthStatusQueryKey(), status)
     setShown(true)
     // `useMutation` still calls this once the gate is gone. A dialog or fold on its way out
     // keeps it in the page a moment longer, marked `data-closed`.
     const open = stack.current && !stack.current.closest('[data-closed]')
-    if (open && needsReauth(error)) onVerified?.()
+    if (open && !left.current && needsReauth(error)) onVerified?.()
   }
 
   return (
@@ -113,7 +127,13 @@ export function ReauthGate({
       </Layer>
       {required || shown ? (
         <Layer active={required}>
-          <ReauthChoice key={round} plain={plain} onVerified={verified} onCancel={onCancel} />
+          <ReauthChoice
+            key={round}
+            plain={plain}
+            onCheck={checking}
+            onVerified={verified}
+            onCancel={onCancel}
+          />
         </Layer>
       ) : null}
     </Stack>
@@ -190,10 +210,13 @@ function wayLabel(way: Way): string {
  */
 function ReauthChoice({
   plain,
+  onCheck,
   onVerified,
   onCancel,
 }: {
   plain: boolean
+  /** A check is being sent. */
+  onCheck: () => void
   onVerified: (status: ReauthStatus) => void
   onCancel?: () => void
 }) {
@@ -212,7 +235,11 @@ function ReauthChoice({
   const way = ways.includes(chosen) ? chosen : 'email'
 
   const [password, setPassword] = useState('')
-  const checkPassword = useMutation({ ...accountReauthPasswordMutation(), onSuccess: onVerified })
+  const checkPassword = useMutation({
+    ...accountReauthPasswordMutation(),
+    onMutate: onCheck,
+    onSuccess: onVerified,
+  })
   const confirmPassword = () => {
     if (password !== '' && !checkPassword.isPending) checkPassword.mutate({ body: { password } })
   }
@@ -229,6 +256,7 @@ function ReauthChoice({
   })
   const checkCode = useMutation({
     ...accountReauthEmailVerifyMutation(),
+    onMutate: onCheck,
     onSuccess: onVerified,
     onError: () => setCode(''),
   })
@@ -236,7 +264,11 @@ function ReauthChoice({
     checkCode.reset()
     sendCode.mutate({})
   }
-  const google = useMutation({ ...accountReauthGoogleMutation(), onSuccess: onVerified })
+  const google = useMutation({
+    ...accountReauthGoogleMutation(),
+    onMutate: onCheck,
+    onSuccess: onVerified,
+  })
   const passkey = useMutation({
     mutationFn: async () => {
       const { data: options } = await accountReauthPasskeyOptions({ throwOnError: true })
@@ -244,6 +276,7 @@ function ReauthChoice({
       const { data } = await accountReauthPasskey({ body: { credential }, throwOnError: true })
       return data
     },
+    onMutate: onCheck,
     onSuccess: onVerified,
   })
 

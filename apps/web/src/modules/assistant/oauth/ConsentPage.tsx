@@ -168,7 +168,15 @@ export function ConsentPage({ request }: { request: string }) {
                   </Button>
                 </div>
               </div>
-              <ReauthGate error={approve.error} enabled={details.isSuccess} onVerified={allow}>
+              <ReauthGate
+                error={approve.error}
+                enabled={details.isSuccess}
+                // Denying or leaving the account while the check was on its way takes "Allow" back.
+                onVerified={() => {
+                  if (switching || deny.isPending || deny.isSuccess) approve.reset()
+                  else allow()
+                }}
+              >
                 <RadioGroup
                   aria-label={m.auth_account_tokens_scope_label()}
                   value={scope}
