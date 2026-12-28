@@ -31,6 +31,11 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Otherwise electron-builder leaves a Mac app unsigned on pull requests. The signature is ad hoc:
+  # no secret goes with it. The app takes no update without one.
+  CSC_FOR_PULL_REQUEST: "true"
+
 jobs:
   packs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -133,6 +138,9 @@ jobs:
         with: { node-version: 26, cache: pnpm }
       - run: pnpm install --frozen-lockfile --filter "@semestra/desktop..."
       - run: pnpm --filter @semestra/desktop installer
+      # Installed apps refuse an update that does not pass this.
+      - if: runner.os == 'macOS'
+        run: codesign --verify --deep --strict apps/desktop/out/mac-arm64/Semestra.app
       - uses: actions/upload-artifact@v4
         with:
           name: desktop-installer-${{ matrix.os }}
