@@ -1,5 +1,5 @@
 import type { Components, Kind } from './components.ts'
-import type { Fetch } from './download.ts'
+import { download, type Fetch } from './download.ts'
 import { readManifest, type Offer, type Pack, type Release } from './release.ts'
 
 const MANIFEST = 'desktop.json'
@@ -41,6 +41,22 @@ export class Feed {
     return readManifest(raw, signature.toString('utf8'), this.#publicKey, this.#target)
   }
 
+  /** Downloads one file of a version to `path`. */
+  async download(
+    version: string,
+    pack: Pack,
+    path: string,
+    onProgress: (share: number) => void,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    const report = (bytes: number) => onProgress(bytes / pack.bytes)
+    await download(this.#fetch, this.#fileUrl(version, pack), pack, path, report, signal)
+  }
+
+  #fileUrl(version: string, pack: Pack): string {
+    return `${this.#url}/download/v${version}/${pack.file}`
+  }
+
   /** Downloads into `components` what is missing of these parts of the release. */
   install(
     release: Release,
@@ -53,7 +69,7 @@ export class Feed {
       const pack = release[kind]
       return pack ? [[kind, pack] as const] : []
     })
-    const url = (pack: Pack) => `${this.#url}/download/v${release.version}/${pack.file}`
+    const url = (pack: Pack) => this.#fileUrl(release.version, pack)
     return components.install(parts, this.#fetch, url, onProgress, options)
   }
 }

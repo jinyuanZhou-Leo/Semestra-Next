@@ -3,11 +3,11 @@
  * the computer it runs on goes through this one object, `window.semestraDesktop`. In a browser it
  * is not there.
  *
- * The page and the app are updated separately (M19 §5): the page often, on its own; the app only
- * when the user installs it again. So a page meets older and newer apps. Adding to this contract
- * is fine as long as the page copes without the addition; anything else (removing, changing what
- * a call means) needs a new `BRIDGE_PROTOCOL`, and an installed app then takes no more updates
- * until the user installs the new one.
+ * The page and the app are updated separately (M19 §5): the page often; the app less so, and
+ * where it cannot replace itself only when the user installs it again. So a page meets older and
+ * newer apps. Adding to this contract is fine as long as the page copes without the addition;
+ * anything else (removing, changing what a call means) needs a new `BRIDGE_PROTOCOL`, and an
+ * installed app then takes no more pages until it is the new one.
  */
 export const BRIDGE_PROTOCOL = 1
 
@@ -19,7 +19,7 @@ export type UpdateState =
   | { status: 'downloading'; version: string; progress: number }
   /** Applied by `restart()`, or the next time the app starts. */
   | { status: 'ready'; version: string }
-  /** It needs a newer app: the user downloads and installs it from `url`. */
+  /** It needs a newer app, which the user downloads and installs from `url`. */
   | { status: 'installer'; version: string; url: string }
   /** The last check or download did not work (it is tried again later). */
   | { status: 'failed' }
@@ -61,7 +61,10 @@ export interface DesktopState {
   version: string
   /** The version of the installed app itself. */
   shellVersion: string
-  /** A newer app to install by hand: nothing depends on it, but it brings its own fixes. */
+  /**
+   * A newer app to install by hand, where the app could not put it in its own place: nothing
+   * depends on it, but it brings its own fixes.
+   */
   newShell: { version: string; url: string } | null
   settings: DesktopSettings
   /**

@@ -1,7 +1,8 @@
-import { createWriteStream, mkdirSync, readdirSync, statSync } from 'node:fs'
+// First: it sees to what goes wrong in the rest.
+import { cannotStart, isOpen, logTo } from './start-up.ts'
+import { mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { format } from 'node:util'
 import {
   CHANGELOG,
   SETTINGS,
@@ -33,16 +34,18 @@ import {
 } from 'electron'
 import { ABOUT, PAGE, START, type AboutState, type StartFailure, type StartState } from '../ipc.ts'
 import { Backend, type Layout, type Step } from './backend.ts'
+import { appImage } from './app-image.ts'
 import { Components } from './components.ts'
 import { Copies } from './copies.ts'
 import { Feed } from './feed.ts'
 import { forward, isOwnRequest, ORIGIN } from './forward.ts'
-import { opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
+import { lastingArgs, opensAtLogin, setOpensAtLogin, startedAtLogin } from './login-item.ts'
 import { setMenu } from './menu.ts'
 import { notify } from './notify.ts'
 import { filesIn, Opened } from './opened.ts'
+import { beingReplaced, oneBeforeWaits, OwnUpdate } from './own-update.ts'
 import { OwnWindows } from './own-windows.ts'
-import { isNewer } from './release.ts'
+import { findPlace } from './place.ts'
 import { Runner } from './runner.ts'
 import { changeConnections, SettingsFile } from './settings.ts'
 import { SignIn } from './sign-in.ts'
@@ -82,6 +85,8 @@ const NAME = DEVELOPMENT ? 'Semestra Dev' : 'Semestra'
 const APP_ID = DEVELOPMENT ? 'cc.jyleo.semestra.dev' : 'cc.jyleo.semestra'
 const START_PAGE = 'app://start/'
 const ABOUT_PAGE = 'app://about/'
+/** In the app's folder: new versions of the app itself. */
+const OWN_UPDATE = 'app-update'
 const CHECK_EVERY_MS = 6 * 60 * 60 * 1000
 /** A computer that wakes up takes a few seconds to be on its network again. */
 const AWAKE_MS = 5000
@@ -116,6 +121,9 @@ class Semestra {
   readonly #settings: SettingsFile
   readonly #feed: Feed
   readonly #runner: Runner
+  readonly #ownUpdate: OwnUpdate
+  /** `open` came to its end. */
+  #isOpen = false
   readonly #copies: Copies
   readonly #opened = new Opened(() => this.#send(PAGE.opened, null))
   #strings: Strings
@@ -159,13 +167,13 @@ class Semestra {
     this.#settings = new SettingsFile(join(root, 'settings.json'))
     this.#strings = this.#chosenStrings()
     this.#start = this.#step('starting')
-    this.#logToFile()
     // Chromium's network, which follows the system's proxy settings.
     const fetch = (url: string, init?: RequestInit) =>
       // Without `Range` for the release inside: a file answers it with a part, called the whole.
       net.fetch(url, PACKED ? { signal: init?.signal ?? null } : init)
     const url = FEED ?? pathToFileURL(join(process.resourcesPath, 'release')).href
     this.#feed = new Feed(url, PUBLIC_KEY, fetch, `${process.platform}-${process.arch}`)
+    this.#ownUpdate = newOwnUpdate(join(root, OWN_UPDATE))
     this.#copies = new Copies(join(root, 'copies'), async (url) =>
       forward(new Request(url), await this.#runner.channel),
     )
@@ -204,17 +212,14 @@ class Semestra {
         },
         changed: () => this.#announce(),
       },
+      this.#ownUpdate,
       REPOSITORY ? repositoryLayout(REPOSITORY) : null,
     )
   }
 
-  #logToFile(): void {
-    mkdirSync(this.#logs, { recursive: true })
-    const log = createWriteStream(join(this.#logs, 'app.log'), { flags: 'a' })
-    console.error = (...values: unknown[]) =>
-      log.write(`${new Date().toISOString()} ${format(...values)}\n`)
-    // Electron still tells the user; this is for finding out why.
-    process.on('uncaughtExceptionMonitor', (error) => console.error('uncaught', error))
+  /** The new version of the app takes over, once this one has quit; false when there is none. */
+  replaceApp(still?: () => boolean): Promise<boolean> {
+    return this.#ownUpdate.replace(join(this.#logs, 'app.log'), still)
   }
 
   // --- the window ---------------------------------------------------------------------------
@@ -240,6 +245,7 @@ class Semestra {
       window.on('focus', () => this.#showMenu())
     })
     this.#window = createMainWindow()
+    this.#window.webContents.once('did-finish-load', () => this.#ownUpdate.up())
     // Its commands and work go with the page, whichever way it goes; the next one brings its own.
     this.#window.webContents.on('did-navigate', () => this.#forgetPage())
     this.#window.webContents.on('render-process-gone', (_event, { reason }) => {
@@ -274,6 +280,8 @@ class Semestra {
     this.#showMenu()
     void this.#runner.launch()
     setInterval(() => void this.#runner.check(), CHECK_EVERY_MS)
+    this.#isOpen = true
+    isOpen()
   }
 
   show(): void {
@@ -457,21 +465,27 @@ class Semestra {
   /** Stops the server before the app goes; `false` while that is still going on. */
   mayQuit(): boolean {
     if (this.#quitting === 'now') return true
-    if (this.#quitting === 'no') {
-      this.#quitting = 'stopping'
-      this.#window?.hide()
-      this.#own.suspend()
-      this.#tray.stop()
-      void this.#saved()
-        .then(() => this.#runner.close())
-        .finally(() => {
-          this.#quitting = 'now'
-          // Without asking their pages: one that hangs never answers.
-          for (const window of BrowserWindow.getAllWindows()) window.destroy()
-          app.quit()
-        })
-    }
+    if (this.#quitting === 'no') void this.#quit()
     return false
+  }
+
+  /** With `again` it starts anew, as the new version of the app that is ready. */
+  async #quit(again = false): Promise<void> {
+    this.#quitting = 'stopping'
+    if (this.#isOpen) this.#ownUpdate.up()
+    this.#window?.hide()
+    this.#own.suspend()
+    this.#tray.stop()
+    try {
+      await this.#saved()
+      await this.#runner.close()
+      if (again && !(await this.replaceApp())) relaunch()
+    } finally {
+      this.#quitting = 'now'
+      // Without asking their pages: one that hangs never answers.
+      for (const window of BrowserWindow.getAllWindows()) window.destroy()
+      app.quit()
+    }
   }
 
   // --- what the page asks for ---------------------------------------------------------------
@@ -482,15 +496,12 @@ class Semestra {
 
   #state(): DesktopState {
     const { keepRunning, trayIcon, backupFolder, connections } = this.#settings.values
-    const { shell: changed } = this.#runner
+    const newShell = this.#ownUpdate.byHand
     return {
       platform: process.platform as DesktopState['platform'],
       version: this.#runner.version,
       shellVersion: app.getVersion(),
-      newShell:
-        changed && isNewer(changed, app.getVersion())
-          ? { version: changed, url: this.#feed.installerUrl }
-          : null,
+      newShell: newShell === null ? null : { version: newShell, url: this.#feed.installerUrl },
       settings: { openAtLogin: opensAtLogin(), keepRunning, trayIcon },
       tray: TrayIcon.kind,
       update: this.#runner.update,
@@ -596,6 +607,10 @@ class Semestra {
 
   async #restart(): Promise<void> {
     this.#about?.close()
+    if (this.#ownUpdate.ready) {
+      if (this.#quitting === 'no') await this.#quit(true)
+      return
+    }
     await this.#saved()
     await this.#runner.restart()
   }
@@ -747,6 +762,25 @@ class Semestra {
   }
 }
 
+function newOwnUpdate(folder: string): OwnUpdate {
+  mkdirSync(folder, { recursive: true })
+  const mac = process.platform === 'darwin'
+  const place = findPlace({
+    platform: process.platform,
+    execPath: process.execPath,
+    appImage: appImage(),
+    args: lastingArgs(),
+    folder,
+    replace: mac ? join(process.resourcesPath, 'replace') : join(import.meta.dirname, 'replace.sh'),
+  })
+  return new OwnUpdate(folder, DEVELOPMENT ? null : place, app.getVersion())
+}
+
+function relaunch(): void {
+  const file = appImage()
+  app.relaunch(file ? { execPath: file, args: lastingArgs() } : undefined)
+}
+
 function repositoryLayout(root: string): Layout {
   return {
     runtime: join(root, 'apps/api/.venv'),
@@ -772,6 +806,9 @@ app.setAppUserModelId(APP_ID)
 if (process.platform === 'linux')
   app.setDesktopName(DEVELOPMENT ? 'semestra-dev.desktop' : 'semestra.desktop')
 const root = chooseUserData()
+logTo(join(root, 'logs/app.log'), () => oneBeforeWaits(join(root, OWN_UPDATE), app.getVersion()))
+// Before it takes the lock, which the new version needs.
+if (beingReplaced(join(root, OWN_UPDATE), app.getVersion())) app.exit()
 /** Opened with Semestra before it is ready to take them. */
 const early = filesIn(process.argv.slice(1), process.cwd())
 if (!app.requestSingleInstanceLock({ files: early })) app.exit()
@@ -796,8 +833,17 @@ app.on('before-quit', (event) => {
   if (semestra?.mayQuit() === false) event.preventDefault()
 })
 // Not `await`: Electron only gets ready once this module has run to its end.
-void app.whenReady().then(() => {
-  semestra = new Semestra(root)
-  semestra.open()
-  semestra.openFiles(early)
+void app.whenReady().then(async () => {
+  try {
+    const starting = new Semestra(root)
+    // Not where it would get in the way: at login nobody asked for a window, and what the user
+    // opens with Semestra would be lost. Until `semestra` is there, that is added to `early`.
+    const free = () => early.length === 0 && !startedAtLogin()
+    if (free() && (await starting.replaceApp(free))) return app.exit()
+    semestra = starting
+    semestra.open()
+    semestra.openFiles(early)
+  } catch (error) {
+    cannotStart(error)
+  }
 })
