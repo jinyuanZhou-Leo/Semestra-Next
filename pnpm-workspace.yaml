@@ -8,6 +8,9 @@ allowBuilds:
   esbuild: false
   # Only for Squirrel installers, which we do not build.
   electron-winstaller: false
+  # From @tailwindcss/cli (the desktop start page): ships prebuilt binaries; the script builds
+  # from source only without one.
+  '@parcel/watcher': false
 skills:
   dirs:
     - .claude/skills
