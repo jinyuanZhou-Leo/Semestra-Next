@@ -1,5 +1,33 @@
 # @semestra/api
 
+## 2.21.0
+
+### Minor Changes
+
+- 4cc303f: <!-- area: data -->
+  <!-- en -->
+  Backups now include your AI usage records; restoring a backup never counts them twice.
+  <!-- zh -->
+  备份新增 AI 用量记录，恢复时不会重复计算。
+- bf5ac1d: <!-- area: data -->
+  <!-- en -->
+  Backups can now include your API keys and LMS sign-ins, encrypted with a password you choose, so you don't have to enter them again after restoring.
+  <!-- zh -->
+  备份可以选择包含 API 密钥和 LMS 登录，用你设置的密码加密，恢复后不用重新填写和登录。
+- 296e603: <!-- area: data -->
+  <!-- en -->
+  Backups with files now carry the text read from them, scans included, so restored files, LMS files too, are searchable without being read again.
+  <!-- zh -->
+  包含文件的备份会带上从文件中读取的文字（包括扫描件），恢复后不用重新读取就能搜索，LMS 文件也一样。
+
+### Patch Changes
+
+- 8373cdb: <!-- area: data -->
+  <!-- en -->
+  Fixed: staying on the setup screen after restoring a backup from it.
+  <!-- zh -->
+  修复在新手引导中恢复备份后停在引导页。
+
 ## 2.20.0
 
 ### Patch Changes
