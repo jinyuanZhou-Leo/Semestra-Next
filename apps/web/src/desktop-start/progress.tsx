@@ -13,7 +13,7 @@ export function mountProgress(element: HTMLElement, labelledBy: string) {
     root.render(
       <Progress
         // Without a share, a part of the bar moves along it, as `NavigationProgress` does.
-        className="w-60 **:data-indeterminate:data-[slot=progress-indicator]:w-2/5 **:data-indeterminate:data-[slot=progress-indicator]:animate-indeterminate motion-reduce:**:data-indeterminate:data-[slot=progress-indicator]:animate-pulse"
+        className="w-60 **:data-[slot=progress-track]:h-1 **:data-indeterminate:data-[slot=progress-indicator]:w-2/5 **:data-indeterminate:data-[slot=progress-indicator]:animate-indeterminate motion-reduce:**:data-indeterminate:data-[slot=progress-indicator]:animate-pulse"
         value={share === null ? null : share * 100}
         aria-labelledby={labelledBy}
       />,
