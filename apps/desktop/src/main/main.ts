@@ -1,7 +1,8 @@
-import { createWriteStream, mkdirSync, readdirSync, statSync } from 'node:fs'
+// First: it sees to what goes wrong in the rest.
+import { cannotStart, isOpen, logTo } from './start-up.ts'
+import { mkdirSync, readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { format } from 'node:util'
 import {
   CHANGELOG,
   SETTINGS,
@@ -166,7 +167,6 @@ class Semestra {
     this.#settings = new SettingsFile(join(root, 'settings.json'))
     this.#strings = this.#chosenStrings()
     this.#start = this.#step('starting')
-    this.#logToFile()
     // Chromium's network, which follows the system's proxy settings.
     const fetch = (url: string, init?: RequestInit) =>
       // Without `Range` for the release inside: a file answers it with a part, called the whole.
@@ -215,15 +215,6 @@ class Semestra {
       this.#ownUpdate,
       REPOSITORY ? repositoryLayout(REPOSITORY) : null,
     )
-  }
-
-  #logToFile(): void {
-    mkdirSync(this.#logs, { recursive: true })
-    const log = createWriteStream(join(this.#logs, 'app.log'), { flags: 'a' })
-    console.error = (...values: unknown[]) =>
-      log.write(`${new Date().toISOString()} ${format(...values)}\n`)
-    // Electron still tells the user; this is for finding out why.
-    process.on('uncaughtExceptionMonitor', (error) => console.error('uncaught', error))
   }
 
   /** The new version of the app takes over, once this one has quit; false when there is none. */
@@ -290,6 +281,7 @@ class Semestra {
     void this.#runner.launch()
     setInterval(() => void this.#runner.check(), CHECK_EVERY_MS)
     this.#isOpen = true
+    isOpen()
   }
 
   show(): void {
@@ -814,6 +806,7 @@ app.setAppUserModelId(APP_ID)
 if (process.platform === 'linux')
   app.setDesktopName(DEVELOPMENT ? 'semestra-dev.desktop' : 'semestra.desktop')
 const root = chooseUserData()
+logTo(join(root, 'logs/app.log'))
 // Before it takes the lock, which the new version needs.
 if (beingReplaced(join(root, OWN_UPDATE), app.getVersion())) app.exit()
 /** Opened with Semestra before it is ready to take them. */
@@ -851,8 +844,6 @@ void app.whenReady().then(async () => {
     semestra.open()
     semestra.openFiles(early)
   } catch (error) {
-    // Without a window nobody could quit it, and the version before could not come back.
-    console.error('cannot start', error)
-    app.exit(1)
+    cannotStart(error)
   }
 })

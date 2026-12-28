@@ -168,19 +168,24 @@ test('restarting brings the new version of the app itself', async () => {
   await expect.poll(components, { timeout: 120_000 }).toMatchObject({ current: { version: NEXT } })
 })
 
-test('one that does not come up gives way to the version before', async () => {
-  test.skip(platform === 'win32', 'its installer has removed the one before')
-  const program = install()
-  const env = { ...(process.env as Record<string, string>), ...own(), SEMESTRA_TEST_BROKEN: NEXT }
-  const { app } = await withUpdate(program, env)
-  await app.close()
-  await expect.poll(running).toBe(false)
-  rmSync(join(root, 'app-update/up'))
+for (const at of ['load', 'open']) {
+  test(`one that fails (${at}) gives way to the version before`, async () => {
+    test.skip(platform === 'win32', 'its installer has removed the one before')
+    const program = install()
+    const broken = { SEMESTRA_TEST_BROKEN: NEXT, SEMESTRA_TEST_BROKEN_AT: at }
+    const env = { ...(process.env as Record<string, string>), ...own(), ...broken }
+    const { app } = await withUpdate(program, env)
+    await app.close()
+    await expect.poll(running).toBe(false)
+    rmSync(join(root, 'app-update/up'))
 
-  // It takes over when the user opens the app the next time.
-  spawn(program, args, { env, detached: true, stdio: 'ignore' }).unref()
-  await expect.poll(up, { timeout: 180_000 }).toBe(feed.version)
-  expect(running()).toBe(true)
-  expect(readJson('app-update/state.json')).toMatchObject({ tried: null, refused: NEXT })
-  expect(readFileSync(join(root, 'logs/app.log'), 'utf8')).toContain('going back')
-})
+    // It takes over when the user opens the app the next time.
+    spawn(program, args, { env, detached: true, stdio: 'ignore' }).unref()
+    await expect.poll(up, { timeout: 180_000 }).toBe(feed.version)
+    expect(running()).toBe(true)
+    expect(readJson('app-update/state.json')).toMatchObject({ tried: null, refused: NEXT })
+    const log = readFileSync(join(root, 'logs/app.log'), 'utf8')
+    expect(log).toContain('cannot start Error: broken')
+    expect(log).toContain('going back')
+  })
+}
