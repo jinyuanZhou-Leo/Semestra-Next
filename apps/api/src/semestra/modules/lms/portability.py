@@ -1,7 +1,9 @@
 """Export/import adapter for M13 (M09 §10), in the shape of `plugins_builtin/portability.py`.
 
-Connections are exported without credentials: after an import they need the token entered
-again (`has_credentials` false, status `error` with `lms.credentials_missing`). Bindings, links,
+Credentials are only in a backup the user asked to hold them (`_credentials`). A connection
+that comes back without them needs the token entered again (`has_credentials` false, status
+`error` with `lms.credentials_missing`); one that comes back with them counts as connected, and the
+first sync finds out whether they still work. Bindings, links,
 imported assignments (refs), the assignments mirror with the user's submissions and the
 teacher's feedback (and what is held for assessments and to-dos, §3.2), materials,
 announcements (with whether each was read) and the flags on them, calendar events, how each
@@ -24,11 +26,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Protocol
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import delete, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
+from semestra.core.errors import AppError
+from semestra.modules.lms.connection import calls
 from semestra.modules.lms.models import (
     LmsAnnouncement,
     LmsAnnouncementFlag,
@@ -42,8 +46,9 @@ from semestra.modules.lms.models import (
     LmsProgramBinding,
     LmsSyncChange,
 )
-from semestra.modules.portability import register_portability
-from semestra.modules.portability.registry import OlderArchive
+from semestra.modules.lms.providers import get_provider, sign_in_support
+from semestra.modules.portability import ImportOptions, register_portability
+from semestra.modules.portability.registry import OlderArchive, Secret
 
 SCHEMA_VERSION = 2
 
@@ -297,12 +302,46 @@ def export(ctx: SyncCtx, writer: Writer) -> None:
     )
 
 
+def _goes_to(provider: str, config: dict[str, Any]) -> dict[str, Any]:
+    return {"provider": provider, "config": config}
+
+
+def _credentials(ctx: SyncCtx) -> dict[str, Secret]:
+    out: dict[str, Secret] = {}
+    for row in ctx.db.scalars(select(LmsConnection).where(LmsConnection.user_id == ctx.user_id)):
+        try:
+            secret = calls.plain(calls.bound(ctx, row).creds)
+        except AppError, ValidationError:  # none, or not readable with this server's key
+            continue
+        out[row.id] = Secret(value=secret, goes_to=_goes_to(row.provider, row.config_json))
+    return out
+
+
+def _restore_credentials(ctx: SyncCtx, row: LmsConnection, secret: str) -> None:
+    try:
+        provider = get_provider(row.provider)
+        creds = provider.credentials_model.model_validate_json(secret)
+    except AppError, ValidationError:
+        return
+    support = sign_in_support(provider)
+    if (
+        support is not None
+        and support.can_refresh(creds)
+        and not support.sign_in_enabled(ctx.settings)
+    ):
+        # This server never renews a sign-in (`calls.fresh`): it would stop working within the
+        # hour, and dropping it then would end it where the backup came from too.
+        return
+    row.credentials_encrypted = calls.seal(ctx, creds)
+    row.credentials_hint_json = provider.mask_credentials(creds)
+    row.status, row.last_error_code = "connected", None
+
+
 def import_(
-    ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: Any = None
+    ctx: SyncCtx, payload: dict[str, Any], id_map: Mapping[str, str], options: ImportOptions
 ) -> ImportReport:
-    """Adds the archive's connections (without credentials) and, where their Programs, courses
+    """Adds the archive's connections and, where their Programs, courses
     and targets came along (`id_map`), the bindings, links and imported refs."""
-    del options
     data = LmsPayload.model_validate(payload)
     report = ImportReport(
         {
@@ -334,6 +373,8 @@ def import_(
             created_at=ctx.now,
             updated_at=ctx.now,
         )
+        if (secret := options.credential("lms", c.id, _goes_to(c.provider, c.config))) is not None:
+            _restore_credentials(ctx, row, secret)
         ctx.db.add(row)
         connections[c.id] = row.id
         report.imported["connections"] += 1
@@ -532,6 +573,7 @@ register_portability(
     import_=import_,
     preview=preview,
     purge=purge,
+    credentials=_credentials,
     tables=(
         LmsConnection.__tablename__,
         LmsProgramBinding.__tablename__,

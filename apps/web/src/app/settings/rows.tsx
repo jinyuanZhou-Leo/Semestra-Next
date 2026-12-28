@@ -6,6 +6,7 @@ import {
   use,
   isValidElement,
   type ReactNode,
+  type Ref,
   useId,
   useState,
 } from 'react'
@@ -236,8 +237,12 @@ type TextRowProps = SearchIdProp & {
   onChange: (value: string) => void
   required?: boolean
   multiline?: boolean
-  type?: 'text' | 'url'
+  type?: 'text' | 'url' | 'password'
+  autoComplete?: string
+  maxLength?: number
   placeholder?: string
+  /** The one-line input, to move the focus to it. */
+  inputRef?: Ref<HTMLInputElement>
   /** Shown under the field, e.g. the server's validation message. */
   invalid?: string | null
 }
@@ -265,7 +270,10 @@ function TextField({
   required,
   multiline,
   type = 'text',
+  autoComplete,
+  maxLength,
   placeholder,
+  inputRef,
   invalid,
 }: Omit<TextRowProps, 'label' | 'description' | 'searchId'> & { id: string }) {
   const [text, setText] = useState(value)
@@ -276,6 +284,8 @@ function TextField({
     'aria-labelledby': `${id}-label`,
     'aria-describedby': describedBy,
     'aria-invalid': error !== null ? true : undefined,
+    autoComplete,
+    maxLength,
     placeholder,
     value: text,
     onChange: (event: { target: { value: string } }) => {
@@ -288,9 +298,9 @@ function TextField({
       {multiline ? (
         <Textarea {...props} className="w-80" rows={3} />
       ) : (
-        <Input {...props} type={type} className="w-64" />
+        <Input {...props} ref={inputRef} type={type} className="w-64" />
       )}
-      <FieldError id={`${id}-error`} className="text-xs">
+      <FieldError id={`${id}-error`} className="max-w-64 text-right text-xs">
         {error}
       </FieldError>
     </div>

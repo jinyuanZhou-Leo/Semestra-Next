@@ -33,8 +33,10 @@ from semestra.core.storage import (
 from semestra.core.uploads import limit_upload
 from semestra.modules.auth import ratelimit
 from semestra.modules.auth import service as auth
+from semestra.modules.auth.crypto import validate_password
 from semestra.modules.auth.mailer import OutgoingEmail
 from semestra.modules.auth.models import AuthUser
+from semestra.modules.portability import credentials
 from semestra.modules.portability.archive import (
     CHUNK,
     TEXT_MAX_BYTES,
@@ -55,6 +57,7 @@ from semestra.modules.portability.schemas import (
     DataCounts,
     ExportJobInput,
     ExportOut,
+    ExportStartInput,
     ImportJobInput,
     ImportOut,
     ImportPreview,
@@ -135,6 +138,7 @@ def _export_out(row: PortabilityArchive) -> ExportOut:
         id=row.id,
         status=row.status,  # pyright: ignore[reportArgumentType]
         include_files=row.include_files,
+        include_credentials=row.sealed_credentials is not None,
         size_bytes=row.size_bytes,
         job_id=row.job_id,
         created_at=row.created_at,
@@ -142,20 +146,44 @@ def _export_out(row: PortabilityArchive) -> ExportOut:
     )
 
 
-def start_export(ctx: SyncCtx, include_files: bool) -> ExportOut:
-    """Starts a backup, or returns the one of the same kind still being built."""
-    running = ctx.db.scalar(
+async def start_export(ctx: Ctx, inp: ExportStartInput) -> ExportOut:
+    """Starts a backup. With a password, the credentials are sealed here and now, so that the
+    password goes no further than this request."""
+    if inp.credentials_password is None:
+        return await ctx.run(_start_export, inp.include_files, None)
+    auth.require_recent_auth(ctx)
+    password = inp.credentials_password.get_secret_value()
+    validate_password(password, ctx.user.email if ctx.user else None)
+    found = await ctx.run(_credentials)
+    if not found:
+        raise AppError("portability.no_credentials", 409)
+    return await ctx.run(_start_export, inp.include_files, await credentials.seal(found, password))
+
+
+def _credentials(ctx: SyncCtx) -> credentials.Credentials:
+    found = {a.module: a.credentials(ctx) for a in adapters() if a.credentials is not None}
+    return {module: rows for module, rows in found.items() if rows}
+
+
+def _running_export(ctx: SyncCtx, include_files: bool) -> PortabilityArchive | None:
+    return ctx.db.scalar(
         select(PortabilityArchive)
         .where(
             PortabilityArchive.user_id == ctx.user_id,
             PortabilityArchive.kind == "export",
             PortabilityArchive.status == "pending",
             PortabilityArchive.include_files == include_files,
+            PortabilityArchive.sealed_credentials.is_(None),
             PortabilityArchive.expires_at > ctx.now,
         )
         .limit(1)
     )
-    if running is not None:
+
+
+def _start_export(ctx: SyncCtx, include_files: bool, sealed: str | None) -> ExportOut:
+    """Starts a backup, or returns the one of the same kind still being built. One with
+    credentials is always its own: the password may be another."""
+    if sealed is None and (running := _running_export(ctx, include_files)) is not None:
         return _export_out(running)
     ratelimit.hit(
         ctx.db,
@@ -171,6 +199,7 @@ def start_export(ctx: SyncCtx, include_files: bool) -> ExportOut:
         kind="export",
         status="pending",
         include_files=include_files,
+        sealed_credentials=sealed,
         created_at=ctx.now,
         expires_at=ctx.now + EXPORT_TTL,
     )
@@ -220,6 +249,8 @@ async def build_export(ctx: JobCtx, archive_id: str) -> int:
             if adapter.module in writer.payloads:
                 for entity, n in (await adapter.preview(writer.payloads[adapter.module])).items():
                     counts[f"{adapter.module}.{entity}"] = n
+        if row.sealed_credentials is not None:
+            writer.add_credentials(row.sealed_credentials)
         db_revision = await ctx.run(_db_revision)
         writer.finish(
             Manifest(
@@ -314,6 +345,7 @@ async def upload(ctx: Ctx, file: UploadFile) -> ImportOut:
         reader = await anyio.to_thread.run_sync(ArchiveReader, path)
         try:
             preview = await _preview(ctx, reader)
+            sealed = reader.credentials()
         finally:
             reader.close()
         # The copy into storage happens before the first write, so no write lock is held while
@@ -331,7 +363,7 @@ async def upload(ctx: Ctx, file: UploadFile) -> ImportOut:
     finally:
         await anyio.Path(path).unlink(missing_ok=True)
     async with discard_on_error(ctx, [staged.key]):
-        replaced, row = await ctx.run(_save_upload, archive_id, preview, size, staged.key)
+        replaced, row = await ctx.run(_save_upload, archive_id, preview, size, staged.key, sealed)
         delete_after_commit(ctx, replaced)
     return _import_out(row)
 
@@ -349,7 +381,12 @@ def _hit_upload_limit(ctx: SyncCtx) -> None:
 
 
 def _save_upload(
-    ctx: SyncCtx, archive_id: str, preview: ImportPreview, size: int, storage_key: str
+    ctx: SyncCtx,
+    archive_id: str,
+    preview: ImportPreview,
+    size: int,
+    storage_key: str,
+    sealed: str | None,
 ) -> tuple[list[str | None], PortabilityArchive]:
     """Replaces the earlier uploads with this one; returns the objects of the replaced."""
     earlier = ctx.db.scalars(
@@ -368,6 +405,7 @@ def _save_upload(
         preview=preview.model_dump(mode="json"),
         size_bytes=size,
         storage_key=storage_key,
+        sealed_credentials=sealed,
         created_at=ctx.now,
         expires_at=ctx.now + UPLOAD_TTL,
     )
@@ -407,6 +445,7 @@ async def _preview(ctx: Ctx, reader: ArchiveReader) -> ImportPreview:
         exported_at=manifest.exported_at,
         app_version=manifest.app_version,
         include_files=manifest.include_files,
+        include_credentials=reader.credentials() is not None,
         files_bytes=files_bytes,
         counts=counts,
         programs=_programs(payloads.payload("academics")),
@@ -460,15 +499,35 @@ def get_import(ctx: SyncCtx, archive_id: str) -> ImportOut:
     return _import_out(_own_import(ctx, archive_id))
 
 
-def start_import(ctx: SyncCtx, inp: ImportStartInput) -> ImportOut:
+async def start_import(ctx: Ctx, inp: ImportStartInput) -> ImportOut:
+    """Starts the import. The backup's credentials are opened here, so that a wrong password is
+    told at once, before anything is replaced."""
+    if inp.credentials_password is None:
+        return await ctx.run(_start_import, inp, None)
+    # Checked before the password too: opening the credentials is slow on purpose.
+    row = await ctx.run(_startable, inp)
+    if row.sealed_credentials is None:
+        raise AppError("portability.no_credentials", 409)
+    opened = await credentials.open_sealed(
+        row.sealed_credentials, inp.credentials_password.get_secret_value()
+    )
+    return await ctx.run(_start_import, inp, credentials.keep(ctx.settings, opened))
+
+
+def _startable(ctx: SyncCtx, inp: ImportStartInput) -> PortabilityArchive:
     row = _own_import(ctx, inp.id)
     if row.status not in ("uploaded", "failed") or row.storage_key is None:
         raise AppError("portability.import_not_ready", 409)
     if inp.mode == "replace" and not _matches(inp.confirmation, REPLACE_DATA_PHRASES):
         raise AppError("portability.confirmation_mismatch", 400)
-    preview = ImportPreview.model_validate(row.preview)
-    if preview.quota_exceeded and inp.mode == "merge":
+    if ImportPreview.model_validate(row.preview).quota_exceeded and inp.mode == "merge":
         raise AppError("common.quota_exceeded", 413)
+    return row
+
+
+def _start_import(ctx: SyncCtx, inp: ImportStartInput, opened: str | None) -> ImportOut:
+    row = _startable(ctx, inp)
+    preview = ImportPreview.model_validate(row.preview)
     known = {p.id for p in preview.programs}
     program_ids = None if inp.program_ids is None else [p for p in inp.program_ids if p in known]
     job = enqueue(
@@ -485,6 +544,7 @@ def start_import(ctx: SyncCtx, inp: ImportStartInput) -> ImportOut:
     row.job_id = job.id
     row.error_code = None
     row.report = None
+    row.opened_credentials = opened
     ctx.db.flush()
     return _import_out(row)
 
@@ -576,6 +636,8 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     row = await ctx.run(_own, archive_id, "import")
     if row.storage_key is None:
         raise invalid()
+    if row.opened_credentials is not None:
+        options.credentials = credentials.kept(ctx.settings, row.opened_credentials)
     path = await _tempfile(ctx.state)
     staged: _StagedFiles | None = None
     try:
@@ -647,6 +709,7 @@ async def run_import(ctx: JobCtx, archive_id: str, options: ImportOptions) -> No
     row.report = ImportReportOut(imported=imported, skipped=skipped).model_dump(mode="json")
     delete_after_commit(ctx, [row.storage_key])
     row.storage_key = None
+    row.sealed_credentials = row.opened_credentials = None
     assert staged is not None
     ctx.after_commit.append(staged.discard_unclaimed)
     # The importing page knows when its job ends; other tabs, devices and the desktop app's main
@@ -686,6 +749,7 @@ def job_stopped(ctx: SyncCtx, archive_id: str, job: CoreJob) -> None:
     row = ctx.db.get(PortabilityArchive, archive_id)
     if row is None or row.job_id != job.id or row.status not in ("pending", "importing"):
         return
+    row.opened_credentials = None
     if job.status != "cancelled":
         row.status = "failed"
         row.error_code = job.error_code or "common.internal"

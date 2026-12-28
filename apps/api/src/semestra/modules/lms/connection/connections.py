@@ -355,7 +355,7 @@ async def _check_saved(ctx: Ctx, b: calls.Bound) -> ConnectionSummary:
     return await calls.with_fresh(ctx, b, lambda: _check(ctx, b.provider, b.cfg, b.creds))
 
 
-def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> None:
+def _revoke_later(ctx: SyncCtx, provider: LmsProvider, row: LmsConnection) -> None:
     """Ends a sign-in, or a token made for Semestra, on the platform once the connection
     dropping it is committed: the user no longer sees it listed under the platform's approved
     integrations. Best effort, so a
@@ -369,7 +369,7 @@ def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> Non
         cfg = calls.config_of(provider, row)
     except AppError:
         return
-    if not support.can_revoke(creds):
+    if not support.can_revoke(creds) or _used_elsewhere(ctx, support, row, creds):
         return
     settings, now = ctx.settings, ctx.now
 
@@ -377,6 +377,28 @@ def _revoke_later(ctx: AnyCtx, provider: LmsProvider, row: LmsConnection) -> Non
         await _revoke(settings, support, cfg, creds, now)
 
     ctx.after_commit.append(revoke)
+
+
+def _used_elsewhere(
+    ctx: SyncCtx, support: SignInProvider, row: LmsConnection, creds: BaseModel
+) -> bool:
+    """Whether another of the user's connections has the same sign-in: a backup with credentials
+    restored next to the connection it was made from (M13 §2.1)."""
+    others = ctx.db.scalars(
+        select(LmsConnection).where(
+            LmsConnection.user_id == row.user_id,
+            LmsConnection.provider == row.provider,
+            LmsConnection.id != row.id,
+            LmsConnection.credentials_encrypted.is_not(None),
+        )
+    )
+    for other in others:
+        try:
+            if support.same_sign_in(creds, calls.bound(ctx, other).creds):
+                return True
+        except AppError:
+            continue
+    return False
 
 
 async def _revoke(

@@ -8,14 +8,14 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CircleCheck, TriangleAlert } from 'lucide-react'
-import { useEffect, useId, useState } from 'react'
-import { SettingRow, SettingsBlock, SettingsGroup, SettingsNote } from '@/app/settings'
+import { useEffect, useId, useRef, useState } from 'react'
+import { SettingRow, SettingsBlock, SettingsGroup, SettingsNote, TextRow } from '@/app/settings'
 import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FileDropzone } from '@/components/FileDropzone'
 import { JobProgress } from '@/components/JobProgress'
 import { useJob } from '@/hooks/use-job'
-import { errorMessage, toastError } from '@/lib/errors'
+import { errorCode, errorMessage, toastError } from '@/lib/errors'
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format'
 import { portabilityEntityMessages } from '@/lib/message-groups/portability-entities.gen'
 import { m } from '@/paraglide/messages'
@@ -30,6 +30,12 @@ import { Item, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '@/ui/i
 import { Spinner } from '@/ui/spinner'
 import { Switch } from '@/ui/switch'
 import { ChoiceControl } from '@/app/settings/choice'
+
+/** Said at the password's row, not in a toast. */
+const KEYS_ERRORS: ReadonlySet<string> = new Set([
+  'portability.wrong_password',
+  'portability.credentials_damaged',
+])
 
 type Counts = Record<string, Record<string, number>>
 const labels = portabilityEntityMessages
@@ -191,13 +197,29 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
   )
   const [mode, setMode] = useState<'merge' | 'replace'>('merge')
   const [includePreferences, setIncludePreferences] = useState(false)
+  const [password, setPassword] = useState('')
   const [confirming, setConfirming] = useState(false)
   const [phrase, setPhrase] = useState('')
+  const passwordRef = useRef<HTMLInputElement>(null)
+  // The confirmation closed because of the password: the focus goes to its row.
+  const passwordRefused = useRef(false)
+  const confirm = (open: boolean) => {
+    setConfirming(open)
+    setPhrase('')
+    passwordRefused.current = false
+  }
   const start = useMutation({
     ...portabilityImportStartMutation(),
-    onError: toastError,
+    onError: (error) => {
+      // The password's row is under the confirmation.
+      if (KEYS_ERRORS.has(errorCode(error))) {
+        confirm(false)
+        passwordRefused.current = true
+        passwordRef.current?.focus()
+      } else toastError(error)
+    },
     onSuccess: (data) => {
-      setConfirming(false)
+      confirm(false)
       queryClient.setQueryData(portabilityImportGetQueryKey({ path: { id: data.id } }), data)
     },
   })
@@ -216,6 +238,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
             ? null
             : preview.programs.filter((p) => selected.has(p.id)).map((p) => p.id),
         include_preferences: includePreferences,
+        ...(password ? { credentials_password: password } : {}),
         confirmation: confirmation ?? null,
       },
     })
@@ -225,6 +248,8 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
     else next.delete(programId)
     setSelected(next)
   }
+  const keysError =
+    start.error && KEYS_ERRORS.has(errorCode(start.error)) ? errorMessage(start.error) : null
   // With one Program there is nothing to pick: its row only says what the backup holds.
   const choosing = preview.programs.length > 1
   const others = summary(preview.counts, {
@@ -322,7 +347,11 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
         <SettingRow
           searchId="preferences"
           label={m.portability_restore_preferences()}
-          description={m.portability_restore_preferences_desc()}
+          description={
+            preview.include_credentials
+              ? m.portability_restore_preferences_desc_keys()
+              : m.portability_restore_preferences_desc()
+          }
           labelId={`${id}-prefs`}
         >
           <Switch
@@ -331,6 +360,28 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
             onCheckedChange={setIncludePreferences}
           />
         </SettingRow>
+        {preview.include_credentials ? (
+          <TextRow
+            searchId="keys"
+            type="password"
+            autoComplete="off"
+            maxLength={256}
+            inputRef={passwordRef}
+            label={m.portability_restore_keys()}
+            description={
+              includePreferences
+                ? m.portability_restore_keys_desc()
+                : m.portability_restore_keys_desc_lms()
+            }
+            placeholder={m.portability_restore_password()}
+            value={password}
+            onChange={(value) => {
+              setPassword(value)
+              if (keysError) start.reset()
+            }}
+            invalid={keysError}
+          />
+        ) : null}
       </SettingsGroup>
       {preview.quota_exceeded ? (
         <Alert variant="destructive">
@@ -352,7 +403,7 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
         <Button
           variant={mode === 'replace' ? 'destructive' : 'default'}
           disabled={nothingSelected || start.isPending}
-          onClick={() => (mode === 'replace' ? setConfirming(true) : run())}
+          onClick={() => (mode === 'replace' ? confirm(true) : run())}
         >
           {mode === 'replace'
             ? m.portability_restore_mode_replace_action()
@@ -361,10 +412,8 @@ function ImportForm({ backup, onDiscarded }: { backup: ImportOut; onDiscarded: (
       </div>
       <ConfirmDialog
         open={confirming}
-        onOpenChange={(open) => {
-          setConfirming(open)
-          if (!open) setPhrase('')
-        }}
+        onOpenChange={confirm}
+        finalFocus={() => (passwordRefused.current ? passwordRef.current : true)}
         title={m.portability_replace_title()}
         description={m.portability_replace_desc()}
         confirmLabel={m.portability_restore_mode_replace()}

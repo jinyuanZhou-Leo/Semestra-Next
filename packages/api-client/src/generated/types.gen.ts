@@ -6204,6 +6204,10 @@ export type ExportOut = {
      */
     include_files: boolean;
     /**
+     * Include Credentials
+     */
+    include_credentials: boolean;
+    /**
      * Size Bytes
      */
     size_bytes: number | null;
@@ -6233,6 +6237,12 @@ export type ExportStartInputBody = {
      * Pack the stored files, and the text read from the course files, into the backup too.
      */
     include_files?: boolean;
+    /**
+     * Credentials Password
+     *
+     * Pack the AI providers' API keys and the LMS sign-ins into the backup too, encrypted with this password. It is not stored and cannot be recovered. Needs a recent confirmation of who the user is.
+     */
+    credentials_password?: null;
 };
 
 /**
@@ -7464,6 +7474,12 @@ export type ImportPreview = {
      */
     include_files: boolean;
     /**
+     * Include Credentials
+     *
+     * Has API keys and LMS sign-ins, encrypted with a password.
+     */
+    include_credentials?: boolean;
+    /**
      * Files Bytes
      */
     files_bytes: number;
@@ -7681,6 +7697,12 @@ export type ImportStartInputBody = {
      * Also import preferences, layouts and account-level settings.
      */
     include_preferences?: boolean;
+    /**
+     * Credentials Password
+     *
+     * The password of the backup's API keys and LMS sign-ins; without it they are left out and everything else is imported.
+     */
+    credentials_password?: null;
     /**
      * Confirmation
      *
@@ -19304,6 +19326,60 @@ export type ConnectionValidateInputBodyWritable = {
 };
 
 /**
+ * ExportStartInputBody
+ */
+export type ExportStartInputBodyWritable = {
+    /**
+     * Include Files
+     *
+     * Pack the stored files, and the text read from the course files, into the backup too.
+     */
+    include_files?: boolean;
+    /**
+     * Credentials Password
+     *
+     * Pack the AI providers' API keys and the LMS sign-ins into the backup too, encrypted with this password. It is not stored and cannot be recovered. Needs a recent confirmation of who the user is.
+     */
+    credentials_password?: string | null;
+};
+
+/**
+ * ImportStartInputBody
+ */
+export type ImportStartInputBodyWritable = {
+    /**
+     * Mode
+     *
+     * merge adds the backup as new data; replace deletes the current data first.
+     */
+    mode: 'merge' | 'replace';
+    /**
+     * Program Ids
+     *
+     * Ids (from the preview) of the Programs to import; all if null.
+     */
+    program_ids?: Array<string> | null;
+    /**
+     * Include Preferences
+     *
+     * Also import preferences, layouts and account-level settings.
+     */
+    include_preferences?: boolean;
+    /**
+     * Credentials Password
+     *
+     * The password of the backup's API keys and LMS sign-ins; without it they are left out and everything else is imported.
+     */
+    credentials_password?: string | null;
+    /**
+     * Confirmation
+     *
+     * The typed confirmation sentence; required for replace.
+     */
+    confirmation?: string | null;
+};
+
+/**
  * ProviderCreateInputBody
  */
 export type ProviderCreateInputBodyWritable = {
@@ -29047,7 +29123,7 @@ export type PortabilityExportListResponses = {
 export type PortabilityExportListResponse = PortabilityExportListResponses[keyof PortabilityExportListResponses];
 
 export type PortabilityExportStartData = {
-    body: ExportStartInputBody;
+    body: ExportStartInputBodyWritable;
     path?: never;
     query?: never;
     url: '/me/exports';
@@ -29136,7 +29212,7 @@ export type PortabilityImportGetResponses = {
 export type PortabilityImportGetResponse = PortabilityImportGetResponses[keyof PortabilityImportGetResponses];
 
 export type PortabilityImportStartData = {
-    body: ImportStartInputBody;
+    body: ImportStartInputBodyWritable;
     path: {
         /**
          * Id

@@ -987,8 +987,8 @@ Agent 与 MCP 只看到 11 个按任务设计的工具，而不是每个平台�
 
 ## 10. 导出
 注册 M13 适配器：
-- 导出：连接（不含凭证，导入后状态为"需要重新填写凭证"）、Program 绑定、课程关联（含 `watched_at` 与课程总成绩）、导入记录、`lms_assignments` 的两种行（§3.2）、资料（§4.6）、公告（§4.7）、日历事件。
-- 不导出：凭证、内存缓存、同步的运行记录（`area_reads`、`sync_problems`、`lms_item_checks`），导入后第一次同步重新得出。`lms_item_checks` 以 `exported=False` 登记进 lms 适配器的 `tables`（M13 的覆盖测试要求每张带 `user_id` 的表都登记，账户删除时随之清除）。
+- 导出：连接（数据里不含凭证；用户选择包含并设了密码时凭证另行加密导出，M13 §2.1，恢复后为已连接；否则导入后状态为"需要重新填写凭证"）、Program 绑定、课程关联（含 `watched_at` 与课程总成绩）、导入记录、`lms_assignments` 的两种行（§3.2）、资料（§4.6）、公告（§4.7）、日历事件。
+- 不导出：内存缓存、同步的运行记录（`area_reads`、`sync_problems`、`lms_item_checks`），导入后第一次同步重新得出。`lms_item_checks` 以 `exported=False` 登记进 lms 适配器的 `tables`（M13 的覆盖测试要求每张带 `user_id` 的表都登记，账户删除时随之清除）。
 - 2.0 以来备份里的 `feedback` 列表照旧能读，按 §3.2 的迁移规则读进 `lms_assignments`；备份里 `refs` 中既没有对象也没有忽略的行读入时去掉，链接的 `area_reads.assignments` 按同样的规则处理（区域开着的去掉，作业实时读到下一次同步为止；仍关着的保留），读进来的只有表 4b 的状态；备份格式版本不变（lms v2）。
 
 ## 11. 测试

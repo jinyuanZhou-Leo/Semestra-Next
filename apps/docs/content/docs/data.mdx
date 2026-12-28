@@ -16,10 +16,24 @@ tasks, settings, plugin data and AI usage records. Turn on **Include files** to 
 text read from course files, including text recognized in scans and handwriting. You can download a
 backup for 24 hours after it's created.
 
+### API keys and LMS sign-ins
+
+By default a backup leaves out provider API keys and LMS sign-ins, and you enter them again after
+restoring. Turn on **Include API keys and LMS sign-ins** to bring them along: you choose a backup
+password when you export, they are encrypted with it, and you enter it when you restore.
+
 <Callout type="warn">
-  For your security, backups never include provider API keys, LMS access tokens or API tokens.
-  Enter them again after restoring.
+  Semestra doesn't keep the backup password, so it can't be recovered. Without it you can still
+  restore everything else. The rest of the backup isn't encrypted, so keep the file somewhere safe.
 </Callout>
+
+After restoring, both places use the same LMS sign-in: deleting the LMS account in one may sign
+the other out too. The sign-in still expires when it would have. If you signed in to the LMS with
+your school account, it is restored only where [school sign-in](/docs/lms#sign-in-with-a-school-account) is turned on; otherwise
+connect again.
+
+API tokens, calendar subscription links and Apple Reminders connections are never exported. Create
+them again after restoring.
 
 ## Restore
 
@@ -47,6 +61,9 @@ Drop the `.zip` on **Restore from backup** to see what it holds.
   records count toward your [monthly limit](/docs/ai#monthly-limit).
 - **Also restore preferences and layout**: theme, language, page order, layouts, installed plugins
   and providers.
+- **API keys and LMS sign-ins** appears when the backup has them. Enter the backup password to
+  restore them, or leave it empty to skip them. API keys come back with their providers, so also turn
+  on **Also restore preferences and layout**.
 
 </Step>
 <Step>
@@ -62,7 +79,7 @@ Otherwise the file is read again. Files that hadn't been read when the backup wa
 **Add new files to search** in the course's settings.
 
 LMS files that aren't stored in Semestra are searchable right after restoring. To open or preview
-them, sign in to the LMS again first.
+them, sign in to the LMS again first, unless the backup brought your LMS sign-in along.
 
 </Step>
 </Steps>

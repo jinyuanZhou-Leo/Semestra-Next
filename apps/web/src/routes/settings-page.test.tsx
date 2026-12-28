@@ -750,6 +750,7 @@ function theOtherState() {
       exported_at: '2026-01-10T08:00:00Z',
       app_version: '0.1.0',
       include_files: false,
+      include_credentials: true,
       files_bytes: 0,
       counts: {},
       programs: [{ id: 'p1', name: 'Engineering', term_count: 1, course_count: 1 }],
