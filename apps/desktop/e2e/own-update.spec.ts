@@ -75,15 +75,6 @@ function explain(): void {
       .filter((line) => about.test(line))
       .join('\n'),
   )
-  const said =
-    'eventMessage CONTAINS "Semestra Test" OR eventMessage CONTAINS "cc.jyleo.semestra.test"'
-  const { stdout } = spawnSync(
-    'log',
-    ['show', '--last', '4m', '--style', 'compact', '--predicate', said],
-    { encoding: 'utf8', maxBuffer: 1 << 28 },
-  )
-  const lines = stdout.split('\n').map((line) => line.slice(0, 300))
-  console.log([...lines.slice(0, 120), '…', ...lines.slice(-40)].join('\n'))
 }
 
 const own = () => ({
