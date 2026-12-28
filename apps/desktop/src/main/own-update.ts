@@ -60,22 +60,40 @@ const readState = (folder: string): State => ({
   ...(readJson(join(folder, 'state.json')) as Partial<State> | null),
 })
 
+/** The version being put in the app's place right now, by a helper that still runs. */
+function onItsWay(folder: string): string | null {
+  const { tried } = readState(folder)
+  if (!tried?.helper) return null
+  if (existsSync(join(folder, OUTCOME))) return null // the one before is back
+  const since = Date.now() - tried.at
+  if (since < 0 || since > REPLACING_MS) return null
+  try {
+    process.kill(tried.helper, 0)
+    return tried.version
+  } catch {
+    return null
+  }
+}
+
 /**
  * Whether the new version is just being put in the place of this one, which the user opened
  * meanwhile. It is to go at once: the new one opens in a moment, and could not beside it.
  */
 export function beingReplaced(folder: string, installed: string): boolean {
-  const { tried } = readState(folder)
-  if (!tried?.helper || !isNewer(tried.version, installed)) return false
-  if (existsSync(join(folder, OUTCOME))) return false // it was this one that was opened again
-  const since = Date.now() - tried.at
-  if (since < 0 || since > REPLACING_MS) return false
-  try {
-    process.kill(tried.helper, 0)
-    return true
-  } catch {
-    return false
-  }
+  const version = onItsWay(folder)
+  return version !== null && isNewer(version, installed)
+}
+
+/**
+ * Whether this version was just put here and the one before comes back should it end. On Windows
+ * the installer has removed that one.
+ */
+export function oneBeforeWaits(
+  folder: string,
+  installed: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  return platform !== 'win32' && onItsWay(folder) === installed
 }
 
 /** The files of `Exchange`. */

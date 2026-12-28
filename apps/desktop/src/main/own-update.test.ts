@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { Feed } from './feed.ts'
 import { newFolder, publicKey, Releases } from './fixtures.ts'
 import { appImage } from './app-image.ts'
-import { beingReplaced, OwnUpdate } from './own-update.ts'
+import { beingReplaced, oneBeforeWaits, OwnUpdate } from './own-update.ts'
 import { findPlace, Unusable, type Place } from './place.ts'
 
 let releases: Releases
@@ -88,6 +88,23 @@ test('one that cannot be made ready is left to the user, not downloaded again', 
   expect(await get(update, '1.1.0')).toBe(false)
 })
 
+test('once it is up, the new version tells the user what stops it', async () => {
+  const waits = { command: process.execPath, args: ['-e', 'setTimeout(() => {}, 20_000)'] }
+  const update = start('1.0.0', { ...place, replacement: () => waits })
+  await get(update, '1.1.0')
+  await update.replace(log())
+  const folder = join(root, 'app-update')
+  const { tried } = JSON.parse(readFileSync(join(folder, 'state.json'), 'utf8'))
+  try {
+    const after = start('1.1.0')
+    expect(oneBeforeWaits(folder, '1.1.0', 'linux')).toBe(true)
+    after.up()
+    expect(oneBeforeWaits(folder, '1.1.0', 'linux')).toBe(false)
+  } finally {
+    process.kill(tried.helper)
+  }
+})
+
 test('one that ends after it began to open is not tried again', async () => {
   const update = start('1.0.0')
   await get(update, '1.1.0')
@@ -163,13 +180,19 @@ test('opened while it is being replaced, the version before leaves at once', asy
   try {
     expect(beingReplaced(folder, '1.0.0')).toBe(true)
     expect(beingReplaced(folder, '1.1.0')).toBe(false)
+    // The new one may end without a word: this one comes back. Not on Windows.
+    expect(oneBeforeWaits(folder, '1.1.0', 'darwin')).toBe(true)
+    expect(oneBeforeWaits(folder, '1.1.0', 'win32')).toBe(false)
+    expect(oneBeforeWaits(folder, '1.0.0', 'darwin')).toBe(false)
     outcome('failed') // it is back, and the helper about to end
     expect(beingReplaced(folder, '1.0.0')).toBe(false)
+    expect(oneBeforeWaits(folder, '1.0.0', 'darwin')).toBe(false)
     rmSync(join(folder, 'outcome'))
   } finally {
     process.kill(tried.helper)
   }
   await expect.poll(() => beingReplaced(folder, '1.0.0')).toBe(false)
+  expect(oneBeforeWaits(folder, '1.1.0', 'darwin')).toBe(false)
 })
 
 test('the version before stays until the new one is up', async () => {

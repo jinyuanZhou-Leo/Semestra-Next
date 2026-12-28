@@ -43,7 +43,7 @@ import { lastingArgs, opensAtLogin, setOpensAtLogin, startedAtLogin } from './lo
 import { setMenu } from './menu.ts'
 import { notify } from './notify.ts'
 import { filesIn, Opened } from './opened.ts'
-import { beingReplaced, OwnUpdate } from './own-update.ts'
+import { beingReplaced, oneBeforeWaits, OwnUpdate } from './own-update.ts'
 import { OwnWindows } from './own-windows.ts'
 import { findPlace } from './place.ts'
 import { Runner } from './runner.ts'
@@ -806,7 +806,7 @@ app.setAppUserModelId(APP_ID)
 if (process.platform === 'linux')
   app.setDesktopName(DEVELOPMENT ? 'semestra-dev.desktop' : 'semestra.desktop')
 const root = chooseUserData()
-logTo(join(root, 'logs/app.log'))
+logTo(join(root, 'logs/app.log'), () => oneBeforeWaits(join(root, OWN_UPDATE), app.getVersion()))
 // Before it takes the lock, which the new version needs.
 if (beingReplaced(join(root, OWN_UPDATE), app.getVersion())) app.exit()
 /** Opened with Semestra before it is ready to take them. */
