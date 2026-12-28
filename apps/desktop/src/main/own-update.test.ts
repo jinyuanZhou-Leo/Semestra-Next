@@ -129,7 +129,7 @@ test('a package of the system, or an app it may not write to, is not replaced', 
   expect(computer('darwin', { execPath: '/Volumes/None/A.app/Contents/MacOS/A' })).toBeNull()
 })
 
-test.runIf(process.platform === 'linux')('an AppImage gives way, and comes back', async () => {
+test.skipIf(process.platform === 'win32')('an AppImage gives way, and comes back', async () => {
   const appImage = join(root, 'Semestra.AppImage')
   const write = (path: string, name: string, well: boolean) => {
     writeFileSync(path, program(name, well))
