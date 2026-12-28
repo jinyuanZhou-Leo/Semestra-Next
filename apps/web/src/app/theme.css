@@ -459,6 +459,45 @@
   }
 }
 
+/* A holiday's greeting (`HolidayGreeting`, M02 §5.8): its gradient moves through the letters. */
+.holiday-greeting {
+  background-size: 300% 100%;
+  background-clip: text;
+  color: transparent;
+  animation: holiday-greeting 6s linear 2;
+}
+.holiday-greeting:hover {
+  animation: holiday-greeting-again 6s linear infinite;
+}
+@keyframes holiday-greeting {
+  from {
+    background-position-x: 150%;
+  }
+  to {
+    background-position-x: 0%;
+  }
+}
+@keyframes holiday-greeting-again {
+  from {
+    background-position-x: 150%;
+  }
+  to {
+    background-position-x: 0%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .holiday-greeting,
+  .holiday-greeting:hover {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .holiday-greeting {
+    background-image: none !important;
+    color: inherit;
+  }
+}
+
 /*
  * In the desktop app a link or picture of the interface does not drag out as an address (M19 §6).
  * What is made to be dragged (`draggable`) still is.

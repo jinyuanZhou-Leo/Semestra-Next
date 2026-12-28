@@ -2,44 +2,37 @@ import { inkColor } from '@/lib/subject-color'
 import { m } from '@/paraglide/messages'
 import type { HolidayId } from './holidays'
 
-/** The Program tile's box (`HolidayTile`), the same with or without a holiday. */
-export const TILE = 'flex aspect-square size-8 items-center justify-center rounded-lg'
+/** How long the first-open animation (`HolidayMoment`, `scenes/`) lasts. */
+export const SCENE_SECONDS = 7
 
-/** How long the first-open animation (`HolidayMoment`, `scenes.tsx`) lasts. */
-export const SCENE_SECONDS = 6.5
+/** Slots of the subject palette, so the colors follow the theme. */
+type Colors = readonly [number, number, number]
 
-/** Each holiday's color (a subject palette token, so it follows the theme) and greeting. */
-const HOLIDAYS: Record<HolidayId, { tone: string; greeting: () => string }> = {
-  new_year: { tone: 'var(--subject-8)', greeting: m.academics_holiday_new_year },
-  new_year_eve: { tone: 'var(--subject-8)', greeting: m.academics_holiday_new_year_eve },
-  spring_eve: { tone: 'var(--subject-1)', greeting: m.academics_holiday_spring_eve },
-  spring: { tone: 'var(--subject-1)', greeting: m.academics_holiday_spring },
-  lantern: { tone: 'var(--subject-1)', greeting: m.academics_holiday_lantern },
-  valentine: { tone: 'var(--subject-10)', greeting: m.academics_holiday_valentine },
-  mid_autumn: { tone: 'var(--subject-2)', greeting: m.academics_holiday_mid_autumn },
-  thanksgiving: { tone: 'var(--subject-2)', greeting: m.academics_holiday_thanksgiving },
-  halloween: { tone: 'var(--subject-2)', greeting: m.academics_holiday_halloween },
-  christmas_eve: { tone: 'var(--subject-5)', greeting: m.academics_holiday_christmas_eve },
-  christmas: { tone: 'var(--subject-5)', greeting: m.academics_holiday_christmas },
-  term_start: { tone: 'var(--primary)', greeting: m.academics_holiday_term_start },
-  term_end: { tone: 'var(--primary)', greeting: m.academics_holiday_term_end },
+const RED_GOLD: Colors = [1, 2, 1]
+const NIGHT_SKY: Colors = [8, 10, 2]
+const FIR_BERRY: Colors = [5, 1, 5]
+const TERM: Colors = [8, 6, 9]
+
+/** Each holiday's greeting and the colors that run through it. */
+const HOLIDAYS: Record<HolidayId, { colors: Colors; greeting: () => string }> = {
+  new_year: { colors: NIGHT_SKY, greeting: m.academics_holiday_new_year },
+  new_year_eve: { colors: NIGHT_SKY, greeting: m.academics_holiday_new_year_eve },
+  spring_eve: { colors: RED_GOLD, greeting: m.academics_holiday_spring_eve },
+  spring: { colors: RED_GOLD, greeting: m.academics_holiday_spring },
+  lantern: { colors: [2, 1, 9], greeting: m.academics_holiday_lantern },
+  valentine: { colors: [1, 10, 11], greeting: m.academics_holiday_valentine },
+  mid_autumn: { colors: [2, 3, 9], greeting: m.academics_holiday_mid_autumn },
+  thanksgiving: { colors: [1, 2, 3], greeting: m.academics_holiday_thanksgiving },
+  halloween: { colors: [2, 9, 2], greeting: m.academics_holiday_halloween },
+  christmas_eve: { colors: FIR_BERRY, greeting: m.academics_holiday_christmas_eve },
+  christmas: { colors: FIR_BERRY, greeting: m.academics_holiday_christmas },
+  term_start: { colors: TERM, greeting: m.academics_holiday_term_start },
+  term_end: { colors: TERM, greeting: m.academics_holiday_term_end },
 }
 
-export type HolidayDisplay = {
-  /** The color as a foreground (drawing, greeting): light slots darkened so they read. */
-  ink: string
-  /** A soft background of the same color on the sidebar, for the Program tile. */
-  tint: string
-  greeting: () => string
+/** The greeting and its gradient; it ends in the color it starts with, so it can run in a loop. */
+export function holidayDisplay(id: HolidayId): { gradient: string; text: string } {
+  const { colors, greeting } = HOLIDAYS[id]
+  const inks = [...colors, colors[0]].map((n) => inkColor(`var(--subject-${n})`))
+  return { gradient: `linear-gradient(90deg in oklab, ${inks.join(', ')})`, text: greeting() }
 }
-
-export const HOLIDAY_DISPLAY = Object.fromEntries(
-  Object.entries(HOLIDAYS).map(([id, { tone, greeting }]) => [
-    id,
-    {
-      ink: inkColor(tone),
-      tint: `color-mix(in oklab, ${tone} 18%, var(--sidebar))`,
-      greeting,
-    },
-  ]),
-) as Record<HolidayId, HolidayDisplay>

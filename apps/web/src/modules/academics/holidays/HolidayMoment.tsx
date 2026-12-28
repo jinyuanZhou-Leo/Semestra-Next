@@ -8,7 +8,7 @@ import { useHoliday } from './use-holiday'
 /** Lets the page under it render first, so the animation isn't spent on a loading screen. */
 const START_DELAY_MS = 600
 
-/** The scenes and motion load only once an animation is due. */
+/** The scenes load only once an animation is due. */
 const Layer = preloadable(() => import('./moment-layer'))
 
 /**
@@ -25,7 +25,6 @@ export function HolidayMoment({ programId }: { programId: string }) {
   })
   const due = holiday !== null && !skip && loaded && seen !== key
   const [playing, setPlaying] = useState<string | null>(null)
-  const [started, setStarted] = useState(false)
 
   useEffect(() => {
     if (!due) return
@@ -34,7 +33,6 @@ export function HolidayMoment({ programId }: { programId: string }) {
       // Wait for the layer's code, so the animation starts from its first frame.
       void preload(Layer).then(() => {
         if (cancelled) return
-        setStarted(true)
         setPlaying(key)
         setSeen(key)
       })
@@ -51,10 +49,10 @@ export function HolidayMoment({ programId }: { programId: string }) {
     return () => clearTimeout(stop)
   }, [playing])
 
-  if (!started || !holiday) return null
+  if (!playing || !holiday) return null
   return (
     <Suspense fallback={null}>
-      <Layer playing={playing} id={holiday.id} />
+      <Layer id={holiday.id} />
     </Suspense>
   )
 }

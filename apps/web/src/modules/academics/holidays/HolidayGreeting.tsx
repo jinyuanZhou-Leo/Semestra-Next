@@ -1,20 +1,15 @@
-import { useState } from 'react'
-import { HOLIDAY_DISPLAY } from './display'
-import { HolidayGlyph } from './HolidayGlyph'
-import type { Holiday } from './use-holiday'
+import { holidayDisplay } from './display'
+import type { HolidayId } from './holidays'
 
-/** The holiday's drawing and greeting in its color, in a line of text (M02 §5.8). */
-export function HolidayGreeting({ holiday }: { holiday: Holiday }) {
-  const [play, setPlay] = useState(0)
-  const { ink, greeting } = HOLIDAY_DISPLAY[holiday.id]
+/**
+ * The holiday's greeting with its colors running through the letters: twice when it appears and
+ * again while pointed at; still with reduced motion (`.holiday-greeting` in `theme.css`, M02 §5.8).
+ */
+export function HolidayGreeting({ id }: { id: HolidayId }) {
+  const { gradient, text } = holidayDisplay(id)
   return (
-    <span
-      className="inline-flex items-center gap-1.5 align-bottom font-medium"
-      style={{ color: ink }}
-      onPointerEnter={() => setPlay((n) => n + 1)}
-    >
-      <HolidayGlyph id={holiday.id} play={play} className="size-4 shrink-0" />
-      {greeting()}
+    <span className="holiday-greeting font-medium" style={{ backgroundImage: gradient }}>
+      {text}
     </span>
   )
 }

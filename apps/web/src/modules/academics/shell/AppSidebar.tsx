@@ -2,12 +2,13 @@ import type { Program } from '@semestra/api-client'
 import { useLocation } from '@tanstack/react-router'
 import {
   ChevronsUpDown,
+  GraduationCap,
   Library,
   LogOut,
-  Plus,
-  Search,
   MessageCircle,
   PictureInPicture2,
+  Plus,
+  Search,
   Settings,
 } from 'lucide-react'
 import { useState, useSyncExternalStore } from 'react'
@@ -65,8 +66,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { programPath } from '../paths'
 import { PROGRAM_SETUP_FIELDS } from '../types'
 import { usePrograms } from '../queries'
-import { HolidayTile } from '../holidays/HolidayTile'
-import { useHoliday } from '../holidays/use-holiday'
 import { SidebarPins } from './SidebarPins'
 import { SidebarProgramLinks, SidebarWork } from './SidebarWork'
 import { OnDemand } from '@/components/OnDemand'
@@ -85,10 +84,11 @@ function ProgramHeader({ programs, current }: { programs: Program[]; current: Pr
   // Mounted from the first time it opens, so closing still animates.
   const [created, setCreated] = useState(false)
   const modules = useModules()
-  const holiday = useHoliday(current.id)
   const face = (
     <>
-      <HolidayTile holiday={holiday} />
+      <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
+        <GraduationCap aria-hidden className="size-4" />
+      </div>
       <div className="grid flex-1 text-left text-sm leading-tight">
         <span className="truncate font-heading font-semibold">{current.name}</span>
         {current.institution ? (
