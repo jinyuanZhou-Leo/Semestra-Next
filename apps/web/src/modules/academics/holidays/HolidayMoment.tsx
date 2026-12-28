@@ -3,6 +3,8 @@ import { preload, preloadable } from '@/app/extensions'
 import { useReducedMotion } from '@/app/theme'
 import { useUiPref } from '@/app/ui-pref'
 import { SCENE_SECONDS } from './display'
+import type { HolidayId } from './holidays'
+import './snow/snow.css'
 import { useHoliday } from './use-holiday'
 
 /** Lets the page under it render first, so the animation isn't spent on a loading screen. */
@@ -12,11 +14,15 @@ const START_DELAY_MS = 600
 const Layer = preloadable(() => import('./moment-layer'))
 
 /**
- * The short animation over the top of the content area the first time the app is opened on a
- * holiday, once per Program and day (M02 §5.8). It never takes clicks; with reduced motion it
- * doesn't play. The parent must be `relative`.
+ * What a holiday does to the content area (M02 §5.8). `playing`: the short animation of the first
+ * time the app is opened that day, once per Program and day, never with reduced motion. `snow`:
+ * over Christmas the board's cards carry snow (`snow/snow.css`), piling up during that animation and
+ * lying there the rest of the day.
  */
-export function HolidayMoment({ programId }: { programId: string }) {
+export function useHolidayMoment(programId: string): {
+  playing: HolidayId | null
+  snow: 'falling' | 'lying' | undefined
+} {
   const holiday = useHoliday(programId)
   const skip = useReducedMotion()
   const key = holiday ? `${holiday.date}:${holiday.id}` : ''
@@ -49,10 +55,20 @@ export function HolidayMoment({ programId }: { programId: string }) {
     return () => clearTimeout(stop)
   }, [playing])
 
-  if (!playing || !holiday) return null
+  const christmas = holiday?.id === 'christmas' || holiday?.id === 'christmas_eve'
+  return {
+    playing: playing && holiday ? holiday.id : null,
+    // Not before it is known whether it still has to fall: it would be there, vanish and pile up.
+    snow: christmas && (loaded || skip) ? (due || playing ? 'falling' : 'lying') : undefined,
+  }
+}
+
+/** The animation over the top of the content area; never takes clicks. The parent is `relative`. */
+export function HolidayMoment({ id }: { id: HolidayId | null }) {
+  if (!id) return null
   return (
     <Suspense fallback={null}>
-      <Layer id={holiday.id} />
+      <Layer id={id} />
     </Suspense>
   )
 }

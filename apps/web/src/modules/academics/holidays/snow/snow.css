@@ -1,0 +1,57 @@
+/*
+ * Snow lying on the top edge of the board's cards over Christmas (M02 §5.8). `data-snow` is on the
+ * content area (`useHolidayMoment`): "falling" while the animation plays, when it piles up, and
+ * "lying" for the rest of the day. Drawn on the grid item, behind the card, so the card's own edge
+ * and round corners end it: a thin layer, blown into a drift at one end. Its outline is a mask in
+ * three parts, of which only the middle one stretches with the card.
+ */
+[data-snow] :has(> [data-card])::before,
+[data-snow] :has(> [data-card])::after {
+  --drift: 150px;
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -14px -1px auto;
+  height: 34px;
+  pointer-events: none;
+  mask:
+    url('./left.svg') left / 44px 100% no-repeat,
+    url('./middle.svg') 43px 0 / calc(100% - 42px - var(--drift)) 100% no-repeat,
+    url('./drift.svg') right / var(--drift) 100% no-repeat;
+  transform-origin: 50% 16px;
+}
+/* A rim, so white snow has an edge on a white page. */
+[data-snow] :has(> [data-card])::before {
+  translate: 0 -1px;
+  background: oklch(from var(--subject-7) calc(l + 0.04) calc(c * 0.5) h);
+}
+[data-snow] :has(> [data-card])::after {
+  background:
+    url('./grain.svg'),
+    linear-gradient(
+      oklch(from var(--subject-7) 0.985 calc(c * 0.06) h),
+      oklch(from var(--subject-7) 0.94 calc(c * 0.2) h) 16px
+    );
+}
+.dark [data-snow] :has(> [data-card])::before {
+  display: none;
+}
+/* Not every card alike: the drift changes sides and length. */
+[data-snow] :has(> [data-card]):nth-child(even)::before,
+[data-snow] :has(> [data-card]):nth-child(even)::after {
+  rotate: y 180deg;
+}
+[data-snow] :has(> [data-card]):nth-child(3n)::before,
+[data-snow] :has(> [data-card]):nth-child(3n)::after {
+  --drift: 105px;
+}
+
+[data-snow='falling'] :has(> [data-card])::before,
+[data-snow='falling'] :has(> [data-card])::after {
+  animation: snow-pile 5s 1.6s ease-out backwards;
+}
+@keyframes snow-pile {
+  from {
+    scale: 1 0;
+  }
+}
