@@ -8,6 +8,8 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - apps/desktop/**
+      - apps/web/src/desktop-start/**
+      - apps/web/src/ui/progress.tsx
       - packages/desktop-bridge/**
       - apps/api/src/semestra/modules/ai/engine/**
       - apps/api/src/semestra/modules/ai/local_download.py

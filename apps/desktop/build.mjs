@@ -7,8 +7,11 @@
  * - `--dev`: runs the server and the web build of this repository (`dev.mjs`).
  * - `--packed`: for `pack/installer.ts`, which says what: carries the one release it runs.
  */
+import { execFile } from 'node:child_process'
 import { copyFile, mkdir, readFile, rm } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { createRequire } from 'node:module'
+import { dirname, join, resolve } from 'node:path'
+import { promisify } from 'node:util'
 import { build } from 'esbuild'
 
 const here = import.meta.dirname
@@ -45,6 +48,9 @@ async function constants() {
   }
 }
 
+const cli = createRequire(import.meta.url).resolve('@tailwindcss/cli/package.json')
+const tailwind = join(dirname(cli), 'dist/index.mjs')
+
 const shared = { bundle: true, sourcemap: 'linked', legalComments: 'none', logLevel: 'warning' }
 
 await rm(dist, { recursive: true, force: true })
@@ -80,9 +86,21 @@ await Promise.all([
       entryPoints: [join(here, `src/${page}/${page}.ts`), join(here, `src/${page}/${page}.css`)],
       outdir: join(dist, page),
       format: 'esm',
+      // The start page has React in it (the web app's progress bar).
+      minify: true,
+      define: { 'process.env.NODE_ENV': '"production"' },
     }),
     copyFile(join(here, `src/${page}/index.html`), join(dist, page, 'index.html')),
     copyFile(join(here, '../web/public/icons/icon.svg'), join(dist, page, 'icon.svg')),
+  ]),
+  // The styles of that progress bar.
+  promisify(execFile)(process.execPath, [
+    tailwind,
+    '--input',
+    join(here, '../web/src/desktop-start/progress.css'),
+    '--output',
+    join(dist, 'start/progress.css'),
+    '--minify',
   ]),
   ...['tray.png', 'tray@2x.png', 'trayTemplate.png', 'trayTemplate@2x.png'].map((icon) =>
     copyFile(join(here, 'assets', icon), join(dist, icon)),
