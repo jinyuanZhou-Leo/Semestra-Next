@@ -441,6 +441,20 @@ export class Runner {
     }
   }
 
+  /** Goes on with the app itself, of which a check before got only a part. */
+  async #finishOwn(signal: AbortSignal): Promise<void> {
+    try {
+      const offer = await this.#feed.latest(signal)
+      if (this.#own.wants(offer)) {
+        await this.#own.fetch(offer, this.#feed, () => undefined, signal)
+        this.#view.changed()
+      }
+    } catch (error) {
+      if (signal.aborted) throw error
+      console.error('the app itself', error)
+    }
+  }
+
   async #fetchUpdate(current: Release, signal: AbortSignal): Promise<boolean> {
     const say = (state: UpdateState) => {
       this.#update = state
@@ -464,6 +478,11 @@ export class Runner {
           return true
         }
         if (!ownToo) offer = null
+      } else if (this.#own.unfinished) {
+        // What there is stays ready meanwhile, and without a connection as well.
+        say({ status: 'ready', version: next.version })
+        await this.#finishOwn(signal)
+        return true
       }
       const version = offer?.version ?? next?.version ?? this.#own.ready
       if (!version) {

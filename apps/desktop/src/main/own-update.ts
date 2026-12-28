@@ -6,6 +6,7 @@ import {
   existsSync,
   mkdirSync,
   openSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -14,7 +15,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { Feed } from './feed.ts'
 import { readJson, writeJson } from './files.ts'
-import { remove, type Place } from './place.ts'
+import { remove, Unusable, type Place } from './place.ts'
 import { isNewer, type Offer } from './release.ts'
 
 /**
@@ -31,16 +32,55 @@ interface Staged {
   sha256: string
 }
 
+interface Tried extends Staged {
+  /** What puts it in the app's place, and since when. */
+  helper: number | null
+  at: number
+}
+
 interface State {
   /** Downloaded and checked. */
   staged: Staged | null
   /** Was to take over. Still here when the app starts: it says whether it did. */
-  tried: Staged | null
-  /** The `shell` that did not take over here: the user installs it, or the one after it comes. */
+  tried: Tried | null
+  /** The `shell` that does not work here: the user installs it, or the one after it comes. */
   refused: string | null
+  /** How often something else got in the way of a `shell`. */
+  trouble: { shell: string; times: number } | null
 }
 
-const NO_STATE: State = { staged: null, tried: null, refused: null }
+const NO_STATE: State = { staged: null, tried: null, refused: null, trouble: null }
+/** What gets in the way every time is not going to pass. */
+const MAX_TROUBLE = 3
+/** Longer than putting the new version there takes. */
+const REPLACING_MS = 5 * 60 * 1000
+
+const readState = (folder: string): State => ({
+  ...NO_STATE,
+  ...(readJson(join(folder, 'state.json')) as Partial<State> | null),
+})
+
+/**
+ * Whether the new version is just being put in the place of this one, which the user opened
+ * meanwhile. It is to go at once: the new one opens in a moment, and could not beside it.
+ */
+export function beingReplaced(folder: string, installed: string): boolean {
+  const { tried } = readState(folder)
+  if (!tried?.helper || !isNewer(tried.version, installed)) return false
+  if (existsSync(join(folder, OUTCOME))) return false // it was this one that was opened again
+  const since = Date.now() - tried.at
+  if (since < 0 || since > REPLACING_MS) return false
+  try {
+    process.kill(tried.helper, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** The files of `Exchange`. */
+const UP = 'up'
+const OUTCOME = 'outcome'
 
 export class OwnUpdate {
   readonly #folder: string
@@ -50,6 +90,10 @@ export class OwnUpdate {
   #state: State
   /** The newest `shell` a check has told of. */
   #newest: string | null = null
+  /** The new version of the last check is not here yet. */
+  #unfinished = false
+  /** This version is new here, and the one before is still needed should it end. */
+  #onTrial = false
 
   /** `place` is null where the app cannot replace itself; `installed` is its version. */
   constructor(folder: string, place: Place | null, installed: string) {
@@ -57,15 +101,34 @@ export class OwnUpdate {
     this.#statePath = join(folder, 'state.json')
     this.#place = place
     this.#installed = installed
-    this.#state = { ...NO_STATE, ...(readJson(this.#statePath) as Partial<State> | null) }
+    this.#state = readState(folder)
     const { tried, staged } = this.#state
-    if (tried) {
-      const worked = !isNewer(tried.version, installed)
-      if (!worked) console.error('the app did not become', tried.version)
-      this.#note({ tried: null, refused: worked ? null : tried.shell })
-    }
+    if (tried) this.#conclude(tried)
     // Another way was faster: the user installed it.
     if (staged && !isNewer(staged.version, installed)) this.#note({ staged: null })
+  }
+
+  /** Whether the last new version took over. */
+  #conclude({ version, shell, sha256 }: Tried): void {
+    if (!isNewer(version, this.#installed)) {
+      this.#onTrial = true // until it is `up`: it may yet end, and the one before has to know
+      return
+    }
+    console.error('the app did not become', version)
+    if (readText(join(this.#folder, OUTCOME)) === 'failed') {
+      return this.#note({ tried: null, refused: shell })
+    }
+    // It never ran: the computer went off, say. What was downloaded is still there.
+    this.#note({ tried: null, staged: { version, shell, sha256 } })
+    this.#inTheWay(shell)
+  }
+
+  /** Something that may pass got in the way of this one; not for ever. */
+  #inTheWay(shell: string): void {
+    const { trouble } = this.#state
+    const times = (trouble?.shell === shell ? trouble.times : 0) + 1
+    if (times < MAX_TROUBLE) this.#note({ trouble: { shell, times } })
+    else this.#note({ trouble: null, staged: null, refused: shell })
   }
 
   /** The version that takes over when the app starts again. */
@@ -85,17 +148,21 @@ export class OwnUpdate {
     return join(this.#folder, place.name)
   }
 
-  /** The new version writes it once it is up. */
-  get #up(): string {
-    return join(this.#folder, 'up')
+  /** Whether the last check found a new one that did not get here: the next goes on with it. */
+  get unfinished(): boolean {
+    return this.#unfinished
   }
 
   /** Whether the release has an app to download for here. */
   wants({ shell, own }: Offer): boolean {
     this.#newest = shell
-    if (!this.#place || !own || !isNewer(shell, this.#installed)) return false
-    if (shell === this.#state.refused) return false
-    return !this.ready || isNewer(shell, this.#state.staged!.shell)
+    const open = this.#place && own && isNewer(shell, this.#installed)
+    this.#unfinished = Boolean(
+      open &&
+      shell !== this.#state.refused &&
+      (!this.ready || isNewer(shell, this.#state.staged!.shell)),
+    )
+    return this.#unfinished
   }
 
   /** Gets it ready to take over; one that cannot be is left to the user (`byHand`). */
@@ -108,37 +175,55 @@ export class OwnUpdate {
     const place = this.#place!
     const { sha256 } = own!
     mkdirSync(this.#folder, { recursive: true })
-    const file = join(this.#folder, `${sha256.slice(0, 12)}.download`)
+    const name = `${sha256.slice(0, 12)}${PARTIAL}`
+    for (const other of await readdir(this.#folder)) {
+      if (other.endsWith(PARTIAL) && other !== name) await remove(join(this.#folder, other))
+    }
+    const file = join(this.#folder, name)
     await feed.download(version, own!, file, onProgress, signal)
     this.#save({ staged: null })
     try {
       await place.prepare(file, this.#path(place))
     } catch (error) {
-      // As good as one that did not take over: getting it again would not help.
+      if (!(error instanceof Unusable)) {
+        this.#inTheWay(shell)
+        throw error
+      }
+      // As good as one that did not come up: getting it again would not help.
       console.error('the new app', error)
+      this.#unfinished = false
       this.#note({ refused: shell })
       return
     }
     signal.throwIfAborted()
     this.#save({ staged: { version, shell, sha256 } })
+    this.#unfinished = false
   }
 
   /**
    * Starts what puts the new version in the app's place as soon as the app has quit, and opens it.
-   * `log` hears how that goes. False when there is none, or it cannot: the app then goes on.
+   * `log` hears how that goes. False when there is none, it cannot, or `still` says that it is no
+   * longer the moment: the app then goes on.
    */
-  async replace(log: string): Promise<boolean> {
+  async replace(log: string, still = () => true): Promise<boolean> {
     const { staged } = this.#state
     const place = this.#place
     if (!staged || !place || !this.ready) return false
     try {
       const path = this.#path(place)
-      if (place.isFile && (await sha256Of(path)) !== staged.sha256) throw new Error('changed')
+      if (place.isFile && (await sha256Of(path)) !== staged.sha256) {
+        throw new Unusable('changed')
+      }
       await place.verify?.(path)
-      rmSync(this.#up, { force: true })
-      // Noted first: whatever happens from here, it is not tried over and over.
-      this.#save({ staged: null, tried: staged })
-      const { command, args } = place.replacement(path, this.#up)
+      if (!still()) return false
+      const up = join(this.#folder, UP)
+      const outcome = join(this.#folder, OUTCOME)
+      rmSync(up, { force: true })
+      rmSync(outcome, { force: true })
+      // Noted first: whatever happens from here, the next start sees to it.
+      const tried = { ...staged, helper: null, at: Date.now() }
+      this.#save({ staged: null, tried })
+      const { command, args } = place.replacement(path, { version: staged.version, up, outcome })
       const output = openSync(log, 'a')
       // From a folder that stays: the app's own is about to go.
       try {
@@ -149,22 +234,30 @@ export class OwnUpdate {
         })
         await new Promise((resolve, reject) => helper.once('spawn', resolve).once('error', reject))
         helper.unref()
+        this.#note({ tried: { ...tried, helper: helper.pid! } })
       } finally {
         closeSync(output)
       }
       return true
     } catch (error) {
       console.error('the app cannot be replaced', error)
-      this.#note({ staged: null, tried: null, refused: staged.shell })
+      if (error instanceof Unusable) {
+        this.#note({ staged: null, tried: null, refused: staged.shell })
+      } else {
+        this.#note({ staged, tried: null })
+        this.#inTheWay(staged.shell)
+      }
       return false
     }
   }
 
-  /** The app shows its window, or was closed in good order: this version works. */
+  /** The app shows its window, or was closed in good order after it opened: this version works. */
   up(): void {
     if (!existsSync(this.#folder)) return
     try {
-      writeFileSync(this.#up, this.#installed)
+      if (this.#onTrial) this.#save({ tried: null, refused: null, trouble: null })
+      this.#onTrial = false
+      writeFileSync(join(this.#folder, UP), this.#installed)
     } catch (error) {
       console.error('state', error)
     }
@@ -172,9 +265,11 @@ export class OwnUpdate {
 
   /** Deletes the version before, and downloads nothing goes on with. */
   async clean(): Promise<void> {
-    const keep = new Set(['state.json', 'up'])
+    if (this.#onTrial) return
+    const keep = new Set(['state.json', UP, OUTCOME])
     if (this.ready) keep.add(this.#place!.name)
     for (const name of await readdir(this.#folder).catch(() => [])) {
+      if (this.#unfinished && name.endsWith(PARTIAL)) continue
       if (!keep.has(name)) await remove(join(this.#folder, name))
     }
   }
@@ -191,6 +286,16 @@ export class OwnUpdate {
     } catch (error) {
       console.error('state', error)
     }
+  }
+}
+
+const PARTIAL = '.download'
+
+function readText(path: string): string | null {
+  try {
+    return readFileSync(path, 'utf8')
+  } catch {
+    return null
   }
 }
 

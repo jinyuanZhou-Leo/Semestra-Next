@@ -26,6 +26,8 @@ export class Releases {
   readonly folder = newFolder()
   /** The paths asked for, with the range if any. */
   readonly asked: string[] = []
+  /** The connection is lost after this many bytes of a file with this in its path, once. */
+  cut: { path: string; bytes: number } | null = null
   #server: Server
   url = ''
 
@@ -37,6 +39,11 @@ export class Releases {
       if (!statSync(path, { throwIfNoEntry: false })) return void response.writeHead(404).end()
       const body = readFileSync(path).subarray(Number(range?.[1] ?? 0))
       response.writeHead(range ? 206 : 200, { 'content-length': body.length })
+      if (this.cut && request.url!.includes(this.cut.path)) {
+        const { bytes } = this.cut
+        this.cut = null
+        return void response.write(body.subarray(0, bytes), () => response.destroy())
+      }
       response.end(body)
     })
   }

@@ -306,6 +306,28 @@ test('without the app itself the rest of a version is still ready', async () => 
   expect(own.ready).toBeNull()
 })
 
+test('the app itself goes on downloading where it was cut off, with the rest long ready', async () => {
+  const own = newOwn()
+  await releases.publish('1.0.0')
+  const runner = newRunner(undefined, undefined, own)
+  await runner.launch()
+  await releases.publish('1.1.0', { shell: '1.1.0' })
+  releases.cut = { path: 'app-itself', bytes: 5 }
+  await runner.check()
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+  expect(own.ready).toBeNull()
+  const [part] = readdirSync(join(root, 'own')).filter((name) => name.endsWith('.download'))
+  // How much of it reached the disk depends on the moment.
+  writeFileSync(join(root, 'own', part!), 'the a')
+  releases.asked.length = updates.length = 0
+  await runner.check()
+  expect(releases.asked).toContain('/download/v1.1.0/app-itself from 5')
+  expect(own.ready).toBe('1.1.0')
+  // The user can restart all the while.
+  expect(updates.map(({ status }) => status)).not.toContain('downloading')
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+})
+
 test('a downloaded version that was damaged gives way to the newest', async () => {
   const runner = await running('1.0.0')
   await releases.publish('1.1.0')

@@ -49,12 +49,15 @@ async function constants() {
 
 /**
  * Tests never get at the data of the person whose computer it is, also when the system starts the
- * app; and one version can be told not to come up (`e2e/own-update.spec.ts`).
+ * app; and one version can be told to fail while it opens, with its process there already
+ * (`e2e/own-update.spec.ts`).
  */
 const ONLY_TESTS =
   mode === '--test'
     ? `const { SEMESTRA_DESKTOP_DATA, SEMESTRA_TEST_BROKEN } = process.env;
-if (!SEMESTRA_DESKTOP_DATA || SEMESTRA_TEST_BROKEN === require('../package.json').version) process.exit(1);`
+if (!SEMESTRA_DESKTOP_DATA) process.exit(1);
+if (SEMESTRA_TEST_BROKEN === require('../package.json').version)
+  require('electron').Menu.setApplicationMenu = () => { throw new Error('broken') };`
     : ''
 
 const shared = { bundle: true, sourcemap: 'linked', legalComments: 'none', logLevel: 'warning' }

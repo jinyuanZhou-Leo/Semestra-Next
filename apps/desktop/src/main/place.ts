@@ -12,14 +12,25 @@ export interface Replacement {
   args: string[]
 }
 
+/** What was downloaded is not an app this computer takes; anything else may pass (a full disk). */
+export class Unusable extends Error {}
+
+/** What the new version, and what puts it there, tell each other. */
+export interface Exchange {
+  version: string
+  /** The file the new version writes its version to once it is up. */
+  up: string
+  /** The file that says why the old version is still there. */
+  outcome: string
+}
+
 /** How the app is installed on this computer, where it can put a new version in its own place. */
 export interface Place {
   /** Makes what was downloaded ready to take over: `staged` is there afterwards. */
   prepare(download: string, staged: string): Promise<void>
-  /** Rejects when `staged` is no longer whole. For a file its hash says so. */
+  /** Rejects with `Unusable` when `staged` is not whole. For a file its hash says so. */
   verify?(staged: string): Promise<void>
-  /** `up` is the file the new version writes once it is up. */
-  replacement(staged: string, up: string): Replacement
+  replacement(staged: string, exchange: Exchange): Replacement
   /** What `staged` is called; the downloaded file itself where `isFile`. */
   name: string
   isFile: boolean
@@ -71,7 +82,13 @@ function onMac({ execPath, folder, replace }: Computer): Place | null {
   mayWrite(dirname(app))
   if (!existsSync(replace) || statSync(app).dev !== statSync(folder).dev) return null
   const verify = async (staged: string): Promise<void> => {
-    await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged])
+    try {
+      await run('/usr/bin/codesign', ['--verify', '--deep', '--strict', staged])
+    } catch (error) {
+      // A number is its verdict; anything else, that it could not look.
+      const { code } = error as { code?: unknown }
+      throw typeof code === 'number' ? new Unusable('codesign', { cause: error }) : error
+    }
   }
   return {
     name: 'staged',
@@ -84,15 +101,16 @@ function onMac({ execPath, folder, replace }: Computer): Place | null {
       await run('/usr/bin/ditto', ['-x', '-k', download, unpacked])
       const { stdout } = await run('/bin/ls', [unpacked])
       const name = stdout.split('\n').find((one) => one.endsWith('.app'))
-      if (!name) throw new Error('no app in the download')
+      if (!name) throw new Unusable('no app in the download')
       // Without `.app`: the system is not to offer it as a second one.
       await run('/bin/mv', [join(unpacked, name), staged])
-      await run('/bin/rm', ['-rf', unpacked, download])
+      await run('/bin/rm', ['-rf', unpacked])
       await verify(staged)
+      await run('/bin/rm', ['-f', download])
     },
-    replacement: (staged, up) => ({
+    replacement: (staged, { version, up, outcome }) => ({
       command: replace,
-      args: [String(process.pid), app, staged, up],
+      args: [String(process.pid), app, staged, version, up, outcome],
     }),
   }
 }
@@ -119,12 +137,12 @@ function onLinux({ appImage, args, folder, replace }: Computer): Place | null {
     name: 'staged.AppImage',
     isFile: true,
     prepare: moveOver,
-    replacement: (staged, up) => {
+    replacement: (staged, { version, up, outcome }) => {
       const script = join(folder, 'replace.sh') // the AppImage's own files go when the app quits
       copyFileSync(replace, script)
       return {
         command: '/bin/sh',
-        args: [script, String(process.pid), appImage, staged, up, ...args],
+        args: [script, String(process.pid), appImage, staged, version, up, outcome, ...args],
       }
     },
   }

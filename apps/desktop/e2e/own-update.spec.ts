@@ -1,5 +1,13 @@
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron, expect, test } from '@playwright/test'
@@ -32,6 +40,7 @@ test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus && existsSync(log)) {
     console.log(readFileSync(log, 'utf8').slice(-6000))
     console.log(readJson('app-update/state.json'), 'up:', up())
+    if (platform === 'darwin') explain()
   }
   quit()
   await expect.poll(running).toBe(false)
@@ -45,6 +54,32 @@ test.afterEach(async ({}, info) => {
     rmSync(one, { recursive: true, force: true, maxRetries: 5 })
   }
 })
+
+/** What macOS made of opening the app, which the app cannot tell. */
+function explain(): void {
+  const screens = join(OUT, 'e2e-screens')
+  mkdirSync(screens, { recursive: true })
+  spawnSync('screencapture', ['-x', join(screens, 'darwin-own-update.png')])
+  const processes = execFileSync('ps', ['-axo', 'pid,ppid,stat,etime,command'], {
+    encoding: 'utf8',
+  })
+  const about = /Semestra Test|open -W|UserNotificationCenter|CoreServicesUIAgent/
+  console.log(
+    processes
+      .split('\n')
+      .filter((line) => about.test(line))
+      .join('\n'),
+  )
+  const said =
+    'eventMessage CONTAINS "Semestra Test" OR eventMessage CONTAINS "cc.jyleo.semestra.test"'
+  const { stdout } = spawnSync(
+    'log',
+    ['show', '--last', '4m', '--style', 'compact', '--predicate', said],
+    { encoding: 'utf8', maxBuffer: 1 << 28 },
+  )
+  const lines = stdout.split('\n').map((line) => line.slice(0, 300))
+  console.log([...lines.slice(0, 120), '…', ...lines.slice(-40)].join('\n'))
+}
 
 const own = () => ({
   SEMESTRA_DESKTOP_DATA: root,
