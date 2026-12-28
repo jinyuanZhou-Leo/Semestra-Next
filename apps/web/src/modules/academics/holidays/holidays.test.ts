@@ -17,6 +17,15 @@ describe('holidayOn', () => {
     expect(holidayOn('2026-10-05', [])).toBeNull()
   })
 
+  it('keeps Christmas up from its eve until New Year takes over', () => {
+    expect(holidayOn('2026-12-23', [])).toBeNull()
+    expect(holidayOn('2026-12-24', [])).toBe('christmas_eve')
+    for (const day of [25, 26, 27, 28, 29, 30]) {
+      expect(holidayOn(`2026-12-${day}`, [])).toBe('christmas')
+    }
+    expect(holidayOn('2026-12-31', [])).toBe('new_year_eve')
+  })
+
   it('marks the first and last day of a term, after holidays', () => {
     expect(holidayOn('2027-01-11', [term])).toBe('term_start')
     expect(holidayOn('2027-04-30', [term])).toBe('term_end')
