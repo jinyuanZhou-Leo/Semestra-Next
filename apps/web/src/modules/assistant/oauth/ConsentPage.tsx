@@ -103,10 +103,12 @@ export function ConsentPage({ request }: { request: string }) {
   })
   const reauth = useReauthRequired(approve.error, details.isSuccess)
 
-  const allow = () =>
+  const allow = () => {
+    deny.reset()
     approve.mutate({
       body: { request, scopes: scope === 'write' ? ['read', 'write'] : ['read'] },
     })
+  }
 
   const busy = approve.isPending || deny.isPending || approve.isSuccess || deny.isSuccess
   const here = `${window.location.pathname}${window.location.search}`
@@ -173,7 +175,7 @@ export function ConsentPage({ request }: { request: string }) {
                 enabled={details.isSuccess}
                 // Denying or leaving the account while the check was on its way takes "Allow" back.
                 onVerified={() => {
-                  if (switching || deny.isPending || deny.isSuccess) approve.reset()
+                  if (switching || !deny.isIdle) approve.reset()
                   else allow()
                 }}
               >

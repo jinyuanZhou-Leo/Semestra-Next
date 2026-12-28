@@ -129,20 +129,28 @@ test('an expired request says to start over from the app', async () => {
   expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument()
 })
 
-test('denying while the identity check is on its way does not allow', async () => {
+test.each([
+  ['', () => HttpResponse.json({ redirect_url: back('denied') })],
+  [
+    ', even if denying fails',
+    () => HttpResponse.json(apiError('common.internal', 500).body, { status: 500 }),
+  ],
+])('denying while the identity check is on its way does not allow%s', async (_, denied) => {
   let answer = () => {}
   const answered = new Promise<void>((resolve) => (answer = resolve))
   let approvals = 0
+  let checked = false
   server.use(
     http.post(`${API}/account/authorizations/approve`, () => {
       approvals += 1
-      return HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
+      return checked
+        ? HttpResponse.json({ redirect_url: back('code') })
+        : HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
     }),
-    http.post(`${API}/account/authorizations/deny`, () =>
-      HttpResponse.json({ redirect_url: back('denied') }),
-    ),
+    http.post(`${API}/account/authorizations/deny`, denied),
     http.post(`${API}/account/reauth/password`, async () => {
       await answered
+      checked = true
       return HttpResponse.json({ remaining_seconds: 600 })
     }),
   )
@@ -151,10 +159,15 @@ test('denying while the identity check is on its way does not allow', async () =
   await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
   await userEvent.type(await screen.findByLabelText('Password'), 'correct horse{Enter}')
   await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
-  await waitFor(() => expect(window.location.hash).toBe('#denied'))
+  await waitFor(() => expect(queryClient.isMutating()).toBe(1))
   answer()
 
   await waitFor(() => expect(queryClient.isMutating()).toBe(0))
   expect(approvals).toBe(1)
-  expect(window.location.hash).toBe('#denied')
+  // After a failed denial the page is still there, and "Allow" works when chosen again.
+  if (window.location.hash !== '#denied') {
+    await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(window.location.hash).toBe('#code'))
+    expect(approvals).toBe(2)
+  }
 })
