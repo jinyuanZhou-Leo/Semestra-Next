@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
 } from 'node:fs'
@@ -30,8 +31,11 @@ let root: string
 test.beforeEach(async () => {
   feed = new Feed()
   await feed.start()
-  folder = mkdtempSync(join(tmpdir(), 'semestra-installed-'))
-  root = mkdtempSync(join(tmpdir(), 'semestra 课程 1%-'))
+  // On macOS 26 `open` garbles such letters in what it hands on from the environment, by which only
+  // tests say where the data is. Where the app is, it has to get right.
+  const letters = platform === 'darwin' ? ['安装 1%', 'data'] : ['installed', '课程 1%']
+  folder = mkdtempSync(join(tmpdir(), `semestra ${letters[0]}-`))
+  root = mkdtempSync(join(tmpdir(), `semestra ${letters[1]}-`))
 })
 
 // oxlint-disable-next-line no-empty-pattern -- Playwright reads the pattern
@@ -60,6 +64,7 @@ function explain(): void {
   const screens = join(OUT, 'e2e-screens')
   mkdirSync(screens, { recursive: true })
   spawnSync('screencapture', ['-x', join(screens, 'darwin-own-update.png')])
+  console.log(readdirSync(tmpdir()).filter((name) => name.startsWith('semestra ')))
   const processes = execFileSync('ps', ['-axo', 'pid,ppid,stat,etime,command'], {
     encoding: 'utf8',
   })
