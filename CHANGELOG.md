@@ -3,6 +3,27 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.21.0 (2026-12-27)
+
+### New
+
+- **Data:** Backups now include your AI usage records; restoring a backup never counts them twice.
+- **Data:** Backups can now include your API keys and LMS sign-ins, encrypted with a password you choose, so you don't have to enter them again after restoring.
+- **Data:** Backups with files now carry the text read from them, scans included, so restored files, LMS files too, are searchable without being read again.
+
+### Improved
+
+- **Import:** Choose the file to read course info from in a dialog that lists the likely syllabus first.
+- **Canvas:** Add an LMS account from a program's or course's settings, see mistakes next to the field they're about, and choose the matching course from a full list.
+- **Settings:** Settings are simpler: shorter text, controls that fit each setting, and one switch for a course to use its program's settings.
+- **Data:** Restoring a backup shows what it holds at a glance, with a clear choice between merging and replacing.
+
+### Fixed
+
+- **Settings:** Roomier settings titles, and pages no longer each carry a settings button; open Settings from the sidebar.
+- **Data:** Fixed: staying on the setup screen after restoring a backup from it.
+- **Desktop app:** More room at the top of the window, no more shifting buttons while resizing, and links and pictures no longer drag out as web addresses.
+
 ## 2.20.0 (2026-12-26)
 
 ### New
