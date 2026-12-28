@@ -128,3 +128,50 @@ test('an expired request says to start over from the app', async () => {
   expect(await screen.findByText('This request has expired')).toBeInTheDocument()
   expect(screen.queryByRole('button', { name: 'Allow' })).not.toBeInTheDocument()
 })
+
+/** "Allow" is refused, the identity check is sent, and "Deny" is chosen before it is answered. */
+async function denyDuringCheck(denied: () => Response) {
+  let answer = () => {}
+  const answered = new Promise<void>((resolve) => (answer = resolve))
+  const sent = { approvals: 0 }
+  let checked = false
+  server.use(
+    http.post(`${API}/account/authorizations/approve`, () => {
+      sent.approvals += 1
+      return checked
+        ? HttpResponse.json({ redirect_url: back('code') })
+        : HttpResponse.json(apiError('auth.reauth_required', 403).body, { status: 403 })
+    }),
+    http.post(`${API}/account/authorizations/deny`, denied),
+    http.post(`${API}/account/reauth/password`, async () => {
+      await answered
+      checked = true
+      return HttpResponse.json({ remaining_seconds: 600 })
+    }),
+  )
+  const { queryClient } = mount({ scopes: ['read'] })
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Allow' }))
+  await userEvent.type(await screen.findByLabelText('Password'), 'correct horse{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Deny' }))
+  await waitFor(() => expect(queryClient.isMutating()).toBe(1))
+  answer()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  return sent
+}
+
+test('denying while the identity check is on its way does not allow', async () => {
+  const sent = await denyDuringCheck(() => HttpResponse.json({ redirect_url: back('denied') }))
+  expect(sent.approvals).toBe(1)
+  expect(window.location.hash).toBe('#denied')
+})
+
+test('a failed denial still takes "Allow" back, until it is chosen again', async () => {
+  const sent = await denyDuringCheck(() =>
+    HttpResponse.json(apiError('common.internal', 500).body, { status: 500 }),
+  )
+  expect(sent.approvals).toBe(1)
+  await userEvent.click(screen.getByRole('button', { name: 'Allow' }))
+  await waitFor(() => expect(window.location.hash).toBe('#code'))
+  expect(sent.approvals).toBe(2)
+})
