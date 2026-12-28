@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { UpdateState } from '@semestra/desktop-bridge'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
@@ -15,6 +15,8 @@ import { Components } from './components.ts'
 import { download } from './download.ts'
 import { Feed } from './feed.ts'
 import { newFolder, publicKey, Releases } from './fixtures.ts'
+import { OwnUpdate } from './own-update.ts'
+import type { Place } from './place.ts'
 import { BadManifest } from './release.ts'
 import { Runner, type StartBackend } from './runner.ts'
 
@@ -102,16 +104,33 @@ afterEach(() => releases.stop())
 
 const feed = (target = 'test') => new Feed(releases.url, publicKey, fetch, target)
 
-function newRunner(components = new Components(root), start = startServer): Runner {
-  const runner: Runner = new Runner(components, feed(), preferences, start, {
-    page: (_web, anew) => shown.push(anew ? 'page' : 'same page'),
-    progress: (step) => {
-      if (shown.at(-1) !== step) shown.push(step)
+/** An app that takes a new version as the file it is. */
+const place: Place = {
+  name: 'staged',
+  isFile: true,
+  prepare: async (download, staged) => renameSync(download, staged),
+  replacement: () => ({ command: process.execPath, args: ['--version'] }),
+}
+/** Version 1.0.0 of the app itself, as in what `Releases` publishes. */
+const newOwn = (where: Place | null = place) => new OwnUpdate(join(root, 'own'), where, '1.0.0')
+
+function newRunner(components = new Components(root), start = startServer, own = newOwn()): Runner {
+  const runner: Runner = new Runner(
+    components,
+    feed(),
+    preferences,
+    start,
+    {
+      page: (_web, anew) => shown.push(anew ? 'page' : 'same page'),
+      progress: (step) => {
+        if (shown.at(-1) !== step) shown.push(step)
+      },
+      failed: (failure) => shown.push(failure),
+      ready: () => shown.push('ready'),
+      changed: () => updates.push(runner.update),
     },
-    failed: (failure) => shown.push(failure),
-    ready: () => shown.push('ready'),
-    changed: () => updates.push(runner.update),
-  })
+    own,
+  )
   return runner
 }
 
@@ -239,6 +258,52 @@ test('an update for a newer app sends the user to the installer', async () => {
   root = newFolder()
   await newRunner().launch()
   expect(shown.at(-1)).toBe('installer')
+})
+
+test('a new version of the app itself comes with the rest, and also without it', async () => {
+  let own = newOwn()
+  await releases.publish('1.0.0')
+  let runner = newRunner(undefined, undefined, own)
+  await runner.launch()
+  await releases.publish('1.1.0', { shell: '1.1.0' })
+  await runner.check()
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+  expect(own.ready).toBe('1.1.0')
+  expect(new Components(root).next?.version).toBe('1.1.0')
+
+  // Installed by hand meanwhile without the app itself, which the next check brings.
+  rmSync(join(root, 'own'), { recursive: true })
+  own = newOwn()
+  runner = newRunner(undefined, undefined, own)
+  await runner.launch()
+  await runner.check()
+  expect(runner.version).toBe('1.1.0')
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+  expect(own.ready).toBe('1.1.0')
+})
+
+test('an update for a newer app brings that app first', async () => {
+  const own = newOwn()
+  await releases.publish('1.0.0')
+  const runner = newRunner(undefined, undefined, own)
+  await runner.launch()
+  await releases.publish('2.0.0', { protocol: 999, shell: '2.0.0' })
+  await runner.check()
+  expect(runner.update).toEqual({ status: 'ready', version: '2.0.0' })
+  expect(own.ready).toBe('2.0.0')
+  expect(new Components(root).next).toBeNull()
+})
+
+test('without the app itself the rest of a version is still ready', async () => {
+  const own = newOwn()
+  await releases.publish('1.0.0')
+  const runner = newRunner(undefined, undefined, own)
+  await runner.launch()
+  await releases.publish('1.1.0', { shell: '1.1.0' })
+  rmSync(join(releases.folder, 'download/v1.1.0/app-itself'))
+  await runner.check()
+  expect(runner.update).toEqual({ status: 'ready', version: '1.1.0' })
+  expect(own.ready).toBeNull()
 })
 
 test('a downloaded version that was damaged gives way to the newest', async () => {

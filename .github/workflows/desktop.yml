@@ -1,6 +1,6 @@
 name: Desktop
-# The desktop app on the systems it is for (M19 §7): packs what it downloads, builds it, installs
-# nothing but runs the packaged app through `apps/desktop/e2e`, and runs the API's tests on
+# The desktop app on the systems it is for (M19 §7): packs what it downloads, builds it, runs the
+# packaged app through `apps/desktop/e2e`, installs it to update itself, and runs the API's tests on
 # Windows and what runs local search models everywhere. On pull requests that touch these; every version PR does (it changes the version), so
 # each release is checked before it ships. `release.yml` calls it for the files of a release.
 on:
@@ -102,6 +102,13 @@ jobs:
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c e2e
         env:
           SEMESTRA_E2E_APP: ${{ github.workspace }}/apps/desktop/out/${{ matrix.app }}
+      # The app itself, installed and then replaced by a newer one.
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfuse2t64
+      - run: node e2e/installed.mjs
+      - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} pnpm exec playwright test -c e2e own-update
+        env:
+          SEMESTRA_E2E_INSTALLED: "1"
       # What failed, and the screen with what the system draws, to look at.
       - if: always()
         uses: actions/upload-artifact@v4

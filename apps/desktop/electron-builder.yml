@@ -5,7 +5,7 @@ productName: Semestra
 copyright: Semestra
 directories: { output: out }
 artifactName: Semestra-${os}-${arch}.${ext}
-files: [dist/**, "!dist/**/*.map", "!node_modules/**"]
+files: [dist/**, "!dist/**/*.map", "!dist/replace", "!node_modules/**"]
 npmRebuild: false
 publish: null
 # The languages Semestra has; Chromium's own few texts are English in the others.
@@ -28,7 +28,9 @@ mac:
   identity: "-"
   hardenedRuntime: true
   notarize: false
-  target: [{ target: dmg, arch: arm64 }]
+  # The zip is what the app itself downloads to update (M19 §5).
+  target: [{ target: dmg, arch: arm64 }, { target: zip, arch: arm64 }]
+  extraResources: [{ from: dist/replace, to: replace }]
   # What starts an import (M19 §6). Never the app they open in by themselves.
   fileAssociations:
     - { ext: pdf, name: PDF, role: Viewer, rank: Alternate }

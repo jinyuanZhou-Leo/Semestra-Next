@@ -66,6 +66,15 @@ export class Releases {
     return { file, bytes: body.length, sha256: createHash('sha256').update(body).digest('hex') }
   }
 
+  /** Adds a file to the version as it is. */
+  async file(version: string, file: string, body: string): Promise<Pack> {
+    const path = join(this.folder, `download/v${version}`, file)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, body)
+    const sha256 = createHash('sha256').update(body).digest('hex')
+    return { file, bytes: Buffer.byteLength(body), sha256 }
+  }
+
   /** Publishes the version as the latest. */
   async publish(
     version: string,
@@ -75,7 +84,8 @@ export class Releases {
     const app = await this.pack(version, 'app.tar.zst', { 'web/index.html': version })
     const runtime = await this.pack(version, 'runtime.tar.zst', { 'bin/python3': 'python' })
     const localAi = await this.pack(version, 'local-ai.tar.zst', { 'onnx.py': libraries })
-    const targets = { test: { runtime, localAi } }
+    const own = await this.file(version, 'app-itself', `the app ${version}`)
+    const targets = { test: { runtime, localAi, shell: own } }
     const manifest = { version, shell: '1.0.0', protocol: BRIDGE_PROTOCOL, app, targets, ...change }
     const { raw, signature } = signed(manifest)
     mkdirSync(join(this.folder, 'latest/download'), { recursive: true })

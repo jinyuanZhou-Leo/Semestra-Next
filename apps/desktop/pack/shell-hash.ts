@@ -12,7 +12,9 @@ function shellHash(): string {
   const { electron, 'electron-builder': builder } = JSON.parse(
     readFileSync(join(here, 'package.json'), 'utf8'),
   ).devDependencies as Record<string, string>
-  const files = globSync(['dist/**/*.*', 'assets/*', 'electron-builder.yml'], { cwd: here })
+  const files = globSync(['dist/**/*.*', 'src/replace/*', 'assets/*', 'electron-builder.yml'], {
+    cwd: here,
+  })
     .filter((file) => !file.endsWith('.map'))
     .toSorted()
     .map((file) => `${file.replaceAll('\\', '/')} ${sha256(readFileSync(join(here, file)))}`)

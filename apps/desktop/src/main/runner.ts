@@ -12,7 +12,8 @@ import {
 } from './backend.ts'
 import type { Components, Kind } from './components.ts'
 import type { Feed } from './feed.ts'
-import { isNewer, type Release } from './release.ts'
+import type { OwnUpdate } from './own-update.ts'
+import { isNewer, type Offer, type Release } from './release.ts'
 
 /**
  * Which version of Semestra runs (M19 §5): starts its server, moves to a new version or back to
@@ -73,6 +74,7 @@ export class Runner {
   readonly #startBackend: StartBackend
   readonly #view: View
   readonly #repository: Layout | null
+  readonly #own: OwnUpdate
 
   #running: Running | null = null
   /** Pending whenever there is no server. */
@@ -94,15 +96,14 @@ export class Runner {
   #localAi: LocalAiState | null = null // while downloading, or after it failed
   #backupFailed = false
   #portInUse = false
-  /** The version in which the app itself last changed, once a check has said. */
-  shell: string | null = null
-
   constructor(
     components: Components,
     feed: Feed,
     preferences: Preferences,
     startBackend: StartBackend,
     view: View,
+    /** New versions of the app itself; what is ready takes over when the app starts again. */
+    own: OwnUpdate,
     /** In development: the code to run, instead of releases. */
     repository: Layout | null = null,
   ) {
@@ -111,6 +112,7 @@ export class Runner {
     this.#preferences = preferences
     this.#startBackend = startBackend
     this.#view = view
+    this.#own = own
     this.#repository = repository
   }
 
@@ -414,6 +416,7 @@ export class Runner {
     if (!worked || signal.aborted) return
     const inUse = this.#running?.layout.localAi != null
     await this.#components.clean(this.#preferences.localAi || inUse)
+    await this.#own.clean()
   }
 
   async #fetchLocalAi(release: Release, signal: AbortSignal): Promise<void> {
@@ -449,25 +452,53 @@ export class Runner {
       // Something of it may have been deleted meanwhile; then there may be a newer one, too.
       if (components.next && !components.complete(components.next)) components.planNext(null)
       let { next } = components
+      let offer: Offer | null = null
       if (!next) {
-        const { version, shell, release } = await this.#feed.latest(signal)
-        this.shell = shell
-        if (!isNewer(version, current.version) || version === components.refused) {
-          say({ status: 'none' })
-          return true
-        }
-        if (!release) {
+        offer = await this.#feed.latest(signal)
+        const { version, release } = offer
+        const wanted = isNewer(version, current.version) && version !== components.refused
+        if (wanted) next = release
+        const ownToo = this.#own.wants(offer)
+        if (wanted && !release && !ownToo && !this.#own.ready) {
           say({ status: 'installer', version, url: this.#feed.installerUrl })
           return true
         }
-        next = release
+        if (!ownToo) offer = null
       }
-      const { version } = next
+      const version = offer?.version ?? next?.version ?? this.#own.ready
+      if (!version) {
+        say({ status: 'none' })
+        return true
+      }
+      // Of what there is to download, the app itself is the second half.
+      const half = next && offer ? 0.5 : 1
       const report = (progress: number) => say({ status: 'downloading', version, progress })
-      const kinds: Kind[] = ['app', 'runtime']
-      if (this.#preferences.localAi) kinds.push('localAi')
-      await this.#feed.install(next, kinds, components, report, { signal })
-      components.planNext(next)
+      if (next) {
+        const kinds: Kind[] = ['app', 'runtime']
+        if (this.#preferences.localAi) kinds.push('localAi')
+        const part = (share: number) => report(share * half)
+        await this.#feed.install(next, kinds, components, part, { signal })
+        components.planNext(next)
+      }
+      if (offer) {
+        try {
+          const part = (share: number) => report(1 - half + share * half)
+          await this.#own.fetch(offer, this.#feed, part, signal)
+        } catch (error) {
+          // The rest of the version does without it.
+          if (signal.aborted || !next) throw error
+          console.error('the app itself', error)
+        }
+        if (!next && !this.#own.ready) {
+          const needed = !offer.release && isNewer(version, current.version)
+          say(
+            needed
+              ? { status: 'installer', version, url: this.#feed.installerUrl }
+              : { status: 'none' },
+          )
+          return true
+        }
+      }
       say({ status: 'ready', version })
       return true
     } catch (error) {

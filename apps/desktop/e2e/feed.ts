@@ -45,8 +45,11 @@ export class Feed {
     this.#server.close()
   }
 
-  /** Publishes a version as the latest one: this repository's, with `change` made to its code. */
-  async publish(version: string, change?: (api: string) => void): Promise<void> {
+  /**
+   * Publishes a version as the latest one: this repository's, with `change` made to its code. With
+   * `own`, a folder with the installers of that version, the app itself is new as well.
+   */
+  async publish(version: string, change?: (api: string) => void, own?: string): Promise<void> {
     const to = join(this.folder, version)
     mkdirSync(to)
     for (const pack of globSync(['runtime-*', 'local-ai-*'], { cwd: PACKS })) {
@@ -66,7 +69,11 @@ export class Feed {
     change?.(join(app, 'api'))
     await create({ file: join(to, `app-${version}.tar.zst`), cwd: app, zstd: true }, ['.'])
     const key = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
-    writeSigned(to, manifest(to, version, 'test', { shell: VERSION, shellHash: 'test' }), key)
+    if (own)
+      for (const file of globSync('Semestra-*', { cwd: own }))
+        cpSync(join(own, file), join(to, file))
+    const last = { shell: VERSION, shellHash: 'test' }
+    writeSigned(to, manifest(to, version, own ? 'changed' : 'test', last), key)
     this.#latest = version
   }
 }

@@ -32,6 +32,8 @@ export type Offer = {
   shell: string
   /** null: it needs a newer app than this one, or has nothing for this kind of computer. */
   release: Release | null
+  /** The app itself, as this kind of computer takes it; null when there is none to be had. */
+  own: Pack | null
 }
 
 export class BadManifest extends Error {}
@@ -69,14 +71,16 @@ export function readManifest(
   if (typeof version !== 'string' || !valid(version)) throw new BadManifest('version')
   const shell = manifest.shell
   if (typeof shell !== 'string' || !valid(shell)) throw new BadManifest('shell')
-  const own = fields(manifest.targets)[target]
-  if (manifest.protocol !== BRIDGE_PROTOCOL || own === undefined) {
-    return { version, shell, release: null }
-  }
-  const { runtime, localAi } = fields(own)
+  const parts = fields(manifest.targets)[target]
+  if (parts === undefined) return { version, shell, release: null, own: null }
+  const { runtime, localAi, shell: file } = fields(parts)
+  // Read whatever the protocol: a newer app is what brings a newer one.
+  const own = file == null ? null : pack(file)
+  if (manifest.protocol !== BRIDGE_PROTOCOL) return { version, shell, release: null, own }
   return {
     version,
     shell,
+    own,
     release: {
       version,
       app: pack(manifest.app),

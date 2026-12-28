@@ -36,6 +36,11 @@ export function setOpensAtLogin(on: boolean): void {
   )
 }
 
+/** What the app was started with that it keeps when it starts itself again: not the files. */
+export function lastingArgs(): string[] {
+  return process.argv.slice(1).filter((arg) => arg.startsWith('--') && arg !== HIDDEN)
+}
+
 /** Whether the system started the app at login, rather than the user now. */
 export function startedAtLogin(): boolean {
   if (process.platform === 'darwin') return app.getLoginItemSettings().wasOpenedAtLogin

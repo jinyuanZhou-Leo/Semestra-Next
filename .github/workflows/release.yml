@@ -65,6 +65,9 @@ jobs:
         with: { node-version: 26, package-manager-cache: false }
       - uses: actions/download-artifact@v5
         with: { pattern: desktop-pack-*, path: files, merge-multiple: true }
+      # Signed as well: the app downloads them to update itself.
+      - uses: actions/download-artifact@v5
+        with: { pattern: desktop-installer-*, path: files, merge-multiple: true }
       - uses: actions/download-artifact@v5
         with: { name: shell-hash }
       # Compared with it, the manifest says whether the installers changed.

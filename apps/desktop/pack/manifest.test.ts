@@ -11,6 +11,7 @@ test('the app reads what a release writes', () => {
   const folder = newFolder()
   const names = ['app-2.0.0', 'runtime-win32-x64', 'local-ai-win32-x64']
   for (const name of names) writeFileSync(join(folder, `${name}.tar.zst`), name)
+  writeFileSync(join(folder, 'Semestra-win-x64.exe'), 'installer')
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
 
   const unchanged = manifest(folder, '2.0.0', 'same', { shell: '1.4.0', shellHash: 'same' })
@@ -28,6 +29,7 @@ test('the app reads what a release writes', () => {
   expect(offer.shell).toBe('1.4.0')
   expect(offer.release?.app).toMatchObject({ file: 'app-2.0.0.tar.zst', bytes: 9 })
   expect(offer.release?.localAi?.file).toBe('local-ai-win32-x64.tar.zst')
+  expect(offer.own).toMatchObject({ file: 'Semestra-win-x64.exe', bytes: 9 })
 })
 
 test('it is signed where no package is installed, only with the key the app trusts', () => {
@@ -44,6 +46,7 @@ test('it is signed where no package is installed, only with the key the app trus
   for (const name of ['app-2.0.0', 'runtime-linux-x64', 'local-ai-linux-x64']) {
     writeFileSync(join(root, `${name}.tar.zst`), name)
   }
+  writeFileSync(join(root, 'Semestra-linux-x86_64.AppImage'), 'app')
   const { publicKey, privateKey } = generateKeyPairSync('ed25519')
   const sign = (key: typeof privateKey) =>
     execFileSync(
