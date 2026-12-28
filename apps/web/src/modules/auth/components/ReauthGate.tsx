@@ -15,7 +15,7 @@ import {
 } from '@semestra/api-client/react-query'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, LockKeyhole, Mail } from 'lucide-react'
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react'
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react'
 import { BrandLogo } from '@/components/BrandLogo'
 import { useNow } from '@/hooks/use-now'
 import { errorCode, errorMessage } from '@/lib/errors'
@@ -60,7 +60,8 @@ export function useReauthRequired(error: unknown, enabled = true): boolean {
  * Wraps a sensitive action's fields (M01 §4.7). When the user has to confirm it's them first,
  * the confirmation takes the fields' place, in the same space: both are stacked in one grid
  * cell, so the dialog or row keeps its height while one fades into the other. Confirming shows
- * the fields again; if the action had already been refused, `onVerified` sends it again.
+ * the fields again; if the action had already been refused, `onVerified` sends it again. Not
+ * if the gate was closed while the check was on its way: closing takes the action back.
  *
  * Disable the action's own submit button while `useReauthRequired` is true.
  */
@@ -95,14 +96,18 @@ export function ReauthGate({
     setWasRequired(required)
     if (required) setRound(round + 1)
   }
+  const stack = useRef<HTMLDivElement>(null)
   const verified = (status: ReauthStatus) => {
     queryClient.setQueryData(accountReauthStatusQueryKey(), status)
     setShown(true)
-    if (needsReauth(error)) onVerified?.()
+    // `useMutation` still calls this once the gate is gone. A dialog or fold on its way out
+    // keeps it in the page a moment longer, marked `data-closed`.
+    const open = stack.current && !stack.current.closest('[data-closed]')
+    if (open && needsReauth(error)) onVerified?.()
   }
 
   return (
-    <Stack>
+    <Stack ref={stack}>
       <Layer active={!required} focusOnShow className={className}>
         {children}
       </Layer>
@@ -116,8 +121,12 @@ export function ReauthGate({
 }
 
 /** Children share one grid cell: the stack is as tall as its tallest child. */
-function Stack({ children }: { children: ReactNode }) {
-  return <div className="grid *:col-start-1 *:row-start-1">{children}</div>
+function Stack({ ref, children }: { ref?: Ref<HTMLDivElement>; children: ReactNode }) {
+  return (
+    <div ref={ref} className="grid *:col-start-1 *:row-start-1">
+      {children}
+    </div>
+  )
 }
 
 /** One child of a `Stack`; the hidden ones fade out and cannot be focused or read. */
