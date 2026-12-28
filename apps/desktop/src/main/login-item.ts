@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { app } from 'electron'
+import { appImage } from './app-image.ts'
 
 /** Starting with the computer, without a window. */
 
@@ -29,11 +30,16 @@ export function setOpensAtLogin(on: boolean): void {
   if (!on) return rmSync(entry, { force: true })
   mkdirSync(join(entry, '..'), { recursive: true })
   // An AppImage runs from a temporary mount; this is the file itself.
-  const program = process.env.APPIMAGE ?? process.execPath
+  const program = appImage() ?? process.execPath
   writeFileSync(
     entry,
     `[Desktop Entry]\nType=Application\nName=${app.name}\nExec="${program}" ${HIDDEN}\n`,
   )
+}
+
+/** What the app was started with that it keeps when it starts itself again: not the files. */
+export function lastingArgs(): string[] {
+  return process.argv.slice(1).filter((arg) => arg.startsWith('--') && arg !== HIDDEN)
 }
 
 /** Whether the system started the app at login, rather than the user now. */

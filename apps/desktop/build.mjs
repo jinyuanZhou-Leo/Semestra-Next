@@ -51,13 +51,40 @@ async function constants() {
 const cli = createRequire(import.meta.url).resolve('@tailwindcss/cli/package.json')
 const tailwind = join(dirname(cli), 'dist/index.mjs')
 
+/**
+ * Tests never get at the data of the person whose computer it is, also when the system starts the
+ * app; and one version can be told to fail, before it is ready or while it opens its window
+ * (`e2e/own-update.spec.ts`).
+ */
+const ONLY_TESTS =
+  mode === '--test'
+    ? `const { SEMESTRA_DESKTOP_DATA, SEMESTRA_TEST_BROKEN, SEMESTRA_TEST_BROKEN_AT } = process.env;
+if (!SEMESTRA_DESKTOP_DATA) process.exit(1);
+if (SEMESTRA_TEST_BROKEN === require('../package.json').version) {
+  const { app, Menu } = require('electron');
+  const broken = () => { throw new Error('broken') };
+  if (SEMESTRA_TEST_BROKEN_AT === 'load') app.requestSingleInstanceLock = broken;
+  else Menu.setApplicationMenu = broken;
+}`
+    : ''
+
 const shared = { bundle: true, sourcemap: 'linked', legalComments: 'none', logLevel: 'warning' }
 
 await rm(dist, { recursive: true, force: true })
 /** The app's own pages, each a folder of `src/`. */
 const PAGES = ['start', 'about']
 for (const page of PAGES) await mkdir(join(dist, page), { recursive: true })
+/** What puts a new version of the app in its place on macOS (`src/replace`), outside `app.asar`. */
+async function compileReplace() {
+  if (process.platform !== 'darwin' || mode === '--dev') return
+  const source = join(here, 'src/replace/mac.c')
+  const flags = ['-Os', '-Wall', '-Werror', '-arch', 'arm64', '-mmacosx-version-min=14.0']
+  await promisify(execFile)('clang', [...flags, '-o', join(dist, 'replace'), source])
+}
+
 await Promise.all([
+  compileReplace(),
+  copyFile(join(here, 'src/replace/linux.sh'), join(dist, 'replace.sh')),
   build({
     ...shared,
     entryPoints: [join(here, 'src/main/main.ts')],
@@ -68,7 +95,9 @@ await Promise.all([
     external: ['electron'],
     // Some packages are CommonJS and ask for Node's own modules with `require`.
     banner: {
-      js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);",
+      js:
+        "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);" +
+        ONLY_TESTS,
     },
     define: await constants(),
   }),
