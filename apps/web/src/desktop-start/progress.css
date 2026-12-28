@@ -4,18 +4,9 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source './progress.tsx';
 @source '../ui/progress.tsx';
+@source '../ui/spinner.tsx';
 
 @theme inline {
   --color-primary: var(--primary);
   --color-muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
-  --animate-indeterminate: indeterminate 1.1s ease-in-out infinite;
-
-  @keyframes indeterminate {
-    from {
-      translate: -100% 0;
-    }
-    to {
-      translate: 250% 0;
-    }
-  }
 }

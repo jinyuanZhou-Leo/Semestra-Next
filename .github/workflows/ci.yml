@@ -81,6 +81,7 @@ jobs:
               - apps/web/e2e/helpers.ts
               - apps/web/src/desktop-start/**
               - apps/web/src/ui/progress.tsx
+              - apps/web/src/ui/spinner.tsx
               - packages/desktop-bridge/**
               - pnpm-lock.yaml
               - pnpm-workspace.yaml
