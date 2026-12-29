@@ -1,0 +1,12 @@
+/* Only what `progress.tsx` uses, without a reset: the rest of the start page has its own styles.
+   `--primary` is that page's (`apps/desktop/src/look.css`). */
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source './progress.tsx';
+@source '../ui/progress.tsx';
+@source '../ui/spinner.tsx';
+
+@theme inline {
+  --color-primary: var(--primary);
+  --color-muted: light-dark(oklch(0.97 0 0), oklch(0.269 0 0));
+}
