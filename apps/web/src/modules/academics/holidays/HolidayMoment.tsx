@@ -33,7 +33,7 @@ const useVisible = () =>
  * What a holiday does to the content area (M02 §5.8). `playing`: the short animation of the first
  * time the app is seen that day, once per Program and day, never with reduced motion. It waits
  * for the window to be visible and for the tour and "What's new" to be closed. If its code can't
- * be loaded nothing plays, and the next visit tries again. `snow`: over Christmas the board's
+ * be loaded nothing plays that day, unless the app is opened again. `snow`: over Christmas the board's
  * cards carry snow (`snow/snow.css`), piling up during that animation and lying there the rest of
  * the day.
  */
@@ -50,7 +50,9 @@ export function useHolidayMoment(programId: string): {
   const key = holiday ? `${holiday.date}:${holiday.id}` : ''
   const [seen, setSeen, loaded] = useUiPref(SEEN_KEY, '', { scope: programId })
   const [playing, setPlaying] = useState<Playing | null>(null)
-  const [failed, setFailed] = useState(false)
+  /** The day whose animation could not be loaded: only that one is given up. */
+  const [failedKey, setFailedKey] = useState<string | null>(null)
+  const failed = failedKey === key
   const due = !skip && !failed && seen !== key
   const start = due && loaded && visible && welcomed
 
@@ -67,7 +69,7 @@ export function useHolidayMoment(programId: string): {
           setSeen(key)
         },
         () => {
-          if (!cancelled) setFailed(true)
+          if (!cancelled) setFailedKey(key)
         },
       )
     }, START_DELAY_MS)
