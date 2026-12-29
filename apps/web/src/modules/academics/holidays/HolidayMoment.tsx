@@ -1,7 +1,9 @@
-import { Suspense, useEffect, useState } from 'react'
-import { preload, preloadable } from '@/app/extensions'
+import { useQueryClient } from '@tanstack/react-query'
+import { type ComponentType, useEffect, useState, useSyncExternalStore } from 'react'
+import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { useReducedMotion } from '@/app/theme'
-import { useUiPref } from '@/app/ui-pref'
+import { cachedUiPref, refreshUiPrefs, useUiPref } from '@/app/ui-pref'
+import { useWelcomed } from '@/modules/settings/welcomed'
 import { SCENE_SECONDS } from './display'
 import type { HolidayId } from './holidays'
 import './snow/snow.css'
@@ -10,44 +12,70 @@ import { useHoliday } from './use-holiday'
 /** Lets the page under it render first, so the animation isn't spent on a loading screen. */
 const START_DELAY_MS = 600
 
+const SEEN_KEY = 'academics.holiday_seen'
+
 /** The scenes load only once an animation is due. */
-const Layer = preloadable(() => import('./moment-layer'))
+const loadLayer = () => import('./moment-layer').then((layer) => layer.default)
+
+/** An animation under way, with the code that draws it: there before it starts. */
+type Playing = { id: HolidayId; Layer: ComponentType<{ id: HolidayId }> }
+
+function subscribeVisibility(onChange: () => void) {
+  document.addEventListener('visibilitychange', onChange)
+  return () => document.removeEventListener('visibilitychange', onChange)
+}
+
+/** Whether the tab or window can be seen: a hidden one draws no frames. */
+const useVisible = () =>
+  useSyncExternalStore(subscribeVisibility, () => document.visibilityState === 'visible')
 
 /**
  * What a holiday does to the content area (M02 §5.8). `playing`: the short animation of the first
- * time the app is opened that day, once per Program and day, never with reduced motion. `snow`:
- * over Christmas the board's cards carry snow (`snow/snow.css`), piling up during that animation and
- * lying there the rest of the day.
+ * time the app is seen that day, once per Program and day, never with reduced motion. It waits
+ * for the window to be visible and for the tour and "What's new" to be closed. If its code can't
+ * be loaded nothing plays, and the next visit tries again. `snow`: over Christmas the board's
+ * cards carry snow (`snow/snow.css`), piling up during that animation and lying there the rest of
+ * the day.
  */
 export function useHolidayMoment(programId: string): {
-  playing: HolidayId | null
+  playing: Playing | null
   snow: 'falling' | 'lying' | undefined
 } {
+  const queryClient = useQueryClient()
   const holiday = useHoliday(programId)
   const skip = useReducedMotion()
+  const visible = useVisible()
+  const welcomed = useWelcomed()
+  const id = holiday?.id
   const key = holiday ? `${holiday.date}:${holiday.id}` : ''
-  const [seen, setSeen, loaded] = useUiPref('academics.holiday_seen', '', {
-    scope: programId,
-  })
-  const due = holiday !== null && !skip && loaded && seen !== key
-  const [playing, setPlaying] = useState<string | null>(null)
+  const [seen, setSeen, loaded] = useUiPref(SEEN_KEY, '', { scope: programId })
+  const [playing, setPlaying] = useState<Playing | null>(null)
+  const [failed, setFailed] = useState(false)
+  const due = !skip && !failed && seen !== key
+  const start = due && loaded && visible && welcomed
 
   useEffect(() => {
-    if (!due) return
+    if (!start || !id) return
     let cancelled = false
-    const start = setTimeout(() => {
-      // Wait for the layer's code, so the animation starts from its first frame.
-      void preload(Layer).then(() => {
-        if (cancelled) return
-        setPlaying(key)
-        setSeen(key)
-      })
+    const timer = setTimeout(() => {
+      const seenKey = `${SEEN_KEY}.${programId}`
+      // Another window or device may have played it since this one read the value.
+      Promise.all([loadLayer(), refreshUiPrefs(queryClient, [seenKey])]).then(
+        ([Layer]) => {
+          if (cancelled || cachedUiPref(queryClient, seenKey) === key) return
+          setPlaying({ id, Layer })
+          setSeen(key)
+        },
+        () => {
+          if (!cancelled) setFailed(true)
+        },
+      )
     }, START_DELAY_MS)
     return () => {
       cancelled = true
-      clearTimeout(start)
+      clearTimeout(timer)
     }
-  }, [due, key, setSeen])
+  }, [start, id, key, programId, queryClient, setSeen])
 
   useEffect(() => {
     if (!playing) return
@@ -55,20 +83,23 @@ export function useHolidayMoment(programId: string): {
     return () => clearTimeout(stop)
   }, [playing])
 
-  const christmas = holiday?.id === 'christmas' || holiday?.id === 'christmas_eve'
+  const shown = holiday && !skip ? playing : null
+  const christmas = id === 'christmas' || id === 'christmas_eve'
+  // None while it still has to fall, or may have to: it would be there, vanish and pile up.
+  const settled = skip || failed || (loaded && !due)
   return {
-    playing: playing && holiday ? holiday.id : null,
-    // Not before it is known whether it still has to fall: it would be there, vanish and pile up.
-    snow: christmas && (loaded || skip) ? (due || playing ? 'falling' : 'lying') : undefined,
+    playing: shown,
+    snow: !christmas ? undefined : shown ? 'falling' : settled ? 'lying' : undefined,
   }
 }
 
 /** The animation over the top of the content area; never takes clicks. The parent is `relative`. */
-export function HolidayMoment({ id }: { id: HolidayId | null }) {
-  if (!id) return null
+export function HolidayMoment({ playing }: { playing: Playing | null }) {
+  if (!playing) return null
+  const { id, Layer } = playing
   return (
-    <Suspense fallback={null}>
+    <PluginBoundary silent>
       <Layer id={id} />
-    </Suspense>
+    </PluginBoundary>
   )
 }

@@ -15,6 +15,7 @@ export default function MomentLayer({ id }: { id: HolidayId }) {
     let draw: ((t: number) => void) | null = null
     let begun: number | null = null
     let frame = 0
+    let resized = false
 
     const open = () => {
       stage = openStage(canvas)
@@ -22,6 +23,12 @@ export default function MomentLayer({ id }: { id: HolidayId }) {
     }
     const next = (now: number) => {
       if (begun === null) begun = now
+      // Here, not in the observer: resizing empties the canvas, and the observer runs after the
+      // frame was drawn, so the page would show it empty.
+      if (resized) {
+        resized = false
+        open()
+      }
       const t = (now - begun) / 1000
       if (stage && draw) {
         const { ctx, w, h } = stage
@@ -33,7 +40,9 @@ export default function MomentLayer({ id }: { id: HolidayId }) {
     }
 
     // Also calls back once at the start. The sidebar or Sem opening beside it changes the width.
-    const resize = new ResizeObserver(open)
+    const resize = new ResizeObserver(() => {
+      resized = true
+    })
     resize.observe(canvas)
     frame = requestAnimationFrame(next)
     return () => {

@@ -48,7 +48,7 @@
 
 [data-snow='falling'] :has(> [data-card])::before,
 [data-snow='falling'] :has(> [data-card])::after {
-  animation: snow-pile 5s 1.6s ease-out backwards;
+  animation: snow-pile 5s 1s ease-out backwards;
 }
 @keyframes snow-pile {
   from {

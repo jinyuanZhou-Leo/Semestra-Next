@@ -63,7 +63,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
           className="flex min-w-0 flex-1 items-center gap-1 pr-4 app-window:pr-[calc(1rem+var(--titlebar-right))]"
         />
       </header>
-      <HolidayMoment id={playing} />
+      <HolidayMoment playing={playing} />
       <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>
