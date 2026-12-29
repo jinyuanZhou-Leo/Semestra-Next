@@ -21,7 +21,13 @@ const FIXED: Record<string, HolidayId> = {
   '02-14': 'valentine',
   '10-31': 'halloween',
   '12-24': 'christmas_eve',
+  // Christmas stays up until New Year's Eve.
   '12-25': 'christmas',
+  '12-26': 'christmas',
+  '12-27': 'christmas',
+  '12-28': 'christmas',
+  '12-29': 'christmas',
+  '12-30': 'christmas',
   '12-31': 'new_year_eve',
 }
 

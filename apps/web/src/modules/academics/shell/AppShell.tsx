@@ -10,7 +10,7 @@ import { desktopApp } from '@/lib/desktop'
 import { cn } from '@/lib/utils'
 import { Separator } from '@/ui/separator'
 import { SidebarInset, SidebarProvider, useSidebar } from '@/ui/sidebar'
-import { HolidayMoment } from '../holidays/HolidayMoment'
+import { HolidayMoment, useHolidayMoment } from '../holidays/HolidayMoment'
 import { isLastPageCandidate, LAST_PAGE_KEY } from '../start-page'
 import { AppSidebar, SidebarToggle } from './AppSidebar'
 import { useScrollRestoration } from './scroll-restoration'
@@ -22,10 +22,14 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
   const [toolbar, setToolbar] = useState<HTMLElement | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
   useScrollRestoration(scroller)
+  const { playing, snow } = useHolidayMoment(programId)
   return (
     // Pages lay out by this width (`@page-lg/main:`), not the window's: the sidebar and the
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
-    <SidebarInset className="@container/main relative h-full min-w-0 overflow-hidden">
+    <SidebarInset
+      data-snow={snow}
+      className="@container/main relative h-full min-w-0 overflow-hidden"
+    >
       <header
         data-window-bar
         className={cn(
@@ -59,7 +63,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
           className="flex min-w-0 flex-1 items-center gap-1 pr-4 app-window:pr-[calc(1rem+var(--titlebar-right))]"
         />
       </header>
-      <HolidayMoment programId={programId} />
+      <HolidayMoment playing={playing} />
       <div ref={scroller} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         <ShellToolbarSlot value={toolbar}>{children}</ShellToolbarSlot>
       </div>

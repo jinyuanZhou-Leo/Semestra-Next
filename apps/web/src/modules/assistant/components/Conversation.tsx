@@ -56,8 +56,7 @@ import { errorMessage, toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { useProgramTimezone } from '@/modules/academics/queries'
 import { whenIdleToRender, whenSettled } from '@/lib/when-settled'
-import { HOLIDAY_DISPLAY } from '@/modules/academics/holidays/display'
-import { HolidayGlyph } from '@/modules/academics/holidays/HolidayGlyph'
+import { HolidayGreeting } from '@/modules/academics/holidays/HolidayGreeting'
 import { useHoliday } from '@/modules/academics/holidays/use-holiday'
 import { m } from '@/paraglide/messages'
 import {
@@ -1044,22 +1043,20 @@ export function Conversation({
                 <Empty className="mt-auto flex-none border-0 pb-2">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
-                      {greeting ? (
-                        <span style={{ color: HOLIDAY_DISPLAY[greeting.id].ink }}>
-                          <HolidayGlyph id={greeting.id} play={0} className="size-6" />
-                        </span>
-                      ) : temporary ? (
+                      {temporary ? (
                         <MessageCircleDashed aria-hidden />
                       ) : (
                         <MessageSquareText aria-hidden />
                       )}
                     </EmptyMedia>
                     <EmptyTitle>
-                      {greeting
-                        ? HOLIDAY_DISPLAY[greeting.id].greeting()
-                        : temporary
-                          ? m.assistant_temporary_empty_title()
-                          : m.assistant_empty_title()}
+                      {greeting ? (
+                        <HolidayGreeting id={greeting.id} />
+                      ) : temporary ? (
+                        m.assistant_temporary_empty_title()
+                      ) : (
+                        m.assistant_empty_title()
+                      )}
                     </EmptyTitle>
                     <EmptyDescription>
                       {temporary

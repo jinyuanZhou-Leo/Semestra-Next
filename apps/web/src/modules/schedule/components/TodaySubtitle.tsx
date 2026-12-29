@@ -18,7 +18,7 @@ export function TodaySubtitle({ scope }: PageProps) {
   if (!holiday) return line
   return (
     <>
-      <HolidayGreeting holiday={holiday} /> · {line}
+      <HolidayGreeting id={holiday.id} /> · {line}
     </>
   )
 }
