@@ -207,6 +207,18 @@ const mountScoped = () =>
   )
 const follow = () => screen.findByRole('switch', { name: 'Use global settings' })
 const compact = () => screen.getByRole('switch', { name: 'Compact task list' })
+const mountScopedSection = () =>
+  renderWithQuery(
+    <SectionFrame
+      section={{ ...section, level: 'program' }}
+      scope={{ kind: 'program', programId: 'p1' }}
+    />,
+  )
+const serverError = () =>
+  HttpResponse.json(
+    { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+    { status: 500 },
+  )
 
 test('using the settings of the level above shows them, not to be changed here', async () => {
   const store = backend(scoped())
@@ -272,25 +284,10 @@ test('fields without a value here say so, until a change gives them theirs too',
   await waitFor(() => expect(screen.queryByText('Still uses global settings')).toBeNull())
 })
 
-test('switching on drops a value that failed to save, so it is not sent again later', async () => {
+test('switching on drops a value that failed to save, with its Retry, and never sends it again', async () => {
   const store = backend(scoped({ ...OWN, compact: false }))
-  server.use(
-    http.patch(
-      `${API}/me/settings/${NAMESPACE}`,
-      () =>
-        HttpResponse.json(
-          { error: { code: 'common.internal', params: {}, request_id: 'r' } },
-          { status: 500 },
-        ),
-      { once: true },
-    ),
-  )
-  renderWithQuery(
-    <SectionFrame
-      section={{ ...section, level: 'program' }}
-      scope={{ kind: 'program', programId: 'p1' }}
-    />,
-  )
+  server.use(http.patch(`${API}/me/settings/${NAMESPACE}`, serverError, { once: true }))
+  mountScopedSection()
   await follow()
   await userEvent.click(compact())
   expect(await screen.findByText("Couldn't save")).toBeInTheDocument()
@@ -298,10 +295,52 @@ test('switching on drops a value that failed to save, so it is not sent again la
   await userEvent.click(await follow())
   await waitFor(() => expect(store.resets).toHaveLength(1))
   await waitFor(async () => expect(await follow()).toBeEnabled())
+  // Nothing is left for Retry to send.
+  expect(screen.queryByText("Couldn't save")).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
   await userEvent.click(await follow())
   await waitFor(() =>
     expect(store.patches).toEqual([{ compact: false, greeting: 'casual', countdown_steps: 3 }]),
   )
+})
+
+test('switching on that fails still saves the change that had not been sent', async () => {
+  const store = backend(scoped(OWN))
+  server.use(http.delete(`${API}/me/settings/${NAMESPACE}`, serverError, { once: true }))
+  mountScopedSection()
+  await follow()
+  await userEvent.click(compact())
+  await userEvent.click(await follow())
+  await waitFor(() => expect(store.patches).toEqual([{ compact: false }]))
+  expect(await follow()).not.toBeChecked()
+  expect(compact()).not.toBeChecked()
+})
+
+test('a save failing while switching on keeps the changes made after it for Retry', async () => {
+  const store = backend(scoped(OWN))
+  let release: () => void = () => {}
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let sent = false
+  server.use(
+    http.patch(
+      `${API}/me/settings/${NAMESPACE}`,
+      async () => {
+        sent = true
+        await gate
+        return serverError()
+      },
+      { once: true },
+    ),
+  )
+  mountScopedSection()
+  await follow()
+  await userEvent.click(compact())
+  await waitFor(() => expect(sent).toBe(true))
+  await userEvent.click(screen.getByRole('button', { name: 'Casual' }))
+  await userEvent.click(await follow())
+  release()
+  await waitFor(() => expect(store.patches).toEqual([{ compact: false, greeting: 'casual' }]))
+  expect(store.resets).toEqual([])
 })
 
 test('a page without the scope the level needs renders nothing and asks for nothing', async () => {

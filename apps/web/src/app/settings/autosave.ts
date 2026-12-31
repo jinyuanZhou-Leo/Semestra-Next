@@ -77,12 +77,20 @@ export function useAutosave<P extends Record<string, unknown>>({ save, delay = 6
     return active
   }
 
-  /** Drops changes to these keys that have not been sent, e.g. a value replaced by a reset. */
-  function discard(keys: readonly string[]) {
+  /**
+   * Drops changes to these keys that have not been sent, e.g. a value replaced by a reset. With
+   * nothing left to send, a failed save and its "Retry" go with them. Returns how to queue them
+   * again, for when what was to replace them fails.
+   */
+  function discard(keys: readonly string[]): () => void {
     const s = state.current
-    s.pending = Object.fromEntries(
-      Object.entries(s.pending).filter(([key]) => !keys.includes(key)),
-    ) as Partial<P>
+    const entries = Object.entries(s.pending)
+    const dropped = entries.filter(([key]) => keys.includes(key))
+    s.pending = Object.fromEntries(entries.filter(([key]) => !keys.includes(key))) as Partial<P>
+    if (dropped.length === 0) return () => {}
+    // A run that is sending reports its own outcome.
+    if (!s.active && dropped.length === entries.length) setStatus('idle')
+    return () => queue(Object.fromEntries(dropped) as Partial<P>)
   }
 
   function queue(patch: Partial<P>) {
