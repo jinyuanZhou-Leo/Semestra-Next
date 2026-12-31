@@ -26,8 +26,9 @@ docker compose cp semestra:/data/secrets.env ./secrets.env.backup
 docker compose pull && docker compose up -d
 ```
 
-Database migrations run on start and only move forward, so take a backup first. Release notes are
-in the [changelog](/docs/changelog).
+Database migrations run on start and only move forward, so take a backup first. If an upgrade
+is interrupted, start the container again and it continues. Release notes are in the
+[changelog](/docs/changelog).
 
 ## One-off backup
 

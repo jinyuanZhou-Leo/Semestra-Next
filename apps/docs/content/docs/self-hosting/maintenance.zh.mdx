@@ -23,7 +23,7 @@ docker compose cp semestra:/data/secrets.env ./secrets.env.backup
 docker compose pull && docker compose up -d
 ```
 
-数据库迁移在启动时自动执行，且只能向前，所以请先备份。发布说明见[更新日志](/docs/changelog)。
+数据库迁移在启动时自动执行，且只能向前，所以请先备份。升级中断时，重新启动容器会接着升级。发布说明见[更新日志](/docs/changelog)。
 
 ## 一次性备份
 

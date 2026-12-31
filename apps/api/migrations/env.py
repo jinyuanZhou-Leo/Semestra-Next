@@ -1,7 +1,18 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import (
+    Connection,
+    Engine,
+    MetaData,
+    Table,
+    engine_from_config,
+    event,
+    inspect,
+    literal,
+    pool,
+    select,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -68,6 +79,34 @@ def run_migrations_offline() -> None:
         context.run_migrations()
 
 
+def _migrate_in_transactions(engine: Engine) -> None:
+    """Makes each migration, together with its new version number, one transaction, so one that is
+    interrupted leaves nothing behind. On its own, sqlite3 opens a transaction only before the
+    first INSERT, UPDATE or DELETE, and every CREATE or ALTER until then stays. IMMEDIATE: waits
+    for another writer here, not halfway, where SQLite would refuse at once."""
+
+    @event.listens_for(engine, "connect")
+    def leave_transactions_to_us(connection, _record) -> None:  # pyright: ignore
+        connection.isolation_level = None
+
+    @event.listens_for(engine, "begin")
+    def begin(connection: Connection) -> None:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+
+
+def _drop_leftovers(connection: Connection) -> None:
+    """The copy of a table an upgrade was rebuilding when it was interrupted, before migrations
+    were transactions: every later upgrade failed because it exists. It is always empty, since the
+    rows were copied in the same transaction that put it in the old table's place; one with rows
+    is not ours to delete."""
+    for name in inspect(connection).get_table_names():
+        if name.startswith("_alembic_tmp_"):
+            table = Table(name, MetaData())
+            if connection.execute(select(literal(1)).select_from(table).limit(1)).first() is None:
+                table.drop(connection)
+    connection.commit()
+
+
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
 
@@ -77,7 +116,13 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
     )
 
+    sqlite = connectable.dialect.name == "sqlite"
+    if sqlite:
+        _migrate_in_transactions(connectable)
+
     with connectable.connect() as connection:
+        if sqlite:
+            _drop_leftovers(connection)
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
