@@ -9,6 +9,7 @@ input gives the same bytes: the app downloads only the parts whose hash changed.
 compresses less, for tests."""
 
 import importlib.metadata
+import json
 import os
 import platform
 import re
@@ -27,6 +28,7 @@ from semestra.modules.ai.engine import builds
 ROOT = Path(__file__).resolve().parents[3]
 API = ROOT / "apps/api"
 WEB = ROOT / "apps/web/dist"
+DESKTOP = ROOT / "apps/desktop"
 
 # What the app calls a platform (Node's `process.platform`-`process.arch`): what uv calls it, for
 # Python itself and for the wheels. No Intel Macs: ONNX Runtime has no wheels for them.
@@ -195,7 +197,9 @@ def app(out: Path) -> None:
         metadata = f"Metadata-Version: 2.1\nName: semestra-api\nVersion: {version}\n"
         (info / "METADATA").write_text(metadata)
         compile_all(folder / "api")
-        pack(folder, out / f"app-{version}.tar.zst")
+        # Named as the release's tag is: Python writes a pre-release differently (2.0.0b0).
+        release = json.loads((DESKTOP / "package.json").read_text())["version"]
+        pack(folder, out / f"app-{release}.tar.zst")
 
 
 def platform_packs(target: str, out: Path) -> None:
