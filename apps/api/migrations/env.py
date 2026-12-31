@@ -1,7 +1,18 @@
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import Connection, Engine, engine_from_config, event, inspect, pool
+from sqlalchemy import (
+    Connection,
+    Engine,
+    MetaData,
+    Table,
+    engine_from_config,
+    event,
+    inspect,
+    literal,
+    pool,
+    select,
+)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -88,12 +99,11 @@ def _drop_leftovers(connection: Connection) -> None:
     were transactions: every later upgrade failed because it exists. It is always empty, since the
     rows were copied in the same transaction that put it in the old table's place; one with rows
     is not ours to delete."""
-    quote = connection.dialect.identifier_preparer.quote
     for name in inspect(connection).get_table_names():
         if name.startswith("_alembic_tmp_"):
-            table = quote(name)
-            if connection.exec_driver_sql(f"SELECT 1 FROM {table} LIMIT 1").first() is None:
-                connection.exec_driver_sql(f"DROP TABLE {table}")
+            table = Table(name, MetaData())
+            if connection.execute(select(literal(1)).select_from(table).limit(1)).first() is None:
+                table.drop(connection)
     connection.commit()
 
 
