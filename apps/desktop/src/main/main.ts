@@ -472,11 +472,12 @@ class Semestra {
   /** With `again` it starts anew, as the new version of the app that is ready. */
   async #quit(again = false): Promise<void> {
     this.#quitting = 'stopping'
-    if (this.#isOpen) this.#ownUpdate.up()
-    this.#window?.hide()
-    this.#own.suspend()
-    this.#tray.stop()
+    // Whatever goes wrong in here, the app ends: nothing asks it to again.
     try {
+      if (this.#isOpen) this.#ownUpdate.up()
+      this.#window?.hide()
+      this.#own.suspend()
+      this.#tray.stop()
       await this.#saved()
       await this.#runner.close()
       if (again && !(await this.replaceApp())) relaunch()
