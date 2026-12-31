@@ -62,10 +62,13 @@ export class Feed {
     const app = join(this.folder, `app-${version}`)
     mkdirSync(app)
     await extract({ file: join(PACKS, `app-${VERSION}.tar.zst`), cwd: app })
-    const info = (of: string) => join(app, `api/src/semestra_api-${of}.dist-info`)
-    if (version !== VERSION) renameSync(info(VERSION), info(version))
+    // Named with the version as Python writes it.
+    const code = join(app, 'api/src')
+    const [made] = globSync('semestra_api-*.dist-info', { cwd: code })
+    const info = join(code, `semestra_api-${version}.dist-info`)
+    if (join(code, made!) !== info) renameSync(join(code, made!), info)
     const metadata = `Metadata-Version: 2.1\nName: semestra-api\nVersion: ${version}\n`
-    writeFileSync(join(info(version), 'METADATA'), metadata)
+    writeFileSync(join(info, 'METADATA'), metadata)
     change?.(join(app, 'api'))
     await create({ file: join(to, `app-${version}.tar.zst`), cwd: app, zstd: true }, ['.'])
     const key = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString()
