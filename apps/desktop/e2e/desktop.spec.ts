@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -795,6 +796,38 @@ test('from the first download to a failed update', async () => {
     await expect
       .poll(() => again.evaluate((window: BrowserWindow) => window.getBounds()))
       .toEqual(left)
+  })
+
+  await test.step('a full disk keeps neither a window nor the app open', async () => {
+    const opened = await settings('account')
+    // Nothing can be written over a folder.
+    const inTheWay = join(root, 'settings.json.partial')
+    mkdirSync(inTheWay)
+    const inWindow = await app.browserWindow(opened)
+    await inWindow.evaluate((window: BrowserWindow) => window.close())
+    await expect.poll(() => opened.isClosed()).toBe(true)
+
+    await page.evaluate(() =>
+      window.semestraDesktop!.openWindow({
+        url: '/window/settings?settings=account/preferences',
+        width: 900,
+        height: 700,
+        name: 'settings',
+      }),
+    )
+    const again = await app.browserWindow(await windowAt('/window/settings'))
+    await expect
+      .poll(() => again.evaluate((window: BrowserWindow) => window.isVisible()))
+      .toBe(true)
+    const ended = once(app.process(), 'exit')
+    // Else it would stay for good.
+    const late = setTimeout(() => app.process().kill('SIGKILL'), 30_000)
+    await app.evaluate(({ app }) => app.quit())
+    expect(await ended).toEqual([0, null])
+    clearTimeout(late)
+    rmdirSync(inTheWay)
+    await launch()
+    await expect(page.getByText('Ada Lovelace').first()).toBeVisible()
   })
 
   await test.step('with the account every other window goes', async () => {

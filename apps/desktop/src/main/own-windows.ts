@@ -200,10 +200,13 @@ export class OwnWindows {
   #keepPlace(window: BrowserWindow): void {
     const name = this.#pages.get(window)?.name
     if (!name || !window.isVisible()) return
-    this.#places.set(name, {
-      bounds: window.getNormalBounds(),
-      maximized: window.isMaximized(),
-    })
+    const place = { bounds: window.getNormalBounds(), maximized: window.isMaximized() }
+    try {
+      this.#places.set(name, place)
+    } catch (error) {
+      // A full disk, say: no reason for the window to stay.
+      console.error('window place', error)
+    }
   }
 
   #stepAside(window: BrowserWindow): void {
