@@ -51,10 +51,10 @@ from semestra.modules.files.items import (
     save_bytes_as_file,
 )
 from semestra.modules.files.models import FilesDocument, FilesDocumentPage, FilesItem
-from semestra.modules.files.parse.detect import DOCX, PPTX, XLSX
-from semestra.modules.files.parse.readers import outdated
 from semestra.modules.files.schemas import SourceKind
 from semestra.modules.files.service import find_items, get_folder, name_from_source, purge_items
+from semestra.parsing.detect import DOCX, PPTX, XLSX
+from semestra.parsing.readers import outdated
 
 __all__ = [
     "SOURCE_UNREAD",

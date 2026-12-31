@@ -1,7 +1,8 @@
 name: Desktop
 # The desktop app on the systems it is for (M19 §7): packs what it downloads, builds it, runs the
 # packaged app through `apps/desktop/e2e`, installs it to update itself, and runs the API's tests on
-# Windows and what runs local search models everywhere. On pull requests that touch these; every version PR does (it changes the version), so
+# Windows (each file is read in a process started there differently) and what runs local search models
+# everywhere. On pull requests that touch these; every version PR does (it changes the version), so
 # each release is checked before it ships. `release.yml` calls it for the files of a release.
 on:
   pull_request:
@@ -12,6 +13,8 @@ on:
       - apps/web/src/ui/progress.tsx
       - apps/web/src/ui/spinner.tsx
       - packages/desktop-bridge/**
+      - apps/api/src/semestra/parsing/**
+      - apps/api/src/semestra/modules/files/isolated.py
       - apps/api/src/semestra/modules/ai/engine/**
       - apps/api/src/semestra/modules/ai/local_download.py
       - .github/workflows/desktop.yml

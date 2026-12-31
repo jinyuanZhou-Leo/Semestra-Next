@@ -40,7 +40,7 @@ from semestra.modules.agent.schemas import (
     EditMessageBody,
     SendMessageBody,
 )
-from semestra.modules.files.parse import detect
+from semestra.parsing import detect
 
 if TYPE_CHECKING:
     from semestra.modules.agent import decisions

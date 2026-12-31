@@ -18,12 +18,12 @@ from semestra.modules.agent import attachment_context, attachments, service
 from semestra.modules.agent.models import AgentAttachment, AgentSession
 from semestra.modules.agent.tests.conftest import Agent as ConversationAgent
 from semestra.modules.agent.tests.conftest import FakeModel, call, say
-from semestra.modules.files.parse import ParseError
-from semestra.modules.files.parse.detect import DOCX
-from semestra.modules.files.parse.isolated import Rendering
-from semestra.modules.files.parse.readers import LOGICAL_PAGE_CHARS
+from semestra.modules.files.isolated import Rendering
 from semestra.modules.files.tests.conftest import make_docx, make_pdf, make_png
 from semestra.modules.imports.tests.test_imports_rules import ics, vevent
+from semestra.parsing import ParseError
+from semestra.parsing.detect import DOCX
+from semestra.parsing.readers import LOGICAL_PAGE_CHARS
 from semestra.testing import Clock, MakeUser, UserHandle
 
 LoginAs = Callable[[AsyncClient, UserHandle], Awaitable[str]]
@@ -398,7 +398,7 @@ async def test_a_long_screenshot_comes_in_parts(chat: Chat):
 
     from PIL import Image, ImageDraw
 
-    from semestra.modules.files.parse.render import MODEL_IMAGE_MAX_SIDE
+    from semestra.parsing.render import MODEL_IMAGE_MAX_SIDE
 
     session_id = await session_of(chat, await chat.program())
     long = Image.new("RGB", (1170, 9000), "white")
@@ -432,7 +432,7 @@ async def test_a_phone_photo_reaches_the_model_upright_and_small(chat: Chat):
 
     from PIL import Image
 
-    from semestra.modules.files.parse.render import MODEL_IMAGE_MAX_SIDE
+    from semestra.parsing.render import MODEL_IMAGE_MAX_SIDE
 
     session_id = await session_of(chat, await chat.program())
     photo = Image.linear_gradient("L").resize((4032, 3024)).convert("RGB")

@@ -11,8 +11,6 @@ from semestra.core.capability import registry
 from semestra.core.config import Settings
 from semestra.core.context import system_ctx
 from semestra.modules.files import pipeline, search, transcribe
-from semestra.modules.files.parse import ParsedPage
-from semestra.modules.files.parse.render import OcrLine
 from semestra.modules.files.tests.conftest import (
     DIM,
     FILLER,
@@ -25,6 +23,8 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
+from semestra.parsing import ParsedPage
+from semestra.parsing.render import OcrLine
 from semestra.testing import Clock, MakeUser, collect_events, direct_session, network_wait
 
 
@@ -356,8 +356,8 @@ async def test_local_ocr_adds_only_what_it_is_sure_of_and_the_text_lacks(
 ):
     from semestra.modules.ai import local_ocr
     from semestra.modules.files import pipeline
-    from semestra.modules.files.parse.isolated import Recognized
-    from semestra.modules.files.parse.render import OcrLine
+    from semestra.modules.files.isolated import Recognized
+    from semestra.parsing.render import OcrLine
 
     read: list[int] = []
 
@@ -403,8 +403,8 @@ async def test_local_ocr_reads_again_only_pages_whose_images_changed(
 ):
     from semestra.modules.ai import local_ocr
     from semestra.modules.files import pipeline
-    from semestra.modules.files.parse.isolated import Recognized
-    from semestra.modules.files.parse.render import OcrLine
+    from semestra.modules.files.isolated import Recognized
+    from semestra.parsing.render import OcrLine
 
     read: list[int] = []
     changed: set[int] = set()  # pages whose images differ from the first reading
@@ -448,9 +448,9 @@ async def test_local_ocr_that_fails_naming_page_images_reads_them_all_again(
 ):
     from semestra.modules.ai import local_ocr
     from semestra.modules.files import pipeline
-    from semestra.modules.files.parse import ParseError
-    from semestra.modules.files.parse.isolated import Recognized
-    from semestra.modules.files.parse.render import OcrLine
+    from semestra.modules.files.isolated import Recognized
+    from semestra.parsing import ParseError
+    from semestra.parsing.render import OcrLine
 
     read: list[int] = []
     sessions: list[str] = []
@@ -502,8 +502,8 @@ async def test_local_ocr_reads_scanned_pages_without_a_model(
 ):
     from semestra.modules.ai import local_ocr
     from semestra.modules.files import pipeline
-    from semestra.modules.files.parse.isolated import Recognized
-    from semestra.modules.files.parse.render import OcrLine
+    from semestra.modules.files.isolated import Recognized
+    from semestra.parsing.render import OcrLine
 
     pages: list[tuple[str, int]] = []
     fetched: list[str] = []
@@ -1506,10 +1506,10 @@ async def test_agent_capabilities_are_registered():
 async def test_a_file_too_complex_to_parse_fails_without_leftovers(
     fx: Fx, monkeypatch: pytest.MonkeyPatch
 ):
-    from semestra.modules.files.parse import isolated
-    from semestra.modules.files.tests.test_parse import hang
+    from semestra.modules.files import isolated
+    from semestra.parsing.tests.children import hang
 
-    monkeypatch.setattr(isolated, "_child", hang)
+    monkeypatch.setattr(isolated, "parse_child", hang)
     fx.app.state.settings.files_parse_timeout_seconds = 0.5
     item = await fx.upload_ready("syllabus.pdf", make_pdf(SYLLABUS))
     assert item["doc_status"] == "failed"

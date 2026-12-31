@@ -325,7 +325,7 @@ def write_cases(d: Driver, world: World, runs: int, warmup: int) -> list[Case]:
     cases.append(Case("Upload 5 PDFs", upload, runs, warmup))
 
     async def importable() -> list[str]:
-        listed = await api("GET", f"/courses/{course}/lms/assignments?limit=500")
+        listed = await api("GET", f"/courses/{course}/lms/assignments")
         return [a["external_id"] for a in listed["items"] if not a.get("imported_as")][:200]
 
     async def lms_import(_: int) -> Sample:
@@ -457,7 +457,7 @@ def background_cases(d: Driver, world: World, runs: int, warmup: int) -> list[Ca
 
     async def teacher_changes(i: int) -> None:
         if not targets:
-            listed = await Api(d)("GET", f"/courses/{ids['course']}/lms/assignments?limit=500")
+            listed = await Api(d)("GET", f"/courses/{ids['course']}/lms/assignments")
             targets.extend(int(a["external_id"]) for a in listed["items"][:3])
         code = "APS360H1" if "large_course" in ids else "ECE201H1"
         for change in (

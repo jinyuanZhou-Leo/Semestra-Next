@@ -18,9 +18,9 @@ from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import content, service
 from semestra.modules.files.models import FilesDocument, FilesItem
-from semestra.modules.files.parse.readers import OCR_KIND_OF_MIME, read_again_when_asked
 from semestra.modules.files.schemas import Id
 from semestra.modules.files.service import PROCESS_KINDS
+from semestra.parsing.readers import OCR_KIND_OF_MIME, read_again_when_asked
 
 ACTIVE = ("pending", "running")
 ENDED = ("succeeded", "failed", "cancelled")

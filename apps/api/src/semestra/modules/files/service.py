@@ -25,9 +25,9 @@ from semestra.modules.files.models import (
     FilesIndexState,
     FilesItem,
 )
-from semestra.modules.files.parse.detect import DOCX, PPTX, XLSX
 from semestra.modules.files.schemas import CopyOut, FileType, ItemOut, ItemRef
 from semestra.modules.files.vectors import get_vector_store
+from semestra.parsing.detect import DOCX, PPTX, XLSX
 
 PARSEABLE = frozenset({"pdf", "docx", "pptx", "xlsx", "csv", "text", "markdown", "html", "image"})
 _UNSAFE_NAME = re.compile(r"[\x00-\x1f\x7f]")

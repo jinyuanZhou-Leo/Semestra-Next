@@ -10,10 +10,8 @@ from sqlalchemy import select
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
 from semestra.modules.files import sources
+from semestra.modules.files.isolated import Parsed, parse_isolated
 from semestra.modules.files.models import FilesItem
-from semestra.modules.files.parse import ParseError, detect, parse
-from semestra.modules.files.parse.detect import DOCX, PPTX, XLSX
-from semestra.modules.files.parse.isolated import Parsed, parse_isolated
 from semestra.modules.files.schemas import ItemOut
 from semestra.modules.lms import reads, refs
 from semestra.modules.lms.connection import cache, link_rows
@@ -23,6 +21,8 @@ from semestra.modules.lms.materials import Impossible, enter, file_version
 from semestra.modules.lms.models import LmsCourseLink, LmsMaterial
 from semestra.modules.lms.schemas.dto import FileMeta
 from semestra.modules.lms.schemas.io import FilePreview, FileSaveInput, SavedFile
+from semestra.parsing import ParseError, detect, parse
+from semestra.parsing.detect import DOCX, PPTX, XLSX
 
 
 async def save_to_course(ctx: Ctx, inp: FileSaveInput) -> SavedFile:

@@ -7,7 +7,6 @@ missing piece fails its item or file, not the whole app.
 """
 
 import importlib
-import mimetypes
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
 from types import ModuleType
@@ -15,6 +14,7 @@ from typing import Any, cast
 
 from pydantic import BaseModel, ValidationError
 
+from semestra import parsing
 from semestra.core.capability import registry
 from semestra.core.config import Settings
 from semestra.core.context import Ctx, SyncCtx, is_async
@@ -108,16 +108,11 @@ TIMETABLE_PAGES = 4
 
 def detect_mime(data: bytes, filename: str) -> str:
     """The type of an upload by its content (M07's detection), not by its name."""
-    detect = _files("parse.detect")
-    if detect is None:
-        guessed, _ = mimetypes.guess_type(filename)
-        return guessed or "application/octet-stream"
-    return detect.detect(data, filename).mime
+    return parsing.detect(data, filename).mime
 
 
 def decode_text(data: bytes) -> str:
-    detect = _files("parse.detect")
-    text = detect.decode_text(data) if detect is not None else None
+    text = parsing.decode_text(data)
     return text if text is not None else data.decode("utf-8", errors="replace")
 
 
@@ -130,12 +125,12 @@ async def read_upload(
         return text_pages(decode_text(data)), []
     if mime in IMAGE_MIMES:
         return [], await _image(settings, data, filename)
-    parse, isolated = _files("parse"), _files("parse.isolated")
-    if parse is None or isolated is None:
+    isolated = _files("isolated")
+    if isolated is None:
         raise AppError("import.file_unsupported", 422, filename=filename)
     limits = _limits(settings)
     try:
-        detected = parse.detect(data, filename)
+        detected = parsing.detect(data, filename)
         parsed = None
         messages = isolated.parse_isolated(
             data, detected, max_pages=MAX_READ_PAGES, thumbnail_pages=0, **limits
@@ -144,7 +139,7 @@ async def read_upload(
             async for message in messages:
                 parsed = message.document
         if parsed is None:
-            raise parse.ParseError("files.parse_failed")
+            raise parsing.ParseError("files.parse_failed")
         texts = [
             ai.PageText(i + 1, p.markdown) for i, p in enumerate(parsed.pages) if p.markdown.strip()
         ]
@@ -158,7 +153,7 @@ async def read_upload(
             if scans
             else {}
         )
-    except parse.ParseError as exc:
+    except parsing.ParseError as exc:
         raise _unreadable(exc, filename) from exc
     return texts, [
         ai.Image(i.data, i.media_type, page=n + 1) for n, images in pngs.items() for i in images
@@ -168,12 +163,12 @@ async def read_upload(
 async def _image(settings: Settings, data: bytes, filename: str) -> list[ai.Image]:
     """A photo or screenshot as the vision model gets it: upright, at most 2400 px a side, as
     PNG (HEIC included), drawn in M07's child process."""
-    parse, isolated = _files("parse"), _files("parse.isolated")
-    if parse is None or isolated is None:
+    isolated = _files("isolated")
+    if isolated is None:
         raise AppError("import.file_unsupported", 422, filename=filename)
     try:
         rendering = await isolated.render_isolated(data, pdf=False, pages=1, **_limits(settings))
-    except parse.ParseError as exc:
+    except parsing.ParseError as exc:
         raise _unreadable(exc, filename) from exc
     return [ai.Image(i.data, i.media_type) for images in rendering.images.values() for i in images]
 
@@ -182,14 +177,14 @@ async def render_pages(settings: Settings, data: bytes, mime: str, filename: str
     """Images of a timetable: the image itself, or the first pages of a PDF (M07 renderer)."""
     if mime in IMAGE_MIMES:
         return await _image(settings, data, filename)
-    parse, isolated = _files("parse"), _files("parse.isolated")
-    if parse is None or isolated is None or mime != "application/pdf":
+    isolated = _files("isolated")
+    if isolated is None or mime != "application/pdf":
         raise AppError("import.file_unsupported", 422, filename=filename)
     try:
         rendering = await isolated.render_isolated(
             data, pdf=True, pages=TIMETABLE_PAGES, **_limits(settings)
         )
-    except parse.ParseError as exc:
+    except parsing.ParseError as exc:
         raise _unreadable(exc, filename) from exc
     return [ai.Image(i.data, i.media_type) for images in rendering.images.values() for i in images]
 
@@ -274,9 +269,7 @@ async def read_attachment(ctx: Ctx, attachment_id: str) -> tuple[str, str, bytes
     except ImportError:
         raise AppError("import.file_unsupported", 422) from None
     row, data = await attachments.open_original(ctx, attachment_id)
-    parse = _files("parse")
-    mime = parse.detect(data, row.name).mime if parse is not None else row.mime
-    return row.name, mime, data
+    return row.name, parsing.detect(data, row.name).mime, data
 
 
 def course_has_file(ctx: SyncCtx, course_id: str, name: str, size: int, sha256: str) -> bool:

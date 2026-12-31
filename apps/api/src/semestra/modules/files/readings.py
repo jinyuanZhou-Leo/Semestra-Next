@@ -18,8 +18,8 @@ from semestra.core.errors import AppError
 from semestra.core.storage import Storage
 from semestra.modules.files import content
 from semestra.modules.files.models import FilesDocument, FilesDocumentPage, FilesItem
-from semestra.modules.files.parse import ParsedDocument, ParsedPage
-from semestra.modules.files.parse.readers import MAX_PAGES
+from semestra.parsing import ParsedDocument, ParsedPage
+from semestra.parsing.readers import MAX_PAGES
 
 
 class ReadingPage(BaseModel):

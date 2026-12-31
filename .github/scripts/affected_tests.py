@@ -145,6 +145,8 @@ def select_api(files: list[str]) -> str:
                 return "all"
             if m in names:
                 changed.add(m)
+        elif f.startswith("apps/api/src/semestra/parsing/"):
+            changed.add("files")  # the file readers, a part of files outside its package
         elif f.startswith("apps/api/devtools/"):
             # Dev-only tools; their contract tests (fake Canvas, fake model API) are in tests/.
             devtools = True
