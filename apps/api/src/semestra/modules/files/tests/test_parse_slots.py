@@ -3,14 +3,15 @@
 import asyncio
 from contextlib import aclosing
 from multiprocessing.process import BaseProcess
-from threading import Event
 
 import anyio
 import pytest
 
 from semestra.core import jobs
-from semestra.modules.files.parse import detect, isolated
+from semestra.modules.files import isolated
 from semestra.modules.files.tests.conftest import make_png
+from semestra.parsing import detect
+from semestra.parsing.tests.children import hang
 
 
 def _parse(data: bytes):
@@ -127,11 +128,6 @@ async def test_cancelled_scope_does_not_enter_a_free_ocr_session():
             pytest.fail("a cancelled request should not start OCR")
 
 
-def _stuck_renderer(*args: object) -> None:
-    # Must be stopped by the parent, not finish on its own before the assertion.
-    Event().wait(60)
-
-
 async def test_cancel_during_start_reaps_the_child(monkeypatch: pytest.MonkeyPatch):
     loop = asyncio.get_running_loop()
     start = BaseProcess.start
@@ -143,7 +139,7 @@ async def test_cancel_during_start_reaps_the_child(monkeypatch: pytest.MonkeyPat
         # Cancel before the thread reports the successful start to the event loop.
         loop.call_soon_threadsafe(task.cancel)
 
-    monkeypatch.setattr(isolated, "_render_child", _stuck_renderer)
+    monkeypatch.setattr(isolated, "render_child", hang)
     monkeypatch.setattr(BaseProcess, "start", cancel_after_spawn)
     task = asyncio.create_task(_render(make_png()))
     try:

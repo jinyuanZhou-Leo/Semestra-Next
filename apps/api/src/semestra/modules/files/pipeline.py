@@ -33,6 +33,14 @@ from semestra.modules.files import (
     transcribe,
 )
 from semestra.modules.files.embeddings import BATCH_SIZE, embed_texts, embedding_text
+from semestra.modules.files.isolated import (
+    OcrSession,
+    Parsed,
+    ocr_session,
+    parse_isolated,
+    render_isolated,
+    thumbnail_isolated,
+)
 from semestra.modules.files.models import (
     FilesChunk,
     FilesDocument,
@@ -40,25 +48,17 @@ from semestra.modules.files.models import (
     FilesIndexState,
     FilesItem,
 )
-from semestra.modules.files.parse import ParsedDocument, ParsedPage, ParseError, detect
-from semestra.modules.files.parse.isolated import (
-    OcrSession,
-    Parsed,
-    ocr_session,
-    parse_isolated,
-    parts_digest,
-    render_isolated,
-    thumbnail_isolated,
-)
-from semestra.modules.files.parse.readers import (
+from semestra.modules.files.schemas import ItemOut
+from semestra.modules.files.vectors import VectorRow, fingerprint, get_vector_store
+from semestra.parsing import ParsedDocument, ParsedPage, ParseError, detect
+from semestra.parsing.child import parts_digest
+from semestra.parsing.readers import (
     MAX_PAGES,
     OCR_KIND_OF_MIME,
     fingerprint_reader,
     guess_language,
 )
-from semestra.modules.files.parse.render import PageImage
-from semestra.modules.files.schemas import ItemOut
-from semestra.modules.files.vectors import VectorRow, fingerprint, get_vector_store
+from semestra.parsing.render import PageImage
 
 log = structlog.get_logger()
 

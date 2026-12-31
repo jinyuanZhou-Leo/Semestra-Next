@@ -10,8 +10,6 @@ from typing import Any
 
 import pytest
 
-from semestra.modules.files.parse import ParseError, detect, parse
-from semestra.modules.files.parse.readers import LOGICAL_PAGE_CHARS, guess_language
 from semestra.modules.files.tests.conftest import (
     SYLLABUS,
     make_docx,
@@ -19,6 +17,9 @@ from semestra.modules.files.tests.conftest import (
     make_pdf,
     make_png,
 )
+from semestra.parsing import ParseError, detect, parse
+from semestra.parsing.readers import LOGICAL_PAGE_CHARS, guess_language
+from semestra.parsing.tests import children
 
 
 def test_detection_uses_the_content_not_the_name():
@@ -86,7 +87,7 @@ def test_pdf_pages_are_classified_by_what_is_drawn_on_them():
 def test_a_tall_pdf_page_is_read_in_parts():
     from PIL import Image
 
-    from semestra.modules.files.parse.render import MODEL_IMAGE_MAX_SIDE, PageRenderer
+    from semestra.parsing.render import MODEL_IMAGE_MAX_SIDE, PageRenderer
 
     renderer = PageRenderer(make_notes_pdf(["tall", "typed"]), pdf=True)
     parts = renderer.model_parts(0)
@@ -254,7 +255,7 @@ def test_html_math_with_tex_source_is_latex_and_other_dollars_are_escaped():
 
 
 def test_text_encodings_are_guessed():
-    from semestra.modules.files.parse.detect import decode_text
+    from semestra.parsing.detect import decode_text
 
     notice = "期中考试时间和地点，请准时到场。"  # noqa: RUF001
     assert decode_text(notice.encode("gbk")) == notice
@@ -289,7 +290,7 @@ def test_language_guess():
 
 
 def test_office_files_that_unpack_too_large_are_refused(monkeypatch: pytest.MonkeyPatch):
-    from semestra.modules.files.parse import readers
+    from semestra.parsing import readers
 
     data = make_docx([("Normal", "fine")])
     monkeypatch.setattr(readers, "MAX_OFFICE_UNPACKED_BYTES", 1000)
@@ -302,7 +303,7 @@ def test_page_images_are_bounded_whatever_the_page_shape():
     import pymupdf
     from PIL import Image
 
-    from semestra.modules.files.parse.render import (
+    from semestra.parsing.render import (
         MODEL_IMAGE_MAX_SIDE,
         OCR_MAX_PIXELS,
         THUMB_MAX_HEIGHT,
@@ -331,39 +332,13 @@ def test_page_images_are_bounded_whatever_the_page_shape():
     assert thumb.height <= THUMB_MAX_HEIGHT
 
 
-# Stand-ins for the parsing child process; module-level so the child process can import them.
-
-
-def hang(*_args: object) -> None:
-    import time
-
-    time.sleep(60)
-
-
-def die(*_args: object) -> None:
-    """What a crash in C code does; the memory limit is no less sudden."""
-    import faulthandler
-
-    faulthandler._read_null()  # pyright: ignore[reportAttributeAccessIssue]
-
-
-def run_out_of_memory(conn: object, *_args: object) -> None:
-    from semestra.modules.files.parse import isolated
-
-    def explode(*_a: object, **_k: object) -> None:
-        raise MemoryError
-
-    isolated.parse = explode  # pyright: ignore[reportAttributeAccessIssue]
-    isolated._child(conn, *_args)  # pyright: ignore[reportPrivateUsage, reportArgumentType]
-
-
-@pytest.mark.parametrize("target", [hang, die, run_out_of_memory])
+@pytest.mark.parametrize("target", [children.hang, children.die, children.run_out_of_memory])
 async def test_parsing_that_hangs_crashes_or_exhausts_memory_is_too_complex(
     target: object, monkeypatch: pytest.MonkeyPatch
 ):
-    from semestra.modules.files.parse import isolated
+    from semestra.modules.files import isolated
 
-    monkeypatch.setattr(isolated, "_child", target)
+    monkeypatch.setattr(isolated, "parse_child", target)
     data = make_pdf(["hello"])
     with pytest.raises(ParseError) as exc:
         async for _ in isolated.parse_isolated(
@@ -379,7 +354,7 @@ async def test_parsing_that_hangs_crashes_or_exhausts_memory_is_too_complex(
 
 
 async def test_parsing_in_a_child_process_yields_the_document_and_previews():
-    from semestra.modules.files.parse.isolated import Parsed, Thumbnail, parse_isolated
+    from semestra.modules.files.isolated import Parsed, Thumbnail, parse_isolated
 
     data = make_pdf(SYLLABUS)
     messages = [
@@ -405,7 +380,7 @@ def test_a_page_full_of_photos_goes_to_models_as_a_small_jpeg():
     import pymupdf
     from PIL import Image
 
-    from semestra.modules.files.parse.render import (
+    from semestra.parsing.render import (
         MODEL_IMAGE_MAX_SIDE,
         PNG_MAX_BYTES,
         PageRenderer,
@@ -431,7 +406,7 @@ def test_a_page_full_of_photos_goes_to_models_as_a_small_jpeg():
 
 
 async def test_page_images_render_in_a_child_process():
-    from semestra.modules.files.parse.isolated import render_isolated
+    from semestra.modules.files.isolated import render_isolated
 
     data = make_pdf(["one", "two", "three"], scanned={1})
     limits: dict[str, Any] = {"time_limit": 60, "memory_limit": 2**31}
@@ -449,7 +424,7 @@ async def test_local_ocr_child_renders_its_own_pages():
     # Runs the real session (the file tests replace it): it renders pages in its child and
     # counts once against the child limit. Without the OCR engine (as here) the read fails
     # with a parse error, which the pipeline turns into skipped pages.
-    from semestra.modules.files.parse.isolated import ocr_session
+    from semestra.modules.files.isolated import ocr_session
 
     async def read_all(session: Any) -> None:
         async with aclosing(session.read([0, 1], page_limit=60)) as pages:
@@ -465,7 +440,7 @@ async def test_local_ocr_child_renders_its_own_pages():
 
 async def test_local_ocr_child_names_page_images_without_reading_them():
     # The real child: it renders the pages to name them (`parts_digest`), which needs no engine.
-    from semestra.modules.files.parse.isolated import ocr_session
+    from semestra.modules.files.isolated import ocr_session
 
     data = make_pdf(["one", "two"], scanned={0, 1})
     async with ocr_session("PP-OCRv6_tiny", data, pdf=True, load_limit=60) as session:
@@ -476,33 +451,13 @@ async def test_local_ocr_child_names_page_images_without_reading_them():
     assert again == {0: first[1]}
 
 
-def _slow_to_load(conn: Any, model: str, data: bytes, pdf: bool) -> None:
-    """An OCR child whose engine takes 2 s to load on the first page it reads."""
-    import time
-
-    from semestra.modules.files.parse.isolated import Digest, Recognized
-
-    loaded = False
-    while (request := conn.recv()) is not None:
-        digest_only, pages = request
-        for index, _page in enumerate(pages):
-            if digest_only:
-                conn.send(Digest(index, f"page-{index}"))
-                continue
-            if not loaded:
-                time.sleep(2)
-                loaded = True
-            conn.send(Recognized(index, [], f"page-{index}"))
-        conn.send(None)
-
-
 async def test_the_first_page_read_gets_the_time_to_load_the_engine(
     monkeypatch: pytest.MonkeyPatch,
 ):
     # Naming the pages first loads no engine, so it must not use up the time given for that.
-    from semestra.modules.files.parse import isolated
+    from semestra.modules.files import isolated
 
-    monkeypatch.setattr(isolated, "_ocr_child", _slow_to_load)
+    monkeypatch.setattr(isolated, "ocr_child", children.slow_to_load)
     data = make_pdf(["one"], scanned={0})
     async with isolated.ocr_session("PP-OCRv6_tiny", data, pdf=True, load_limit=10) as session:
         assert await session.digests([0], page_limit=1) == {0: "page-0"}
@@ -510,13 +465,8 @@ async def test_the_first_page_read_gets_the_time_to_load_the_engine(
             assert [page.index async for page in pages] == [0]
 
 
-def _exits(conn: object) -> None:
-    del conn
-    sys.exit(1)
-
-
 async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
-    from semestra.modules.files.parse import isolated
+    from semestra.modules.files import isolated
 
     async def run(target: Any, time_limit: float = 60) -> None:
         async with aclosing(isolated._run(target, (), time_limit)) as messages:  # pyright: ignore[reportPrivateUsage]
@@ -524,10 +474,10 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
                 pass
 
     with pytest.raises(ParseError) as killed:
-        await run(die)
+        await run(children.die)
     assert killed.value.code == "files.too_complex"
     with pytest.raises(ParseError) as exited:
-        await run(_exits)
+        await run(children.exits)
     assert exited.value.code == "files.parse_failed"
     data = make_pdf(["one", "two"], scanned={1})
     with pytest.raises(ParseError) as late:  # the deadline holds even while pages arrive
@@ -535,17 +485,12 @@ async def test_a_child_that_dies_or_runs_out_of_time_is_reported():
     assert late.value.code == "files.too_complex"
 
 
-def _exits_when_asked(conn: Any, *_args: object) -> None:
-    conn.recv()
-    sys.exit(1)
-
-
 async def test_a_child_already_gone_when_its_pipe_is_checked_is_reported(
     monkeypatch: pytest.MonkeyPatch,
 ):
     # On Windows, checking the pipe of a child that has ended raises, where elsewhere it says
     # there is something to read. Neither child here sends anything, so ready means ended.
-    from semestra.modules.files.parse import isolated
+    from semestra.modules.files import isolated
 
     ours, theirs = multiprocessing.Pipe()
     connection = type(ours)
@@ -559,11 +504,11 @@ async def test_a_child_already_gone_when_its_pipe_is_checked_is_reported(
         return False
 
     monkeypatch.setattr(connection, "poll", poll)
-    async with aclosing(isolated._run(_exits, (), 60)) as messages:  # pyright: ignore[reportPrivateUsage]
+    async with aclosing(isolated._run(children.exits, (), 60)) as messages:  # pyright: ignore[reportPrivateUsage]
         with pytest.raises(ParseError) as parsing:
             await anext(messages)
     assert parsing.value.code == "files.parse_failed"
-    monkeypatch.setattr(isolated, "_ocr_child", _exits_when_asked)
+    monkeypatch.setattr(isolated, "ocr_child", children.exits_when_asked)
     async with isolated.ocr_session("PP-OCRv6_tiny", b"", pdf=True, load_limit=60) as session:
         with pytest.raises(ParseError) as reading:
             await session.digests([0], page_limit=60)
@@ -576,7 +521,7 @@ async def test_a_child_already_gone_when_its_pipe_is_checked_is_reported(
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS enforces no memory limit")
 def test_a_limited_process_cannot_take_more_memory():
     code = """
-from semestra.modules.files.parse.memory_limit import limit_memory
+from semestra.parsing.memory_limit import limit_memory
 assert limit_memory(400_000_000)
 fits = bytearray(50_000_000)
 try:

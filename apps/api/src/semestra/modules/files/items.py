@@ -25,8 +25,6 @@ from semestra.core.storage import (
 from semestra.modules.academics import service as academics
 from semestra.modules.files import content, folders, service
 from semestra.modules.files.models import FilesItem
-from semestra.modules.files.parse import detect
-from semestra.modules.files.parse.detect import Detected
 from semestra.modules.files.schemas import (
     DuplicateFile,
     ItemOut,
@@ -34,6 +32,8 @@ from semestra.modules.files.schemas import (
     ItemUpdateInput,
     SourceKind,
 )
+from semestra.parsing import detect
+from semestra.parsing.detect import Detected
 
 
 def check_upload_target(ctx: SyncCtx, course_id: str, folder_id: str | None) -> None:

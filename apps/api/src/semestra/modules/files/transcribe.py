@@ -9,8 +9,8 @@ it is of each; a vision model reads the page and is told what the text layer alr
 import re
 
 from semestra.modules import ai
-from semestra.modules.files.parse import ParsedPage
-from semestra.modules.files.parse.render import OcrLine
+from semestra.parsing import ParsedPage
+from semestra.parsing.render import OcrLine
 
 # A line the local engine is less sure of than this is left out: reading handwriting, PaddleOCR
 # gives strings of wrong characters with low scores, which would only clutter search. The page

@@ -29,17 +29,17 @@ from semestra.modules.agent.models import AgentAttachment, AgentAttachmentPage
 from semestra.modules.files import items as files_items
 from semestra.modules.files import service as files
 from semestra.modules.files.documents import outline_of
-from semestra.modules.files.parse import ParsedDocument, ParsedPage, ParseError, parse
-from semestra.modules.files.parse.detect import Detected
-from semestra.modules.files.parse.isolated import Parsed, Rendering, parse_isolated, render_isolated
-from semestra.modules.files.parse.readers import MAX_PAGES
-from semestra.modules.files.parse.render import PageImage
+from semestra.modules.files.isolated import Parsed, Rendering, parse_isolated, render_isolated
 from semestra.modules.files.schemas import ItemOut
+from semestra.parsing import ParsedDocument, ParsedPage, ParseError, parse
+from semestra.parsing.detect import Detected
+from semestra.parsing.readers import MAX_PAGES
+from semestra.parsing.render import PageImage
 
 log = structlog.get_logger()
 
 # Formats whose readers run third-party C code or inflate archives: parsed in a child process
-# with time and memory limits (M07 `parse/isolated.py`). Text formats are read in-process.
+# with time and memory limits (M07 `files/isolated.py`). Text formats are read in-process.
 ISOLATED_KINDS = ("pdf", "docx", "pptx", "xlsx")
 # What the composer takes besides images (M07's readers; ICS goes to the importer).
 DOCUMENT_KINDS = ("pdf", "docx", "pptx", "xlsx", "csv", "html", "text", "markdown", "ics")

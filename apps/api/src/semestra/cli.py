@@ -1,8 +1,9 @@
+"""The `semestra` command. On Windows every child process that reads a file runs the top of this
+module again (`modules/files/isolated.py`), so each command imports what it needs itself."""
+
 import argparse
 import json
 import sys
-
-import uvicorn
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -58,6 +59,8 @@ def main(argv: list[str] | None = None) -> None:
                 from semestra.core.upgrade import alembic_config
 
                 command.upgrade(alembic_config(), "head")
+            import uvicorn
+
             uvicorn.run(
                 "semestra.main:create_app",
                 factory=True,
@@ -67,6 +70,8 @@ def main(argv: list[str] | None = None) -> None:
                 proxy_headers=False,
             )
         case "serve":
+            import uvicorn
+
             # The client address is read from X-Forwarded-For only by `client_ip`, as many hops as
             # SEMESTRA_TRUSTED_PROXY_HOPS says; uvicorn's own rewriting (on by default, trusting
             # FORWARDED_ALLOW_IPS) stays off so there is one rule to configure.

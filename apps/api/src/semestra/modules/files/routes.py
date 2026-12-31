@@ -32,9 +32,9 @@ from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.files import content as files_content
 from semestra.modules.files import downloads, entries, items, service
 from semestra.modules.files.models import FilesDocumentPage, FilesItem
-from semestra.modules.files.parse.detect import INLINE_SAFE
 from semestra.modules.files.schemas import DownloadInput, DownloadPrepared, UploadResult
 from semestra.modules.files.upload import MAX_FILES_PER_REQUEST
+from semestra.parsing.detect import INLINE_SAFE
 
 router = APIRouter(tags=["files"])
 CurrentCtx = Annotated[Ctx, Depends(get_ctx)]

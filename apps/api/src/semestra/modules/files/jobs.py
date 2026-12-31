@@ -12,7 +12,7 @@ from semestra.core.jobs import CoreJob, JobCtx, enqueue, job_handler, periodic
 from semestra.modules import ai
 from semestra.modules.files import pipeline, service, sources
 from semestra.modules.files.models import FilesChunk, FilesDocument, FilesIndexState, FilesItem
-from semestra.modules.files.parse.readers import outdated
+from semestra.parsing.readers import outdated
 
 # Weights follow M07 §3.1; stages that do not apply are skipped and their weight is shared out.
 PROCESS_STAGES = [
@@ -96,7 +96,7 @@ async def process(ctx: JobCtx, payload: ProcessPayload) -> ProcessResult:
     listed=False,
     labels="files.process",
     # Download the next file while one is being read. Leave a worker for course syncs
-    # when possible. The child-process limit is enforced separately in parse.isolated.
+    # when possible. The child-process limit is enforced separately in `isolated.py`.
     at_once=lambda workers: max(1, workers - 1),
     priority=-2,
     subject=lambda p: p.item_id,

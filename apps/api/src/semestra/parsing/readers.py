@@ -8,8 +8,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from semestra.modules.files.parse.classify import PageKind, classify
-from semestra.modules.files.parse.detect import KIND_OF_MIME, Detected, decode_text
+from semestra.parsing.classify import PageKind, classify
+from semestra.parsing.detect import KIND_OF_MIME, Detected, decode_text
 
 MAX_PAGES = 500
 LOGICAL_PAGE_CHARS = 3000
