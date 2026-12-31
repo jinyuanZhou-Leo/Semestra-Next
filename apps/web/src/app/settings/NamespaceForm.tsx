@@ -175,14 +175,17 @@ function Form({
   /** Follows the level above, or takes its values as this level's own to change from there. */
   const setFollowing = async (follow: boolean) => {
     setSwitching(follow)
+    let restore = () => {}
     try {
       if (follow) {
         // An unsent value must not be sent after the reset and undo it.
-        discard(keys)
+        restore = discard(keys)
         if (await flush()) {
           const result = await reset.mutateAsync({ path: { namespace }, query: params })
           queryClient.setQueryData(valuesKey, result)
           setDraft({})
+        } else {
+          restore()
         }
       } else {
         const result = await update.mutateAsync({
@@ -195,6 +198,8 @@ function Form({
         queryClient.setQueryData(valuesKey, result)
       }
     } catch (err) {
+      // The form keeps its own values, so what was dropped for the reset is still to be saved.
+      restore()
       toastError(err)
     }
     setSwitching(undefined)
