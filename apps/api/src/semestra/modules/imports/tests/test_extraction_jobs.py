@@ -325,3 +325,37 @@ async def test_a_gradebook_import_reads_dates_in_the_course_term_and_finds_earli
     # unchanged, left out.
     second = await import_once()
     assert {i["type"] for i in second["items"]} == {"assessment"}
+
+
+@pytest.mark.parametrize("pages", [61, 2])
+async def test_a_course_file_is_read_however_long_and_indexed_or_not(
+    app: FastAPI, api: Api, model_calls: ModelCalls, run_jobs, pages: int
+):
+    """A long file is read by its relevant pages (an async search), and one added with
+    auto-indexing off is indexed first (an async reprocess)."""
+    from semestra.modules.files.tests.conftest import make_pdf
+
+    program_id = await api.program()
+    term_id = await api.term(program_id)
+    course = await api.course(program_id, term_id)
+    if pages <= 60:
+        await api.call(
+            "PATCH",
+            "/me/settings/files",
+            json={"scope_type": "program", "scope_id": program_id, "values": {"auto_index": False}},
+        )
+    pdf = make_pdf([f"APS105 page {n}\nMidterm 30%" for n in range(pages)])
+    r = await api.call(
+        "POST",
+        f"/courses/{course['id']}/files",
+        files={"files": ("handbook.pdf", pdf, "application/pdf")},
+    )
+    await run_jobs()
+    session = await api.create(
+        program_id, source_kind="syllabus",
+        target={"kind": "course", "course_id": course["id"], "term_id": term_id},
+        file_item_ids=[r["items"][0]["id"]],
+    )  # fmt: skip
+    await run_jobs()
+    done = await api.call("GET", f"/imports/{session['id']}")
+    assert done["status"] == "ready"

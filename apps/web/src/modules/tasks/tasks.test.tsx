@@ -8,7 +8,7 @@ import { academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import { gradebook } from '@/modules/grading/test-data'
 import { ImportHost } from '@/modules/imports/components/ImportHost'
 import { builtInModules } from '@/app/registry'
-import { API, newQueryClient, renderWithRouter, server } from '@/test-utils'
+import { API, apiError, newQueryClient, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { SidebarProvider } from '@/ui/sidebar'
 import { Dialog, DialogContent, DialogTitle } from '@/ui/dialog'
@@ -17,6 +17,7 @@ import { DueWatch } from './DueWatcher'
 import NewTaskButton from './cards/NewTaskButton'
 import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
+import CourseTasksSection from './mobile/CourseTasksSection'
 import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
 import { TaskDetail } from './components/TaskDetail'
@@ -1741,6 +1742,13 @@ test('on a phone the tasks are grouped by due date, checked off in place and edi
   await waitFor(() => expect(log.updates).toEqual([{ id: 't1', body: { priority: 'high' } }]))
 })
 
+test("on a phone a course's overview lists all its to-dos, however many there are", async () => {
+  items = many()
+  renderWithRouter(<CourseTasksSection programId="p1" courseId="c1" />)
+  const list = await screen.findByRole('list', { name: 'Tasks' })
+  expect(within(list).getByText('Task 300')).toBeInTheDocument()
+})
+
 test('a link to a task opens its details, also when the list on screen does not hold it', async () => {
   const done = task({ id: 't9', title: 'Old lab', completed_at: stamp })
   server.use(http.get(`${API}/tasks/t9`, () => HttpResponse.json(done)))
@@ -1821,4 +1829,104 @@ test('the command palette lists open tasks before finished ones that match bette
   const { queryClient } = renderWithRouter(<p />)
   const found = await searchTasks('lab', { kind: 'program', programId: 'p1' }, queryClient)
   expect(found.map((r) => r.id)).toEqual(['o1', 'd1', 'd2', 'd3', 'd4'])
+})
+
+/** Creating a task waits for the returned function, then fails; the next ones are saved. */
+function failNextCreate(): () => void {
+  let fail: () => void = () => {}
+  const held = new Promise<void>((resolve) => (fail = resolve))
+  server.use(
+    http.post(
+      `${API}/programs/:id/tasks`,
+      () =>
+        held.then(() => HttpResponse.json(apiError('common.internal', 500).body, { status: 500 })),
+      {
+        once: true,
+      },
+    ),
+  )
+  return fail
+}
+
+const todayCard = () => (
+  <>
+    <NewTaskButton {...ONE_CARD} />
+    <TodayCard {...ONE_CARD} />
+    <p>Elsewhere</p>
+  </>
+)
+
+test('a new task that cannot be saved after its row closed opens the row again with all of it', async () => {
+  const fail = failNextCreate()
+  renderWithRouter(todayCard())
+  await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'New task' }), 'Call home !!')
+  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'Ask about the trip')
+  await userEvent.click(screen.getByText('Elsewhere'))
+  expect(screen.queryByRole('textbox', { name: 'New task' })).toBeNull()
+  fail()
+  expect(await screen.findByRole('textbox', { name: 'New task' })).toHaveValue('Call home !!')
+  expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Ask about the trip')
+  // It took no focus, and going on elsewhere neither sends it again nor closes it.
+  expect(screen.getByRole('textbox', { name: 'New task' })).not.toHaveFocus()
+  await userEvent.click(screen.getByText('Elsewhere'))
+  expect(log.creates).toHaveLength(0)
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), '{Enter}')
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  expect(log.creates[0]).toMatchObject({ title: 'Call home', notes: 'Ask about the trip' })
+  expect(log.creates[0]?.priority).toBe('medium')
+  // Open for the next one, as after any Enter; then it closes for good.
+  expect(screen.getByRole('textbox', { name: 'New task' })).toHaveValue('')
+  await userEvent.click(screen.getByText('Elsewhere'))
+  expect(screen.queryByRole('textbox', { name: 'New task' })).toBeNull()
+})
+
+test('a new task that cannot be saved waits where it was typed, also when that was left', async () => {
+  const fail = failNextCreate()
+  const queryClient = newQueryClient()
+  const first = renderWithRouter(todayCard(), queryClient)
+  await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'New task' }), 'Call home')
+  await userEvent.click(screen.getByText('Elsewhere'))
+  first.unmount()
+  fail()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  renderWithRouter(todayCard())
+  const title = await screen.findByRole('textbox', { name: 'New task' })
+  expect(title).toHaveValue('Call home')
+  await userEvent.type(title, '{Escape}')
+  expect(screen.queryByRole('textbox', { name: 'New task' })).toBeNull()
+})
+
+test('a new task that cannot be saved does not replace the next one being typed', async () => {
+  const fail = failNextCreate()
+  const queryClient = newQueryClient()
+  renderWithRouter(todayCard(), queryClient)
+  await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
+  const title = await screen.findByRole('textbox', { name: 'New task' })
+  await userEvent.type(title, 'Call home{Enter}Pay rent')
+  fail()
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  expect(title).toHaveValue('Pay rent')
+  await userEvent.click(screen.getByText('Elsewhere'))
+  await waitFor(() => expect(log.creates.map((c) => c.title)).toEqual(['Pay rent']))
+  expect(await screen.findByRole('textbox', { name: 'New task' })).toHaveValue('Call home')
+  await userEvent.type(screen.getByRole('textbox', { name: 'New task' }), '{Escape}')
+})
+
+test('on a phone a new task that cannot be saved opens its drawer again with all of it', async () => {
+  const fail = failNextCreate()
+  renderWithRouter(<TasksMobilePage scope={{ kind: 'program', programId: 'p1' }} />)
+  await userEvent.click(await screen.findByRole('button', { name: 'New task' }))
+  await userEvent.type(await screen.findByRole('textbox', { name: 'New task' }), 'Call home')
+  await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'Ask about the trip')
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  fail()
+  expect(await screen.findByRole('textbox', { name: 'New task' })).toHaveValue('Call home')
+  expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Ask about the trip')
+  await userEvent.click(screen.getByRole('button', { name: 'Add' }))
+  await waitFor(() => expect(log.creates).toHaveLength(1))
+  expect(log.creates[0]).toMatchObject({ title: 'Call home', notes: 'Ask about the trip' })
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 })

@@ -36,6 +36,7 @@ from semestra.modules.agent.outcome import (
     REJECTED,
     SKIPPED,
     Outcome,
+    chat_display,
     citations,
     error,
 )
@@ -331,7 +332,7 @@ def decided(
         "args": args,
         "result": result.payload,
         "error_code": result.error_code,
-        "display": result.display or None,
+        "display": chat_display(result) or None,
         "changed": bool(result.ok and result.ran and cap is not None and cap.effect != "read"),
         "citations": result.citations,
     }

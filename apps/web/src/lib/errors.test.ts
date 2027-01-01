@@ -1,6 +1,7 @@
 import { expect, test, vi } from 'vitest'
 import { ApiError } from '@/app/api'
 import { m } from '@/paraglide/messages'
+import { errorMessages } from './message-groups/errors.gen'
 import { errorMessage, errorText, loadSignedInErrors } from './errors'
 
 // The sign-in page bundles only the errors it can show; the rest load once signed in
@@ -27,4 +28,14 @@ test('an error on the sign-in page is translated before the signed-in errors loa
   expect(errorText('nothing.like_it')).toBe(m.error_unknown())
   expect(consoleError).toHaveBeenCalledOnce()
   consoleError.mockRestore()
+})
+
+// Some places keep only the code of what failed (a routine's run, a step of Sem's, a provider
+// check), and a few texts name a value the code alone doesn't carry.
+test('an error shown from its code alone never reads "undefined"', async () => {
+  await loadSignedInErrors()
+  const codes = Object.keys(errorMessages).map((key) => key.slice('error_'.length))
+  // The key joins a code's dots with underscores, and both spellings find the same text.
+  expect(codes.filter((code) => errorText(code).includes('undefined'))).toEqual([])
+  expect(errorText('ai.model_not_found')).toBe(m.error_ai_model_not_found_unnamed())
 })

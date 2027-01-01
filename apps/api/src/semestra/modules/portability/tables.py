@@ -26,10 +26,22 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, time
 from typing import Any, Literal
 
-from sqlalchemy import JSON, Date, DateTime, Time, delete, insert, inspect, not_, select
+from sqlalchemy import (
+    JSON,
+    Date,
+    DateTime,
+    Time,
+    UniqueConstraint,
+    delete,
+    insert,
+    inspect,
+    not_,
+    select,
+)
 
 from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.db import Base, new_id
+from semestra.core.when import in_range, nearest_day, nearest_moment
 from semestra.modules.portability.registry import (
     IdMap,
     ImportOptions,
@@ -126,17 +138,33 @@ def _dump(value: Any) -> Any:
 
 
 def _load(column: Any, value: Any) -> Any:
+    """A column's value from a backup. Old backups may hold dates Semestra no longer accepts."""
     if value is None:
         return None
     kind = column.type
     impl = getattr(kind, "impl", kind)
     if isinstance(impl, DateTime):
-        return datetime.fromisoformat(value)
+        return nearest_moment(datetime.fromisoformat(value))
     if isinstance(impl, Date):
-        return date.fromisoformat(value)
+        return nearest_day(date.fromisoformat(value))
     if isinstance(impl, Time):
         return time.fromisoformat(value)
     return value
+
+
+def _names_lost_day(table: Table, row: Mapping[str, Any]) -> bool:
+    """Whether a date that is part of the row's unique key is out of range. Such a date says which
+    day the row is about (the class of that day, a habit's check-in). On another day the row would
+    say something untrue, and two of them would meet on the same one."""
+    sql: Any = inspect(table.model).local_table
+    keys = [c for c in sql.constraints if isinstance(c, UniqueConstraint)]
+    keys += [i for i in sql.indexes if i.unique]
+    for column in {c for key in keys for c in key.columns}:
+        value = row.get(column.key)
+        is_date = isinstance(getattr(column.type, "impl", column.type), Date | DateTime)
+        if is_date and value and not in_range(datetime.fromisoformat(value).date()):
+            return True
+    return False
 
 
 def _is_json(column: Any) -> bool:
@@ -295,6 +323,8 @@ class TableAdapter:
             if transformed is None:
                 return exclude()
             row = transformed
+        if _names_lost_day(table, row):
+            return "skipped"
         values = self._values(table, row, id_map)
         if table.id_column:
             if not isinstance(old_id, str) or not old_id:

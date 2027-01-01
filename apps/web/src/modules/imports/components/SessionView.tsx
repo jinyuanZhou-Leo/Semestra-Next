@@ -218,7 +218,8 @@ export function SessionView({
   }
   // The wizard takes the courses as they are once the last edits are saved.
   const addToWizard = async () => {
-    await settleEdits()
+    // The failed edit has said why; the review stays for another try.
+    if (!(await settleEdits(queryClient, session.id))) return
     const key = importsSessionGetQueryKey({ path: { session_id: session.id } })
     onDone(queryClient.getQueryData<ImportSessionDetail>(key) ?? session)
   }
@@ -297,7 +298,14 @@ export function SessionView({
                   ? m.imports_add_to_new_term({ count: courses })
                   : m.imports_add_to_wizard({ count: courses })}
               </Button>
-            ) : wizardPending ? null : (
+            ) : wizardPending ? (
+              // Only the term it was read for can take these courses.
+              <p className="text-sm text-muted-foreground">
+                {session.target.term_id
+                  ? m.imports_continue_in_term()
+                  : m.imports_continue_in_new_term()}
+              </p>
+            ) : (
               <Button
                 disabled={toWrite.length === 0 || actions.committing}
                 onClick={() => void runCommit()}

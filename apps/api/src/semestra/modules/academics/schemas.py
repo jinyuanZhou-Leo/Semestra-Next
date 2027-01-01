@@ -6,6 +6,7 @@ from pydantic import AfterValidator, BaseModel, Field, JsonValue, StringConstrai
 
 from semestra.core.openapi_models import publish_schema
 from semestra.core.urls import split_url
+from semestra.core.when import Day
 from semestra.modules.academics.rules import YEAR_LONG_CODE
 
 PALETTE_SIZE = 12
@@ -137,8 +138,8 @@ class Deleted(BaseModel):
 class BreakIn(BaseModel):
     id: Id | None = Field(default=None, description="Keep the id when editing an existing break")
     name: Name = Field(description="E.g. 'Reading week'")
-    start_date: date = Field(description="First day of the break")
-    end_date: date = Field(description="Last day of the break")
+    start_date: Day = Field(description="First day of the break")
+    end_date: Day = Field(description="Last day of the break")
 
 
 class Break(BaseModel):
@@ -224,8 +225,8 @@ class CourseFields(BaseModel):
 class TermCreateInput(BaseModel):
     program_id: Id = Field(description="Program to add the term to")
     name: Name = Field(description="E.g. 'Fall 2026'")
-    start_date: date = Field(description="First day of the term")
-    end_date: date = Field(description="Last day of the term")
+    start_date: Day = Field(description="First day of the term")
+    end_date: Day = Field(description="Last day of the term")
     breaks: list[BreakIn] = Field(
         default_factory=list, max_length=20, description="Reading weeks and holidays"
     )
@@ -252,8 +253,8 @@ class TermCreateResult(BaseModel):
 class TermUpdateInput(BaseModel):
     term_id: Id = Field(description="Term id")
     name: Name | None = Field(default=None, description="Term name")
-    start_date: date | None = Field(default=None, description="First day")
-    end_date: date | None = Field(default=None, description="Last day")
+    start_date: Day | None = Field(default=None, description="First day")
+    end_date: Day | None = Field(default=None, description="Last day")
     breaks: list[BreakIn] | None = Field(
         default=None, max_length=20, description="Replaces all breaks"
     )
@@ -265,8 +266,8 @@ class TermUpdateInput(BaseModel):
 class TermCheckInput(BaseModel):
     program_id: Id = Field(description="Program the term is in or goes into")
     name: Name = Field(description="The term's name, as it would be saved")
-    start_date: date = Field(description="First day of the term")
-    end_date: date = Field(description="Last day of the term")
+    start_date: Day = Field(description="First day of the term")
+    end_date: Day = Field(description="Last day of the term")
     term_id: Id | None = Field(
         default=None, description="The term being edited, left out of the comparison"
     )

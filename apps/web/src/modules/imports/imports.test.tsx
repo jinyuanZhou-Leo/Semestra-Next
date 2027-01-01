@@ -3,8 +3,9 @@ import type { ImportItem, ItemData, ItemType } from './types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { Toaster } from '@/ui/sonner'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { CourseInfoFill } from './components/CourseInfoFill'
 import { ImportDialog } from './components/ImportDialog'
@@ -521,6 +522,20 @@ test('a picker whose pick is final hands the wizard its session without a review
   expect(await outcome).toEqual({ session: picked })
 })
 
+test.each([
+  [null, 'Continue in New term to add these courses'],
+  ['t1', 'Continue from that term’s Add course menu'],
+])(
+  "a term's unfinished import opened from the history says where to continue it (term %s)",
+  async (termId, hint) => {
+    server.use(courses())
+    const waiting = session({ target: { kind: 'term_wizard', term_id: termId } })
+    renderWithRouter(<SessionView session={waiting} mode="direct" onDone={() => {}} />)
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Import/ })).not.toBeInTheDocument()
+  },
+)
+
 test('opening a second import cancels the first', async () => {
   const first = openImport({
     programId: 'p1',
@@ -569,6 +584,128 @@ test('an edit is saved on blur and the commit waits for it', async () => {
   await waitFor(() =>
     expect(calls).toEqual(['patch {"data":{"weight":35},"only_touched":true}', 'commit']),
   )
+})
+
+/** A held PATCH on a1 and a record of the commits sent. */
+function heldEdit() {
+  const committed = vi.fn<() => void>()
+  let answer: (ok: boolean) => void = () => {}
+  const held = new Promise<boolean>((resolve) => {
+    answer = resolve
+  })
+  server.use(
+    courses(),
+    http.patch(`${API}/imports/s1/items/a1`, async () => {
+      if (await held) return HttpResponse.json(session())
+      return HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      )
+    }),
+    http.post(`${API}/imports/s1:commit`, () => {
+      committed()
+      return HttpResponse.json({
+        session: session({ status: 'committed' }),
+        created: 2,
+        updated: 0,
+        failed: 0,
+      })
+    }),
+  )
+  // A held request would keep this session's queue busy for later tests.
+  onTestFinished(() => answer(true))
+  return { committed, answer: (ok: boolean) => answer(ok) }
+}
+
+test('an edit that fails to save stops the import, which can then be tried again', async () => {
+  const edit = heldEdit()
+  const onDone = vi.fn<(session: ImportSessionDetail | null) => void>()
+  renderWithRouter(
+    <>
+      <SessionView session={session()} mode="direct" onDone={onDone} />
+      <Toaster />
+    </>,
+  )
+  const midterm = (await screen.findByDisplayValue('Midterm')).closest<HTMLElement>(
+    '[data-import-item]',
+  )!
+  await userEvent.click(within(midterm).getByRole('button', { name: /30%/ }))
+  const weight = await screen.findByLabelText('Weight (%)')
+  await userEvent.clear(weight)
+  await userEvent.type(weight, '35')
+  const importButton = screen.getByRole('button', { name: 'Import 2 items' })
+  await userEvent.click(importButton)
+  edit.answer(false)
+  expect(await screen.findByText(m.imports_edits_not_saved())).toBeInTheDocument()
+  await waitFor(() => expect(importButton).toBeEnabled())
+  expect(edit.committed).not.toHaveBeenCalled()
+  expect(onDone).not.toHaveBeenCalled()
+
+  await userEvent.click(importButton)
+  await waitFor(() => expect(onDone).toHaveBeenCalled())
+  expect(edit.committed).toHaveBeenCalledTimes(1)
+})
+
+test('the commit waits for a box still being saved', async () => {
+  const edit = heldEdit()
+  const onDone = vi.fn<(session: ImportSessionDetail | null) => void>()
+  renderWithRouter(<SessionView session={session()} mode="direct" onDone={onDone} />)
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Import Midterm' }))
+  const importButton = screen.getByRole('button', { name: 'Import 2 items' })
+  await userEvent.click(importButton)
+  // Held: the button says it is working and nothing has been sent.
+  await waitFor(() => expect(importButton).toBeDisabled())
+  expect(edit.committed).not.toHaveBeenCalled()
+  edit.answer(true)
+  await waitFor(() => expect(onDone).toHaveBeenCalled())
+  expect(edit.committed).toHaveBeenCalledTimes(1)
+})
+
+/** The dialog on an import of one event, whose edits the server applies. */
+function eventReview(data: ItemData<'event'>) {
+  let event = item({ id: 'e1', type: 'event', data })
+  server.use(
+    courses(),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json(session({ items: [event] }))),
+    http.patch(`${API}/imports/s1/items/e1`, async ({ request }) => {
+      const body = (await request.json()) as { data: Partial<ItemData<'event'>> }
+      event = { ...event, data: { ...event.data, ...body.data } }
+      return HttpResponse.json(session({ items: [event] }))
+    }),
+  )
+  renderWithRouter(
+    <ImportDialog
+      request={{ programId: 'p1', mode: 'direct', source: 'session', sessionId: 's1' }}
+      onClose={() => {}}
+    />,
+  )
+}
+
+test('turning an event all day leaves the popover it was turned on in open', async () => {
+  eventReview({
+    course_ref: 'course:c1',
+    title: 'Review session',
+    date: '2026-01-20',
+    start_time: '14:00:00',
+  })
+  await userEvent.click(await screen.findByRole('button', { name: /Jan 20/ }))
+  const allDay = await screen.findByRole('switch', { name: 'All day' })
+  await userEvent.click(allDay)
+  // Its time chip goes; the popover stays.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /14:00/ })).not.toBeInTheDocument(),
+  )
+  expect(screen.getByRole('switch', { name: 'All day' })).toBeChecked()
+})
+
+test("setting an event's start time keeps the end time field beside it", async () => {
+  eventReview({ course_ref: 'course:c1', title: 'Review session', date: '2026-01-20' })
+  await userEvent.click(await screen.findByRole('button', { name: /Jan 20/ }))
+  await userEvent.type(await screen.findByLabelText('Starts'), '14:00')
+  await userEvent.tab()
+  // The time now has its own chip.
+  expect(await screen.findByRole('button', { name: /14:00/ })).toBeInTheDocument()
+  expect(screen.getByLabelText('Ends')).toBeInTheDocument()
 })
 
 test('a to-do imported before shows its changes, each of which can be left out', async () => {

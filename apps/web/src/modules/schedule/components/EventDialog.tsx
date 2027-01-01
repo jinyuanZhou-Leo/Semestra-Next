@@ -202,6 +202,21 @@ export function EventDialog({
   })
   const pending = create.isPending || update.isPending
 
+  // An all-day event's times are both midnight: as a timed one it would have no length, or end
+  // as its last day begins.
+  const setAllDay = (on: boolean) =>
+    setDraft((d) => {
+      const untimed =
+        !on && d.start_time === '00:00' && (d.end_time === '00:00' || (!d.end_day && !d.end_time))
+      return {
+        ...d,
+        all_day: on,
+        ...(untimed
+          ? { start_time: '09:00', end_day: d.end_day || d.start_day, end_time: '10:00' }
+          : {}),
+      }
+    })
+
   // An end without a day is on the first day; a timed event with no end at all ends as it starts.
   const endDay = draft.end_day || draft.start_day
   const endTime = draft.end_day || draft.end_time ? draft.end_time : draft.start_time
@@ -362,7 +377,7 @@ export function EventDialog({
                   <Switch
                     id={`${fid}-all-day`}
                     checked={draft.all_day}
-                    onCheckedChange={(on) => set('all_day', on)}
+                    onCheckedChange={setAllDay}
                   />
                 </SettingRow>
                 <SettingRow

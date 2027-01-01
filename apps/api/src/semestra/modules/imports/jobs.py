@@ -52,7 +52,7 @@ async def _source_input(
             )
         return await deps.read_upload(ctx.settings, data, upload.filename, upload.mime_type)
     if ref.get("file_item_id"):
-        return await ctx.run(deps.read_course_file, ref["file_item_id"], row.program_id), []
+        return await deps.read_course_file(ctx, ref["file_item_id"], row.program_id), []
     return deps.text_pages(row.text or ""), []
 
 
@@ -170,6 +170,13 @@ class _Started:
     builder: build.Builder
 
 
+def _course_files(ctx: SyncCtx, session_id: str) -> list[str]:
+    row = ctx.db.get(ImportsSession, session_id)
+    if row is None or row.status != "extracting":
+        return []
+    return [r["file_item_id"] for r in row.source_refs if r.get("file_item_id")]
+
+
 def _start(ctx: SyncCtx, payload: ExtractPayload) -> _Started | ExtractResult:
     row = ctx.db.get(ImportsSession, payload.session_id)
     if row is None or row.status != "extracting":
@@ -250,6 +257,8 @@ def _finish(
     "imports.extract", stages=STAGES, max_attempts=6, on_failure=_extract_failed, listed=False
 )
 async def extract(ctx: JobCtx, payload: ExtractPayload) -> ExtractResult:
+    for item_id in await ctx.run(_course_files, payload.session_id):
+        await deps.read_unread_file(ctx, item_id)
     started = await ctx.run(_start, payload)
     if isinstance(started, ExtractResult):
         return started
