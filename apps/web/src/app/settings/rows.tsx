@@ -386,7 +386,7 @@ export function NumberField({
     const typed = text.trim() === '' ? null : Number(text)
     if (typed !== value) setText(value == null ? '' : String(value))
   }
-  const problem = numberProblem(text, limits) ?? error
+  const problem = numberProblem(text, limits) ?? error ?? null
   const describedBy = useDescribedBy(`${id}-error`, problem)
   return (
     <div className="flex flex-col items-end gap-1">

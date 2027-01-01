@@ -2,12 +2,13 @@ import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { CardSettingsDialog } from '@/app/board/CardSettingsDialog'
+import type { ModuleManifest as AppModule } from '@/app/extensions'
 import counter from '@/modules/plugin-counter/manifest'
 import { renderWithRouter } from '@/test-utils'
 import pomodoro from './manifest'
 
 /** The card settings dialog, as the board opens it for a card of `module`. */
-function open(module: typeof pomodoro, stored: unknown = {}) {
+function open(module: Pick<AppModule, 'cards'>, stored: unknown = {}) {
   const onSubmit = vi.fn<(value: unknown) => void>()
   renderWithRouter(
     <CardSettingsDialog
