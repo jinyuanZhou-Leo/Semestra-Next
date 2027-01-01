@@ -126,6 +126,42 @@ def test_acorn_rrules_group_by_course_and_section():
     ]
 
 
+def _exams(data: bytes) -> list[tuple[str, date]]:
+    return sorted((e.title, e.day) for e in parse(data).events)
+
+
+def test_events_without_a_uid_or_sharing_one_are_all_read():
+    at = {"dtstart": ":20260302T100000", "dtend": ":20260302T120000"}
+    later = {"dtstart": ":20260303T100000", "dtend": ":20260303T120000"}
+    both = [("Exam A", date(2026, 3, 2)), ("Exam B", date(2026, 3, 2))]
+    no_uid = ics(vevent(summary=":Exam A", **at), vevent(summary=":Exam B", **at))
+    assert _exams(no_uid) == both
+    shared = ics(
+        vevent(uid=":x", summary=":Exam A", **at),
+        vevent(uid=":x", summary=":Exam B", **at),
+        vevent(uid=":x", summary=":Exam B", **later),
+    )
+    assert _exams(shared) == [*both, ("Exam B", date(2026, 3, 3))]
+    for data in (no_uid, shared):
+        # Each has its own reference, the same in every reading: importing again updates it.
+        refs = [e.source_ref for e in parse(data).events]
+        assert len(set(refs)) == len(refs)
+        assert [e.source_ref for e in parse(data).events] == refs
+
+
+def test_an_event_listed_twice_or_in_an_older_version_is_read_once():
+    at = {"dtstart": ":20260302T100000", "dtend": ":20260302T120000"}
+    later = {"dtstart": ":20260303T100000", "dtend": ":20260303T120000"}
+    for uid in ({"uid": ":x"}, {}):
+        twice = vevent(**uid, summary=":Exam", **at)
+        assert _exams(ics(twice, twice)) == [("Exam", date(2026, 3, 2))]
+    moved = ics(
+        vevent(uid=":x", summary=":Exam", sequence=":0", **at),
+        vevent(uid=":x", summary=":Exam", sequence=":1", **later),
+    )
+    assert _exams(moved) == [("Exam", date(2026, 3, 3))]
+
+
 def test_one_event_per_class_is_merged_and_survives_dst():
     # A Google-style export: one VEVENT per class, in UTC. 8 March 2026 is the DST change in
     # Toronto, so the UTC hour changes while the local time stays 14:00.
