@@ -2378,6 +2378,8 @@
   "imports_commit": "导入 {count} 项",
   "imports_commit_one": "导入 1 项",
   "imports_add_to_wizard": "添加 {count} 门课程",
+  "imports_continue_in_new_term": "在新建学期里继续，即可添加这些课程",
+  "imports_continue_in_term": "从该学期的“添加课程”菜单继续",
   "imports_add_to_new_term": "将 {count} 门课程加入新学期",
   "imports_discard": "放弃",
   "imports_committed": "已保存：新增 {created} 项，更新 {updated} 项",
