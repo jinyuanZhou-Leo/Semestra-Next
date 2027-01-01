@@ -28,7 +28,7 @@ function ShellInset({ programId, children }: { programId: string; children: Reac
     // assistant panel take part of it. On the inset so the top row's page tools follow it too.
     <SidebarInset
       data-snow={snow}
-      className="@container/main relative h-full min-w-0 overflow-hidden"
+      className="@container/main relative h-full min-w-0 overflow-hidden [anchor-name:--page-content]"
     >
       <header
         data-window-bar

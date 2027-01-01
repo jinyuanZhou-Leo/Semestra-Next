@@ -11,6 +11,7 @@ import {
   type RealtimeUpdate,
 } from '@/app/extensions'
 import { m } from '@/paraglide/messages'
+import { UploadsHost } from './components/UploadsHost'
 import { organizeLink } from './organizing'
 import { organizing, prefetchFilesPage, prefetchRecentFiles, putItem } from './queries'
 
@@ -158,6 +159,7 @@ export default defineModule({
   name: m.files_name_module,
   description: m.files_description,
   icon: FolderOpen,
+  overlays: [UploadsHost],
   pages: [
     {
       id: 'files',
