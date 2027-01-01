@@ -1,5 +1,6 @@
 import type { DuplicateFile } from '@semestra/api-client'
 import { useSyncExternalStore } from 'react'
+import { onAccountEnd } from '@/app/account-end'
 
 /** A file's row in the uploads panel. */
 export type UploadRow = {
@@ -37,7 +38,7 @@ const EMPTY: State = { rows: [], asking: [] }
 // (M07 §6.1): `UploadsHost` shows them wherever the student goes. What moves them on is in
 // `upload-queue.ts`, which only the files pages and the panel load. They outlive the components
 // showing them (a change of language mounts the whole app again) and end with the account
-// (`auth/sign-in.ts`).
+// (`onAccountEnd`).
 let state = EMPTY
 const listeners = new Set<() => void>()
 
@@ -53,6 +54,8 @@ export const uploads = {
     return () => listeners.delete(listener)
   },
 }
+
+onAccountEnd(uploads.reset)
 
 export function useUploads(): State {
   return useSyncExternalStore(uploads.subscribe, uploads.get)

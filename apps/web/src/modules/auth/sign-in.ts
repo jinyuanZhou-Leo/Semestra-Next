@@ -1,9 +1,9 @@
 import type { UserOut } from '@semestra/api-client'
 import { accountProfileGetQueryKey } from '@semestra/api-client/react-query'
 import type { QueryClient } from '@tanstack/react-query'
+import { endAccount } from '@/app/account-end'
 import { claimKeptQueries, forgetKeptQueries } from '@/app/kept-queries'
 import { resetUiPrefs } from '@/app/ui-pref'
-import { uploads } from '@/modules/files/uploads'
 
 /**
  * The account each page has shown (by its query cache), from its first answer the server
@@ -29,9 +29,9 @@ export async function claimAccount(queryClient: QueryClient, userId: string): Pr
   if (before === userId) return
   shown.set(queryClient, userId)
   if (before !== undefined) {
-    // What the last account was still uploading is not for the new one; nor may the browser ask
-    // about it, which would let this page stay.
-    uploads.reset()
+    // What the last account left under way (uploads) is not for the new one; nor may the browser
+    // ask about it, which would let this page stay.
+    endAccount()
     // Once: this page shows the new account's from the reload on. Never resolves: what was to
     // follow (going on, retrying what failed for the last account) is the reloaded page's.
     await forgetKeptQueries(userId)
@@ -51,11 +51,11 @@ export async function signedIn(queryClient: QueryClient, user: UserOut): Promise
 
 /**
  * This page signed out (or found its session gone): the next account to sign in on it is not a
- * switch. Files still to be uploaded are dropped. What the browser kept of the account is deleted in the background: nothing more is
+ * switch. What it left under way is dropped (`onAccountEnd`). What the browser kept of the account is deleted in the background: nothing more is
  * read or kept from now, and leaving does not wait for IndexedDB.
  */
 export function signedOut(queryClient: QueryClient): void {
   shown.delete(queryClient)
-  uploads.reset()
+  endAccount()
   void forgetKeptQueries()
 }
