@@ -736,6 +736,7 @@ export function PreviewDialog({
                 programId={programId ?? ''}
                 focusInput={openedHere}
                 question={question}
+                onQuestionTaken={() => setQuestion(null)}
                 onClose={() => togglePanel(panel.id)}
               />
             ) : null}

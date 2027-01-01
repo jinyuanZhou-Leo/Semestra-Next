@@ -19,7 +19,7 @@ import {
 } from '@tanstack/react-router'
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import { useEffect, useState } from 'react'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
@@ -1249,6 +1249,36 @@ test('asked about a file, the input starts with it and its question works in its
   await waitFor(() => expect(srv.sent).toHaveLength(1))
   expect(srv.sent[0]?.body).toMatchObject({
     text: '@Syllabus.pdf What is due?',
+    references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
+  })
+  expect(created).toMatchObject({ scope: { program_id: 'p1', term_id: 't2' } })
+})
+
+test('a question from the find field carries the file and works in its term', async () => {
+  let created: unknown = null
+  server.use(
+    http.post(`${API}/agent/sessions`, async ({ request }) => {
+      created = await request.json()
+      return HttpResponse.json(srv.detail.session)
+    }),
+    // Asked before the courses are read: the term is still the file's course's.
+    http.get(`${API}/programs/:programId/courses`, async () => {
+      await delay(50)
+      return HttpResponse.json({ items: defaultWorld().courses, total: 2, next_cursor: null })
+    }),
+  )
+  renderWithRouter(
+    <FilePanel
+      item={syllabus}
+      programId="p1"
+      focusInput
+      question={{ text: 'What is due?', key: 1 }}
+      onClose={() => {}}
+    />,
+  )
+  await waitFor(() => expect(srv.sent).toHaveLength(1))
+  expect(srv.sent[0]?.body).toMatchObject({
+    text: 'What is due?',
     references: [{ kind: 'file', id: 'f1', label: 'Syllabus.pdf' }],
   })
   expect(created).toMatchObject({ scope: { program_id: 'p1', term_id: 't2' } })
@@ -2711,7 +2741,7 @@ test('a question from the palette that cannot be sent goes into the input', asyn
   await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
 })
 
-test('a question about a file that cannot be sent takes the place of the file alone', async () => {
+test('a question about a file that cannot be sent comes back with the file', async () => {
   srv.reply = refuse
   renderWithRouter(
     <FilePanel
@@ -2723,7 +2753,8 @@ test('a question about a file that cannot be sent takes the place of the file al
     />,
   )
   expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
-  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
+  const input = await messageInput()
+  await waitFor(() => expect(input).toHaveTextContent(/^@?Syllabus.pdf\s*When is the lab due\?$/))
 })
 
 test('a question that cannot be sent comes before what was typed meanwhile', async () => {
