@@ -24,6 +24,11 @@ import {
 } from '../components/TermClashes'
 import { invalidateTermChange } from '../queries'
 
+/** A break in the form, with the value of it that was last saved (none for a row never finished). */
+type BreakRow = BreakIn & { saved?: BreakIn }
+
+const savedBreaks = (rows: readonly BreakRow[]) => rows.flatMap((row) => row.saved ?? [])
+
 /** Term "basics" (M02 §5.4): name, dates, breaks, week numbering; delete with a preview. */
 export function TermBasicsSection({ scope }: SettingsSectionProps) {
   const termId = scope?.kind === 'term' ? scope.termId : ''
@@ -61,7 +66,9 @@ function TermBasics({ term }: { term: Term }) {
   const [name, setName] = useState(term.name)
   const [start, setStart] = useState(term.start_date)
   const [end, setEnd] = useState(term.end_date)
-  const [breaks, setBreaks] = useState<BreakIn[]>(term.breaks)
+  const [breaks, setBreaks] = useState<BreakRow[]>(() =>
+    term.breaks.map((b) => ({ ...b, saved: b })),
+  )
   const [countBreakWeeks, setCountBreakWeeks] = useState(term.count_break_weeks)
   // New dates that clash with another term, waiting for "Save anyway" (M02 §3).
   const [asking, setAsking] = useState<{
@@ -166,9 +173,16 @@ function TermBasics({ term }: { term: Term }) {
         min={start}
         max={end}
         onChange={(next) => {
-          setBreaks(next)
-          // Half-filled rows wait until they are complete.
-          if (completeBreaks(next).length === next.length) queue({ breaks: next })
+          // A finished row is saved as it is; an unfinished one keeps what was last saved of it.
+          const rows = next.map(({ saved, ...value }: BreakRow): BreakRow => ({
+            ...value,
+            saved: completeBreaks([value]).length > 0 ? value : saved,
+          }))
+          setBreaks(rows)
+          const payload = savedBreaks(rows)
+          if (JSON.stringify(payload) !== JSON.stringify(savedBreaks(breaks))) {
+            queue({ breaks: payload })
+          }
         }}
       />
     </>
