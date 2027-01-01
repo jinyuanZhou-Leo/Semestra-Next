@@ -15,6 +15,7 @@ from pydantic import (
     Field,
     SerializerFunctionWrapHandler,
     TypeAdapter,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -22,6 +23,7 @@ from pydantic_core import PydanticCustomError
 
 from semestra.core.capability import HTTP_ONLY, only_on, only_on_values
 from semestra.core.openapi_models import publish_schema
+from semestra.core.when import check_clock_time, check_day
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics.schemas import Credits, Id, Instructor
 
@@ -853,7 +855,20 @@ class NewItem(BaseModel):
 
 
 class _Strict(BaseModel):
+    """Fields as callers may send them. The drafts themselves take any date and time: those
+    stored before the limits must stay readable."""
+
     model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*")
+    @classmethod
+    def _dates_and_times(cls, value: object) -> object:
+        for v in cast("list[object]", value) if isinstance(value, list) else (value,):
+            if isinstance(v, time):
+                check_clock_time(v)
+            elif isinstance(v, date):
+                check_day(v)
+        return value
 
 
 class CourseFields(CourseData, _Strict):

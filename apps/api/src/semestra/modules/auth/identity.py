@@ -1,6 +1,5 @@
 """Resolving who is calling: Bearer (JWT or PAT) first, then the session cookie (M01 §3)."""
 
-import hmac
 from datetime import datetime, timedelta
 
 from fastapi import Request, Response
@@ -12,6 +11,7 @@ from semestra.core.auth_schemes import SESSION_COOKIE
 from semestra.core.config import Settings
 from semestra.core.context import AuthInfo, Identity, pick_locale
 from semestra.core.errors import AppError
+from semestra.core.security import same_secret
 from semestra.modules.auth import crypto
 from semestra.modules.auth.models import AuthPersonalAccessToken, AuthSession, AuthUser
 
@@ -75,7 +75,7 @@ def _check_csrf(request: Request, settings: Settings, session_token: str) -> Non
     expected = crypto.csrf_token_for(settings, session_token)
     header = request.headers.get(CSRF_HEADER, "")
     cookie = request.cookies.get(CSRF_COOKIE, "")
-    if not (hmac.compare_digest(header, expected) and hmac.compare_digest(cookie, expected)):
+    if not (same_secret(header, expected) and same_secret(cookie, expected)):
         raise AppError("auth.csrf_failed", 403)
 
 

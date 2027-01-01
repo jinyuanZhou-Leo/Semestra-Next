@@ -9,6 +9,7 @@ from sqlalchemy import select
 from semestra.core.capability import Conflict, withheld_fields
 from semestra.core.context import SyncCtx
 from semestra.core.errors import AppError, not_found
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import service as academics
 from semestra.modules.imports import deps
 from semestra.modules.imports.models import ImportsItem, ImportsSession
@@ -289,7 +290,7 @@ def list_sessions(
     rows = (
         ctx.db.scalars(query.order_by(ImportsSession.created_at.desc(), ImportsSession.id.desc()))
     ).all()
-    offset = int(cursor) if cursor and cursor.isdigit() else 0
+    offset = cursor_offset(cursor)
     page = rows[offset : offset + limit]
     more = offset + limit < len(rows)
     return ImportSessionPage(

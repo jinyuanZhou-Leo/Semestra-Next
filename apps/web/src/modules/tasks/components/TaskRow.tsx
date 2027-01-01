@@ -4,6 +4,7 @@ import { CSS } from '@dnd-kit/utilities'
 import type { Course, Task, TaskUpdateInputBody } from '@semestra/api-client'
 import { Flag, GripVertical, MapPin, MoreHorizontal, SquarePen, Trash2 } from 'lucide-react'
 import { memo, useEffect, useEffectEvent, useRef, useState } from 'react'
+import { isComposing } from '@/lib/composing'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
@@ -125,7 +126,7 @@ function RowEditor({
   useEditorExit(rowRef, { onLeave: () => finish(true), onEscape: () => finish(false, true) })
 
   const keys = (event: React.KeyboardEvent, enterSaves: boolean) => {
-    if (event.nativeEvent.isComposing) return
+    if (isComposing(event.nativeEvent)) return
     if (event.key === 'Enter' && (enterSaves || event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       finish(true, true)

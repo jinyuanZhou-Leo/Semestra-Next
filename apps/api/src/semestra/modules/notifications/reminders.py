@@ -159,8 +159,9 @@ _FIELDS = ("program_id", "kind", "fire_at", "expires_at", "params")
 def _apply(ctx: SyncCtx, program_ids: list[str] | None, rows: list[dict[str, object]]) -> None:
     """Makes the pending reminders of the planned Programs those of `rows`, writing only what
     differs, in one database call: planning again with nothing changed writes nothing, so it
-    takes no write lock. Sent and skipped rows stay until their occurrence is past (their key
-    keeps a reminder from being sent twice); a planned row with such a key is left out.
+    takes no write lock. Sent and skipped rows stay until planning can no longer bring their
+    reminder back, `STALE` after their occurrence is past (their key keeps a reminder from being
+    sent twice); a planned row with such a key is left out.
 
     The rows are read before the first write begins the transaction, so the minute's send
     may claim one in between (`pending` → `sent`): a pending row is changed or deleted only
@@ -176,7 +177,7 @@ def _apply(ctx: SyncCtx, program_ids: list[str] | None, rows: list[dict[str, obj
     stale: list[str] = []
     kept: set[object] = set()
     for row in existing:
-        if row.expires_at < ctx.now:
+        if row.expires_at < ctx.now - STALE:
             expired.append(row.id)
             continue
         in_scope = program_ids is None or row.program_id in program_ids
@@ -349,7 +350,8 @@ def _digest_row(
     zone = ZoneInfo(program.timezone)
     local = ctx.now.astimezone(zone)
     at = datetime.combine(local.date(), time(int(cfg.daily_digest)), tzinfo=zone)
-    if at < local:
+    # Just after the hour, before the tick: today's summary is still due, as other reminders.
+    if at < local - STALE:
         at += timedelta(days=1)
     if at - local > HORIZON:
         return None

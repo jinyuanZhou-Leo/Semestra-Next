@@ -373,6 +373,7 @@ async def test_edits_from_the_device(
     # MOVE between lists changes only the list.
     href = f"{lists['Errands']['href']}AAA-1.ics"
     back = f"{TEST_ORIGIN}{inbox}AAA-1.ics"
+    assert (await device.request("MOVE", href, Destination="http://[bad")).status_code == 403
     assert (await device.request("MOVE", href, Destination=back)).status_code == 201
     after = (await tasks(client, pid))["APS105 PS1"]
     assert (after["list_id"], after["course_id"]) == (None, s["course"])
@@ -687,6 +688,12 @@ async def test_plain_http_signs_in_with_digest(
         auth=httpx.DigestAuth(account["CalDAVUsername"], "not-the-password"),
     )
     assert (await wrong.request("PROPFIND", "/caldav/principal/")).status_code == 401
+    for uri, made_up in (("http://[bad", "n"), ("/caldav/principal/", "1.é")):
+        unreadable = apple_digest(account, "PROPFIND", uri, made_up, "c").encode("latin-1")
+        r = await anonymous.request(
+            "PROPFIND", "/caldav/principal/", headers={b"Authorization": unreadable}
+        )
+        assert r.status_code == 401
 
     # Apple devices reuse the nonce for every request, each at nc=1 with a new cnonce.
     first = await anonymous.request("PROPFIND", "/caldav/principal/")
@@ -1196,3 +1203,23 @@ async def test_removing_a_list_on_the_device_keeps_what_the_device_never_showed(
     left = await tasks(client, pid)
     assert set(left) == {"Last term", "Done"}
     assert {t["list_id"] for t in left.values()} == {None}
+
+
+async def test_a_due_date_out_of_range_is_refused_and_the_list_goes_on(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    s = await setup(client)
+    device = await connect(app, client, s["program"])
+    for uid, due in (("A", "DUE;VALUE=DATE:00010101"), ("B", "DUE:99991231T235900Z")):
+        r = await device.request("PUT", f"/caldav/lists/inbox/{uid}.ics", vtodo(uid, uid, due))
+        assert r.status_code == 400
+    # "Repeat forever", as some clients write it, in a zone behind UTC.
+    forever = vtodo(
+        "C", "Rent", "DUE;VALUE=DATE:20260201", "RRULE:FREQ=MONTHLY;UNTIL=99991231T235959Z"
+    )
+    r = await device.request("PUT", "/caldav/lists/inbox/C.ics", forever)
+    assert r.status_code == 201
+    await call(client, "POST", f"/programs/{s['program']}/tasks", json={
+        "title": "Last day", "due_date": "2199-12-31", "due_time": "23:59",
+    })  # fmt: skip
+    assert set(await device.todos("/caldav/lists/inbox/")) == {"Rent", "Last day"}

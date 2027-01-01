@@ -25,6 +25,7 @@ from starlette.datastructures import State
 from semestra.core.context import Ctx, ScopeRef, close_session, pick_locale
 from semestra.core.errors import AppError
 from semestra.core.lazy_import import load_modules
+from semestra.core.pagination import position
 from semestra.modules import ai
 from semestra.modules.agent import stream_events as se
 from semestra.modules.agent.memory import MemoryUpdates
@@ -158,7 +159,8 @@ class Generation:
     def position(self, last_event_id: str | None) -> int:
         """The index after `Last-Event-ID`; the start for an id of another generation."""
         gen, _, n = (last_event_id or "").partition(":")
-        return int(n) + 1 if gen == self.id and n.isdigit() else 0
+        seen = position(n) if gen == self.id else None
+        return 0 if seen is None else seen + 1
 
     async def follow(self, start: int = 0) -> AsyncIterator[SseItem]:
         i = start

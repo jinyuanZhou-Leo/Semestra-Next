@@ -5,7 +5,6 @@ type MessageFn = (params?: Record<string, unknown>) => string
 
 /** Messages whose key starts with `settings_`, for lookups by a computed key. */
 export const settingsMessages = {
-  settings_about_build_time: m.settings_about_build_time,
   settings_about_changelog: m.settings_about_changelog,
   settings_about_docs: m.settings_about_docs,
   settings_about_docs_link: m.settings_about_docs_link,

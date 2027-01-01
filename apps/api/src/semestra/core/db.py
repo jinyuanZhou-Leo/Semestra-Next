@@ -13,6 +13,7 @@ from typing import Any
 import structlog
 from sqlalchemy import DateTime, Engine, ForeignKey, String, create_engine, event
 from sqlalchemy.engine import Dialect, make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column, sessionmaker
 from sqlalchemy.sql.elements import TextClause
 from sqlalchemy.types import TypeDecorator
@@ -344,6 +345,23 @@ def _queue_writes(engine: Engine, queue: WriteQueue) -> None:
     event.listen(engine, "before_cursor_execute", take)
     event.listen(engine, "after_cursor_execute", after)
     event.listen(engine, "handle_error", failed)
+
+
+# The same refusal in Postgres (`unique_violation`), whose driver says it with an SQLSTATE.
+_UNIQUE_VIOLATION = "23505"
+
+
+def is_duplicate(exc: BaseException) -> bool:
+    """`exc` is the database refusing a row because its unique key (or primary key) is taken.
+    The code that wrote it looked first, so someone else wrote theirs in between."""
+    if not isinstance(exc, IntegrityError):
+        return False
+    if getattr(exc.orig, "sqlstate", None) == _UNIQUE_VIOLATION:
+        return True
+    return getattr(exc.orig, "sqlite_errorcode", None) in (
+        sqlite3.SQLITE_CONSTRAINT_UNIQUE,
+        sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY,
+    )
 
 
 def make_engine(settings: Settings | None = None) -> Engine:

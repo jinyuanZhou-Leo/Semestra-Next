@@ -10,7 +10,8 @@ a person can pick from for an argument, for an MCP client that asks the user (M1
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
+from sqlalchemy.orm import Mapper
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
@@ -49,6 +50,11 @@ def resolver(field: str, module: str | None = None) -> Callable[[Resolver], Reso
     return register
 
 
+def registered() -> list[tuple[str | None, str, Resolver]]:
+    """Every resolver, as (capability prefix, field, resolver)."""
+    return [(module, field, fn) for (module, field), fn in _RESOLVERS.items()]
+
+
 def lookup(capability: str, field: str) -> Resolver | None:
     parts = capability.split(".")
     for n in range(len(parts), 0, -1):
@@ -75,14 +81,16 @@ def choices_for(field: str) -> Choices | None:
 
 def owned_names(model: type[Any], name: Callable[[Any], str | None]) -> Resolver:
     """Names of the user's own rows of `model`, read in one query."""
+    mapper: Mapper[Any] = inspect(model, raiseerr=True)
+    key = mapper.get_property_by_column(mapper.primary_key[0]).key
 
     def resolve(ctx: SyncCtx, ids: list[str], args: dict[str, Any]) -> dict[str, str]:
         if not ids:
             return {}
         rows = ctx.db.scalars(
-            select(model).where(model.id.in_(set(ids)), model.user_id == ctx.user_id)
+            select(model).where(getattr(model, key).in_(set(ids)), model.user_id == ctx.user_id)
         )
-        return {row.id: label for row in rows if (label := name(row))}
+        return {getattr(row, key): label for row in rows if (label := name(row))}
 
     return resolve
 

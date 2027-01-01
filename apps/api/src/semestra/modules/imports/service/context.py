@@ -5,6 +5,7 @@ from datetime import date
 from typing import Any
 
 from semestra.core.context import SyncCtx
+from semestra.core.when import nearest_day
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.schemas import Course
 from semestra.modules.grading import service as grading
@@ -35,9 +36,9 @@ def _term_dates(ctx: SyncCtx, target: SessionTarget) -> dates.TermDates | None:
         # The term does not exist yet: plain weeks from the wizard's dates (no breaks known).
         if target.start_date and target.end_date:
             return dates.TermDates(
-                target.start_date,
-                target.end_date,
-                dates.plain_weeks(target.start_date, target.end_date),
+                start := nearest_day(target.start_date),
+                end := nearest_day(target.end_date),
+                dates.plain_weeks(start, end),
             )
         return None
     if target.term_id is None:

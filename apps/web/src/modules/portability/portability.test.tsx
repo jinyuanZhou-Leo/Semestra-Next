@@ -324,6 +324,45 @@ test('restores API keys and LMS sign-ins with the backup password, and says when
   await waitFor(() => expect(bodies.at(-1)?.credentials_password).toBe('right'))
 })
 
+/** Drops a file, whose preview is then read with `answer`. */
+async function uploadBackup(answer: () => Response) {
+  server.use(
+    http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),
+    http.post(`${API}/me/imports`, () => HttpResponse.json(upload())),
+    http.get(`${API}/me/imports/:id`, answer),
+  )
+  mount()
+  const input = await screen.findByLabelText('Drop a backup file here, or choose one', {
+    selector: 'input',
+  })
+  await userEvent.upload(input, new File(['zip'], 'backup.zip', { type: 'application/zip' }))
+}
+
+const refused = (code: string, status: number) =>
+  HttpResponse.json(apiError(code, status).body, { status })
+
+test('keeps an uploaded backup whose preview failed to load, and retries', async () => {
+  let fail = true
+  await uploadBackup(() => (fail ? refused('common.internal', 500) : HttpResponse.json(upload())))
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  fail = false
+  await userEvent.click(retry)
+  expect(await screen.findByText('Engineering')).toBeInTheDocument()
+})
+
+test('goes back to the drop zone when the uploaded backup is gone', async () => {
+  const read = vi.fn<() => void>()
+  await uploadBackup(() => {
+    read()
+    return refused('common.not_found', 404)
+  })
+  await waitFor(() => expect(read).toHaveBeenCalled())
+  expect(
+    await screen.findByLabelText('Drop a backup file here, or choose one', { selector: 'input' }),
+  ).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+})
+
 test('shows why a backup was refused', async () => {
   server.use(
     http.get(`${API}/me/exports`, () => HttpResponse.json({ items: [] })),

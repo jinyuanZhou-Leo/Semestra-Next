@@ -16,7 +16,7 @@ import binascii
 import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from typing import Annotated
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote
 
 from cachetools import TTLCache
 from fastapi import APIRouter, Depends, Request, Response
@@ -24,6 +24,7 @@ from fastapi.responses import RedirectResponse
 
 from semestra.core.context import Ctx, SyncCtx, get_anonymous_ctx, run_after_commit
 from semestra.core.errors import AppError, not_found
+from semestra.core.urls import split_url
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
 from semestra.modules.auth import service as auth
@@ -202,7 +203,8 @@ async def _sign_in(ctx: Ctx, request: Request) -> tuple[CaldavConnection | None,
 
 def _same_target(uri: str, request: Request) -> bool:
     """The Digest `uri` names this request (else a response could be replayed elsewhere)."""
-    return unquote(urlsplit(uri).path) == request.url.path
+    parts = split_url(uri)
+    return parts is not None and unquote(parts.path) == request.url.path
 
 
 def _unauthorized(ctx: Ctx, *, stale: bool = False) -> Response:
@@ -404,7 +406,8 @@ class _Handler:
     def move(self) -> Response:
         """Moves a task to another list; collections themselves do not move."""
         source, name = self._target() if self.path.startswith(HOME) else (None, None)
-        destination = unquote(urlsplit(self.request.headers.get("destination", "")).path)
+        target_url = split_url(self.request.headers.get("destination", ""))
+        destination = unquote(target_url.path) if target_url else ""
         if source is None or name is None or not destination.startswith(HOME):
             return Response(status_code=403)
         key, _, new_name = destination.removeprefix(HOME).partition("/")

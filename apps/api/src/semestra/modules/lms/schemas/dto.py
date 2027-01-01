@@ -81,7 +81,11 @@ def _web_only(value: object) -> object:
     if not isinstance(value, str):
         return value
     value = value.strip()
-    return value if urlsplit(value).scheme.lower() in ("http", "https") else None
+    try:
+        scheme = urlsplit(value).scheme.lower()
+    except ValueError:  # a malformed host
+        return None
+    return value if scheme in ("http", "https") else None
 
 
 # A link to the platform's own web page; provider data, so the scheme is checked.

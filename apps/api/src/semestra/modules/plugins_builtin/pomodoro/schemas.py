@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from semestra.core.when import Day, Moment
+
 PLUGIN_ID = "pomodoro"
 CARD_IDS = ("pomodoro.timer",)
 MAX_SESSION_SEC = 4 * 3600
@@ -18,8 +20,8 @@ class SessionRecordInput(BaseModel):
     course_id: str | None = Field(
         default=None, max_length=64, description="Course the focus time was spent on, if any"
     )
-    started_at: dt.datetime = Field(description="When the session started (UTC, timezone-aware)")
-    ended_at: dt.datetime = Field(description="When the session ended (UTC, timezone-aware)")
+    started_at: Moment = Field(description="When the session started (UTC, timezone-aware)")
+    ended_at: Moment = Field(description="When the session ended (UTC, timezone-aware)")
     duration_sec: int = Field(
         ge=1, le=MAX_SESSION_SEC, description="Seconds actually spent, without pauses"
     )
@@ -32,12 +34,10 @@ class SessionRecorded(BaseModel):
 
 
 class StatsInput(BaseModel):
-    from_date: dt.date | None = Field(
+    from_date: Day | None = Field(
         default=None, description="First day (inclusive); defaults to 6 days before to_date"
     )
-    to_date: dt.date | None = Field(
-        default=None, description="Last day (inclusive); defaults to today"
-    )
+    to_date: Day | None = Field(default=None, description="Last day (inclusive); defaults to today")
     course_id: str | None = Field(
         default=None, max_length=64, description="Only count focus time spent on this course"
     )

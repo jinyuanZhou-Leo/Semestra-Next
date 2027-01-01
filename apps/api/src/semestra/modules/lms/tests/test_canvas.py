@@ -11,11 +11,12 @@ from httpx import Response
 from semestra.core.config import Settings
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
+from semestra.modules.lms import html
 from semestra.modules.lms.providers import Io
 from semestra.modules.lms.providers.canvas import CanvasProvider
 from semestra.modules.lms.providers.canvas import provider as canvas_module
 from semestra.modules.lms.providers.canvas.config import mask_token, normalize_base_url
-from semestra.modules.lms.schemas.dto import FRONT_PAGE_REF
+from semestra.modules.lms.schemas.dto import FRONT_PAGE_REF, ModuleItem
 from semestra.modules.lms.tests.conftest import CANVAS, TOKEN, canvas_api
 from semestra.modules.lms.tests.provider_contract import check_provider
 
@@ -63,6 +64,11 @@ def test_base_url_normalized(settings: Settings, raw: str, expected: str):
         ("https://user:pw@canvas.example.edu", "url"),
         ("https://canvas.example.edu:notaport", "url"),
         ("https://canvas.example.edu:99999", "url"),
+        ("https://[bad", "url"),
+        ("https://canvas.example.edu\x00", "url"),
+        ("https://canvas.example.edu/a\x01", "url"),
+        ("https://exa\uff03mple.com", "url"),
+        ("https://xn--a.com", "url"),
     ],
 )
 def test_base_url_rejected(settings: Settings, raw: str, reason: str):
@@ -383,8 +389,23 @@ def test_equation_images_give_their_latex(settings: Settings):
     assert p.image_formula(cfg, "https://other.example/equation_images/x") is None
 
 
-def test_links_with_bad_ports_are_not_internal(settings: Settings):
+def test_one_unreadable_link_does_not_cost_the_page(settings: Settings):
     p, cfg, _ = _cfg(settings)
+    page = html.clean(
+        '<a href="https://[draft]/a">Draft</a> <a href="cover.html">Cover</a>',
+        base=f"{CANVAS}/courses/1/pages/a",
+        rewrite=lambda url: p.rewrite_internal_link(cfg, url),
+    )
+    assert page is not None
+    assert "Draft" in page
+    assert f'href="{CANVAS}/courses/1/pages/cover.html"' in page
+    item = ModuleItem(external_id="1", title="Draft", kind="page", web_url="https://[draft]/a")
+    assert item.web_url is None
+
+
+def test_links_with_bad_addresses_are_not_internal(settings: Settings):
+    p, cfg, _ = _cfg(settings)
+    assert p.rewrite_internal_link(cfg, "https://[draft]/courses/1/pages/a") is None
     assert p.rewrite_internal_link(cfg, "https://example.edu:notaport/courses/1/pages/a") is None
     assert p.rewrite_internal_link(cfg, f"{CANVAS}:99999/courses/1/pages/a") is None
 

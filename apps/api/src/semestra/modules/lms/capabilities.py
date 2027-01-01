@@ -459,7 +459,7 @@ async def announcement_find_changes(
     name="lms.term.announcement.list",
     summary="Announcements of every LMS-linked course of a term, newest first.",
     description="""Each item names its `course_id`. Not for agents: they read one course with
-lms.announcement.list.""",
+lms.activity.list.""",
     effect="read",
     http=Http("GET", "/terms/{term_id}/lms/announcements"),
     expose=HTTP_ONLY,

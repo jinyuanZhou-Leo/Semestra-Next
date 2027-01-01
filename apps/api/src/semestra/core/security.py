@@ -7,6 +7,7 @@ Outside prod an empty `SEMESTRA_ENCRYPTION_KEY` falls back to a key derived from
 
 import base64
 import hashlib
+import hmac
 from datetime import datetime
 from functools import lru_cache
 
@@ -55,3 +56,9 @@ def mask(secret: str) -> str:
     if len(secret) < 12:
         return "…"
     return f"{secret[:3]}…{secret[-4:]}"
+
+
+def same_secret(sent: str, expected: str) -> bool:
+    """Compares in constant time. `hmac.compare_digest` raises on text beyond ASCII, which
+    whoever sends a header may well put in it; bytes it always compares."""
+    return hmac.compare_digest(sent.encode(errors="replace"), expected.encode())
