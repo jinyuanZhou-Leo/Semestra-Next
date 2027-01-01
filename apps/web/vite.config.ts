@@ -188,8 +188,11 @@ function signInModules(from: string, ctx: Rolldown.ChunkingContext) {
 // 8 kB, loaded only when signed in (measured on main with #755–#757), with the budget brought down
 // to that plus about 2 kB to keep the saving). CI's web job builds every PR, so a change that crosses it fails there, not on the
 // release. Source map uploads add a debug id script to each chunk; it is taken out before measuring
-// (`withoutDebugIds`), so every build has the same budget. Raise it on purpose, with the reason in the commit, not to get a build through.
-const LOGIN_BUDGET_KB = 260
+// (`withoutDebugIds`), so every build has the same budget. The API address built into the chunks
+// still moves the size by some bytes, so a build that only just fits on CI can fail on the release
+// (2.22.0: 20 bytes left on CI, 4 over on the hosted build): 262 kB since then. Raise it on
+// purpose, with the reason in the commit, not to get a build through.
+const LOGIN_BUDGET_KB = 262
 
 // Code that loads once signed in, which the sign-in page must not import (a route file's loader
 // does: it loads with the route tree). The build fails with the import chain.
