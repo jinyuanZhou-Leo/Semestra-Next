@@ -195,6 +195,23 @@ test('plan mode replaces the toolbar; clearing the assumptions can be undone', a
   expect(screen.queryByRole('textbox', { name: /Assumed score/ })).not.toBeInTheDocument()
 })
 
+test('plan mode shows every row, whatever the table was filtered to before it', async () => {
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Graded' }))
+  expect(screen.queryByText('Final exam')).not.toBeInTheDocument()
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search assessments' }), 'Quiz')
+  await userEvent.click(screen.getByRole('button', { name: 'Plan' }))
+  expect(
+    await screen.findByRole('textbox', { name: 'Assumed score: Final exam' }),
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
+  expect(await screen.findByRole('button', { name: 'Graded' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(screen.queryByText('Final exam')).not.toBeInTheDocument()
+})
+
 test('undoing a clear brings back only the assumptions, not plan mode', async () => {
   mount()
   await userEvent.click(await screen.findByRole('button', { name: 'Plan' }))
