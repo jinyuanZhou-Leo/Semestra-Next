@@ -81,10 +81,9 @@ const LAYOUTS: RealtimeContribution = {
     'layouts.card.deleted': [
       'layoutsBoardGet',
       // Whatever follows the card by its id (the pomodoro's status line) finds it gone.
-      (data) => ({
-        _id: 'layoutsCardGetSettings',
-        path: { instance_id: String(data.instance_id) },
-      }),
+      (data) => [
+        { _id: 'layoutsCardGetSettings', path: { instance_id: String(data.instance_id) } },
+      ],
     ],
     'layouts.card.settings_updated': ['layoutsBoardGet', 'layoutsCardGetSettings'],
     'layouts.nav.updated': ['layoutsNavGet'],
