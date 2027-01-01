@@ -147,7 +147,7 @@ grading_assessments
 - `academics.courseColumns`：成绩（百分比/字母）、GPA（`showInTermCard=true`），以及筛选器 GPA=满分、≥满分的 87.5%（4.0 制的 3.5）、≥满分的 75%（3.0）（阈值随 `max_points` 缩放）。
 - `academics.programSetupFields`：GPA 换算预设选择。
 - M04 日历源：考核截止事件（见 M04 的 `CalendarSourceContribution`），颜色取课程颜色，点击打开课程 `grades` Page 并高亮该行。
-- Program 设置分区（program 级）："成绩"：换算表（只读：一条按绩点深浅着色的区间条 + 只读表格；预设用下拉切换并确认；“编辑换算表”打开对话框逐行编辑区间、绩点与字母，“保存”一次写入，删除尚未保存的行不确认；2026-12-07 起，之前是页面里直接编辑并单独“保存换算表”）、计算规则（年课计入规则、先取整再定等级、计入未结课，原来单独的“学期成绩”分区并入这里）、默认分类模板、默认预测模型、隐藏 GPA。
+- Program 设置分区（program 级）："成绩"：换算表（只读：一条按绩点深浅着色的区间条 + 只读表格；预设用下拉切换并确认；“编辑换算表”打开对话框逐行编辑区间、绩点与字母，“保存”一次写入，删除尚未保存的行不确认；2026-12-07 起，之前是页面里直接编辑并单独“保存换算表”）、计算规则（年课计入规则、先取整再定等级、计入未结课，原来单独的“学期成绩”分区并入这里）、默认分类模板、默认预测方式、隐藏 GPA。
 
 ## 6. Agent 集成
 - 全部 capability 暴露；读操作返回值必须精简（摘要字段可选）。
@@ -189,7 +189,7 @@ grading_assessments
 - 错误码 `grading.scale_invalid` 的 `reason` 为 `empty`、`range_invalid`、`overlap`、`not_monotonic`、`not_from_zero`、`not_to_hundred`、`points_out_of_range`、`max_points_invalid`、`category_key_duplicate`；`grading.points_invalid` 的 `reason` 为 `points_possible_missing`、`above_scale_maximum`、`conflicting_score`。前端对每个码只给一条文案，不按 reason 细分。
 
 **前端**（`apps/web/src/modules/grading/`）
-- 页面 `grades`（manifest 的 `component` 按作用域给出 `pages/CourseGradesPage.tsx` 与 `pages/TermGradesPage.tsx`，两边分块，学期页不下载成绩册）；卡片 `grading.courseSummary`、`termSummary`、`programKpis`、`programCharts`（shadcn Chart（Recharts）折线 + 柱状，颜色用 `--chart-*`，每张图带读屏用的逐学期数值）、`upcoming`；设置分区 `program-grading`（换算表编辑器、预设重置、年课规则、默认预测模型、隐藏 GPA、默认分类）与 `course-grading`（计分方式、计入 GPA 或及格线、预测模型、分类管理）。
+- 页面 `grades`（manifest 的 `component` 按作用域给出 `pages/CourseGradesPage.tsx` 与 `pages/TermGradesPage.tsx`，两边分块，学期页不下载成绩册）；卡片 `grading.courseSummary`、`termSummary`、`programKpis`、`programCharts`（shadcn Chart（Recharts）折线 + 柱状，颜色用 `--chart-*`，每张图带读屏用的逐学期数值）、`upcoming`；设置分区 `program-grading`（换算表编辑器、预设重置、年课规则、默认预测方式、隐藏 GPA、默认分类）与 `course-grading`（计分方式、计入 GPA 或及格线、预测方式、分类管理）。
 - 考核表与学期课程表都用 TanStack Table v9。**列定义必须放在组件外**（单元格里是会输入的 `InlineInput`，列在渲染时重新创建会让单元格每次渲染都被重新挂载、丢掉正在输入的内容），单元格需要的回调通过 context 传入。
 - 分数单元格输入 `82` / `82%` 为百分比，`18/20` 为分数制（`score.ts` 的 `parseScore`），空为清除，无法识别时标红不发送。
 - 计划模式：假设分数存 `useUiPref('grading.whatif', …, { scope: courseId })`（学期是 `grading.term.whatif`，按学期；两页共用 `use-what-if.ts` 的 `useWhatIf`：开关、设/清假设、清空后 toast 撤销，旧值缺的字段取默认值），只保留仍未出分的考核；200ms 防抖调用 `grading.simulate.course`，结果只显示不保存；目标就是课程保存的目标绩点（`target: null`）；"自动填充"调用 `grading.score.suggest` 并把结果写进假设分数。权重不足 100 时计划模式不可用（服务端也会拒绝）。学期 What If 同理（`grading.term.whatif`，按学期保存）。
