@@ -20,7 +20,7 @@ import {
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { delay, http, HttpResponse } from 'msw'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
 import { API, newQueryClient, renderWithRouter, server, user as signedIn } from '@/test-utils'
@@ -39,6 +39,8 @@ import { AssistantPage } from './components/AssistantPage'
 import { Conversation } from './components/Conversation'
 import FilePanel from './components/FilePanel'
 import manifest from './manifest'
+import { conversationDrafts } from './drafts'
+import { promptDoc } from './prompt'
 import { panel } from './store'
 import { preloadMarkdown } from './components/Markdown'
 import { Remembered } from './components/Remembered'
@@ -2515,6 +2517,134 @@ test('files dropped in quick succession into a new conversation create it once',
   expect(view.created()).toBe('s1')
 })
 
+/** Each file attached is stored under the next id: `f1`, `f2`. */
+function storeAttachments() {
+  let count = 0
+  server.use(
+    http.post(`${API}/agent/attachments`, () => {
+      count += 1
+      return HttpResponse.json({
+        id: `f${count}`,
+        session_id: 's1',
+        kind: 'file',
+        name: `file ${count}`,
+        mime: 'text/plain',
+        size: 5,
+        created_at: NOW,
+      })
+    }),
+  )
+}
+
+async function attach(name: string) {
+  await messageInput()
+  const picker = document.querySelector('input[type=file]') as HTMLInputElement
+  fireEvent.change(picker, { target: { files: [new File(['a'], name, { type: 'text/plain' })] } })
+  await screen.findByText(name)
+  await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull())
+}
+
+/** An existing conversation, with a button that leaves it and comes back. */
+function LeavableConversation() {
+  const [left, setLeft] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setLeft(!left)}>
+        {left ? 'Come back' : 'Leave'}
+      </button>
+      {left ? null : (
+        <Conversation sessionId="s1" pageScope={{ program_id: 'p1' }} onCreated={() => {}} />
+      )}
+    </>
+  )
+}
+
+test('attachments leave the input with their message, and ones added during the answer stay', async () => {
+  storeAttachments()
+  let end: () => void = () => {}
+  srv.reply = () =>
+    new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          const start = 'event: start\r\ndata: {"after":null}\r\n\r\n'
+          controller.enqueue(new TextEncoder().encode(start))
+          end = () => controller.close()
+        },
+      }),
+      { headers: { 'Content-Type': 'text/event-stream' } },
+    )
+  renderWithRouter(<LeavableConversation />)
+  await attach('one.txt')
+  await userEvent.type(await messageInput(), 'Read this{Enter}')
+  await waitFor(() => expect(srv.sent[0]?.body.attachment_ids).toEqual(['f1']))
+  expect(screen.queryByRole('button', { name: 'Remove one.txt' })).toBeNull()
+  await attach('two.txt')
+  // Coming back during the answer does not bring the sent one back either.
+  await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Come back' }))
+  expect(await screen.findByRole('button', { name: 'Remove two.txt' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Remove one.txt' })).toBeNull()
+  await act(async () => end())
+  await waitFor(() => expect(screen.queryByText('Thinking…')).toBeNull())
+  expect(screen.getByRole('button', { name: 'Remove two.txt' })).toBeInTheDocument()
+})
+
+test('a message that could not be sent comes back with its files, before what came since', async () => {
+  storeAttachments()
+  let refuse: () => void = () => {}
+  const held = new Promise<void>((resolve) => (refuse = resolve))
+  server.use(
+    http.post(`${API}/agent/sessions/s1/messages`, async () => {
+      await held
+      return HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      )
+    }),
+  )
+  renderWithRouter(<LeavableConversation />)
+  await attach('one.txt')
+  await userEvent.type(await messageInput(), 'Read this{Enter}')
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Remove one.txt' })).toBeNull())
+  // Left and come back to: another component shows the conversation when the answer comes.
+  await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Come back' }))
+  const input = await messageInput()
+  await userEvent.type(input, 'Next')
+  refuse()
+  expect(await screen.findByRole('button', { name: 'Remove one.txt' })).toBeInTheDocument()
+  await waitFor(() =>
+    expect([...input.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Read this',
+      'Next',
+    ]),
+  )
+})
+
+test('a message that could not be sent after its conversation was left waits there', async () => {
+  storeAttachments()
+  let refuse: () => void = () => {}
+  const held = new Promise<void>((resolve) => (refuse = resolve))
+  server.use(
+    http.post(`${API}/agent/sessions/s1/messages`, async () => {
+      await held
+      return HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      )
+    }),
+  )
+  renderWithRouter(<LeavableConversation />)
+  await attach('one.txt')
+  await userEvent.type(await messageInput(), 'Read this{Enter}')
+  await userEvent.click(screen.getByRole('button', { name: 'Leave' }))
+  refuse()
+  await waitFor(() => expect(conversationDrafts.get('s1').attachments).toHaveLength(1))
+  await userEvent.click(screen.getByRole('button', { name: 'Come back' }))
+  expect(await messageInput()).toHaveTextContent('Read this')
+  expect(screen.getByRole('button', { name: 'Remove one.txt' })).toBeInTheDocument()
+})
+
 test('files over the limit are left out, and it says so', async () => {
   let uploads = 0
   server.use(
@@ -2550,6 +2680,45 @@ test('files over the limit are left out, and it says so', async () => {
     await screen.findByText("You can attach at most 10 files. The rest weren't added."),
   ).toBeInTheDocument()
   await waitFor(() => expect(uploads).toBe(10))
+})
+
+test('a message that comes back before the input can be typed in is there, and stays once typed in', async () => {
+  // Its effect runs after the conversation's first render: the first time the conversation is
+  // still loading, the second time the input is a stand-in.
+  function GivesBack({ text }: { text: string }) {
+    useEffect(() => conversationDrafts.giveBack('s1', { doc: promptDoc(text) }), [text])
+    return null
+  }
+  function Visits() {
+    const [visit, setVisit] = useState(1)
+    return (
+      <>
+        <button type="button" onClick={() => setVisit(2)}>
+          Again
+        </button>
+        <Conversation
+          key={visit}
+          sessionId="s1"
+          pageScope={{ program_id: 'p1' }}
+          onCreated={() => {}}
+        />
+        <GivesBack text={`Question ${visit}`} />
+      </>
+    )
+  }
+  renderWithRouter(<Visits />)
+  const first = await messageInput()
+  await waitFor(() => expect(first).toHaveTextContent('Question 1'))
+  await userEvent.click(screen.getByRole('button', { name: 'Again' }))
+  await waitFor(async () => expect(await messageInput()).toHaveTextContent('Question 2'))
+  const input = await messageInput()
+  expect(input).not.toBe(first)
+  await userEvent.type(input, '!')
+  await waitFor(() => {
+    const draft = JSON.stringify(conversationDrafts.get('s1').doc)
+    expect(draft).toContain('!')
+    expect(draft).toMatch(/Question 2.*Question 1/)
+  })
 })
 
 /** The server refuses the message: no turn starts. */
@@ -2588,7 +2757,7 @@ test('a question about a file that cannot be sent comes back with the file', asy
   await waitFor(() => expect(input).toHaveTextContent(/^@?Syllabus.pdf\s*When is the lab due\?$/))
 })
 
-test('a question that cannot be sent leaves what was typed meanwhile', async () => {
+test('a question that cannot be sent comes before what was typed meanwhile', async () => {
   let answer: () => void = () => {}
   server.use(
     http.post(`${API}/agent/sessions/s1/messages`, async () => {
@@ -2610,8 +2779,12 @@ test('a question that cannot be sent leaves what was typed meanwhile', async () 
   await userEvent.type(input, 'Something else')
   answer()
   expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
-  await whenIdle()
-  expect(input.textContent).toBe('Something else')
+  await waitFor(() =>
+    expect([...input.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'When is the lab due?',
+      'Something else',
+    ]),
+  )
 })
 
 test('an attachment of a sent message can be saved to a course of the term', async () => {

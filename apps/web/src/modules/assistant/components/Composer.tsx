@@ -44,7 +44,7 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
-  /** Replaces what is written, e.g. with a question that could not be sent. */
+  /** Replaces what is written, e.g. with a message that could not be sent. */
   put: (doc: JSONContent) => void
 }
 
@@ -89,6 +89,7 @@ export function Composer({
   onFiles,
   onRemoveAttachment,
   onSubmit,
+  onUnsent,
   onStop,
   model,
   onModel,
@@ -107,8 +108,9 @@ export function Composer({
   attachments: readonly PendingAttachment[]
   onFiles: (files: File[]) => void
   onRemoveAttachment: (key: string) => void
-  /** Resolves false when the message could not be sent; the text is kept. */
+  /** Resolves false when the message could not be sent: its text then goes to `onUnsent`. */
   onSubmit: (input: ComposerSubmit) => Promise<boolean>
+  onUnsent: (doc: JSONContent) => void
   onStop: () => void
   /** The model picked for the conversation; null answers with the AI settings' choice. */
   model: AgentModelChoice | null
@@ -144,6 +146,7 @@ export function Composer({
     put: (doc) => {
       setPut(doc)
       setValue(readPrompt(doc))
+      editorDoc.current = doc
     },
   }))
 
@@ -173,7 +176,7 @@ export function Composer({
     const ok = await (compact ? compact(value.text.trim()) : onSubmit(sent)).finally(() => {
       submitting.current = false
     })
-    if (!ok) editor.current?.setContent(doc)
+    if (!ok && doc) onUnsent(doc)
   }
 
   return (
