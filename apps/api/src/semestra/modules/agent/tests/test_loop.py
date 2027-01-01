@@ -31,6 +31,7 @@ from semestra.modules.agent import (
     compaction,
     context,
     decisions,
+    display,
     history,
     loop,
     outcome,
@@ -2213,3 +2214,29 @@ async def test_a_card_for_a_board_card_shows_what_it_writes_and_to_which(
     [card] = cards(await agent.send(session["id"], "add milk to my note"))
     assert card["preview"]["target"] == "Shopping"
     assert "milk" in str(card["preview"]["changes"])
+
+
+@pytest.mark.parametrize("broken", ["resolver", "preview"])
+async def test_a_card_keeps_its_changes_when_names_or_the_preview_fail(
+    agent: Agent, model: FakeModel, monkeypatch: pytest.MonkeyPatch, broken: str
+):
+    p = await agent.program()
+    task = await agent.call("POST", f"/programs/{p['id']}/tasks", json={"title": "Essay"})
+    lst = await agent.call("POST", f"/programs/{p['id']}/task-lists", json={"name": "School"})
+
+    def boom(*args: Any) -> Any:
+        raise RuntimeError("broken")
+
+    if broken == "resolver":
+        monkeypatch.setattr(display, "lookup", lambda capability, field: boom)
+    else:
+        monkeypatch.setattr(display, "preview", boom)
+    session = await agent.session({"program_id": p["id"]})
+    model.then(
+        calls([("search_tools", {"queries": ["tasks item update"]})]),
+        call("tasks.item.update", {"task_id": task["id"], "title": "Report", "list_id": lst["id"]}),
+        say("done"),
+    )
+    [card] = cards(await agent.send(session["id"], "rename my essay"))
+    assert "Report" in str(card["preview"]["changes"])
+    assert lst["id"] not in str(card["preview"]["changes"])
