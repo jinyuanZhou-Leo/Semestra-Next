@@ -34,6 +34,7 @@ import {
 import { usePinyinMatch } from '@/app/commands/pinyin'
 import { rank } from '@/app/commands/rank'
 import { useDebounced } from '@/hooks/use-debounced'
+import { isComposing } from '@/lib/composing'
 import { cn } from '@/lib/utils'
 import { courseLabel } from '@/modules/academics/color'
 import { courseTermId } from '@/modules/academics/queries'
@@ -507,7 +508,7 @@ export function PromptEditor({
 
   function onKeyDownCapture(event: KeyboardEvent<HTMLDivElement>) {
     // Chinese and Japanese input methods confirm a candidate with Enter.
-    if (event.nativeEvent.isComposing || event.keyCode === 229) return
+    if (isComposing(event.nativeEvent)) return
     const handled = () => {
       event.preventDefault()
       event.stopPropagation()
