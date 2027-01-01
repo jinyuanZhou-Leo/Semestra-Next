@@ -136,6 +136,21 @@ test('plan mode simulates the assumptions and keeps them after leaving it', asyn
   expect(await screen.findByRole('textbox', { name: 'Assumed score: Course c1' })).toHaveValue('85')
 })
 
+test('plan mode shows every course, whatever the table was filtered to before it', async () => {
+  withGrades([
+    courseGrade({ course_id: 'c1' }),
+    courseGrade({ course_id: 'c2', status: 'completed', percentage: 90 }),
+  ])
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Finished' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Plan' }))
+  expect(
+    await screen.findByRole('textbox', { name: 'Assumed score: Course c1' }),
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
+  expect(screen.queryByText('Course c1')).not.toBeInTheDocument()
+})
+
 test('undoing a clear brings back only the assumptions, not plan mode', async () => {
   withGrades([courseGrade({ course_id: 'c1' })])
   mount()

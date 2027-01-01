@@ -1,4 +1,5 @@
 import { type RefObject, type SyntheticEvent, useEffect, useEffectEvent } from 'react'
+import { isComposing } from '@/lib/composing'
 
 /**
  * The row each press and focus passed through in React's tree. A layer a row opens (a menu, the
@@ -38,7 +39,7 @@ export function useEditorExit(
   { onLeave, onEscape }: { onLeave: () => void; onEscape: () => void },
 ) {
   const escape = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || event.isComposing || event.defaultPrevented) return
+    if (event.key !== 'Escape' || isComposing(event) || event.defaultPrevented) return
     if (event.target instanceof HTMLInputElement && event.target.type === 'time') return
     event.preventDefault()
     onEscape()

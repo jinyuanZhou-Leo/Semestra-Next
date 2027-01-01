@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { gradingGradebookGetOptions } from '@semestra/api-client/react-query'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { beforeEach, expect, test, vi } from 'vitest'
@@ -8,7 +9,7 @@ import { countRenders, whenIdle } from '@/test-render-count'
 import { Toaster } from '@/ui/sonner'
 import CourseGradesMobile from './mobile/CourseGradesMobile'
 import CourseGradesPage from './pages/CourseGradesPage'
-import { assessment, gradebook, gradingScale, summary } from './test-data'
+import { assessment, category, gradebook, gradingScale, summary } from './test-data'
 
 const scope: Scope = { kind: 'course', programId: 'p1', courseId: 'c1' }
 
@@ -176,6 +177,20 @@ test('plan mode simulates the assumed scores and shows the result without saving
   expect(screen.queryByRole('textbox', { name: 'Assumed score: Quiz 1' })).not.toBeInTheDocument()
 })
 
+test('plan mode simulates again when a category changes', async () => {
+  book = gradebook({ categories: [category({ id: 'k1' })] })
+  const { queryClient } = mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Plan' }))
+  await waitFor(() => expect(simulations).toHaveLength(1))
+  book = gradebook({ categories: [category({ id: 'k1', name: 'Finals' })] })
+  await act(() =>
+    queryClient.invalidateQueries({
+      queryKey: gradingGradebookGetOptions({ path: { course_id: 'c1' } }).queryKey,
+    }),
+  )
+  await waitFor(() => expect(simulations).toHaveLength(2))
+})
+
 test('plan mode replaces the toolbar; clearing the assumptions can be undone', async () => {
   mount()
   await userEvent.click(await screen.findByRole('button', { name: 'Plan' }))
@@ -193,6 +208,23 @@ test('plan mode replaces the toolbar; clearing the assumptions can be undone', a
   await userEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
   expect(await screen.findByRole('button', { name: 'Add' })).toBeInTheDocument()
   expect(screen.queryByRole('textbox', { name: /Assumed score/ })).not.toBeInTheDocument()
+})
+
+test('plan mode shows every row, whatever the table was filtered to before it', async () => {
+  mount()
+  await userEvent.click(await screen.findByRole('button', { name: 'Graded' }))
+  expect(screen.queryByText('Final exam')).not.toBeInTheDocument()
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search assessments' }), 'Quiz')
+  await userEvent.click(screen.getByRole('button', { name: 'Plan' }))
+  expect(
+    await screen.findByRole('textbox', { name: 'Assumed score: Final exam' }),
+  ).toBeInTheDocument()
+  await userEvent.click(screen.getByRole('button', { name: 'Exit plan mode' }))
+  expect(await screen.findByRole('button', { name: 'Graded' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  expect(screen.queryByText('Final exam')).not.toBeInTheDocument()
 })
 
 test('undoing a clear brings back only the assumptions, not plan mode', async () => {
@@ -566,6 +598,19 @@ test('checked assessments are changed and deleted together, only the ones on scr
   await userEvent.click(within(confirm).getByRole('button', { name: 'Delete' }))
   await waitFor(() => expect(deletes).toEqual([{ assessment_ids: ['a1', 'a2'] }]))
   await waitFor(() => expect(toolbar).toHaveAttribute('inert'))
+})
+
+test('an archived category is not offered to move assessments to', async () => {
+  book = gradebook({
+    categories: [category({ id: 'k1' }), category({ id: 'k2', name: 'Old labs', archived: true })],
+  })
+  mount()
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Select: Final exam' }))
+  await userEvent.click(
+    within(screen.getByRole('toolbar')).getByRole('button', { name: 'Category' }),
+  )
+  expect(await screen.findByRole('menuitem', { name: 'Exam' })).toBeInTheDocument()
+  expect(screen.queryByRole('menuitem', { name: 'Old labs' })).not.toBeInTheDocument()
 })
 
 test('checking an assessment renders its row, not the gradebook', async () => {

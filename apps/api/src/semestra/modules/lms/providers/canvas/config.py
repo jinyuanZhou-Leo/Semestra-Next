@@ -2,11 +2,11 @@
 
 import re
 from datetime import datetime
-from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, SecretStr
 
 from semestra.core.config import Settings
+from semestra.core.urls import split_request_url
 from semestra.modules.lms.errors import lms_error
 
 API_PREFIX = "/api/v1"
@@ -40,7 +40,9 @@ def normalize_base_url(raw: str, settings: Settings) -> str:
         raise lms_error("lms.invalid_config", field="base_url", reason="missing")
     if not re.match(r"^[a-z][a-z0-9+.-]*://", value, re.I):
         value = f"https://{value}"
-    parts = urlsplit(value)
+    parts = split_request_url(value)
+    if parts is None:
+        raise lms_error("lms.invalid_config", field="base_url", reason="url")
     scheme = parts.scheme.lower()
     allowed = (
         ("http", "https") if settings.allow_private_egress or settings.env != "prod" else ("https",)
@@ -55,11 +57,7 @@ def normalize_base_url(raw: str, settings: Settings) -> str:
     if path == API_PREFIX or path.startswith(f"{API_PREFIX}/"):
         raise lms_error("lms.invalid_config", field="base_url", reason="api_path")
     host = parts.hostname.lower()
-    try:
-        port_number = parts.port  # raises on "host:abc" or a port out of range
-    except ValueError:
-        raise lms_error("lms.invalid_config", field="base_url", reason="url") from None
-    port = f":{port_number}" if port_number else ""
+    port = f":{parts.port}" if parts.port else ""
     return f"{scheme}://{host}{port}{path}"
 
 

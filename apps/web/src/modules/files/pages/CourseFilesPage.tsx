@@ -61,7 +61,7 @@ import { ItemDialogs, OrganizeDialog, preloadFilesDialogs } from '../on-demand'
 import { organizeWaits, useOrganizeOpen, useOrganizeStart, useOrganizeState } from '../organizing'
 import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
-import { type Uploads, useUploads } from '../components/Uploads'
+import { useStartUploads } from '../components/UploadsPanel'
 import { UsageBar } from '../components/UsageBar'
 import { draggedBack } from '../drag-out'
 import { type Target, canMoveInto, folderTree, targetKey } from '../folders'
@@ -121,7 +121,6 @@ export function CourseFiles({
   name,
   up,
   term,
-  uploads: shared,
 }: {
   list: FilesItemList
   courseId: string
@@ -129,8 +128,6 @@ export function CourseFiles({
   name?: string
   up?: { label: string; onClick: () => void }
   term?: TermScope
-  /** Uploads owned by the term page, so they outlive leaving this course. */
-  uploads?: Uploads
 }) {
   const fileInput = useRef<HTMLInputElement>(null)
   const [view] = useUiPref<'list' | 'grid'>('files.view', 'list')
@@ -186,10 +183,9 @@ export function CourseFiles({
       location.go({ folder: currentId, file: fileGone ? null : location.file }, { replace: true })
   }, [folderGone, fileGone, currentId, location])
 
-  const own = useUploads()
-  const uploads = shared ?? own
+  const startUploads = useStartUploads()
   const upload = (files: readonly File[], into: string | null = currentId) =>
-    uploads.start(files, { courseId, folderId: into })
+    startUploads(files, { courseId, folderId: into })
   // The folder the dragged files are over, if any; otherwise they go into the open one.
   const [dropFolderId, setDropFolderId] = useState<string | null>(null)
 
@@ -565,8 +561,6 @@ export function CourseFiles({
             />
           ) : null}
 
-          {shared ? null : uploads.panel}
-          {shared ? null : uploads.dialog}
           {link.dialog}
           {action.target ? (
             <OnDemand open={action.open} onFailed={action.close}>

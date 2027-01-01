@@ -2,6 +2,7 @@
 
 from typing import Any
 
+import pytest
 import respx
 from fastapi import FastAPI
 from httpx import AsyncClient, Response
@@ -75,6 +76,27 @@ async def test_required_fields_per_kind(ai: Ai, mock: respx.MockRouter):
     ):
         err = await ai.call("POST", "/ai/providers", 422, json=body)
         assert err["error"]["code"] == "common.validation"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://a\x00b/v1",
+        "http://a.com/v\x011",
+        "http://[bad",
+        "http://xn--a.com",
+        "http://a:99999",
+    ],
+)
+async def test_a_base_url_that_is_no_address_is_refused(ai: Ai, mock: respx.MockRouter, url: str):
+    models_ok(mock)
+    created = await ai.provider("openai_compatible")
+    for method, path, body in (
+        ("POST", "/ai/providers", {"kind": "openai_compatible", "display_name": "B"}),
+        ("PATCH", f"/ai/providers/{created['id']}", {}),
+    ):
+        err = await ai.call(method, path, 422, json={**body, "base_url": url})
+        assert err["error"]["params"]["errors"] == [{"loc": ["base_url"], "code": "url"}]
 
 
 async def test_compatible_endpoint_chooses_capabilities_and_may_not_list_models(

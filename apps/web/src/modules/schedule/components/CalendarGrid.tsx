@@ -27,7 +27,7 @@ import { m } from '@/paraglide/messages'
 import { getLocale } from '@/paraglide/runtime'
 import { Checkbox } from '@/ui/checkbox'
 import '../calendar.css'
-import { toCalendarEvents } from '../calendar-events'
+import { shownHours, toCalendarEvents } from '../calendar-events'
 import { type CalendarFilters, hiddenNow } from '../filters'
 import { weekLabel } from '../labels'
 import { occurrenceColor, weekOf } from '../occurrence'
@@ -190,6 +190,7 @@ export function CalendarGrid({
     showWeekends,
     sources,
   })
+  const hours = shownHours(events, dayStart, dayEnd, showWeekends)
   const actions = {
     programId,
     sources,
@@ -218,9 +219,9 @@ export function CalendarGrid({
         locale={getLocale().startsWith('zh') ? 'zh-cn' : 'en'}
         firstDay={firstDayOfWeek() % 7}
         weekends={showWeekends}
-        slotMinTime={dayStart}
-        slotMaxTime={dayEnd === '24:00' ? '24:00:00' : dayEnd}
-        scrollTime={dayStart}
+        slotMinTime={hours.from}
+        slotMaxTime={hours.to}
+        scrollTime={hours.from}
         nowIndicator
         now={now}
         weekNumbers

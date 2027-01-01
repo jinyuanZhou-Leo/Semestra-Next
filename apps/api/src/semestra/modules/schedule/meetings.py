@@ -348,6 +348,17 @@ def set_enabled(
 # --- exceptions -----------------------------------------------------------------------------
 
 
+def _moved_times(
+    row: ScheduleMeeting, inp: ExceptionUpsertInput
+) -> tuple[time | None, time | None]:
+    """The start and end a moved class gets: neither when only its day or room changes (it goes on
+    following the weekly time), otherwise both. One given alone keeps the other as it is now, so
+    changing the weekly time later cannot leave the class ending before it starts."""
+    if inp.kind != "moved" or (inp.new_start_time is None and inp.new_end_time is None):
+        return None, None
+    return inp.new_start_time or row.start_time, inp.new_end_time or row.end_time
+
+
 def upsert_exception(ctx: SyncCtx, inp: ExceptionUpsertInput) -> Meeting:
     row, section = meeting_row(ctx, inp.meeting_id)
     course = academics.get_course_row(ctx, section.course_id)
@@ -355,9 +366,8 @@ def upsert_exception(ctx: SyncCtx, inp: ExceptionUpsertInput) -> Meeting:
         raise AppError(
             "common.validation", 422, errors=[{"loc": ["original_date"], "code": "no_class"}]
         )
-    start = inp.new_start_time or row.start_time
-    end = inp.new_end_time or row.end_time
-    if inp.kind == "moved" and start >= end:
+    start, end = _moved_times(row, inp)
+    if start is not None and end is not None and start >= end:
         raise AppError("schedule.time_range_invalid", 422)
     exc = _exception_row(ctx, row.id, inp.original_date)
     # Only an import marks its changes (it calls in as the app); the assistant and MCP clients
@@ -375,8 +385,8 @@ def upsert_exception(ctx: SyncCtx, inp: ExceptionUpsertInput) -> Meeting:
     moved = inp.kind == "moved"
     exc.kind = inp.kind
     exc.new_date = inp.new_date if moved else None
-    exc.new_start_time = inp.new_start_time if moved else None
-    exc.new_end_time = inp.new_end_time if moved else None
+    exc.new_start_time = start
+    exc.new_end_time = end
     exc.new_location = inp.new_location if moved else None
     exc.note = inp.note
     row.updated_at = ctx.now  # one of its dates changed: calendar feeds see the meeting changed
@@ -548,11 +558,12 @@ def preview_exception_upsert(ctx: SyncCtx, inp: ExceptionUpsertInput) -> dict[st
     with what the date's change was before (if it had one)."""
     target = meeting_label(ctx, inp.meeting_id)
     before = _exception_values(_exception_row(ctx, inp.meeting_id, inp.original_date))
+    start, end = _moved_times(meeting_row(ctx, inp.meeting_id)[0], inp)
     after = {
         "exception": inp.kind,
         "new_date": inp.new_date.isoformat() if inp.new_date else None,
-        "new_start_time": _clock(inp.new_start_time),
-        "new_end_time": _clock(inp.new_end_time),
+        "new_start_time": _clock(start),
+        "new_end_time": _clock(end),
         "new_location": inp.new_location,
         "note": inp.note,
     }

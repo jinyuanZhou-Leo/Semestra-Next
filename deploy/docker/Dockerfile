@@ -115,6 +115,10 @@ ENV VITE_API_ORIGIN=${VITE_API_ORIGIN} \
     VITE_SENTRY_TRACES_SAMPLE_RATE=${VITE_SENTRY_TRACES_SAMPLE_RATE} \
     VITE_EMAIL_DOMAINS=${VITE_EMAIL_DOMAINS}
 RUN pnpm --filter @semestra/web build
+# A compressed copy beside each file worth it: the API sends those (core/webapp.py).
+RUN find apps/web/dist -type f -size +1k \
+    \( -name '*.js' -o -name '*.mjs' -o -name '*.css' -o -name '*.html' -o -name '*.wasm' \) \
+    -exec gzip -9 --keep --no-name {} +
 
 # ---- all-in-one ----------------------------------------------------------------------------
 FROM api AS allinone

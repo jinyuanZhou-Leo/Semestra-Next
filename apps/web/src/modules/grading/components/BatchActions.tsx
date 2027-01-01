@@ -52,6 +52,8 @@ export function BatchActions({
       path: { course_id: courseId },
       body: { assessment_ids: selected.map((a) => a.id), ...body },
     })
+  // An archived category takes no new assessments.
+  const targets = categories.filter((c) => !c.archived)
   // Dropping is undone from the same button: it counts them in once all are dropped.
   const allDropped = selected.length > 0 && selected.every((a) => a.dropped)
   return (
@@ -64,7 +66,7 @@ export function BatchActions({
           <ChevronDown aria-hidden data-icon="inline-end" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-auto max-w-72">
-          {categories.map((category) => (
+          {targets.map((category) => (
             <DropdownMenuItem
               key={category.id}
               onClick={() => change({ category_id: category.id })}
@@ -72,7 +74,7 @@ export function BatchActions({
               <CategoryBadge category={category} />
             </DropdownMenuItem>
           ))}
-          {categories.length > 0 ? <DropdownMenuSeparator /> : null}
+          {targets.length > 0 ? <DropdownMenuSeparator /> : null}
           <DropdownMenuItem onClick={() => change({ category_id: null })}>
             {m.grading_category_none()}
           </DropdownMenuItem>

@@ -62,6 +62,9 @@ def test_code_from_url_or_raw():
     with pytest.raises(AppError) as exc:
         canvas_sign_in.code_from("https://sso.canvaslms.com/canvas/login")
     assert exc.value.params["reason"] == "no_code"
+    with pytest.raises(AppError) as exc:
+        canvas_sign_in.code_from("https://[bad?code=abc")
+    assert exc.value.params["reason"] == "no_code"
 
 
 def test_authorize_url_shape():

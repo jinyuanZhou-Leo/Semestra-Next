@@ -119,7 +119,8 @@ export function AssistantPage({
           ) : null}
         </div>
       </ShellToolbar>
-      <div className="flex min-h-0 flex-1 @page-lg/main:gap-6 @page-lg/main:pt-2 @page-lg/main:pl-4">
+      {/* The input is named so that the uploads panel stays above it. */}
+      <div className="flex min-h-0 flex-1 **:data-[slot=conversation-input]:[anchor-name:--page-input] @page-lg/main:gap-6 @page-lg/main:pt-2 @page-lg/main:pl-4">
         <SessionColumn
           className="hidden @page-lg/main:flex"
           activeId={conversation.currentId}

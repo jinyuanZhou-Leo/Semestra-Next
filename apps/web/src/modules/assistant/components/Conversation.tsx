@@ -95,7 +95,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
-import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
+import {
+  EMPTY_PROMPT,
+  type MessageReference,
+  type PromptValue,
+  promptDoc,
+  readPrompt,
+  segments,
+} from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
 import { triggerCount } from '../routines/trigger'
@@ -811,12 +818,23 @@ export function Conversation({
     return result !== 'failed'
   }
 
+  /** Nothing was written beyond what the input started with (the file, beside a preview). */
+  const untouched = (written: PromptValue) =>
+    samePrompt(written, EMPTY_PROMPT) ||
+    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
+
   const questionKey = question?.key
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
     const { text, references } = question
-    void send({ text, references, scope: newScope, temporary, model })
+    void send({ text, references, scope: newScope, temporary, model }).then((ok) => {
+      const written = composer.current?.read()
+      if (ok || !written || !untouched(written)) return
+      // Its references are written into it again, so sending it from the input keeps them.
+      const mentions = (references ?? []).map((r) => `@${r.label} `).join('')
+      composer.current?.put(promptDoc(mentions + text, references))
+    })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
@@ -845,6 +863,9 @@ export function Conversation({
   async function addFiles(files: File[]) {
     const room = MAX_ATTACHMENTS - attachments.length
     const accepted = files.slice(0, Math.max(0, room))
+    if (accepted.length < files.length) {
+      toast.error(m.assistant_attach_limit({ count: MAX_ATTACHMENTS }))
+    }
     if (accepted.length === 0) return
     const pending = accepted.map((file) => ({
       key: `${file.name}-${file.size}-${Math.random()}`,
@@ -1151,6 +1172,8 @@ export function Conversation({
         </MessageScroller>
       </MessageScrollerProvider>
       <div
+        // At the bottom, where the page keeps the uploads panel above it (`AssistantPage`).
+        data-slot={fresh ? undefined : 'conversation-input'}
         className={cn(
           // Grows to hold the input in the middle; after the first message it eases to the bottom.
           'w-full shrink-0 space-y-2 px-3 pb-3 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none',
@@ -1211,7 +1234,7 @@ export function Conversation({
               // The input still holds only what it started with (the file): the starting point
               // asks about it already, so the input empties rather than repeating it.
               const written = composer.current?.read()
-              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
+              if (written && untouched(written)) {
                 composer.current?.clear()
               }
               setSent((n) => n + 1)

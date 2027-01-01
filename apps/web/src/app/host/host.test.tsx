@@ -87,7 +87,7 @@ test('a page renders, follows job progress events, and can cancel a job', async 
     }),
   )
   function Live() {
-    useRealtime()
+    useRealtime('u1')
     return <ScopePage scope={scope} pageId="template" />
   }
   withTemplate(<Live />)

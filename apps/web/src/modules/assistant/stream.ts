@@ -26,6 +26,8 @@ export type Change = {
 
 /** What the server tells the chat about one tool call: names behind its ids, and counts. */
 export type StepDisplay = {
+  /** The values of a failed call's error, for its wording. */
+  error_params?: Record<string, unknown>
   /** What it was about, by name (a term, a course code, a file). */
   target?: string[]
   /** How many items it read. */

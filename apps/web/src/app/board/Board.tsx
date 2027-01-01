@@ -1,18 +1,19 @@
 import type { Board as BoardData, BoardCard, CardPosition } from '@semestra/api-client'
 import {
-  layoutsBoardUpdate,
   layoutsCardAdd,
   layoutsTemplateGet,
   layoutsTemplateReset,
   layoutsTemplateSaveFromBoard,
 } from '@semestra/api-client'
-import { useQueryClient } from '@tanstack/react-query'
+import { layoutsBoardUpdateMutation } from '@semestra/api-client/react-query'
+import { useIsMutating, useMutation, useQueryClient } from '@tanstack/react-query'
 import { LayoutDashboard, Pencil } from 'lucide-react'
 import {
   cloneElement,
   type PointerEvent,
   type ReactElement,
   useEffect,
+  useEffectEvent,
   useRef,
   useState,
 } from 'react'
@@ -26,6 +27,7 @@ import 'react-grid-layout/css/styles.css'
 import { toast } from 'sonner'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { toastError } from '@/lib/errors'
+import { sendKeepalive } from '@/lib/keepalive'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -46,6 +48,7 @@ import {
   type CardSize,
   type Scope,
 } from '../extensions'
+import { markUpToDate, requestIdOf, withRequestId } from '../own-requests'
 import { useHasHostAction, useHostAction } from '../commands/bus'
 import { formatHotkey, useHotkey } from '../hotkeys'
 import { useCards, useInstalledPluginsReady } from '../registry'
@@ -111,29 +114,11 @@ function changed(saved: readonly DraftCard[], draft: readonly DraftCard[]): bool
   return draft.some((c) => !samePositions(byId.get(c.id)?.positions ?? [], c.positions))
 }
 
-async function saveLayout(ref: BoardRef, draft: readonly DraftCard[]): Promise<BoardData> {
-  const { data } = await layoutsBoardUpdate({
-    path: ref,
-    body: {
-      cards: draft.map((c) => ({
-        instance_id: c.id,
-        card_id: c.cardId,
-        size: c.size,
-        x: c.x,
-        y: c.y,
-        positions: c.positions,
-      })),
-    },
-    throwOnError: true,
-  })
-  return data
-}
-
 /**
  * The editable card grid of an overview or the Today page (M10 §5.2). Outside edit mode it
  * shows the stored board; "Edit cards" (or `E`) keeps every change local until "Done", which
- * saves the whole layout at once and rolls back with a message if that fails. Leaving the page
- * saves too.
+ * saves the whole layout at once and rolls back with a message if that fails. Leaving or closing
+ * the page saves too.
  */
 /**
  * react-grid-layout moves the dragged card only when that card's grid item re-renders, and grid
@@ -220,7 +205,14 @@ function BoardView({
   const movable = cols >= COLS
 
   const [draft, setDraft] = useState<DraftCard[] | null>(null)
-  const [saving, setSaving] = useState(false)
+  // One scope per board: its saves reach the server one at a time, in the order made.
+  const mutationKey = ['layouts.board', ref.scope_type, ref.scope_id]
+  const { mutateAsync } = useMutation({
+    ...withRequestId(layoutsBoardUpdateMutation()),
+    mutationKey,
+    scope: { id: mutationKey.join('.') },
+  })
+  const saving = useIsMutating({ mutationKey }) > 0
   // Editing waits for the installed plugins and a fresh board (or a plugin's cards would be left
   // out of the draft and removed on save) and for the previous save.
   const canEdit = useInstalledPluginsReady() && !fetching && !saving
@@ -260,7 +252,7 @@ function BoardView({
     pending.current = draft
   })
 
-  async function commit(next: DraftCard[]) {
+  async function commit(next: DraftCard[], unloading = false) {
     const key = boardOptions(ref).queryKey
     const previous = queryClient.getQueryData<BoardData>(key)
     if (previous && !changed(previous.cards.map(fromServer), next)) return
@@ -279,28 +271,50 @@ function BoardView({
         })),
       })
     }
-    setSaving(true)
+    const body = {
+      cards: next.map((c) => ({
+        instance_id: c.id,
+        card_id: c.cardId,
+        size: c.size,
+        x: c.x,
+        y: c.y,
+        positions: c.positions,
+      })),
+    }
+    const send = async (keepalive: boolean) => {
+      const variables = { path: ref, body, ...(keepalive ? { keepalive: true } : {}) }
+      return { variables, saved: await mutateAsync(variables) }
+    }
     try {
-      queryClient.setQueryData(key, await saveLayout(ref, next))
+      // A closing page's request has to be `keepalive` to outlive it.
+      const { variables, saved } = unloading ? await sendKeepalive(body, send) : await send(false)
+      // A newer save on its way has already shown its own layout.
+      if (queryClient.isMutating({ mutationKey }) === 0) {
+        queryClient.setQueryData(key, saved)
+        markUpToDate(queryClient, requestIdOf(variables), { queryKey: key })
+      }
     } catch (err) {
       // Cards added in this session already exist on the server: refetch instead of restoring.
       void queryClient.invalidateQueries({ queryKey: key })
       toast.error(m.board_save_failed())
       toastError(err)
-      setSaving(false)
       throw err
     }
-    setSaving(false)
   }
 
-  useEffect(
-    () => () => {
-      if (pending.current) void commit(normalize(pending.current)).catch(() => {})
-    },
-    // Only on unmount: leaving the page ends edit mode and saves.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [],
-  )
+  // A page that goes away mid-edit saves: left for another one (unmount), or closed or reloaded
+  // (`pagehide`, which the page can outlive: editing goes on).
+  const leave = useEffectEvent((unloading = false) => {
+    if (pending.current) void commit(normalize(pending.current), unloading).catch(() => {})
+  })
+  useEffect(() => {
+    const onHide = () => leave(true)
+    addEventListener('pagehide', onHide)
+    return () => {
+      removeEventListener('pagehide', onHide)
+      leave()
+    }
+  }, [])
 
   function stopResize() {
     resizeStart.current = null

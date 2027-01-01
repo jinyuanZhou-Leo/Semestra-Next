@@ -112,7 +112,9 @@ function StepRow({
         {step.errorCode ? (
           <CodeBlock size="sm" variant="destructive">
             <CodeBlockContent wrap>
-              {errorMessage({ error: { code: step.errorCode } })}
+              {errorMessage({
+                error: { code: step.errorCode, params: step.display?.error_params ?? {} },
+              })}
             </CodeBlockContent>
           </CodeBlock>
         ) : null}

@@ -44,6 +44,8 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
+  /** Replaces what is written, e.g. with a question that could not be sent. */
+  put: (doc: JSONContent) => void
 }
 
 export type ComposerSubmit = {
@@ -129,6 +131,8 @@ export function Composer({
     initialContent ? readPrompt(initialContent) : EMPTY_PROMPT,
   )
   const editor = useRef<PromptEditorHandle>(null)
+  // Put in from outside; the editor may not exist yet.
+  const [put, setPut] = useState<JSONContent | null>(null)
   // What is written, to put back when sending fails.
   const editorDoc = useRef<JSONContent | null>(initialContent)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -137,6 +141,10 @@ export function Composer({
     // Before the editor exists (it is created a render later), what it starts with.
     read: () => editor.current?.read() ?? value,
     clear: () => editor.current?.setContent(null),
+    put: (doc) => {
+      setPut(doc)
+      setValue(readPrompt(doc))
+    },
   }))
 
   // Creating and focusing the editor (ProseMirror) is a long task: the conversation draws first,
@@ -216,6 +224,7 @@ export function Composer({
             disabled={disabled}
             focusOnMount={focusInput}
             initialContent={initialContent}
+            put={put}
             className="w-full"
             onChange={(next, doc) => {
               setValue(next)

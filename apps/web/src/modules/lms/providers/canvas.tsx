@@ -3,6 +3,7 @@ import { preloadable } from '@/app/extensions'
 import { BrandLogo } from '@/components/BrandLogo'
 import { m } from '@/paraglide/messages'
 import type { LmsProviderUi } from '../types'
+import { canvasConfig } from './canvas-window'
 
 function CanvasLogo({ className }: { className?: string }) {
   return <BrandLogo src={canvasLogo} className={className} />
@@ -17,6 +18,7 @@ export const canvasUi: LmsProviderUi = {
     typeof config.base_url === 'string' && config.base_url
       ? config.base_url.replace(/^https?:\/\//, '')
       : null,
+  typedConfig: canvasConfig,
   // The form loads when a connection is added or edited, not with the app.
   ConfigForm: preloadable(() => import('./CanvasForm')),
   isComplete: ({ config, credentials, signIn }, saved) => {

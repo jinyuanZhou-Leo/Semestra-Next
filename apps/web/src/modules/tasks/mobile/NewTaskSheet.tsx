@@ -1,5 +1,6 @@
 import type { Course, TaskCreateInputBody } from '@semestra/api-client'
 import { useState } from 'react'
+import { isComposing } from '@/lib/composing'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from '@/ui/drawer'
@@ -92,7 +93,7 @@ export function NewTaskSheet({
               className="block h-11 w-full bg-transparent p-0 text-lg font-medium outline-none placeholder:text-muted-foreground"
               onChange={(event) => draft.setTitle(event.target.value)}
               onKeyDown={(event) => {
-                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+                if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
                 event.preventDefault()
                 add()
               }}

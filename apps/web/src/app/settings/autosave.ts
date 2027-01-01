@@ -1,4 +1,6 @@
+import { type QueryKey, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { cacheChange, patchCached } from '../optimistic'
 import { type SaveStatus, useReportSectionStatus } from './status'
 
 const SAVED_VISIBLE_MS = 2000
@@ -6,6 +8,13 @@ const SAVED_VISIBLE_MS = 2000
 type Options<P> = {
   /** Sends one merged patch. A rejection puts the patch back and shows "Retry". */
   save: (patch: P) => Promise<unknown>
+  /**
+   * The query whose object the controls start from, when `save` changes fields of that object. It
+   * takes each change as it is made, so the section opened again while a save is still out starts
+   * from the change: started from the value before it, the next edit would send that back. `save`
+   * writes the answer into it; after a failure it is read again.
+   */
+  cached?: QueryKey
   /** Wait after the last change before saving (M11 §5.1: 600 ms for typing). */
   delay?: number
 }
@@ -15,9 +24,23 @@ type Options<P> = {
  * `delay` of quiet, never two at once. Pending changes are flushed when the component unmounts
  * and when the page is hidden, so leaving the page does not lose them.
  */
-export function useAutosave<P extends Record<string, unknown>>({ save, delay = 600 }: Options<P>) {
+export function useAutosave<P extends Record<string, unknown>>({
+  save,
+  cached,
+  delay = 600,
+}: Options<P>) {
+  const queryClient = useQueryClient()
   const report = useReportSectionStatus()
   const [status, setStatusState] = useState<SaveStatus>('idle')
+  const show = (patch: Partial<P>) => {
+    if (!cached) return
+    void patchCached(queryClient, [
+      cacheChange<object>({ queryKey: cached, exact: true }, (data) => ({ ...data, ...patch })),
+    ])
+  }
+  const readAgain = () => {
+    if (cached) void queryClient.invalidateQueries({ queryKey: cached, exact: true })
+  }
   const state = useRef({
     pending: {} as Partial<P>,
     timer: undefined as ReturnType<typeof setTimeout> | undefined,
@@ -25,11 +48,15 @@ export function useAutosave<P extends Record<string, unknown>>({ save, delay = 6
     /** The run that is sending patches now; it keeps going until nothing is pending. */
     active: null as Promise<boolean> | null,
     save,
+    show,
+    readAgain,
     report,
   })
   // Always call the latest closures, from timers that outlive a render.
   useEffect(() => {
     state.current.save = save
+    state.current.show = show
+    state.current.readAgain = readAgain
     state.current.report = report
   })
 
@@ -45,11 +72,14 @@ export function useAutosave<P extends Record<string, unknown>>({ save, delay = 6
       const patch = s.pending
       s.pending = {}
       setStatus('saving')
+      // Again: the answer to an earlier save, or the refetch after a failed one, replaced it.
+      s.show(patch)
       try {
         await s.save(patch as P)
       } catch {
         // Newer edits of the same field win over the failed value.
         s.pending = { ...patch, ...s.pending }
+        s.readAgain()
         setStatus('error')
         return false
       }
@@ -96,6 +126,7 @@ export function useAutosave<P extends Record<string, unknown>>({ save, delay = 6
   function queue(patch: Partial<P>) {
     const s = state.current
     s.pending = { ...s.pending, ...patch }
+    s.show(patch)
     clearTimeout(s.timer)
     s.timer = setTimeout(() => void run(), delay)
   }

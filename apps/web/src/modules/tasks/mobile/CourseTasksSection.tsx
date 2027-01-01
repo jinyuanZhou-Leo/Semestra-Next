@@ -17,7 +17,7 @@ export default function CourseTasksSection({
   const tasks = useTasks(
     { programId },
     { kind: 'course', courseId },
-    { sort: 'due', completed: 'hide', limit: 50 },
+    { sort: 'due', completed: 'hide' },
   ).data?.items
   if (!tasks || tasks.length === 0) return null
   return (

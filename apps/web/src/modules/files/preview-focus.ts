@@ -1,4 +1,5 @@
 import { useEffect, type FocusEvent, type RefObject } from 'react'
+import { isComposing } from '@/lib/composing'
 
 /** Marks the file area of a preview, which takes the focus when the preview opens. */
 export const PREVIEW_BODY = 'data-preview-body'
@@ -44,7 +45,7 @@ export function usePreviewFocus(scroller: RefObject<HTMLElement | null>) {
  * Returns whether the preview should close.
  */
 export function escapeCloses(event: KeyboardEvent, file: HTMLElement | null): boolean {
-  if (event.isComposing || event.defaultPrevented) return false
+  if (isComposing(event) || event.defaultPrevented) return false
   const active = document.activeElement
   const typing =
     active instanceof HTMLElement &&

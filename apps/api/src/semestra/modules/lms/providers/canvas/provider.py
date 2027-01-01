@@ -332,14 +332,14 @@ DEFAULT_PORTS = {"https": 443, "http": 80}
 
 
 def _origin(url: str) -> str:
-    """scheme://host[:port]; "" for a URL that doesn't parse (a bad port in course HTML), so it
-    never matches the Canvas origin."""
-    parts = urlsplit(url)
-    scheme = parts.scheme.lower()
+    """scheme://host[:port]; "" for a URL that doesn't parse (a bad host or port in course HTML),
+    so it never matches the Canvas origin."""
     try:
+        parts = urlsplit(url)
         port = parts.port
     except ValueError:
         return ""
+    scheme = parts.scheme.lower()
     if port == DEFAULT_PORTS.get(scheme):
         port = None  # https://x:443 and https://x are the same origin
     return f"{scheme}://{(parts.hostname or '').lower()}{f':{port}' if port else ''}"

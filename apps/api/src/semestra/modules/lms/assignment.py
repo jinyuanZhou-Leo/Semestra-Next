@@ -14,6 +14,7 @@ from typing import Any, Literal
 from sqlalchemy import select
 
 from semestra.core.context import Ctx, SyncCtx
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsCourse
 from semestra.modules.grading import service as grading
@@ -118,7 +119,7 @@ async def course_list(ctx: Ctx, inp: AssignmentsInput) -> AssignmentList:
         if inp.state is not None and state(f) != inp.state:
             continue
         wanted.append(f)
-    start = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    start = cursor_offset(inp.cursor)
     limit = inp.limit or (None if ctx.surface == "http" else AGENT_ASSIGNMENTS)
     end = len(wanted) if limit is None else start + limit
     items: list[dict[str, Any]] = []

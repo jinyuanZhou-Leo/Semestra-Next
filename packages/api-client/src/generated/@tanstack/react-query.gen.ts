@@ -6112,7 +6112,7 @@ export const lmsTermAnnouncementListQueryKey = (options: Options<LmsTermAnnounce
  * Announcements of every LMS-linked course of a term, newest first.
  *
  * Each item names its `course_id`. Not for agents: they read one course with
- * lms.announcement.list.
+ * lms.activity.list.
  */
 export const lmsTermAnnouncementListOptions = (options: Options<LmsTermAnnouncementListData>) => queryOptions<LmsTermAnnouncementListResponse, LmsTermAnnouncementListError, LmsTermAnnouncementListResponse, ReturnType<typeof lmsTermAnnouncementListQueryKey>>({
     queryFn: async ({ queryKey, signal }) => {
