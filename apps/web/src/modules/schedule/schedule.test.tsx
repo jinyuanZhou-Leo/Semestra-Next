@@ -1,7 +1,7 @@
 import type { EventType, Meeting, OneOffEvent, Occurrence, Section } from '@semestra/api-client'
 import { QueryClientProvider, onlineManager } from '@tanstack/react-query'
 import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/react-router'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 import { type ReactNode, forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
@@ -10,6 +10,7 @@ import type { ModuleManifest } from '@/app/extensions'
 import { COALESCE_MS } from '@/app/realtime'
 import { ModuleRegistry } from '@/app/registry'
 import { PHONE_QUERY } from '@/app/device'
+import { todayDay } from '@/lib/day'
 import academics from '@/modules/academics/manifest'
 import { type World, academicsHandlers, defaultWorld } from '@/modules/academics/test-data'
 import auth from '@/modules/auth/manifest'
@@ -21,6 +22,7 @@ import { API, newQueryClient, renderWithRouter, server, user } from '@/test-util
 import TodayCard from './cards/TodayCard'
 import { TodaySubtitle } from './components/TodaySubtitle'
 import { EventDialog } from './components/EventDialog'
+import { MoveDialog } from './components/MoveDialog'
 import { EventsTable } from './components/EventsTable'
 import schedule from './manifest'
 import { useEvents } from './queries'
@@ -914,6 +916,118 @@ test('saving a multi-day all-day event keeps its last day', async () => {
       }),
     ),
   )
+})
+
+const fieldTrip: OneOffEvent = {
+  id: 'e2',
+  program_id: 'p1',
+  term_id: null,
+  course_id: null,
+  type_code: null,
+  title: 'Field trip',
+  // Oct 1 10:00 to Oct 3 12:00 in Toronto.
+  start_at: '2026-10-01T14:00:00Z',
+  end_at: '2026-10-03T16:00:00Z',
+  all_day: false,
+  start_date: null,
+  end_date: null,
+  location: null,
+  note: null,
+  source_kind: null,
+  source_ref: null,
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+}
+
+function renderEventDialog(event?: OneOffEvent) {
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <EventDialog
+        programId="p1"
+        timezone="America/Toronto"
+        event={event}
+        open
+        onOpenChange={() => {}}
+      />
+    </QueryClientProvider>,
+  )
+}
+
+const sentTimes = () =>
+  log.requests.map(({ body }) => {
+    const { start_at, end_at } = body as { start_at: string; end_at: string }
+    return [start_at, end_at]
+  })
+
+test('saving an unchanged multi-day event sends its times back', async () => {
+  renderEventDialog(fieldTrip)
+  await userEvent.click(await screen.findByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sentTimes()).toEqual([['2026-10-01T10:00', '2026-10-03T12:00']]))
+})
+
+test("moving an event's first day moves its last day with it", async () => {
+  renderEventDialog(fieldTrip)
+  await userEvent.click(await screen.findByRole('button', { name: 'Starts' }))
+  await userEvent.click(await screen.findByRole('button', { name: /October 5th/ }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(sentTimes()).toEqual([['2026-10-05T10:00', '2026-10-07T12:00']]))
+})
+
+/** A new event opened without a calendar slot (course page), with a title and its first day. */
+async function startNewEvent() {
+  server.use(
+    http.post(`${API}/programs/:id/events`, async ({ request }) => {
+      log.requests.push({ method: 'POST', path: 'events', body: await request.json() })
+      return HttpResponse.json(fieldTrip)
+    }),
+  )
+  renderEventDialog()
+  await userEvent.type(await screen.findByLabelText('Title'), 'Review')
+  await userEvent.click(screen.getByRole('button', { name: 'Starts' }))
+  // The calendar opens on the current month.
+  await userEvent.click(await screen.findByRole('button', { name: /15th/ }))
+}
+
+test('an end time without an end day is on the first day', async () => {
+  await startNewEvent()
+  fireEvent.change(screen.getByLabelText('Starts', { selector: 'input' }), {
+    target: { value: '10:00' },
+  })
+  await userEvent.type(screen.getByLabelText('Ends', { selector: 'input' }), '11:00')
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  const day = `${todayDay().slice(0, 7)}-15`
+  await waitFor(() => expect(sentTimes()).toEqual([[`${day}T10:00`, `${day}T11:00`]]))
+})
+
+test('a timed event asks for its start time', async () => {
+  await startNewEvent()
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Required')).toBeInTheDocument()
+  expect(log.requests).toEqual([])
+})
+
+test('moving one class asks for a start time', async () => {
+  render(
+    <QueryClientProvider client={newQueryClient()}>
+      <MoveDialog
+        target={{
+          meetingId: 'm1',
+          originalDate: '2026-01-12',
+          date: '2026-01-13',
+          start: '10:00',
+          end: '11:00',
+          location: '',
+          note: '',
+        }}
+        open
+        onOpenChange={() => {}}
+      />
+    </QueryClientProvider>,
+  )
+  await userEvent.clear(await screen.findByLabelText('Starts', { selector: 'input' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('The end must be after the start.')).toBeInTheDocument()
+  expect(log.requests).toEqual([])
 })
 
 test('the course schedule shows a full-width week, one row per section, and add buttons above', async () => {

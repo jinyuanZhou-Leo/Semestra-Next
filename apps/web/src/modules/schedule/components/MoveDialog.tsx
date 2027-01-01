@@ -62,7 +62,7 @@ export function MoveDialog({
       onOpenChange(false)
     },
   })
-  const invalid = !date || start >= end
+  const invalid = !date || !start || !end || start >= end
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
