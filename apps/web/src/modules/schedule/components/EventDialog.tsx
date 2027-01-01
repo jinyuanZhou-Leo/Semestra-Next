@@ -190,14 +190,16 @@ export function EventDialog({
   })
   const pending = create.isPending || update.isPending
 
-  // An all-day event's times are both midnight: as a timed one that would have no length.
+  // An all-day event's times are both midnight: as a timed one it would have no length, or end
+  // as its last day begins.
   const setAllDay = (on: boolean) =>
     setDraft((d) => {
-      const empty = !on && clock(d.start) === '00:00' && (d.end || d.start) === d.start
+      const end = d.end || d.start
+      const untimed = !on && clock(d.start) === '00:00' && clock(end) === '00:00'
       return {
         ...d,
         all_day: on,
-        ...(empty ? { start: withClock(d.start, '09:00'), end: withClock(d.start, '10:00') } : {}),
+        ...(untimed ? { start: withClock(d.start, '09:00'), end: withClock(end, '10:00') } : {}),
       }
     })
 

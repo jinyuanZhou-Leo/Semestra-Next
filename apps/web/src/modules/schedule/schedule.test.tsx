@@ -703,7 +703,10 @@ test('an all-day event dragged onto a time gets an hour rather than no length', 
   expect(setEnd).toHaveBeenCalledWith(new Date(2026, 0, 13, 15, 0))
 })
 
-test('turning "All day" off for a new event gives it a time span', async () => {
+test.each([
+  { days: 'one day', until: new Date(2026, 0, 14), ends: '2026-01-13T10:00' },
+  { days: 'two days', until: new Date(2026, 0, 15), ends: '2026-01-14T10:00' },
+])('turning "All day" off for a new event of $days gives it times', async ({ until, ends }) => {
   const sent = vi.fn<(body: unknown) => void>()
   server.use(
     http.post(`${API}/programs/:id/events`, async ({ request }) => {
@@ -712,11 +715,11 @@ test('turning "All day" off for a new event gives it a time span', async () => {
     }),
   )
   await openCalendar()
-  // A day picked in the month view.
+  // Picked in the month view.
   act(() =>
     calendar.props!.select({
       start: new Date(2026, 0, 13),
-      end: new Date(2026, 0, 14),
+      end: until,
       allDay: true,
       view: { calendar: { unselect() {} } },
     }),
@@ -727,7 +730,7 @@ test('turning "All day" off for a new event gives it a time span', async () => {
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() =>
     expect(sent).toHaveBeenCalledWith(
-      expect.objectContaining({ start_at: '2026-01-13T09:00', end_at: '2026-01-13T10:00' }),
+      expect.objectContaining({ start_at: '2026-01-13T09:00', end_at: ends }),
     ),
   )
 })
