@@ -1185,6 +1185,7 @@
   "error_ai_timeout": "AI 响应超时。",
   "error_ai_quota_exceeded": "已达到 AI 用量上限。",
   "error_ai_model_not_found": "这个服务商没有找到模型 {model}。",
+  "error_ai_model_not_found_unnamed": "这个服务商没有找到所选的模型。",
   "error_ai_request_rejected": "模型服务商拒绝了这个请求。",
   "error_ai_cancelled": "已取消。",
   "schedule_name": "课表与日历",

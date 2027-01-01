@@ -792,6 +792,22 @@ async def test_search_reveals_deferred_tools(agent: Agent, model: FakeModel):
     assert "not available yet" in model.last_text()
 
 
+async def test_a_failed_call_keeps_the_values_of_its_error_for_the_chat(
+    agent: Agent, model: FakeModel
+):
+    memory = {"name": "major", "type": "user", "description": "Studies EE."}
+    first = await agent.session()
+    model.then(call("agent.memory.remember", {**memory, "body": "Since 2026."}), say("Noted."))
+    await agent.send(first["id"], "I study EE, since 2026")
+    # Another conversation hasn't read its details, so it may not replace them.
+    session = await agent.session()
+    model.then(call("agent.memory.remember", {**memory, "body": "Since 2027."}), say("Sorry."))
+    events = await agent.send(session["id"], "remember my major")
+    [failed] = finished(events)
+    assert failed["error_code"] == "agent.memory_unread"
+    assert failed["display"]["error_params"] == {"name": "major"}
+
+
 async def test_bad_search_arguments_are_a_tool_error(agent: Agent, model: FakeModel):
     session = await agent.session()
     model.then(call(SEARCH, {"queries": "meetings"}), say("Sorry."))

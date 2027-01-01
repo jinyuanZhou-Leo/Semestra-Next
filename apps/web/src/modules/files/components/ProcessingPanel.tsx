@@ -237,6 +237,7 @@ function FileRow({
   const ended = status !== 'pending' && status !== 'running'
   const failed = status === 'failed' || status === 'cancelled'
   const code = live.job?.error_code ?? file.job.error_code
+  const params = live.job?.error_params ?? file.job.error_params ?? {}
   const detail =
     status === 'running'
       ? live.stageLabel
@@ -245,7 +246,7 @@ function FileRow({
         : status === 'cancelled'
           ? m.job_cancelled()
           : status === 'failed'
-            ? errorMessage({ error: { code: code ?? 'files.parse_failed' } })
+            ? errorMessage({ error: { code: code ?? 'files.parse_failed', params } })
             : m.files_processing_done()
   return (
     <PanelFold leaving={SECTION_OF[status] !== section} appear={appear}>

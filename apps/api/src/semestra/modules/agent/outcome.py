@@ -56,6 +56,16 @@ def error_payload(exc: AppError) -> dict[str, Any]:
     return {"error": {"code": exc.code, "params": exc.params, **({"hint": hint} if hint else {})}}
 
 
+def chat_display(outcome: Outcome) -> dict[str, Any]:
+    """The chat's line for a call. A failed one keeps the values of its error too: without them
+    the chat cannot word it ("the model {model} wasn't found")."""
+    if outcome.ok or not isinstance(outcome.payload, dict):
+        return outcome.display
+    failure: Any = outcome.payload.get("error")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    params: Any = failure.get("params") if isinstance(failure, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return {**outcome.display, "error_params": params} if params else outcome.display
+
+
 def error(code: str, *, ran: bool = True, **params: Any) -> Outcome:
     return Outcome(False, error_payload(AppError(code, **params)), code, ran=ran)
 
@@ -71,7 +81,7 @@ def result_meta(cap: Capability | None, outcome: Outcome) -> dict[str, Any]:
         "write": bool(cap is not None and cap.effect != "read" and cap.changes_data),
         "changed": bool(outcome.ok and outcome.ran and cap is not None and cap.effect != "read"),
         "citations": outcome.citations,
-        "display": outcome.display,
+        "display": chat_display(outcome),
     }
 
 
