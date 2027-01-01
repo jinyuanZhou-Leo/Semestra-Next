@@ -697,7 +697,7 @@ export function Conversation({
   /** What an empty conversation says Sem is for, when not everything (one about a file). */
   emptyDescription?: string
   /** Sent once as soon as the conversation shows (the palette's "Ask AI"). */
-  question?: { text: string; key: number } | null
+  question?: { text: string; key: number; references?: MessageReference[] } | null
   onQuestionTaken?: () => void
   /** Puts the caret in the input when the conversation shows. */
   focusInput?: boolean
@@ -815,7 +815,8 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void send({ text: question.text, scope: newScope, temporary, model })
+    const { text, references } = question
+    void send({ text, references, scope: newScope, temporary, model })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])

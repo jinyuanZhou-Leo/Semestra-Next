@@ -56,5 +56,10 @@ export function useProgramEntities(programId: string | undefined) {
     }),
     enabled: Boolean(programId),
   })
-  return { terms: terms.data?.items ?? [], courses: courses.data?.items ?? [] }
+  return {
+    terms: terms.data?.items ?? [],
+    courses: courses.data?.items ?? [],
+    /** Still being read for the first time. */
+    loading: terms.isLoading || courses.isLoading,
+  }
 }

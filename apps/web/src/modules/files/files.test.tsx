@@ -1239,6 +1239,13 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   await waitFor(() => expect(find).toHaveValue(''))
   expect(within(dialog).queryByText('1 / 1')).not.toBeInTheDocument()
 
+  // A new conversation starts empty: the question asked before is not asked again.
+  const before = asked.length
+  await userEvent.click(within(sem).getByRole('button', { name: 'New conversation' }))
+  await within(sem).findByRole('textbox', { name: 'Message' })
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  expect(asked).toHaveLength(before)
+
   // Like the sidebar, it is open the next time a file is previewed.
   // The dialog's own close button comes last (Sem's panel has one too).
   await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
