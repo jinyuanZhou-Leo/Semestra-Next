@@ -13,18 +13,26 @@ vi.mock('./dates', async (original) => {
 
 const typing = () =>
   renderHook(() =>
-    useNewTaskDraft(
-      {
-        due_date: null,
-        due_time: null,
-        priority: 'none',
-        flagged: false,
-        course_id: null,
-        location: null,
-        repeat: null,
+    useNewTaskDraft({
+      place: {
+        initial: {
+          due_date: null,
+          due_time: null,
+          priority: 'none',
+          flagged: false,
+          course_id: null,
+          location: null,
+          repeat: null,
+        },
       },
-      { courses: [], timezone: 'America/Toronto', readCourse: false, enabled: true },
-    ),
+      draftKey: 'test',
+      unsaved: null,
+      courses: [],
+      timezone: 'America/Toronto',
+      readCourse: false,
+      enabled: true,
+      onAdd: () => Promise.resolve(undefined),
+    }),
   )
 
 test('a date reader that failed to load is loaded again for the next new task', async () => {

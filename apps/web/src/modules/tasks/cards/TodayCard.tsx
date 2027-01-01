@@ -8,6 +8,7 @@ import { CompactTasks } from '../components/CompactTasks'
 import { PastedImports, usePastedImports } from '../components/pasted/PastedImports'
 import { closeNewTask, newTaskPlace, useNewTaskOpen } from '../new-task'
 import { NewTaskRow } from '../on-demand'
+import { useUnsavedTask } from '../unsaved'
 import { useTaskTimezone, useProgramToday, useTaskSettings, useTodayTasks } from '../queries'
 import { OnDemand } from '@/components/OnDemand'
 
@@ -20,10 +21,12 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
   const today = useProgramToday(scope.programId)
   const settings = useTaskSettings(scope.programId)
   const openKey = useNewTaskOpen(instanceId)
+  const unsaved = useUnsavedTask(instanceId)
+  const adding = openKey !== null || unsaved !== null
   // Text pasted in this card is read and reviewed in it.
   const pasted = usePastedImports({ programId: scope.programId, scope: {}, origin: instanceId })
   const courses = useCourses(scope.programId, termId, {
-    enabled: openKey !== null || pasted.any,
+    enabled: adding || pasted.any,
   }).data?.items
   if (!tasks) return <CardSkeleton />
   return (
@@ -34,7 +37,7 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
         actions={actions}
         emptyTitle={m.tasks_today_empty()}
         newRow={
-          openKey === null && !pasted.any ? null : (
+          !adding && !pasted.any ? null : (
             <>
               {pasted.any ? (
                 <PastedImports
@@ -44,10 +47,11 @@ export default function TodayCard({ scope, instanceId }: CardProps) {
                   compact
                 />
               ) : null}
-              {openKey === null ? null : (
+              {!adding ? null : (
                 <OnDemand open={true} onFailed={() => closeNewTask(instanceId)}>
                   <NewTaskRow
                     origin={instanceId}
+                    draftKey={instanceId}
                     programId={scope.programId}
                     compact
                     openKey={openKey}
