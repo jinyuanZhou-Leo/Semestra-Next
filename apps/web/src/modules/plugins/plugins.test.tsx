@@ -4,6 +4,7 @@ import { http, HttpResponse } from 'msw'
 import { Suspense } from 'react'
 import { expect, test } from 'vitest'
 import { ModuleRegistry } from '@/app/registry'
+import { prefetchUiPrefs, readUiPref } from '@/app/ui-pref'
 import template from '@/modules/_template/manifest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import PluginCatalog from './PluginCatalog'
@@ -184,6 +185,34 @@ test('uninstalling from a card asks first and can delete the data', async () => 
   await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
   const card = (await screen.findByText('abacus')).closest('li')!
   expect(await within(card).findByRole('button', { name: 'Install' })).toBeInTheDocument()
+})
+
+test('deleting a plugin’s data leaves the rest of the remembered interface state', async () => {
+  const calls = catalog({ abacus: true })
+  const pins = [{ type: 'term', id: 't1' }]
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({
+        items: {
+          'academics.pinned.p1': pins,
+          // The server deletes the plugin's own keys with its data.
+          ...(calls.length === 0 ? { 'pomodoro.active': 'i1' } : {}),
+        },
+      }),
+    ),
+  )
+  const { queryClient } = renderCatalog()
+  await prefetchUiPrefs(queryClient, ['academics.', 'pomodoro.'])
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'More actions for abacus' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Uninstall' }))
+  const confirm = await screen.findByRole('alertdialog')
+  await user.click(within(confirm).getByRole('checkbox'))
+  await user.click(within(confirm).getByRole('button', { name: 'Uninstall and delete data' }))
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+
+  expect(await readUiPref(queryClient, 'academics.pinned.p1')).toEqual(pins)
+  expect(await readUiPref(queryClient, 'pomodoro.active')).toBeUndefined()
 })
 
 /** The template plugin's account settings (namespace `plugin.template`). */
