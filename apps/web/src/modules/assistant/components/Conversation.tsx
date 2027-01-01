@@ -94,7 +94,7 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
-import { conversationDrafts, newConversationKey } from '../drafts'
+import { conversationDrafts, joinDocs, newConversationKey, type Unsent } from '../drafts'
 import {
   EMPTY_PROMPT,
   type MessageReference,
@@ -717,8 +717,11 @@ export function Conversation({
   // What was prepared here before (another page, a closed panel, the other view): drafts belong
   // to the conversation, not to this component. A new one is the Program's it opened in.
   const [newKey] = useState(() => newDraftKey ?? newConversationKey(pageScope?.program_id))
+  // Where its draft is: under the id as soon as the conversation is created.
+  const home = useRef(sessionId ?? newKey)
   const chat = useChat(sessionId, (id) => {
     conversationDrafts.created(newKey, id)
+    home.current = id
     onCreated(id)
   })
   // Its actions are called by name, not as methods of `chat`, which is new on every render: a
@@ -727,7 +730,7 @@ export function Conversation({
   const { send, edit, regenerate, retry, resume, decide, ensureSession, stop, itemKey } = chat
   const compactTurns = chat.compact
   const draftKey = sessionId ?? newKey
-  const [draft] = useState(() => conversationDrafts.get(draftKey))
+  const [draft, setDraft] = useState(() => conversationDrafts.get(draftKey))
   const showReasoning = useShowReasoning()
   // Counts the messages sent from here, so the transcript can follow each one.
   const [sent, setSent] = useState(0)
@@ -746,6 +749,23 @@ export function Conversation({
       attachments: attachments.filter((a) => a.id !== null && a.error === null),
     })
   }, [draftKey, attachments])
+  /** Nothing was written beyond what the input started with (the file, beside a preview). */
+  const untouched = (written: PromptValue) =>
+    samePrompt(written, EMPTY_PROMPT) ||
+    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
+  const takeBack = useEffectEvent(({ doc, attachments: unsent }: Unsent) => {
+    if (doc) {
+      const written = conversationDrafts.get(draftKey).doc
+      const kept = written && !untouched(readPrompt(written)) ? joinDocs(doc, written) : { ...doc }
+      // Kept in the draft too: the input may be left before its editor exists to report it.
+      conversationDrafts.update(draftKey, { doc: kept })
+      if (kept && composer.current) composer.current.put(kept)
+      // Still loading, without an input: it starts with this.
+      else setDraft((current) => ({ ...current, doc: kept }))
+    }
+    if (unsent) setAttachments((current) => [...unsent, ...current])
+  })
+  useEffect(() => conversationDrafts.show(draftKey, (unsent) => takeBack(unsent)), [draftKey])
   // Keys removed from the composer, so an upload that finishes later is deleted, not kept.
   const removed = useRef(new Set<string>())
   const detail = chat.detail
@@ -818,22 +838,16 @@ export function Conversation({
     return result !== 'failed'
   }
 
-  /** Nothing was written beyond what the input started with (the file, beside a preview). */
-  const untouched = (written: PromptValue) =>
-    samePrompt(written, EMPTY_PROMPT) ||
-    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
-
   const questionKey = question?.key
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
     const { text, references } = question
     void send({ text, references, scope: newScope, temporary, model }).then((ok) => {
-      const written = composer.current?.read()
-      if (ok || !written || !untouched(written)) return
+      if (ok) return
       // Its references are written into it again, so sending it from the input keeps them.
       const mentions = (references ?? []).map((r) => `@${r.label} `).join('')
-      composer.current?.put(promptDoc(mentions + text, references))
+      conversationDrafts.giveBack(home.current, { doc: promptDoc(mentions + text, references) })
     })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -940,8 +954,11 @@ export function Conversation({
   }
 
   async function submit(input: ComposerSubmit): Promise<boolean> {
-    const ready = attachments.filter((a) => a.id !== null)
+    const taken = attachments
+    const ready = taken.filter((a) => a.id !== null)
     setSent((n) => n + 1)
+    // With the text: what is attached from now on is for the next message.
+    setAttachments([])
     const ok = await send({
       text: input.text,
       references: input.references,
@@ -950,10 +967,8 @@ export function Conversation({
       temporary,
       model,
     })
-    if (ok) {
-      for (const a of attachments) if (a.preview) URL.revokeObjectURL(a.preview)
-      setAttachments([])
-    }
+    if (ok) for (const a of taken) if (a.preview) URL.revokeObjectURL(a.preview)
+    if (!ok && ready.length > 0) conversationDrafts.giveBack(home.current, { attachments: ready })
     return ok
   }
 
@@ -1213,6 +1228,7 @@ export function Conversation({
               onFiles={(files) => void addFiles(files)}
               onRemoveAttachment={removeAttachment}
               onSubmit={submit}
+              onUnsent={(doc) => conversationDrafts.giveBack(home.current, { doc })}
               onStop={() => void stop()}
               model={model}
               onModel={(next) => void changeModel(next)}
