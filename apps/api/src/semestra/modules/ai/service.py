@@ -18,6 +18,7 @@ from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
 from semestra.core.http import safe_client
 from semestra.core.security import encrypt, mask
+from semestra.core.urls import split_request_url
 from semestra.modules.ai import catalog, local_embedding, local_jobs, usage_limit
 from semestra.modules.ai import local_ocr as ocr_local
 from semestra.modules.ai.adapters import sdk
@@ -114,6 +115,8 @@ def _clean_base_url(value: str | None) -> str | None:
     if value is None or not value.strip():
         return None
     url = value.strip().rstrip("/")
+    if split_request_url(url) is None:
+        raise _invalid("base_url", "url")
     parsed = httpx.URL(url)
     if parsed.scheme not in ("http", "https") or not parsed.host:
         raise _invalid("base_url", "url")

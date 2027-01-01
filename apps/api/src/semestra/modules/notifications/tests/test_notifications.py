@@ -128,8 +128,10 @@ async def test_the_service_worker_hands_over_a_replaced_subscription(
     anonymous = AsyncClient(transport=client._transport, base_url=str(client.base_url))  # pyright: ignore[reportPrivateUsage]
     async with anonymous:
         # Without the old subscription's secret it is not the device.
-        wrong = {**renewal, "old_auth": new.subscription()["auth"]}
-        assert (await anonymous.post("/notifications/devices/renew", json=wrong)).status_code == 404
+        for auth in (new.subscription()["auth"], "é"):
+            wrong = {**renewal, "old_auth": auth}
+            r = await anonymous.post("/notifications/devices/renew", json=wrong)
+            assert r.status_code == 404
         r = await anonymous.post("/notifications/devices/renew", json=renewal)
         assert r.status_code == 204, r.text
     assert await call(client, "POST", "/me/notifications/test") == {"delivered": 1}
@@ -144,6 +146,9 @@ async def test_only_browser_push_services_are_accepted(
         "https://example.com/push",
         "http://fcm.googleapis.com/x",
         "https://10.0.0.1/",
+        "https://[bad",
+        "https://fcm.googleapis.com:99999/x",
+        "https://xn--a.push.apple.com/x",
     ):
         body = {**Browser(endpoint).subscription()}
         r = await client.post("/me/notifications/devices", json=body)

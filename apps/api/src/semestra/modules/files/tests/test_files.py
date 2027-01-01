@@ -1952,3 +1952,22 @@ def test_changing_how_ocr_output_is_cleaned_up_needs_a_new_reading_version():
         "transcribe now cleans OCR output up differently: raise pipeline.OCR_READING_VERSION and "
         f"record {digest} for it here"
     )
+
+
+@pytest.mark.parametrize("cursor", ["²", "9" * 30, "9" * 5000, "-1", "next"])
+async def test_a_cursor_that_is_no_position_is_refused(fx: Fx, cursor: str):
+    err = await fx.call(
+        "GET", f"/courses/{fx.course_id}/files", status=422, params={"cursor": cursor}
+    )
+    assert err["error"]["code"] == "common.validation"
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["https://[bad", "https://exa\uff03mple.com", "https://a\x00b.com", "https://a.com:99999"],
+)
+async def test_a_link_that_is_no_address_is_refused(fx: Fx, url: str):
+    err = await fx.call(
+        "POST", f"/courses/{fx.course_id}/file-links", status=422, json={"url": url}
+    )
+    assert err["error"]["code"] == "files.invalid_url"

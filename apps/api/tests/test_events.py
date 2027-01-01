@@ -267,3 +267,11 @@ async def test_a_read_that_publishes_an_event_is_refused_under_test(
     monkeypatch.setattr(service, "get_preferences", publishing)
     with pytest.raises(RuntimeError, match=r"published while serving a GET"):
         await client.get("/me/preferences")
+
+
+@pytest.mark.parametrize("number", ["²", "9" * 5000])
+def test_a_last_event_id_that_is_no_number_asks_for_a_resync(number: str):
+    broadcaster = Broadcaster()
+    key = broadcaster.current_id("u").rpartition("-")[0]
+    with broadcaster.listen("u", f"{key}-{number}") as queue:
+        assert queue.get_nowait()[1]["type"] == realtime.RESYNC_TYPE
