@@ -44,8 +44,8 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
-  /** Puts back a message that could not be sent, unless something else was written since. */
-  restore: (doc: JSONContent) => void
+  /** Replaces what is written, e.g. with a question that could not be sent. */
+  put: (doc: JSONContent) => void
 }
 
 export type ComposerSubmit = {
@@ -131,8 +131,8 @@ export function Composer({
     initialContent ? readPrompt(initialContent) : EMPTY_PROMPT,
   )
   const editor = useRef<PromptEditorHandle>(null)
-  // What the editor starts with, should something be put back before it exists.
-  const [startContent, setStartContent] = useState(initialContent)
+  // Put in from outside; the editor may not exist yet.
+  const [put, setPut] = useState<JSONContent | null>(null)
   // What is written, to put back when sending fails.
   const editorDoc = useRef<JSONContent | null>(initialContent)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -141,14 +141,9 @@ export function Composer({
     // Before the editor exists (it is created a render later), what it starts with.
     read: () => editor.current?.read() ?? value,
     clear: () => editor.current?.setContent(null),
-    restore: (doc) => {
-      const now = editor.current?.read() ?? value
-      if (now.compact || now.text.trim()) return
-      if (editor.current) return editor.current.setContent(doc)
-      setStartContent(doc)
+    put: (doc) => {
+      setPut(doc)
       setValue(readPrompt(doc))
-      editorDoc.current = doc
-      onContentChange?.(doc)
     },
   }))
 
@@ -228,7 +223,8 @@ export function Composer({
             canCompact={Boolean(onCompact) && canCompact}
             disabled={disabled}
             focusOnMount={focusInput}
-            initialContent={startContent}
+            initialContent={initialContent}
+            put={put}
             className="w-full"
             onChange={(next, doc) => {
               setValue(next)

@@ -95,7 +95,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
-import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
+import {
+  EMPTY_PROMPT,
+  type MessageReference,
+  type PromptValue,
+  promptDoc,
+  readPrompt,
+  segments,
+} from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
 import { triggerCount } from '../routines/trigger'
@@ -811,13 +818,19 @@ export function Conversation({
     return result !== 'failed'
   }
 
+  /** Nothing was written beyond what the input started with (the file, beside a preview). */
+  const untouched = (written: PromptValue) =>
+    samePrompt(written, EMPTY_PROMPT) ||
+    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
+
   const questionKey = question?.key
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
     const { text } = question
     void send({ text, scope: newScope, temporary, model }).then((ok) => {
-      if (!ok) composer.current?.restore(promptDoc(text))
+      const written = composer.current?.read()
+      if (!ok && written && untouched(written)) composer.current?.put(promptDoc(text))
     })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
@@ -1216,7 +1229,7 @@ export function Conversation({
               // The input still holds only what it started with (the file): the starting point
               // asks about it already, so the input empties rather than repeating it.
               const written = composer.current?.read()
-              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
+              if (written && untouched(written)) {
                 composer.current?.clear()
               }
               setSent((n) => n + 1)

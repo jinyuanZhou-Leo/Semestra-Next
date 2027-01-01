@@ -253,6 +253,7 @@ export function PromptEditor({
   disabled = false,
   focusOnMount = false,
   initialContent,
+  put,
   menuSide = 'top',
   tall = false,
   className,
@@ -273,6 +274,8 @@ export function PromptEditor({
   focusOnMount?: boolean
   /** What the input starts with. */
   initialContent?: JSONContent | null
+  /** Replaces what is written each time it changes, as soon as the editor is there. */
+  put?: JSONContent | null
   /** Where the menu opens when there is room: above the input, or below it. */
   menuSide?: 'top' | 'bottom'
   /** Room for a longer text from the start (a routine's prompt), not one line. */
@@ -461,6 +464,12 @@ export function PromptEditor({
     view.dispatch(state.tr.setSelection(Selection.atEnd(state.doc)))
     view.focus()
   }, [editor, focusOnMount])
+
+  // An effect, not the editor's first content: Tiptap reads that once, when it creates the editor,
+  // and may replace an editor that has just been created (then this runs for the new one).
+  useEffect(() => {
+    if (editor && put) editor.commands.setContent(put, { emitUpdate: true })
+  }, [editor, put])
 
   // The menu and its highlighted choice are announced from the input while it is open.
   const currentId = current?.id

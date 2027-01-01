@@ -2488,8 +2488,22 @@ test('a question from the palette that cannot be sent goes into the input', asyn
     />,
   )
   expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
-  const input = await messageInput()
-  await waitFor(() => expect(input.textContent).toBe('When is the lab due?'))
+  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
+})
+
+test('a question about a file that cannot be sent takes the place of the file alone', async () => {
+  srv.reply = refuse
+  renderWithRouter(
+    <FilePanel
+      item={syllabus}
+      programId="p1"
+      focusInput
+      question={{ text: 'When is the lab due?', key: 1 }}
+      onClose={() => {}}
+    />,
+  )
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
 })
 
 test('a question that cannot be sent leaves what was typed meanwhile', async () => {
