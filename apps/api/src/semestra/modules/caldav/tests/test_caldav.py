@@ -208,6 +208,43 @@ async def test_discovery_and_sign_in(
     assert (await device.request("PROPFIND", "/caldav/")).status_code == 401
 
 
+async def test_a_reminder_moved_to_another_programs_account_is_there_once(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    """In the order that loses nothing: written into the new account, then deleted from the old."""
+    first = (await setup(client))["program"]
+    second = (await call(client, "POST", "/programs", json={"name": "Minor", "timezone": "UTC"}))[
+        "id"
+    ]
+    old, new = await connect(app, client, first), await connect(app, client, second)
+    path, text = "/caldav/lists/inbox/ZZ.ics", vtodo("ZZ", "Move me")
+    assert (await old.request("PUT", path, text)).status_code == 201
+    assert (await new.request("PUT", path, text)).status_code == 201
+    assert (await old.request("DELETE", path)).status_code == 204
+    assert list(await tasks(client, first)) == []
+    assert list(await tasks(client, second)) == ["Move me"]
+    # The new one answers to its name and can move back.
+    assert (await new.request("GET", path)).status_code == 200
+    assert (await old.request("PUT", path, text)).status_code == 201
+    assert (await new.request("DELETE", path)).status_code == 204
+    assert (list(await tasks(client, first)), list(await tasks(client, second))) == (
+        ["Move me"],
+        [],
+    )
+
+
+async def test_an_alert_with_two_triggers_is_kept(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    s = await setup(client)
+    device = await connect(app, client, s["program"])
+    alarm = ("BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT5M", "TRIGGER:-PT10M", "END:VALARM")
+    body = vtodo("A", "Essay", "DUE:20260201T170000Z", *alarm)
+    assert (await device.request("PUT", "/caldav/lists/inbox/A.ics", body)).status_code == 201
+    got = await device.request("GET", "/caldav/lists/inbox/A.ics")
+    assert "TRIGGER:-PT10M" in got.text
+
+
 async def test_off_unless_turned_on(app: FastAPI, client: AsyncClient, user: UserHandle):
     s = await setup(client)
     state = await call(client, "GET", f"/programs/{s['program']}/caldav-connections")
