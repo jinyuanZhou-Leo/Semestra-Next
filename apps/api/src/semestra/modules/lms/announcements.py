@@ -33,7 +33,7 @@ from semestra.core.errors import AppError
 from semestra.core.events import events, spawn
 from semestra.modules.academics import service as academics
 from semestra.modules.files import sources as files
-from semestra.modules.lms import html, refs
+from semestra.modules.lms import html, reads, refs
 from semestra.modules.lms.connection import calls, link_rows
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.models import (
@@ -133,6 +133,7 @@ def course_list(ctx: SyncCtx, course_id: str, since: datetime | None = None) -> 
     if link is None:
         raise lms_error("lms.course_not_linked")
     query = select(LmsAnnouncement).where(LmsAnnouncement.link_id == link.id)
+    since = reads.aware(since, reads.course_zone(ctx, course_id))
     if since is not None:
         query = query.where(LmsAnnouncement.posted_at > since)
     rows = list(ctx.db.scalars(query))
