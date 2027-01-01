@@ -9,15 +9,18 @@ import { AiRequired } from '@/components/AiRequired'
 import { toastError } from '@/lib/errors'
 import { startPastedImport } from '@/modules/imports/starting-paste'
 import { preloadPastedView } from './pasted/PastedImports'
-import { importableText, type NewTaskPlace, newTaskBody } from '../new-task'
+import { importableText, type NewTaskPlace } from '../new-task'
 import { editorRowProps, focusAt, useEditorExit } from './editor-exit'
 import { useNewTaskDraft } from '../draft'
+import { type UnsavedTask, unsavedTasks, useUnsavedTask } from '../unsaved'
 import { TaskChips } from './TaskChips'
 import { TitleInput } from './TitleInput'
 import { NOTES_MAX, TITLE_MAX } from '../limits'
 
 type Props = {
   programId: string
+  /** Names the place of the row: a task that could not be saved opens the row here again. */
+  draftKey: string
   /** Set while the row is open; a new value starts a fresh task. */
   openKey: number | null
   /** Opens the row from its empty circle; without it the row shows only while open. */
@@ -44,9 +47,11 @@ type Props = {
  * The new task at the end of a list (M05 §5.1), like Reminders: the empty circle opens it with
  * the title, the notes and the same chips as a task being edited (date, priority, course, flag).
  * Enter adds the task and leaves the row open for the next one; a click outside adds what was
- * typed and closes it; Esc drops it.
+ * typed and closes it; Esc drops it. Closed while a task typed in it could not be saved, it opens
+ * again with that task.
  */
 export function NewTaskRow({ openKey, onOpen, onClose, compact, ...editor }: Props) {
+  const unsaved = useUnsavedTask(editor.draftKey)
   const circle = (
     <span
       aria-hidden
@@ -56,13 +61,17 @@ export function NewTaskRow({ openKey, onOpen, onClose, compact, ...editor }: Pro
       )}
     />
   )
-  if (openKey !== null) {
+  if (openKey !== null || unsaved) {
     return (
       <NewTaskEditor
-        key={openKey}
+        key={openKey ?? `unsaved-${unsaved?.id}`}
+        unsaved={openKey === null ? unsaved : null}
         circle={circle}
         compact={compact}
-        onClose={onClose}
+        onClose={() => {
+          if (openKey === null && unsaved) unsavedTasks.remove(editor.draftKey, unsaved.id)
+          onClose()
+        }}
         {...editor}
       />
     )
@@ -85,6 +94,8 @@ export function NewTaskRow({ openKey, onOpen, onClose, compact, ...editor }: Pro
 
 function NewTaskEditor({
   programId,
+  draftKey,
+  unsaved,
   circle,
   onClose,
   place,
@@ -96,39 +107,37 @@ function NewTaskEditor({
   compact,
   onAdd,
   origin,
-}: Omit<Props, 'openKey' | 'onOpen'> & { circle: React.ReactNode }) {
+}: Omit<Props, 'openKey' | 'onOpen'> & { circle: React.ReactNode; unsaved: UnsavedTask | null }) {
   const rowRef = useRef<HTMLLIElement>(null)
   const titleRef = useRef<HTMLInputElement>(null)
   const closed = useRef(false)
   const queryClient = useQueryClient()
-  const [notes, setNotes] = useState('')
   // Pasted text that reads like more than a title, offered for import while the title is still
   // what the paste made it: `text` is that title with the line breaks the input dropped, `title`
   // the input's value right after the paste (null until its change arrives).
   const [pasted, setPasted] = useState<{ text: string; title: string | null } | null>(null)
-  const draft = useNewTaskDraft(place.initial, {
+  const draft = useNewTaskDraft({
+    place,
+    draftKey,
+    unsaved,
     courses,
     timezone,
     readCourse: !hideCourse,
     enabled: smartParsing,
+    onAdd,
   })
+  // Opened again by a save that failed, it takes no focus from what the user does by then, and
+  // a click elsewhere does not send it again until they have been in it.
+  const entered = useRef(false)
+  const reopened = unsaved !== null
   useEffect(() => {
-    focusAt(titleRef.current)
+    if (!reopened) focusAt(titleRef.current)
     // Text may be pasted into the row: the blocks that read it are ready by then.
     void preloadPastedView()
-  }, [])
+  }, [reopened])
   // Not blocked while an earlier add is saving, so tasks can be typed one after another.
   const add = () => {
-    const typed = draft.title
-    if (!draft.savedTitle) return
-    const body = newTaskBody(place, { title: draft.savedTitle, notes, values: draft.values })
-    draft.reset()
-    setNotes('')
-    setPasted(null)
-    // What was typed comes back, so the words read from it are read again.
-    void onAdd(body).then((added) => {
-      if (!added) draft.setTitle((current) => current || typed)
-    })
+    if (draft.add()) setPasted(null)
   }
   const finish = (save: boolean) => {
     if (closed.current) return
@@ -136,7 +145,12 @@ function NewTaskEditor({
     if (save) add()
     onClose()
   }
-  useEditorExit(rowRef, { onLeave: () => finish(true), onEscape: () => finish(false) })
+  useEditorExit(rowRef, {
+    onLeave: () => {
+      if (entered.current || draft.blank) finish(true)
+    },
+    onEscape: () => finish(false),
+  })
   const importPasted = (text: string) => {
     // The row turns into the reading in its place; nothing is added as a task.
     finish(false)
@@ -165,7 +179,14 @@ function NewTaskEditor({
   return (
     <li
       ref={rowRef}
-      {...editorRowProps}
+      onPointerDownCapture={(event) => {
+        editorRowProps.onPointerDownCapture(event)
+        entered.current = true
+      }}
+      onFocusCapture={(event) => {
+        editorRowProps.onFocusCapture(event)
+        entered.current = true
+      }}
       className={cn(
         // A gap above, so its background does not run into a selected or hovered row's.
         'mt-1 flex items-start bg-muted/70',
@@ -233,14 +254,14 @@ function NewTaskEditor({
         <textarea
           aria-label={m.tasks_notes_label()}
           placeholder={m.tasks_notes_label()}
-          rows={Math.min(Math.max(notes.split('\n').length, 1), 4)}
+          rows={Math.min(Math.max(draft.notes.split('\n').length, 1), 4)}
           maxLength={NOTES_MAX}
           className={cn(
             'block max-h-[4lh] field-sizing-content w-full resize-none overflow-hidden bg-transparent p-0 text-muted-foreground outline-none placeholder:text-muted-foreground/70',
             compact ? 'text-xs' : 'text-sm',
           )}
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
+          value={draft.notes}
+          onChange={(event) => draft.setNotes(event.target.value)}
           onKeyDown={(event) => keys(event, false)}
         />
         <div className="pt-1.5 pb-0.5">

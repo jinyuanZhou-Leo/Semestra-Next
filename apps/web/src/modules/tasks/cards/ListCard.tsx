@@ -11,6 +11,7 @@ import { NewTaskRow } from '../on-demand'
 import { useTaskTimezone, useProgramToday, useTaskSettings, useTasks } from '../queries'
 import { parseSelection } from '../types'
 import type { ListCardSettings } from './schema'
+import { useUnsavedTask } from '../unsaved'
 import { OnDemand } from '@/components/OnDemand'
 
 /** One list or smart list of the Program, term or course the card sits on (M05 §5.3). */
@@ -25,10 +26,12 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
   const today = useProgramToday(scope.programId)
   const taskSettings = useTaskSettings(scope.programId)
   const openKey = useNewTaskOpen(instanceId)
+  const unsaved = useUnsavedTask(instanceId)
+  const adding = openKey !== null || unsaved !== null
   // Text pasted in this card is read and reviewed in it.
   const pasted = usePastedImports({ programId: scope.programId, scope: {}, origin: instanceId })
   const courses = useCourses(scope.programId, termId, {
-    enabled: openKey !== null || pasted.any,
+    enabled: adding || pasted.any,
   }).data?.items
   if (!tasks.data) return <CardSkeleton />
   return (
@@ -39,7 +42,7 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
         actions={actions}
         emptyTitle={m.tasks_list_empty()}
         newRow={
-          openKey === null && !pasted.any ? null : (
+          !adding && !pasted.any ? null : (
             <>
               {pasted.any ? (
                 <PastedImports
@@ -50,10 +53,11 @@ export default function ListCard({ scope, instanceId, settings }: CardProps<List
                   hideCourse={Boolean(courseId)}
                 />
               ) : null}
-              {openKey === null ? null : (
+              {!adding ? null : (
                 <OnDemand open={true} onFailed={() => closeNewTask(instanceId)}>
                   <NewTaskRow
                     origin={instanceId}
+                    draftKey={instanceId}
                     programId={scope.programId}
                     compact
                     openKey={openKey}

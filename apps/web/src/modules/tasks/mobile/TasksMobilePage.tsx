@@ -117,6 +117,7 @@ export default function TasksMobilePage({ scope }: PageProps) {
       <NewTaskSheet
         // A new list starts the drawer from its own defaults.
         key={selectionKey(selection)}
+        draftKey={`${programId}:${selectionKey(selection)}`}
         open={adding}
         onClose={() => setAdding(false)}
         place={newTaskPlace(selection, { today, priority: settings.default_priority })}

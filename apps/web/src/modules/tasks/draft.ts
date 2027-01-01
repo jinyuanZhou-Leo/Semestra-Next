@@ -1,10 +1,12 @@
-import type { Course, TaskUpdateInputBody } from '@semestra/api-client'
-import { useEffect, useState } from 'react'
+import type { Course, TaskCreateInputBody, TaskUpdateInputBody } from '@semestra/api-client'
+import { useEffect, useRef, useState } from 'react'
 import { isoDay } from '@/lib/day'
 import { getLocale } from '@/paraglide/runtime'
 import { wallNow } from '@/modules/schedule/time'
 import { firstDue } from './repeat'
 import type { ChipValues } from './components/TaskChips'
+import { type NewTaskPlace, newTaskBody } from './new-task'
+import { type NewTaskDraft, type UnsavedTask, unsavedTasks } from './unsaved'
 import { readTitle, stripTokens, type Token, type TokenKind } from './parse'
 
 type Dates = typeof import('./dates')
@@ -34,30 +36,63 @@ function useDates(enabled: boolean): Dates | null {
   return loaded
 }
 
+const isBlank = (draft: NewTaskDraft) => !draft.title && !draft.notes && draft.picked.length === 0
+
 /**
- * A new task being typed (M05 §5.1): its title, and its chips with what the title says on top.
- * Words read as a date, a priority or a course set those chips and are left out of the saved
- * title. Pressing such a word keeps it as text; picking a chip by hand wins over the title.
+ * A new task being typed (M05 §5.1): its title and notes, and its chips with what the title says
+ * on top. Words read as a date, a priority or a course set those chips and are left out of the
+ * saved title. Pressing such a word keeps it as text; picking a chip by hand wins over the title.
+ *
+ * `add` sends it and starts the next one at once. When it is not saved, all of it comes back: into
+ * the row while that is open and blank, else to `unsavedTasks`, which opens a row for it.
  */
-export function useNewTaskDraft(
-  initial: ChipValues,
-  {
-    courses,
-    timezone,
-    readCourse,
-    enabled,
-  }: {
-    courses: readonly Course[]
-    timezone: string
-    readCourse: boolean
-    /** The `smart_parsing` setting: off, the title is only a title. */
-    enabled: boolean
-  },
-) {
-  const [title, setTitle] = useState('')
-  const [values, setValues] = useState(initial)
-  const [kept, setKept] = useState<readonly string[]>([])
-  const [picked, setPicked] = useState<readonly (TokenKind | 'time')[]>([])
+export function useNewTaskDraft({
+  place,
+  draftKey,
+  unsaved,
+  open = true,
+  courses,
+  timezone,
+  readCourse,
+  enabled,
+  onAdd,
+}: {
+  place: NewTaskPlace
+  /** Where it is typed, as `unsavedTasks` names it. */
+  draftKey: string
+  /** The task this row opened for again, when it is not a new one. */
+  unsaved: UnsavedTask | null
+  /** False while its drawer slides away. */
+  open?: boolean
+  courses: readonly Course[]
+  timezone: string
+  readCourse: boolean
+  /** The `smart_parsing` setting: off, the title is only a title. */
+  enabled: boolean
+  /** Resolves with the new task, or `undefined` when it was not saved. */
+  onAdd: (body: TaskCreateInputBody) => Promise<unknown>
+}) {
+  const { initial } = place
+  const blank: NewTaskDraft = { title: '', notes: '', values: initial, kept: [], picked: [] }
+  const [draft, setDraft] = useState(unsaved?.draft ?? blank)
+  const { title, notes, values, kept, picked } = draft
+  const patch = (change: Partial<NewTaskDraft>) => setDraft((now) => ({ ...now, ...change }))
+  const unsavedId = unsaved?.id
+  // For the answer to a save, which comes long after the render that sent it.
+  const takes = useRef(false)
+  useEffect(() => {
+    takes.current = open && isBlank(draft)
+    return () => {
+      takes.current = false
+    }
+  }, [open, draft])
+  useEffect(
+    () => () => {
+      // Left open and blank on a page that went away: nothing to come back for.
+      if (unsavedId !== undefined) unsavedTasks.forgetSent(draftKey, unsavedId)
+    },
+    [draftKey, unsavedId],
+  )
   const loaded = useDates(enabled)
   const readDates = loaded
     ? (text: string) => loaded.readDates(text, wallNow(timezone), getLocale())
@@ -82,10 +117,13 @@ export function useNewTaskDraft(
   if (repeat?.kind === 'repeat' && startsTheDate) {
     shown.due_date = firstDue(repeat.repeat, isoDay(wallNow(timezone)))
   }
-  const pick = (kind: TokenKind | 'time') => setPicked((current) => [...current, kind])
+  const savedTitle = stripTokens(title, tokens)
   return {
     title,
-    setTitle,
+    setTitle: (next: string) => patch({ title: next }),
+    notes,
+    setNotes: (next: string) => patch({ notes: next }),
+    blank: isBlank(draft),
     tokens,
     values: shown,
     /** The chips set by the title, tinted like its words. */
@@ -97,31 +135,43 @@ export function useNewTaskDraft(
       course: found('course') !== undefined,
     },
     /** The title to save: without the words read as properties. */
-    savedTitle: stripTokens(title, tokens),
-    keep: (token: Token) => setKept((current) => [...current, token.text]),
+    savedTitle,
+    keep: (token: Token) => setDraft((now) => ({ ...now, kept: [...now.kept, token.text] })),
     change: (body: TaskUpdateInputBody) => {
+      const picks: (TokenKind | 'time')[] = []
       // A time picked by hand leaves the date to the title.
-      if ('due_date' in body) pick('date')
-      else if ('due_time' in body) pick('time')
-      if ('priority' in body) pick('priority')
-      if ('course_id' in body) pick('course')
-      if ('repeat' in body) pick('repeat')
+      if ('due_date' in body) picks.push('date')
+      else if ('due_time' in body) picks.push('time')
+      if ('priority' in body) picks.push('priority')
+      if ('course_id' in body) picks.push('course')
+      if ('repeat' in body) picks.push('repeat')
       // A repeat picked by hand keeps the date that came with the typed one ("every Fri").
       const carried =
         'repeat' in body && body.repeat && startsTheDate && shown.due_date
           ? { due_date: shown.due_date }
           : {}
-      setValues((current) => {
-        const next = { ...current, ...carried, ...body } as ChipValues
-        // As saved tasks: no date, no repeat.
-        return next.due_date ? next : { ...next, repeat: null }
+      setDraft((now) => {
+        const next = { ...now.values, ...carried, ...body } as ChipValues
+        return {
+          ...now,
+          picked: [...now.picked, ...picks],
+          // As saved tasks: no date, no repeat.
+          values: next.due_date ? next : { ...next, repeat: null },
+        }
       })
     },
-    reset: () => {
-      setTitle('')
-      setValues(initial)
-      setKept([])
-      setPicked([])
+    /** Sends it and leaves the row blank for the next one; false without a title. */
+    add: (): boolean => {
+      if (!savedTitle) return false
+      const body = newTaskBody(place, { title: savedTitle, notes, values: shown })
+      setDraft(blank)
+      if (unsavedId !== undefined) unsavedTasks.sent(draftKey, unsavedId)
+      void onAdd(body).then((added) => {
+        if (added) return
+        if (takes.current) setDraft(draft)
+        else unsavedTasks.add(draftKey, draft)
+      })
+      return true
     },
   }
 }
