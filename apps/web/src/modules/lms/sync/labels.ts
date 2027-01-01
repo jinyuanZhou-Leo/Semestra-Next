@@ -42,7 +42,7 @@ export function formatValue(field: string, value: unknown): string {
 
 /**
  * What waits for the user in the sync (M09 §4.4): the questions about assignments, and the
- * announcements whose changes wait for review (§4.3).
+ * announcements whose changes wait for review (§4.7).
  */
 export function waitingCount(status: {
   pending: readonly SyncItem[]

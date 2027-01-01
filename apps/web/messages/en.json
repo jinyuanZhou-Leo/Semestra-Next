@@ -420,7 +420,6 @@
   "settings_week_start_sunday": "Sunday",
   "settings_about_title": "About",
   "settings_about_version": "Version",
-  "settings_about_build_time": "Built",
   "settings_about_docs": "Documentation",
   "settings_about_docs_note": "Guides for self-hosting, the MCP server, the API and plugins.",
   "settings_about_docs_link": "Open docs",

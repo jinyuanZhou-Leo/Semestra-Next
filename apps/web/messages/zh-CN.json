@@ -420,7 +420,6 @@
   "settings_week_start_sunday": "周日",
   "settings_about_title": "关于",
   "settings_about_version": "版本",
-  "settings_about_build_time": "构建时间",
   "settings_about_docs": "文档",
   "settings_about_docs_note": "自部署、MCP、API 与插件开发的说明。",
   "settings_about_docs_link": "打开文档",
