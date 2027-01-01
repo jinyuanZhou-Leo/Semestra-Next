@@ -19,7 +19,7 @@ import {
   useTaskSettings,
   useTasks,
 } from '../queries'
-import { INBOX, SMART_VIEWS, parseSelection, selectionKey } from '../types'
+import { INBOX, SMART_VIEWS, knownSelection, parseSelection, selectionKey } from '../types'
 import { NewTaskSheet } from './NewTaskSheet'
 import { TaskSections, groupByDue } from './TaskSections'
 
@@ -36,15 +36,13 @@ export default function TasksMobilePage({ scope }: PageProps) {
   const [key, setKey, keyLoaded] = useUiPref('tasks.phone_selection', 'all', {
     displayOnly: true,
   })
-  const lists = useTaskLists(programId).data?.items ?? []
-  const parsed = parseSelection(key)
-  // A list deleted elsewhere falls back to All.
+  const listData = useTaskLists(programId).data?.items
+  const lists = listData ?? []
+  const parsed = knownSelection(parseSelection(key), listData)
   const selection =
-    parsed.kind === 'list' && lists.length > 0 && !lists.some((l) => l.id === parsed.listId)
+    parsed.kind === 'course' || (parsed.kind === 'smart' && parsed.view === 'completed')
       ? parseSelection('all')
-      : parsed.kind === 'course' || (parsed.kind === 'smart' && parsed.view === 'completed')
-        ? parseSelection('all')
-        : parsed
+      : parsed
   // Not with the default list first: wait for the remembered one.
   const tasks = useTasks({ programId }, selection, { sort: 'due', completed: 'hide' }, keyLoaded)
   const timezone = useTaskTimezone(programId)
@@ -122,6 +120,7 @@ export default function TasksMobilePage({ scope }: PageProps) {
       <NewTaskSheet
         // A new list starts the drawer from its own defaults.
         key={selectionKey(selection)}
+        draftKey={`${programId}:${selectionKey(selection)}`}
         open={adding}
         onClose={() => setAdding(false)}
         place={newTaskPlace(selection, { today, priority: settings.default_priority })}

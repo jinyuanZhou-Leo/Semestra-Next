@@ -27,6 +27,7 @@ import { useUiPref } from '@/app/ui-pref'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { IconAction } from '@/components/IconAction'
 import { useDebounced } from '@/hooks/use-debounced'
+import { isComposing } from '@/lib/composing'
 import { formatBytes } from '@/lib/format'
 import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { cn } from '@/lib/utils'
@@ -362,7 +363,7 @@ function FindField({
               event.key === 'Enter' &&
               found &&
               !(open && highlighted) &&
-              !event.nativeEvent.isComposing
+              !isComposing(event.nativeEvent)
             ) {
               // Going through the places: the list steps aside so the page shows.
               event.preventDefault()
@@ -735,6 +736,7 @@ export function PreviewDialog({
                 programId={programId ?? ''}
                 focusInput={openedHere}
                 question={question}
+                onQuestionTaken={() => setQuestion(null)}
                 onClose={() => togglePanel(panel.id)}
               />
             ) : null}

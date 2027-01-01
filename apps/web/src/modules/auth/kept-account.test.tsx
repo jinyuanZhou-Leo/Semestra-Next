@@ -18,6 +18,7 @@ import { SHORT_WAIT_MS } from '@/lib/short-wait'
 import { isSignedIn, setSignedIn } from '@/app/session-expiry'
 import { prefetchUiPrefs, resetUiPrefs, updateUiPref, useUiPref } from '@/app/ui-pref'
 import { API, apiError, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
+import { type UploadRow, uploads } from '@/modules/files/uploads'
 import { AuthProvider } from './AuthProvider'
 import { LoginFlow } from './components/LoginFlow'
 import { ResetPasswordFlow } from './components/ResetPasswordFlow'
@@ -262,6 +263,36 @@ test('another account signing in on a page that showed one reloads it once, then
   expect(await screen.findByText('Algebra 2 · none')).toBeInTheDocument()
   await waitFor(async () => expect(await owner()).toBe(other.id))
   expect(reload).toHaveBeenCalledOnce()
+})
+
+const waitingUpload: UploadRow = {
+  key: 'k1',
+  name: 'notes.txt',
+  status: 'queued',
+  size: 5,
+  loaded: 0,
+}
+
+test('files still to be uploaded are dropped when another account signs in on the page', async () => {
+  serve({ me: user, code: 'Algebra', sort: 'due' })
+  const { queryClient } = open()
+  await screen.findByText('Algebra · due')
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+  const reload = watchReloads()
+  uploads.set({ rows: [waitingUpload] })
+  // The same account again (its session had expired) goes on.
+  await signedIn(queryClient, user)
+  expect(uploads.get().rows).toHaveLength(1)
+  let atReload: number | undefined
+  reload.mockImplementation(() => void (atReload = uploads.get().rows.length))
+  void signedIn(queryClient, other)
+  await waitFor(() => expect(atReload).toBe(0))
+})
+
+test('files still to be uploaded are dropped when the page signs out', () => {
+  uploads.set({ rows: [waitingUpload] })
+  signedOut(newQueryClient())
+  expect(uploads.get().rows).toEqual([])
 })
 
 /** Ada's page, open while Bob claims the browser's store in another tab. */

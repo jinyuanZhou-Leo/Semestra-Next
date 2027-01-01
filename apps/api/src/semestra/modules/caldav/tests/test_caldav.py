@@ -208,6 +208,43 @@ async def test_discovery_and_sign_in(
     assert (await device.request("PROPFIND", "/caldav/")).status_code == 401
 
 
+async def test_a_reminder_moved_to_another_programs_account_is_there_once(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    """In the order that loses nothing: written into the new account, then deleted from the old."""
+    first = (await setup(client))["program"]
+    second = (await call(client, "POST", "/programs", json={"name": "Minor", "timezone": "UTC"}))[
+        "id"
+    ]
+    old, new = await connect(app, client, first), await connect(app, client, second)
+    path, text = "/caldav/lists/inbox/ZZ.ics", vtodo("ZZ", "Move me")
+    assert (await old.request("PUT", path, text)).status_code == 201
+    assert (await new.request("PUT", path, text)).status_code == 201
+    assert (await old.request("DELETE", path)).status_code == 204
+    assert list(await tasks(client, first)) == []
+    assert list(await tasks(client, second)) == ["Move me"]
+    # The new one answers to its name and can move back.
+    assert (await new.request("GET", path)).status_code == 200
+    assert (await old.request("PUT", path, text)).status_code == 201
+    assert (await new.request("DELETE", path)).status_code == 204
+    assert (list(await tasks(client, first)), list(await tasks(client, second))) == (
+        ["Move me"],
+        [],
+    )
+
+
+async def test_an_alert_with_two_triggers_is_kept(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    s = await setup(client)
+    device = await connect(app, client, s["program"])
+    alarm = ("BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-PT5M", "TRIGGER:-PT10M", "END:VALARM")
+    body = vtodo("A", "Essay", "DUE:20260201T170000Z", *alarm)
+    assert (await device.request("PUT", "/caldav/lists/inbox/A.ics", body)).status_code == 201
+    got = await device.request("GET", "/caldav/lists/inbox/A.ics")
+    assert "TRIGGER:-PT10M" in got.text
+
+
 async def test_off_unless_turned_on(app: FastAPI, client: AsyncClient, user: UserHandle):
     s = await setup(client)
     state = await call(client, "GET", f"/programs/{s['program']}/caldav-connections")
@@ -336,6 +373,7 @@ async def test_edits_from_the_device(
     # MOVE between lists changes only the list.
     href = f"{lists['Errands']['href']}AAA-1.ics"
     back = f"{TEST_ORIGIN}{inbox}AAA-1.ics"
+    assert (await device.request("MOVE", href, Destination="http://[bad")).status_code == 403
     assert (await device.request("MOVE", href, Destination=back)).status_code == 201
     after = (await tasks(client, pid))["APS105 PS1"]
     assert (after["list_id"], after["course_id"]) == (None, s["course"])
@@ -650,6 +688,12 @@ async def test_plain_http_signs_in_with_digest(
         auth=httpx.DigestAuth(account["CalDAVUsername"], "not-the-password"),
     )
     assert (await wrong.request("PROPFIND", "/caldav/principal/")).status_code == 401
+    for uri, made_up in (("http://[bad", "n"), ("/caldav/principal/", "1.é")):
+        unreadable = apple_digest(account, "PROPFIND", uri, made_up, "c").encode("latin-1")
+        r = await anonymous.request(
+            "PROPFIND", "/caldav/principal/", headers={b"Authorization": unreadable}
+        )
+        assert r.status_code == 401
 
     # Apple devices reuse the nonce for every request, each at nc=1 with a new cnonce.
     first = await anonymous.request("PROPFIND", "/caldav/principal/")
@@ -1159,3 +1203,23 @@ async def test_removing_a_list_on_the_device_keeps_what_the_device_never_showed(
     left = await tasks(client, pid)
     assert set(left) == {"Last term", "Done"}
     assert {t["list_id"] for t in left.values()} == {None}
+
+
+async def test_a_due_date_out_of_range_is_refused_and_the_list_goes_on(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    s = await setup(client)
+    device = await connect(app, client, s["program"])
+    for uid, due in (("A", "DUE;VALUE=DATE:00010101"), ("B", "DUE:99991231T235900Z")):
+        r = await device.request("PUT", f"/caldav/lists/inbox/{uid}.ics", vtodo(uid, uid, due))
+        assert r.status_code == 400
+    # "Repeat forever", as some clients write it, in a zone behind UTC.
+    forever = vtodo(
+        "C", "Rent", "DUE;VALUE=DATE:20260201", "RRULE:FREQ=MONTHLY;UNTIL=99991231T235959Z"
+    )
+    r = await device.request("PUT", "/caldav/lists/inbox/C.ics", forever)
+    assert r.status_code == 201
+    await call(client, "POST", f"/programs/{s['program']}/tasks", json={
+        "title": "Last day", "due_date": "2199-12-31", "due_time": "23:59",
+    })  # fmt: skip
+    assert set(await device.todos("/caldav/lists/inbox/")) == {"Rent", "Last day"}

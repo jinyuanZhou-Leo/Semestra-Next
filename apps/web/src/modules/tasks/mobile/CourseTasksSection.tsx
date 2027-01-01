@@ -19,7 +19,7 @@ export default function CourseTasksSection({
   const query = useTasks(
     { programId },
     { kind: 'course', courseId },
-    { sort: 'due', completed: 'hide', limit: 50 },
+    { sort: 'due', completed: 'hide' },
   )
   const tasks = query.data?.items
   if (!tasks && query.isError) {

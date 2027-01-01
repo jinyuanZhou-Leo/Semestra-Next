@@ -1,13 +1,19 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
+from sqlalchemy.exc import IntegrityError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from semestra.core.db import is_duplicate
 from semestra.core.webapp import SPA_ROUTE_NAME
+
+log = structlog.get_logger()
 
 
 class ErrorBody(BaseModel):
@@ -105,10 +111,45 @@ def _response(
     return JSONResponse(body.model_dump(), status_code=status, headers=headers)
 
 
+class Faults:
+    """Answers a fault (an exception no handler below takes) with the error envelope, and lets
+    it go on to the server's log and Sentry. The innermost middleware: Starlette's own last
+    resort is the outermost one, whose plain-text answer has no CORS headers, so the hosted web
+    app could not even read its status and said the network was down."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        started = False
+
+        async def noted(message: Message) -> None:
+            nonlocal started
+            started = started or message["type"] == "http.response.start"
+            await send(message)
+
+        try:
+            await self.app(scope, receive, noted)
+        except Exception:
+            if not started:
+                answer = _response(Request(scope), "common.internal", 500, {})
+                await answer(scope, receive, send)
+            raise
+
+
 def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def _app_error(request: Request, exc: AppError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
         return _response(request, exc.code, exc.status, exc.params)
+
+    @app.exception_handler(IntegrityError)
+    async def _integrity(request: Request, exc: IntegrityError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]
+        if not is_duplicate(exc):
+            raise exc
+        log.warning("duplicate_row_refused", exc_info=exc)
+        return _response(request, "common.conflict", 409, {})
 
     @app.exception_handler(RequestValidationError)
     async def _validation(request: Request, exc: RequestValidationError) -> JSONResponse:  # pyright: ignore[reportUnusedFunction]

@@ -17,6 +17,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
+from semestra.core.when import nearest_moment
 from semestra.migration_rules import missing_types_0115
 from semestra.modules.portability import Table, table_adapter
 from semestra.modules.portability.registry import OlderArchive, older_zone, register_reshape
@@ -149,8 +150,8 @@ def _days(start: Any, end: Any, zone: ZoneInfo) -> tuple[str | None, str | None]
     days from midnight to midnight in the zone it was made in, an older import's ending at noon
     of its last day)."""
     try:
-        start_at = datetime.fromisoformat(str(start))
-        end_at = datetime.fromisoformat(str(end))
+        start_at = nearest_moment(datetime.fromisoformat(str(start)))
+        end_at = nearest_moment(datetime.fromisoformat(str(end)))
     except ValueError:
         return None, None
     first = start_at.astimezone(zone).date()

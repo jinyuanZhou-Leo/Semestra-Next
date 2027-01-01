@@ -98,7 +98,7 @@ description: 所有设置都是 deploy/selfhost/.env 里的环境变量。
 | `SEMESTRA_LOCAL_EMBEDDING`        | `-local` 镜像里为 `true` | 在服务器上计算搜索用的向量                      |
 | `SEMESTRA_LOCAL_EMBEDDING_MODEL`  | `multilingual-e5-small`  | 默认模型：`multilingual-e5-small` 或 `qwen3-embedding-0.6b` |
 | `SEMESTRA_LOCAL_EMBEDDING_THREADS` | `0`                     | CPU 线程数（0：一半核心）                       |
-| `SEMESTRA_LOCAL_EMBEDDING_IDLE_SECONDS` | `600`              | 这么久没用就释放模型占用的内存                  |
+| `SEMESTRA_LOCAL_EMBEDDING_IDLE_SECONDS` | `600`              | 这么久没用就释放模型占用的内存（最小 1）                  |
 
 ## 后台任务与备份
 

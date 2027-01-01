@@ -34,16 +34,20 @@ class CaldavItem(Base, OwnedMixin):
     """How a task looks to CalDAV clients when a client made it or changed it: the name it was
     stored under, its UID, and the client's last iCalendar text, whose properties Semestra does
     not use (repeat rules, other alerts, X-APPLE-*) are sent back unchanged. Tasks without a row
-    are `<task id>.ics` with that id as UID."""
+    are `<task id>.ics` with that id as UID. Each Program is an account of its own on a device,
+    so two may hold the same UID: a reminder moved between them is there twice for a moment."""
 
     __tablename__ = "caldav_items"
     __table_args__ = (
-        Index("uq_caldav_items_uid", "user_id", "uid", unique=True),
-        Index("uq_caldav_items_name", "user_id", "name", unique=True),
+        Index("uq_caldav_items_uid", "program_id", "uid", unique=True),
+        Index("uq_caldav_items_name", "program_id", "name", unique=True),
     )
 
     task_id: Mapped[str] = mapped_column(
         String, ForeignKey("tasks_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    program_id: Mapped[str] = mapped_column(
+        String, ForeignKey("academics_programs.id", ondelete="CASCADE")
     )
     uid: Mapped[str] = mapped_column(String)
     name: Mapped[str] = mapped_column(String)

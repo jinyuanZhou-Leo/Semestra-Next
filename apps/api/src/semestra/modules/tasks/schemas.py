@@ -4,6 +4,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, Field, StringConstraints
 
 from semestra.core.capability import HTTP_ONLY, only_on_values
+from semestra.core.when import ClockTime, Day
 
 Id = Annotated[str, Field(min_length=1, max_length=64)]
 Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
@@ -102,7 +103,7 @@ class Repeat(BaseModel):
         max_length=7,
         description="Weekly only: the days of the week; empty means the due date's weekday",
     )
-    until: date | None = Field(default=None, description="Last possible due date; none = forever")
+    until: Day | None = Field(default=None, description="Last possible due date; none = forever")
 
 
 class Task(BaseModel):
@@ -191,8 +192,8 @@ class TaskFields(BaseModel):
     title: Title = Field(description="What to do")
     notes: Annotated[str, Field(max_length=20_000)] = Field(default="", description="Notes")
     location: Location | None = Field(default=None, description="Where it happens (a room)")
-    due_date: date | None = Field(default=None, description="Due date (Program time zone)")
-    due_time: time | None = Field(
+    due_date: Day | None = Field(default=None, description="Due date (Program time zone)")
+    due_time: ClockTime | None = Field(
         default=None, description="Due time of day; needs a due date. Seconds are dropped."
     )
     priority: Priority | None = Field(
@@ -247,8 +248,8 @@ class TaskUpdateInput(BaseModel):
         default=None, description="Notes"
     )
     location: Location | None = Field(default=None, description="Where it happens; null clears it")
-    due_date: date | None = Field(default=None, description="Due date; null clears date and time")
-    due_time: time | None = Field(default=None, description="Due time; null clears it")
+    due_date: Day | None = Field(default=None, description="Due date; null clears date and time")
+    due_time: ClockTime | None = Field(default=None, description="Due time; null clears it")
     priority: Priority | None = Field(default=None, description="Priority")
     flagged: bool | None = Field(default=None, description="Flag")
     repeat: Repeat | None = Field(

@@ -53,6 +53,7 @@ import { type EditFocus, SortableTaskRow, TaskRow } from '../components/TaskRow'
 import { TaskListsColumn, TasksViewMenu, useTaskSelection } from '../components/TaskLists'
 import { type ScrollRequest, VirtualTaskList } from '../components/VirtualTaskList'
 import { newTaskPlace } from '../new-task'
+import { useUnsavedTask } from '../unsaved'
 import { preloadTasksDialogs, TaskDetail } from '../on-demand'
 import {
   useTaskTimezone,
@@ -75,6 +76,7 @@ import {
   type Selection,
   type SortKey,
   SORT_KEYS,
+  knownSelection,
   parseSelection,
   selectionKey,
 } from '../types'
@@ -101,7 +103,9 @@ export default function TasksPage({ scope }: PageProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
   const taskScope = { programId, termId, courseId }
   const scopeId = taskScopeId(taskScope)
-  const [selection, setSelection, selectionLoaded] = useTaskSelection(scopeId)
+  const [stored, setSelection, selectionLoaded] = useTaskSelection(scopeId)
+  const lists = useTaskLists(programId)
+  const selection = knownSelection(stored, lists.data?.items)
   const key = selectionKey(selection)
   const [viewPref, setViewPref, viewLoaded] = useUiPref(TASK_VIEW_PREF, DEFAULT_VIEW_PREF, {
     scope: taskViewPrefScope(scopeId, selection),
@@ -124,7 +128,6 @@ export default function TasksPage({ scope }: PageProps) {
         }
       : undefined,
   )
-  const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
   const counts = useTaskCounts(taskScope)
   const courses = useCourses(programId, termId).data?.items ?? []
@@ -160,6 +163,9 @@ export default function TasksPage({ scope }: PageProps) {
   const [newKey, setNewKey] = useState<number | null>(null)
   // Never reused: opening again while open (the click outside closes it first) remounts the row.
   const newCount = useRef(0)
+  const draftKey = `${scopeId}:${selectionKey(selection)}`
+  const unsaved = useUnsavedTask(draftKey)
+  const adding = newKey !== null || unsaved !== null
   const deleting = useDialogTarget<Task>()
   const [draggingId, setDraggingId] = useState<string | null>(null)
   // Set by the arrow keys only, so a list that changes under the selection does not scroll.
@@ -330,6 +336,7 @@ export default function TasksPage({ scope }: PageProps) {
   const showPasted = pasted.any
   const newRow = completedView ? null : (
     <NewTaskRow
+      draftKey={draftKey}
       programId={programId}
       openKey={newKey}
       onOpen={openNew}
@@ -476,7 +483,7 @@ export default function TasksPage({ scope }: PageProps) {
         <AsyncBoundary query={tasks}>
           {() => (
             <>
-              {!completedView && open.length === 0 && newKey === null && !showPasted ? (
+              {!completedView && open.length === 0 && !adding && !showPasted ? (
                 // With finished tasks: collapsed, after their row (which stays put) and centred in
                 // the rest; opened, just above their list instead of far below it.
                 <Empty
@@ -495,7 +502,7 @@ export default function TasksPage({ scope }: PageProps) {
               ) : null}
               {/* One block, so the section's spacing does not open a gap above the new row. An
                   empty list shows the new row only while it is open. */}
-              {open.length > 0 || (newRow && newKey !== null) || showPasted ? (
+              {open.length > 0 || (newRow && adding) || showPasted ? (
                 <div>
                   {open.length === 0 ? null : sortableRows ? (
                     <DndContext

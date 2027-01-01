@@ -53,7 +53,7 @@ class Start:
     data_dir: str
     web_dir: str
     backup_dir: str = ""
-    # The local OCR and embedding libraries are installed (a separate download).
+    # The local OCR libraries are installed (a separate download).
     local_ai: bool = False
 
 

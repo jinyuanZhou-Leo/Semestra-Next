@@ -467,6 +467,12 @@ async def test_a_metadata_document_redirects_only_to_its_own_site(client: AsyncC
     assert r.status_code == 400  # no such client: no redirect, no consent page
 
 
+async def test_a_client_id_that_is_no_address_is_no_client(client: AsyncClient):
+    for client_id in ("https://[bad/c.json", "https://exa\uff03mple.com/c.json"):
+        r = await client.get("/authorize", params={"client_id": client_id, "response_type": "code"})
+        assert r.status_code == 400, r.text
+
+
 async def test_documents_are_fetched_only_so_often_per_address(client: AsyncClient):
     with respx.mock(assert_all_mocked=False) as mock:
         fetched = mock.get(url__regex=r"https://docs\.example/.*").mock(return_value=Response(404))

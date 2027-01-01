@@ -85,6 +85,9 @@ import { OnDemand } from '@/components/OnDemand'
 // One empty list for every "not loaded yet", so the calendar's inputs keep their identity.
 const NONE: never[] = []
 
+/** An all-day event dragged into the time grid has no length yet: it gets an hour. */
+const TIMED_FROM_ALL_DAY_MS = 60 * 60 * 1000
+
 const LONG_DATE = { year: 'numeric', month: 'long', day: 'numeric' } as const
 const MONTH_TITLE = { year: 'numeric', month: 'long' } as const
 /**
@@ -301,7 +304,7 @@ function TermCalendar({
     const o = info.event.extendedProps.occurrence as Occurrence | undefined
     const start = info.event.start
     if (!o || !start) return info.revert()
-    const end = info.event.end ?? start
+    let end = info.event.end ?? start
     const reschedule = sourceOf(o)?.reschedule
     if (reschedule?.allowed(o)) {
       // Dropped on the all-day row a to-do keeps its time (the week view lists timed ones there).
@@ -314,6 +317,12 @@ function TermCalendar({
       return
     }
     if (isOneOff(o)) {
+      // FullCalendar gives no end to an all-day event dropped on a time: it gets a length, and
+      // shows it now rather than as a sliver until the refetch.
+      if (o.all_day && !info.event.allDay && !info.event.end) {
+        end = new Date(start.getTime() + TIMED_FROM_ALL_DAY_MS)
+        info.event.setEnd(end)
+      }
       updateEvent.mutate(
         {
           path: { event_id: o.ref.id },

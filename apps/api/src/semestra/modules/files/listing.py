@@ -5,6 +5,7 @@ from sqlalchemy import func, select
 
 from semestra.core.context import SyncCtx
 from semestra.core.errors import not_found
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import service as academics
 from semestra.modules.files import folders, service
 from semestra.modules.files.models import FilesItem
@@ -45,7 +46,7 @@ def list_files(ctx: SyncCtx, inp: FilesItemListInput) -> FilesItemList:
         "type": func.coalesce(FilesItem.mime_type, "~"),
     }[inp.sort]
     stmt = stmt.order_by(key.desc() if inp.descending else key, name, FilesItem.id)
-    offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    offset = cursor_offset(inp.cursor)
     rows = list((ctx.db.scalars(stmt.offset(offset).limit(inp.limit + 1))).all())
     more = len(rows) > inp.limit
     counts = folders.folder_counts(ctx, inp.course_id)

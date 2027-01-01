@@ -18,6 +18,8 @@ export type LmsProviderUi = {
   description?: Message
   /** What identifies a saved connection besides its name, e.g. Canvas' host. */
   summary?: (config: Record<string, unknown>) => string | null
+  /** The config to send for what was typed; as typed when left out. The server checks it. */
+  typedConfig?: (config: Record<string, string>) => Record<string, string>
   /** `preloadable()`: it loads when the connections section shows, not with the app. */
   ConfigForm: ComponentType<LmsConfigFormProps>
   /**

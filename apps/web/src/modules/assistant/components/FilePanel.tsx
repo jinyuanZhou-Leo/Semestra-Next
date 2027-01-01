@@ -8,7 +8,7 @@ import { Button } from '@/ui/button'
 import { Spinner } from '@/ui/spinner'
 import { conversationDrafts } from '../drafts'
 import { chipNode, type MessageReference } from '../prompt'
-import { usePageScope } from '../scope'
+import { usePageScope, useProgramEntities } from '../scope'
 import { useSessionInfo } from '../session'
 import { Conversation } from './Conversation'
 import { sessionTitle } from './SessionList'
@@ -56,6 +56,7 @@ export default function FilePanel({
   programId,
   focusInput,
   question,
+  onQuestionTaken,
   onClose,
 }: {
   item: ItemOut
@@ -64,6 +65,8 @@ export default function FilePanel({
   focusInput: boolean
   /** Asked from the preview's find field: sent in this conversation. */
   question?: { text: string; key: number } | null
+  /** The question has been sent (or dropped): it is not to be asked again. */
+  onQuestionTaken?: () => void
   onClose: () => void
 }) {
   // The server's value, not one kept from the last visit: a question from the find field is sent
@@ -78,6 +81,8 @@ export default function FilePanel({
   const [view, setView] = useState(0)
   const pageScope = usePageScope({ kind: 'course', programId, courseId: item.course_id })
   const session = query.data
+  // A new conversation works in the term of the file's course, so it waits for the courses.
+  const { loading } = useProgramEntities(programId)
   const file: MessageReference = { kind: 'file', id: item.id, label: item.display_name }
   const initialDoc: JSONContent = {
     type: 'doc',
@@ -98,6 +103,7 @@ export default function FilePanel({
             conversationDrafts.forget(draftKey(item.id))
             setStored(null)
             setView(view + 1)
+            onQuestionTaken?.()
           }}
         >
           <SquarePen />
@@ -112,7 +118,7 @@ export default function FilePanel({
         </Button>
       </header>
       {/* Which conversation to show is known once it has been read (or found gone). */}
-      {!loaded || (stored !== null && query.isPending) ? (
+      {!loaded || (sessionId === null ? loading : query.isPending) ? (
         <div className="flex flex-1 items-center justify-center">
           <Spinner />
         </div>
@@ -127,7 +133,9 @@ export default function FilePanel({
           emptyDescription={m.assistant_file_empty_description()}
           onCreated={setStored}
           focusInput={focusInput}
-          question={question}
+          // The find field's question is about this file, as the starting points are.
+          question={question ? { ...question, references: [file] } : question}
+          onQuestionTaken={onQuestionTaken}
         />
       )}
     </section>

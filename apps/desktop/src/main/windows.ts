@@ -148,7 +148,8 @@ export async function saved({ webContents: page }: BrowserWindow): Promise<void>
 const CRASHED_AGAIN_MS = 10_000
 
 /** Without its process a window stays empty: `load` fills it, unless something else does first. */
-export function reloadAfterCrash({ webContents: page }: BrowserWindow, load: () => void): void {
+export function reloadAfterCrash(window: BrowserWindow, load: () => void): void {
+  const { webContents: page } = window
   let crashedAt = 0
   let timer: NodeJS.Timeout | undefined
   const stop = () => clearTimeout(timer)
@@ -156,10 +157,15 @@ export function reloadAfterCrash({ webContents: page }: BrowserWindow, load: () 
     const again = Date.now() - crashedAt < CRASHED_AGAIN_MS
     crashedAt = Date.now()
     stop()
-    timer = setTimeout(load, again ? CRASHED_AGAIN_MS : 0)
+    timer = setTimeout(
+      () => {
+        // The window may have gone meanwhile; its page says so only later.
+        if (!window.isDestroyed()) load()
+      },
+      again ? CRASHED_AGAIN_MS : 0,
+    )
   })
   page.on('did-start-loading', stop)
-  page.on('destroyed', stop)
 }
 
 function originOf(url: string): string | null {

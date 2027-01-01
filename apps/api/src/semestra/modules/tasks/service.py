@@ -27,6 +27,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram, AcademicsTerm
@@ -1195,7 +1196,7 @@ def query_tasks(ctx: SyncCtx, inp: TaskQueryInput) -> TaskPage:
             TasksItem.source_kind == inp.source_kind, TasksItem.source_ref.in_(inp.source_refs)
         )
     stmt = _due_range(stmt, inp.due_from, inp.due_to).order_by(*_order_by(inp.sort, inp.view))
-    offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    offset = cursor_offset(inp.cursor)
     if inp.search or (inp.sort == "title" and inp.view != "completed"):
         wanted = list(ctx.db.scalars(stmt))
         if inp.search:

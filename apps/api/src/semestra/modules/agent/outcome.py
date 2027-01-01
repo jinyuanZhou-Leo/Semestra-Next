@@ -14,6 +14,7 @@ from starlette.datastructures import State
 
 from semestra.core.capability import Capability, Surface, registry
 from semestra.core.context import AuthInfo, Ctx, ScopeRef, run_after_commit
+from semestra.core.db import is_duplicate
 from semestra.core.errors import AppError, agent_hint
 from semestra.modules.agent import display, tools
 from semestra.modules.agent.runtime import agent_ctx
@@ -56,6 +57,16 @@ def error_payload(exc: AppError) -> dict[str, Any]:
     return {"error": {"code": exc.code, "params": exc.params, **({"hint": hint} if hint else {})}}
 
 
+def chat_display(outcome: Outcome) -> dict[str, Any]:
+    """The chat's line for a call. A failed one keeps the values of its error too: without them
+    the chat cannot word it ("the model {model} wasn't found")."""
+    if outcome.ok or not isinstance(outcome.payload, dict):
+        return outcome.display
+    failure: Any = outcome.payload.get("error")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    params: Any = failure.get("params") if isinstance(failure, dict) else None  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    return {**outcome.display, "error_params": params} if params else outcome.display
+
+
 def error(code: str, *, ran: bool = True, **params: Any) -> Outcome:
     return Outcome(False, error_payload(AppError(code, **params)), code, ran=ran)
 
@@ -71,7 +82,7 @@ def result_meta(cap: Capability | None, outcome: Outcome) -> dict[str, Any]:
         "write": bool(cap is not None and cap.effect != "read" and cap.changes_data),
         "changed": bool(outcome.ok and outcome.ran and cap is not None and cap.effect != "read"),
         "citations": outcome.citations,
-        "display": outcome.display,
+        "display": chat_display(outcome),
     }
 
 
@@ -127,7 +138,10 @@ async def invoke(
         except AppError as exc:
             await ctx.rollback()
             return Outcome(False, error_payload(exc), exc.code)
-        except Exception:
+        except Exception as exc:
+            if is_duplicate(exc):  # someone made the same thing at the same time
+                await ctx.rollback()
+                return error("common.conflict")
             # A bug in one capability fails that call, not the whole turn. The model is told it
             # is not its fault (the hint) and the id the log line carries, for the user to report.
             log.exception("agent_capability_failed", capability=name, request_id=ctx.request_id)

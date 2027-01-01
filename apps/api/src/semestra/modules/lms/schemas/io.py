@@ -1,11 +1,12 @@
 """Inputs and outputs of the capabilities (M09 §5)."""
 
-from datetime import date, datetime, time
+from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from pydantic import BaseModel, BeforeValidator, Field, SecretStr, computed_field, model_validator
 
 from semestra.core.capability import HTTP_ONLY
+from semestra.core.when import ClockTime, Day
 from semestra.modules.academics.schemas import Id
 from semestra.modules.lms.rules import (
     AssignmentState,
@@ -838,8 +839,10 @@ class AnnouncementTaskInput(BaseModel):
     course_id: Id = Field(description="Course id (must be linked)")
     announcement_id: AnnouncementId = Field(description="External announcement id")
     title: Title = Field(description="What to do")
-    due_date: date | None = Field(default=None, description="Due date (Program time zone)")
-    due_time: time | None = Field(default=None, description="Due time of day; needs a due date")
+    due_date: Day | None = Field(default=None, description="Due date (Program time zone)")
+    due_time: ClockTime | None = Field(
+        default=None, description="Due time of day; needs a due date"
+    )
     priority: Priority | None = Field(default=None, description="Omit for the Program's default")
     flagged: bool = Field(default=False, description="Flag the to-do")
     repeat: Repeat | None = Field(default=None, description="Repeat; needs a due date")
@@ -895,10 +898,10 @@ class CoursesImportInput(BaseModel):
         description="The new-term wizard: the term is created afterwards",
         json_schema_extra=HTTP_ONLY,
     )
-    start_date: date | None = Field(
+    start_date: Day | None = Field(
         default=None, description="Wizard: first day of the term", json_schema_extra=HTTP_ONLY
     )
-    end_date: date | None = Field(
+    end_date: Day | None = Field(
         default=None, description="Wizard: last day of the term", json_schema_extra=HTTP_ONLY
     )
 

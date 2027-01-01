@@ -42,6 +42,8 @@ export type FilePreviewPanel = {
     focusInput: boolean
     /** A question asked from the preview's find field, sent when it changes. */
     question?: { text: string; key: number } | null
+    /** The question has been sent: a panel that starts over must not ask it again. */
+    onQuestionTaken?: () => void
     onClose: () => void
   }>
 }

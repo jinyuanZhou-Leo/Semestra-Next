@@ -10,7 +10,16 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -20,12 +29,15 @@ import { useCitationOpen } from './citation-open'
 import { DocumentText } from './components/DocumentText'
 import { type Target, canMoveInto, canMoveIntoNewFolder, folderTree } from './folders'
 import { academicsHandlers, course, defaultWorld } from '@/modules/academics/test-data'
+import { UploadsHost } from './components/UploadsHost'
 import CourseFilesMobile from './mobile/CourseFilesMobile'
 import CourseFilesPage from './pages/CourseFilesPage'
 import TermFilesPage from './pages/TermFilesPage'
 import { pageTarget } from './page-target'
 import { Toaster } from '@/ui/sonner'
 import { planUpload } from './upload'
+import { uploads as underWay } from './uploads'
+import { LocaleProvider, useLocale } from '@/app/locale'
 import { COALESCE_MS, connectRealtime } from '@/app/realtime'
 import { FakeEventSource } from '@/test-event-source'
 import files from './manifest'
@@ -293,7 +305,17 @@ beforeEach(() => {
   )
 })
 
-const mount = () => renderWithRouter(<CourseFilesPage scope={scope} />)
+// The uploads belong to the account, not to what is on screen.
+afterEach(() => underWay.reset())
+
+/** The page with what the signed-in app shows around it. */
+const mount = () =>
+  renderWithRouter(
+    <>
+      <CourseFilesPage scope={scope} />
+      <UploadsHost />
+    </>,
+  )
 
 test('files dropped anywhere on the page are uploaded to the course', async () => {
   mount()
@@ -398,7 +420,8 @@ test('files upload three at a time, and a failed one can be tried again', async 
     await waitFor(() => expect(waiting.length).toBeGreaterThan(0))
     waiting.shift()!()
   }
-  expect(await screen.findByText('Uploads finished')).toBeInTheDocument()
+  // The panel's title does not say finished while a file is missing.
+  expect(await screen.findByRole('heading', { name: 'Upload failed' })).toBeInTheDocument()
   expect(most).toBe(3)
   const panel = uploadsPanel()
   expect(within(panel).getAllByLabelText('Uploaded')).toHaveLength(4)
@@ -441,6 +464,109 @@ test('a failed upload tried again is checked for duplicates again', async () => 
   await user.click(screen.getByRole('button', { name: 'Skip these' }))
   await waitFor(() => expect(within(panel).queryByText('notes.txt')).not.toBeInTheDocument())
   expect(uploadsTried).toBe(1)
+})
+
+/** The files page in the signed-in app, with a button that leaves it. */
+function LeavablePage() {
+  const [left, setLeft] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setLeft(!left)}>
+        {left ? 'Back to files' : 'Leave'}
+      </button>
+      {left ? null : <CourseFilesPage scope={scope} />}
+      <UploadsHost />
+    </>
+  )
+}
+
+test('leaving the page during the duplicate check still asks and uploads', async () => {
+  let answer = () => {}
+  server.use(
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, async () => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return HttpResponse.json({ duplicates: [0] })
+    }),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(<LeavablePage />)
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['one'], 'syllabus.pdf'), new File(['two'], 'notes.txt')])
+  await screen.findByRole('region', { name: 'Uploads' })
+  await user.click(screen.getByRole('button', { name: 'Leave' }))
+  // Closing the tab now would drop the files: the browser asks first.
+  const closing = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(closing)
+  expect(closing.defaultPrevented).toBe(true)
+  answer()
+  expect(await screen.findByText('Some files already exist')).toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: 'Skip these' }))
+  await waitFor(() => expect(uploads).toHaveLength(1))
+  // All went through and the files are not on screen: nothing is left to close.
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Uploads' })).toBeNull())
+})
+
+test('an upload that fails after leaving the page says so there, and can be tried again', async () => {
+  let fail = () => {}
+  server.use(
+    http.post(
+      `${API}/courses/c1/files`,
+      async () => {
+        await new Promise<void>((resolve) => (fail = resolve))
+        return HttpResponse.json(
+          { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+          { status: 500, headers: CORS },
+        )
+      },
+      { once: true },
+    ),
+  )
+  const user = userEvent.setup()
+  renderWithRouter(<LeavablePage />)
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['hello'], 'notes.txt')])
+  const panel = await screen.findByRole('region', { name: 'Uploads' })
+  await waitFor(() => expect(within(panel).getByText('Uploading 0 of 1')).toBeInTheDocument())
+  await user.click(screen.getByRole('button', { name: 'Leave' }))
+  await act(async () => fail())
+  expect(await within(panel).findByLabelText('Upload failed')).toBeInTheDocument()
+  await user.click(within(panel).getByRole('button', { name: 'Retry' }))
+  await waitFor(() => expect(uploads).toHaveLength(1))
+})
+
+test('the whole app mounting again keeps what is still to be uploaded', async () => {
+  let answer = () => {}
+  server.use(
+    http.post(`${API}/courses/c1/files\\:check-duplicates`, async () => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return HttpResponse.json({ duplicates: [] })
+    }),
+  )
+  function App() {
+    const { refreshFormats } = useLocale()
+    return (
+      <>
+        <button type="button" onClick={refreshFormats}>
+          Change the clock
+        </button>
+        <CourseFilesPage scope={scope} />
+        <UploadsHost />
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  renderWithRouter(
+    <LocaleProvider>
+      <App />
+    </LocaleProvider>,
+  )
+  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
+  dropFiles([new File(['hello'], 'notes.txt')])
+  const before = await screen.findByRole('region', { name: 'Uploads' })
+  await user.click(screen.getByRole('button', { name: 'Change the clock' }))
+  expect(await screen.findByRole('region', { name: 'Uploads' })).not.toBe(before)
+  answer()
+  await waitFor(() => expect(uploads).toHaveLength(1))
 })
 
 test('"Upload anyway" on one batch does not skip the duplicates of the next one waiting', async () => {
@@ -630,6 +756,7 @@ test('a file pinned or unpinned shows in the pinned files with no event from the
   renderWithRouter(
     <>
       <CourseFilesPage scope={scope} />
+      <UploadsHost />
       <PinnedFiles />
     </>,
   )
@@ -688,6 +815,7 @@ test('a renamed file shows its new name in search, and organizing reads its plan
   renderWithRouter(
     <>
       <CourseFilesPage scope={scope} />
+      <UploadsHost />
       <SearchResults />
     </>,
   )
@@ -1239,6 +1367,13 @@ test('Sem opens beside the file, takes a question from the find field, and is op
   await waitFor(() => expect(find).toHaveValue(''))
   expect(within(dialog).queryByText('1 / 1')).not.toBeInTheDocument()
 
+  // A new conversation starts empty: the question asked before is not asked again.
+  const before = asked.length
+  await userEvent.click(within(sem).getByRole('button', { name: 'New conversation' }))
+  await within(sem).findByRole('textbox', { name: 'Message' })
+  await act(() => new Promise((resolve) => setTimeout(resolve, 100)))
+  expect(asked).toHaveLength(before)
+
   // Like the sidebar, it is open the next time a file is previewed.
   // The dialog's own close button comes last (Sem's panel has one too).
   await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!)
@@ -1612,6 +1747,7 @@ test('chosen files and folders download together as one archive, links left out,
   renderWithRouter(
     <>
       <CourseFilesPage scope={scope} />
+      <UploadsHost />
       <Toaster />
     </>,
   )
@@ -1942,7 +2078,10 @@ test('on a term page the course opened is in the address too, and back to all co
   )
   const user = userEvent.setup()
   const { router } = renderWithRouter(
-    <TermFilesPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />,
+    <>
+      <TermFilesPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />
+      <UploadsHost />
+    </>,
     undefined,
     { path: '/', at: '/?course=c1&folder=f1' },
   )
@@ -1974,7 +2113,10 @@ test('a course opened on a term page keeps the preview of a file of another cour
     }),
   )
   const { router } = renderWithRouter(
-    <TermFilesPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />,
+    <>
+      <TermFilesPage scope={{ kind: 'term', programId: 'p1', termId: 't1' }} />
+      <UploadsHost />
+    </>,
     undefined,
     { path: '/', at: '/?course=c1&file=i1' },
   )
@@ -2170,6 +2312,7 @@ test('a deleted file leaves the list at once, and comes back with a toast when t
   renderWithRouter(
     <>
       <CourseFilesPage scope={scope} />
+      <UploadsHost />
       <Toaster />
     </>,
   )
@@ -2205,6 +2348,7 @@ test('selected files that the server refuses to delete come back still selected'
   renderWithRouter(
     <>
       <CourseFilesPage scope={scope} />
+      <UploadsHost />
       <Toaster />
     </>,
   )

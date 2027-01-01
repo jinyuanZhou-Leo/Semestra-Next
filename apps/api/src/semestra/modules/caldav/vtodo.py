@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from icalendar import Alarm, Calendar, Todo, vRecur
 
+from semestra.core.when import in_range, nearest_moment
 from semestra.modules.tasks import rules
 from semestra.modules.tasks.rules import RepeatRule
 
@@ -100,7 +101,7 @@ def _due_moment(due_date: date, due_time: time, zone: ZoneInfo) -> datetime:
 def _is_due_alarm(alarm: Any, due: datetime | None) -> bool:
     """The alert at the due time, which Semestra writes itself (absolute, or 0 before the due)."""
     trigger = alarm.get("TRIGGER")
-    if trigger is None:
+    if trigger is None or isinstance(trigger, list):  # more than one is not what Semestra writes
         return False
     value = trigger.dt
     if isinstance(value, timedelta):
@@ -166,6 +167,7 @@ def _repeat_in(todo: Todo, zone: ZoneInfo) -> RepeatRule | None:
     if rule is not None and isinstance(until, datetime):
         # A UTC time ends the repeat on that day in the Program's time zone (Reminders writes the
         # end of the local day).
+        until = nearest_moment(until)
         local = until.astimezone(zone) if until.tzinfo else until
         rule = replace(rule, until=local.date())
     return rule
@@ -194,6 +196,10 @@ def _due_in(todo: Todo, zone: ZoneInfo) -> tuple[date | None, time | None]:
     if "DUE" not in todo:
         return None, None
     value = todo.decoded("DUE")
+    if isinstance(value, date) and not in_range(
+        value.date() if isinstance(value, datetime) else value
+    ):
+        raise InvalidTodo("due date out of range")
     if isinstance(value, datetime):
         local = value.astimezone(zone) if value.tzinfo else value
         return local.date(), local.time().replace(second=0, microsecond=0, tzinfo=None)
