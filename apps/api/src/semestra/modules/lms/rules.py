@@ -49,7 +49,8 @@ class Action(StrEnum):
 def _due(raw: str | None, tz: ZoneInfo) -> dict[str, str | None] | None:
     if not raw:
         return None
-    local = nearest_moment(datetime.fromisoformat(raw)).astimezone(tz)
+    # Again in the zone: there the last moment of the range can fall on the day after it.
+    local = nearest_moment(nearest_moment(datetime.fromisoformat(raw)).astimezone(tz))
     at = local.time().replace(second=0, microsecond=0).isoformat()
     return {"date": local.date().isoformat(), "time": at}
 

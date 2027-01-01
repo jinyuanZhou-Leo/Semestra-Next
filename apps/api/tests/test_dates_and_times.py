@@ -168,6 +168,8 @@ def test_upgrading_moves_stored_dates_into_the_range(tmp_path: Path):
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     for id, start, end in (
         ("wide", "0001-01-01", "9999-12-31"),
+        ("late", "3000-01-01", "3000-04-01"),
+        ("early", "0800-01-01", "0800-04-01"),
         ("usual", "2026-01-05", "2026-04-24"),
     ):
         db.execute(
@@ -182,6 +184,18 @@ def test_upgrading_moves_stored_dates_into_the_range(tmp_path: Path):
             "'2026-01-01')",
             (id, f"{start} 10:00:00.000000", f"{end} 10:00:00.000000"),
         )
+    # Two changes of one meeting (one per class day) that would both land on the last day.
+    for original, new in (
+        ("3000-01-01", None),
+        ("4000-01-01", None),
+        ("0001-01-01", "2026-01-06"),
+        ("2026-01-12", "4000-01-01"),
+    ):
+        db.execute(
+            "INSERT INTO schedule_meeting_exceptions (id, meeting_id, original_date, kind, "
+            "new_date, user_id, updated_at) VALUES (?, 'm', ?, 'moved', ?, 'u', '2026-01-01')",
+            (original, original, new),
+        )
     db.commit()
     db.close()
 
@@ -190,19 +204,36 @@ def test_upgrading_moves_stored_dates_into_the_range(tmp_path: Path):
     terms = {i: d for i, *d in db.execute("SELECT id, start_date, end_date FROM academics_terms")}
     assert terms == {
         "wide": ["1900-01-01", "2199-12-31"],
+        "late": ["2199-12-31", "2199-12-31"],
+        "early": ["1900-01-01", "1900-01-01"],
         "usual": ["2026-01-05", "2026-04-24"],
     }
     events = {i: d for i, *d in db.execute("SELECT id, start_at, end_at FROM schedule_events")}
     assert events == {
-        "wide": ["1900-01-01 00:00:00.000000", "2199-12-31 23:59:00.000000"],
+        "wide": ["1900-01-01 00:00:00.000000", "2199-12-31 23:59:59.999999"],
+        "late": ["2199-12-31 23:59:59.999999", "2199-12-31 23:59:59.999999"],
+        "early": ["1900-01-01 00:00:00.000000", "1900-01-01 00:00:00.000000"],
         "usual": ["2026-01-05 10:00:00.000000", "2026-04-24 10:00:00.000000"],
     }
+    exceptions = db.execute("SELECT original_date, new_date FROM schedule_meeting_exceptions")
+    assert exceptions.fetchall() == [("2026-01-12", "2199-12-31")]
 
 
 async def test_an_older_backup_with_such_dates_restores_and_can_be_corrected(
     api: Api, run_jobs: RunJobs
 ):
-    pid, _, _ = await _program(api)
+    pid, tid, cid = await _program(api)
+    times = [{"weekday": 1, "start_time": "09:00", "end_time": "10:00"}]
+    section = {"term_id": tid, "type_code": "LEC", "meetings": times}
+    added = await api.call("POST", f"/courses/{cid}/sections:batch", json={"sections": [section]})
+    meeting = added["items"][0]["meetings"][0]["id"]
+    for day in ("2026-01-12", "2026-01-19", "2026-01-26"):
+        await api.call("PUT", f"/meetings/{meeting}/exceptions/{day}", json={"kind": "cancelled"})
+    await api.call(
+        "POST",
+        f"/programs/{pid}/events",
+        json={"title": "E", "start_at": "2026-03-01T23:00:00Z", "end_at": "2026-03-02T01:00:00Z"},
+    )
     await api.call(
         "POST",
         f"/programs/{pid}/tasks",
@@ -223,6 +254,10 @@ async def test_an_older_backup_with_such_dates_restores_and_can_be_corrected(
             if name == "data/academics.json":
                 text = text.replace(b"2026-01-05", b"0001-01-01")
                 text = text.replace(b"2026-04-24", b"9999-12-31")
+            elif name == "data/schedule.json":
+                text = text.replace(b"2026-01-19", b"3000-01-01")
+                text = text.replace(b"2026-01-26", b"4000-01-01")
+                text = text.replace(b"2026-03-0", b"3000-03-0")
             elif name == "data/tasks.json":
                 text = text.replace(b"2026-02-02", b"9999-12-31")
                 text = text.replace(b"20260302", b"99991231")
@@ -245,6 +280,10 @@ async def test_an_older_backup_with_such_dates_restores_and_can_be_corrected(
     assert (term["start_date"], term["end_date"]) == ("1900-01-01", "2199-12-31")
     [task] = (await api.call("GET", f"/programs/{program['id']}/tasks"))["items"]
     assert (task["due_date"], task["repeat"]["until"]) == ("2199-12-31", "2199-12-31")
+    [course] = (await api.call("GET", f"/programs/{program['id']}/courses"))["items"]
+    [restored] = (await api.call("GET", f"/courses/{course['id']}/sections"))["items"]
+    exceptions = restored["meetings"][0]["exceptions"]
+    assert [e["original_date"] for e in exceptions] == ["2026-01-12"]
     await api.call("GET", f"/terms/{term['id']}/calendar-info")
     fixed = await api.call(
         "PATCH",

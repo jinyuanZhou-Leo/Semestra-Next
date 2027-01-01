@@ -63,6 +63,10 @@ def nearest_day(day: date | None) -> date | None:
 
 
 def nearest_moment(moment: datetime) -> datetime:
-    """The same time of day on the nearest day in the range."""
+    """The first or last moment of the range for one outside it: of two moments, the earlier one
+    never ends up after the other."""
     day = moment.date()
-    return moment if in_range(day) else datetime.combine(nearest_day(day), moment.timetz())
+    if in_range(day):
+        return moment
+    at = time.min if day < FIRST_DAY else time.max
+    return datetime.combine(nearest_day(day), at, moment.tzinfo)
