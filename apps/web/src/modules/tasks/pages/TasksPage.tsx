@@ -76,6 +76,7 @@ import {
   type Selection,
   type SortKey,
   SORT_KEYS,
+  knownSelection,
   parseSelection,
   selectionKey,
 } from '../types'
@@ -102,7 +103,9 @@ export default function TasksPage({ scope }: PageProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : undefined
   const taskScope = { programId, termId, courseId }
   const scopeId = taskScopeId(taskScope)
-  const [selection, setSelection, selectionLoaded] = useTaskSelection(scopeId)
+  const [stored, setSelection, selectionLoaded] = useTaskSelection(scopeId)
+  const lists = useTaskLists(programId)
+  const selection = knownSelection(stored, lists.data?.items)
   const key = selectionKey(selection)
   const [viewPref, setViewPref, viewLoaded] = useUiPref(TASK_VIEW_PREF, DEFAULT_VIEW_PREF, {
     scope: taskViewPrefScope(scopeId, selection),
@@ -125,7 +128,6 @@ export default function TasksPage({ scope }: PageProps) {
         }
       : undefined,
   )
-  const lists = useTaskLists(programId)
   useTaskLinkQueries(programId)
   const counts = useTaskCounts(taskScope)
   const courses = useCourses(programId, termId).data?.items ?? []

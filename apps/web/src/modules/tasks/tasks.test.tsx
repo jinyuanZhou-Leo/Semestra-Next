@@ -1742,6 +1742,37 @@ test('on a phone the tasks are grouped by due date, checked off in place and edi
   await waitFor(() => expect(log.updates).toEqual([{ id: 't1', body: { priority: 'high' } }]))
 })
 
+test.each([
+  ['computer', 'tasks.selection.p1'],
+  ['phone', 'tasks.phone_selection'],
+])('on a %s a remembered list deleted elsewhere gives way to All', async (device, pref) => {
+  // It was the only list.
+  lists = []
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({ items: { [pref]: 'list:gone' } }),
+    ),
+  )
+  const scope = { kind: 'program', programId: 'p1' } as const
+  renderWithRouter(
+    device === 'phone' ? (
+      <TasksMobilePage scope={scope} />
+    ) : (
+      <SidebarProvider>
+        <TasksPage scope={scope} />
+      </SidebarProvider>
+    ),
+  )
+  expect(await screen.findByText('Lab report')).toBeInTheDocument()
+  await waitFor(() => expect(log.queries.at(-1)).not.toHaveProperty('list_id'))
+  // Named as the list it shows: the phone's line under the title, the computer's heading.
+  const named =
+    device === 'phone'
+      ? await screen.findAllByText(/^All · /)
+      : screen.getAllByRole('heading', { name: 'All' })
+  expect(named[0]).toBeInTheDocument()
+})
+
 test("on a phone a course's overview lists all its to-dos, however many there are", async () => {
   items = many()
   renderWithRouter(<CourseTasksSection programId="p1" courseId="c1" />)
