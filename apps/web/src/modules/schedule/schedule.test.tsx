@@ -40,6 +40,8 @@ type CalendarProps = {
   eventContent: (arg: unknown) => ReactNode
   datesSet: (info: unknown) => void
   initialDate: string
+  slotMinTime: string
+  slotMaxTime: string
   weekNumberHeaderContent: (arg: { date?: Date }) => string
 }
 const calendar = vi.hoisted(() => ({ props: null as CalendarProps | null, draws: 0 }))
@@ -302,6 +304,36 @@ async function openCalendar(modules?: Parameters<typeof mount>[1]) {
     { timeout: 10_000 },
   )
 }
+
+test('the week view draws the hours of items outside the hours shown', async () => {
+  // 06:30 – 07:30 and 22:30 – 23:30 in Toronto, outside the default 08:00 – 22:00.
+  const at = (id: string, start_at: string, end_at: string) => ({
+    ...lecture,
+    id,
+    title: id,
+    start_at,
+    end_at,
+  })
+  server.use(
+    http.get(`${API}/programs/:id/calendar`, () =>
+      HttpResponse.json({
+        timezone: 'America/Toronto',
+        start: '2026-01-11',
+        end: '2026-01-18',
+        items: [
+          lecture,
+          at('early', '2026-01-13T11:30:00Z', '2026-01-13T12:30:00Z'),
+          at('late', '2026-01-14T03:30:00Z', '2026-01-14T04:30:00Z'),
+        ],
+        weeks: [],
+        breaks: [],
+      }),
+    ),
+  )
+  mount('/p/p1/t/t2/calendar')
+  await screen.findByText('early', { selector: '[data-testid=calendar] li' }, { timeout: 10_000 })
+  expect(calendar.props).toMatchObject({ slotMinTime: '06:00', slotMaxTime: '24:00' })
+})
 
 test("opening and closing an item's details doesn't redraw the calendar", async () => {
   await openCalendar()

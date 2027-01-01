@@ -90,6 +90,50 @@ export function toCalendarEvents(
 }
 
 /**
+ * The hours the week view draws: `dayStart`–`dayEnd` ("HH:MM", "24:00" for midnight), widened to
+ * the whole hours around any timed item outside them, as the timetable (`WeekGrid`) does. A class
+ * at 06:30 would otherwise be nowhere on the page.
+ */
+export function shownHours(
+  events: readonly EventInput[],
+  dayStart: string,
+  dayEnd: string,
+  showWeekends: boolean,
+): { from: string; to: string } {
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+  let from = minutes(dayStart)
+  let to = minutes(dayEnd)
+  const widen = (day: string, start: number, end: number) => {
+    if (!showWeekends && [0, 6].includes(dayDate(day).getDay())) return
+    from = Math.min(from, start)
+    to = Math.max(to, end)
+  }
+  for (const { allDay, start, end } of events) {
+    if (allDay || typeof start !== 'string') continue
+    const day = start.slice(0, 10)
+    const at = minutes(start.slice(11))
+    // One without an end is drawn a minute long (`defaultTimedEventDuration`).
+    if (typeof end !== 'string') widen(day, at, at + 1)
+    else if (end.slice(0, 10) === day) widen(day, at, minutes(end.slice(11)))
+    else {
+      // Past midnight it is drawn on each day it touches, from the top or to the bottom.
+      widen(day, at, 24 * 60)
+      const last = end.slice(0, 10)
+      for (let next = plusDays(day, 1); next < last; next = plusDays(next, 1)) {
+        widen(next, 0, 24 * 60)
+      }
+      const until = minutes(end.slice(11))
+      if (until > 0) widen(last, 0, until)
+    }
+  }
+  const hour = (value: number) => `${String(value / 60).padStart(2, '0')}:00`
+  return {
+    from: hour(Math.floor(from / 60) * 60),
+    to: hour(Math.ceil(to / 60) * 60),
+  }
+}
+
+/**
  * A break as one background event per day, because FullCalendar draws a break column by column and
  * cannot tell which column is the first: the event of the first day each week shows (the break's
  * first day, or a week's first shown day) carries `named`, and only that one prints the name.
