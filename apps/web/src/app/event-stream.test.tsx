@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { FakeEventSource } from '@/test-event-source'
+import { save } from '@/modules/desktop/save'
+import { newQueryClient } from '@/test-utils'
 import { openEventStream } from './event-stream'
-import { createHub, RESYNC } from './event-stream-hub'
+import { createHub, REOPEN_MS, RESYNC } from './event-stream-hub'
 
 /** jsdom has no shared workers: this one runs the real hub, one for each name, in the page. */
 class FakeSharedWorker {
@@ -42,6 +44,7 @@ beforeEach(() => {
 afterEach(() => {
   for (const close of closes.splice(0)) close()
   vi.unstubAllGlobals()
+  vi.useRealTimers()
 })
 
 test("an account's tabs share one connection, closed with the last of them", () => {
@@ -73,14 +76,38 @@ test('the tabs of another account do not get its messages', () => {
   expect(bob).not.toHaveBeenCalled()
 })
 
-test('a new tab reopens a connection the server refused, and the others refetch', () => {
-  const [first, second] = [vi.fn<(data: string) => void>(), vi.fn<(data: string) => void>()]
-  join('ann', first)
-  FakeEventSource.last().close()
-  join('ann', second)
+test.each(['shared', 'own'])('a refused %s connection is opened again, then refetches', (kind) => {
+  vi.useFakeTimers()
+  if (kind === 'own') vi.stubGlobal('SharedWorker', undefined)
+  const onMessage = vi.fn<(data: string) => void>()
+  const close = join('ann', onMessage)
+  FakeEventSource.last().open()
+  FakeEventSource.last().refuse()
+  vi.advanceTimersByTime(REOPEN_MS)
+  // Still signed out: asked for again later.
+  FakeEventSource.last().refuse()
+  expect(open()).toHaveLength(0)
+  vi.advanceTimersByTime(REOPEN_MS)
   expect(open()).toHaveLength(1)
-  expect(first).toHaveBeenCalledExactlyOnceWith(RESYNC)
-  expect(second).not.toHaveBeenCalled()
+  expect(onMessage).not.toHaveBeenCalled()
+  open()[0]!.open()
+  expect(onMessage).toHaveBeenCalledExactlyOnceWith(RESYNC)
+  open()[0]!.emit({ type: 'a' })
+  expect(onMessage).toHaveBeenLastCalledWith('{"type":"a"}')
+
+  FakeEventSource.last().refuse()
+  close()
+  vi.advanceTimersByTime(REOPEN_MS)
+  expect(open()).toHaveLength(0)
+})
+
+test('a page the desktop app asks to save keeps getting updates', async () => {
+  const onMessage = vi.fn<(data: string) => void>()
+  join('ann', onMessage)
+  await save(newQueryClient())
+  expect(open()).toHaveLength(1)
+  open()[0]!.emit({ type: 'a' })
+  expect(onMessage).toHaveBeenCalledExactlyOnceWith('{"type":"a"}')
 })
 
 test('a page kept for "back" leaves, then joins again and refetches', () => {

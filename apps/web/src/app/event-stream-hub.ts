@@ -13,33 +13,55 @@ export type TabMessage = { type: 'join'; url: string } | { type: 'leave' }
 
 export const RESYNC = JSON.stringify({ type: 'core.resync', data: {} })
 
+/** How long until a stream the server refused is asked for again. */
+export const REOPEN_MS = 10_000
+
+/**
+ * A connection for live updates that stays open until the returned function is called. The
+ * browser reconnects by itself after a network failure, and the server then sends what was
+ * missed; but it gives up on a stream the server refused (signed out, or restarting behind a
+ * proxy). That one is asked for again until it opens, and then everything is refetched.
+ */
+export function openSource(url: string, onMessage: (data: string) => void): () => void {
+  let source: EventSource
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const open = (again: boolean) => {
+    source = new EventSource(url, { withCredentials: true })
+    source.onmessage = (event: MessageEvent<string>) => onMessage(event.data)
+    source.onopen = () => {
+      if (again) onMessage(RESYNC)
+      again = false
+    }
+    source.onerror = () => {
+      if (source.readyState === EventSource.CLOSED) timer = setTimeout(() => open(true), REOPEN_MS)
+    }
+  }
+  open(false)
+  return () => {
+    clearTimeout(timer)
+    source.close()
+  }
+}
+
 type Port = Pick<MessagePort, 'postMessage' | 'onmessage'>
 
 /** Returns what to do with each tab's port. */
 export function createHub(): (port: Port) => void {
   const tabs = new Set<Port>()
-  let source: EventSource | undefined
+  let close: (() => void) | undefined
 
   const join = (port: Port, url: string) => {
-    // The browser gives up on a stream the server refused (signed out, or down behind a proxy).
-    // A tab that comes now opens it again, and the others have missed what was sent meanwhile.
-    if (source?.readyState === EventSource.CLOSED) {
-      source = undefined
-      for (const tab of tabs) tab.postMessage(RESYNC)
-    }
     tabs.add(port)
-    if (source) return
-    source = new EventSource(url, { withCredentials: true })
-    source.onmessage = (event: MessageEvent<string>) => {
-      for (const tab of tabs) tab.postMessage(event.data)
-    }
+    close ??= openSource(url, (data) => {
+      for (const tab of tabs) tab.postMessage(data)
+    })
   }
 
   const leave = (port: Port) => {
     tabs.delete(port)
     if (tabs.size) return
-    source?.close()
-    source = undefined
+    close?.()
+    close = undefined
   }
 
   return (port) => {

@@ -30,6 +30,12 @@ export class FakeEventSource {
     this.onmessage?.(new MessageEvent('message', { data: JSON.stringify(message) }))
   }
 
+  /** The server answers with an error: the browser gives up on the stream. */
+  refuse() {
+    this.close()
+    this.onerror?.(new Event('error'))
+  }
+
   close() {
     this.closed = true
     this.readyState = 2

@@ -1,4 +1,4 @@
-import { RESYNC, type TabMessage } from './event-stream-hub'
+import { openSource, RESYNC, type TabMessage } from './event-stream-hub'
 
 /**
  * Listens to the server's live updates until the returned function is called. An account's tabs
@@ -13,7 +13,7 @@ export function openEventStream(
   account: string,
   onMessage: (data: string) => void,
 ): () => void {
-  if (typeof SharedWorker === 'undefined') return openOwn(url, onMessage)
+  if (typeof SharedWorker === 'undefined') return openSource(url, onMessage)
 
   const worker = new SharedWorker(new URL('./event-stream.worker.ts', import.meta.url), {
     type: 'module',
@@ -23,14 +23,17 @@ export function openEventStream(
   const send = (message: TabMessage) => port.postMessage(message)
   let closeOwn: (() => void) | undefined
   worker.onerror = () => {
-    closeOwn ??= openOwn(url, onMessage)
+    closeOwn ??= openSource(url, onMessage)
   }
   port.onmessage = (event: MessageEvent<string>) => onMessage(event.data)
   send({ type: 'join', url })
 
   // The worker is not told when a tab closes. A page the browser keeps for "back" is out as well;
-  // once it is shown again it joins, and refetches what it missed.
-  const onHide = () => send({ type: 'leave' })
+  // once it is shown again it joins, and refetches what it missed. The desktop app also sends a
+  // plain `pagehide` event to have changes saved (`modules/desktop/save.ts`): that page may stay.
+  const onHide = (event: Event) => {
+    if (event instanceof PageTransitionEvent) send({ type: 'leave' })
+  }
   const onShow = (event: PageTransitionEvent) => {
     if (!event.persisted) return
     send({ type: 'join', url })
@@ -46,10 +49,4 @@ export function openEventStream(
     port.close()
     closeOwn?.()
   }
-}
-
-function openOwn(url: string, onMessage: (data: string) => void): () => void {
-  const source = new EventSource(url, { withCredentials: true })
-  source.onmessage = (event: MessageEvent<string>) => onMessage(event.data)
-  return () => source.close()
 }
