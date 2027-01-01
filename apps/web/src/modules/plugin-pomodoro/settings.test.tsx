@@ -8,7 +8,7 @@ import pomodoro from './manifest'
 
 /** The card settings dialog, as the board opens it for a card of `module`. */
 function open(module: typeof pomodoro, stored: unknown = {}) {
-  const onSubmit = vi.fn()
+  const onSubmit = vi.fn<(value: unknown) => void>()
   renderWithRouter(
     <CardSettingsDialog
       card={module.cards![0]!}

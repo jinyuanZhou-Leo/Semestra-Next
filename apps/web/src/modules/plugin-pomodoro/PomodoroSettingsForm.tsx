@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import { NumberRow, SettingRow, SettingsGroup } from '@/app/settings'
 import { m } from '@/paraglide/messages'
 import { Switch } from '@/ui/switch'
@@ -18,7 +17,6 @@ const LIMITS: Record<NumberField, [number, number]> = {
 
 /** Settings form of the pomodoro card: phase lengths, cycle, automation and alerts. */
 export default function PomodoroSettingsForm({ value, onChange }: Props) {
-  const id = useId()
   const numbers: [NumberField, string][] = [
     ['focus_min', m.pomodoro_settings_focus_min_label()],
     ['short_break_min', m.pomodoro_settings_short_break_min_label()],
