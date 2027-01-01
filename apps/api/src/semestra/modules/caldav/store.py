@@ -304,6 +304,7 @@ class Store:
         mapping = self.ctx.db.scalar(
             select(CaldavItem).where(
                 CaldavItem.user_id == self.ctx.user_id,
+                CaldavItem.program_id == self.program.id,
                 or_(CaldavItem.name == name, CaldavItem.uid == uid),
             )
         )
@@ -446,10 +447,11 @@ class Store:
 
     def _remember(self, task_id: str, uid: str, name: str, kept: str) -> None:
         """Keeps the device's name, UID and text for the task (another task that had this name
-        or UID gave it up: the device replaced it)."""
+        or UID in this Program gave it up: the device replaced it)."""
         stale = self.ctx.db.scalars(
             select(CaldavItem).where(
                 CaldavItem.user_id == self.ctx.user_id,
+                CaldavItem.program_id == self.program.id,
                 CaldavItem.task_id != task_id,
                 or_(CaldavItem.name == name, CaldavItem.uid == uid),
             )
@@ -459,7 +461,14 @@ class Store:
         self.ctx.db.flush()
         row = self.ctx.db.get(CaldavItem, task_id)
         if row is None:
-            row = CaldavItem(task_id=task_id, user_id=self.ctx.user_id, uid=uid, name=name, ical="")
+            row = CaldavItem(
+                task_id=task_id,
+                user_id=self.ctx.user_id,
+                program_id=self.program.id,
+                uid=uid,
+                name=name,
+                ical="",
+            )
             self.ctx.db.add(row)
         row.uid, row.name, row.ical = uid, name, kept
         self.ctx.db.flush()

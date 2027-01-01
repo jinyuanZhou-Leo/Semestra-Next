@@ -101,7 +101,7 @@ def _due_moment(due_date: date, due_time: time, zone: ZoneInfo) -> datetime:
 def _is_due_alarm(alarm: Any, due: datetime | None) -> bool:
     """The alert at the due time, which Semestra writes itself (absolute, or 0 before the due)."""
     trigger = alarm.get("TRIGGER")
-    if trigger is None:
+    if trigger is None or isinstance(trigger, list):  # more than one is not what Semestra writes
         return False
     value = trigger.dt
     if isinstance(value, timedelta):

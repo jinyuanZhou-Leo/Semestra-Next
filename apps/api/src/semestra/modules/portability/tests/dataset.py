@@ -561,7 +561,14 @@ def populate(
                 token_hash=f"caldav-token-hash-{program.id}",
                 created_at=NOW,
             ),
-            CaldavItem(**u, task_id=task_id, uid=f"uid-{task_id}", name=f"{task_id}.ics", ical=""),
+            CaldavItem(
+                **u,
+                program_id=program.id,
+                task_id=task_id,
+                uid=f"uid-{task_id}",
+                name=f"{task_id}.ics",
+                ical="",
+            ),
             CaldavCollection(**u, program_id=program.id, key="inbox", properties={}),
         ]
     )
