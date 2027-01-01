@@ -3,6 +3,7 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
+from semestra.core.when import Day
 from semestra.modules.ai.catalog import ProviderKind
 from semestra.modules.ai.llm import ProviderCapability, Purpose
 
@@ -266,10 +267,10 @@ class UsageInput(BaseModel):
         le=3660,
         description="How many days back to summarise, today included; omit for all time.",
     )
-    start: date | None = Field(
+    start: Day | None = Field(
         default=None, description="First local day to summarise; overrides `days`."
     )
-    end: date | None = Field(
+    end: Day | None = Field(
         default=None, description="Last local day to summarise (inclusive); defaults to today."
     )
     tz: str = Field(default="UTC", max_length=64, description="IANA time zone for day buckets.")

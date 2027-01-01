@@ -24,6 +24,7 @@ from dateutil.rrule import (
     weekday,
 )
 
+from semestra.core.when import nearest_day
 from semestra.modules.academics.rules import normalize
 
 PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2, "none": 3}
@@ -175,7 +176,7 @@ def parse_rule(text: str) -> RepeatRule | None:
     if "UNTIL" in values:
         raw = values.pop("UNTIL")
         try:
-            until = datetime.strptime(raw[:8], "%Y%m%d").date()
+            until = nearest_day(datetime.strptime(raw[:8], "%Y%m%d").date())
         except ValueError:
             return None
     month_day: int | None = None

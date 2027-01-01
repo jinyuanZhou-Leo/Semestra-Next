@@ -3,6 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from semestra.core.when import ClockTime, Day
 from semestra.modules.academics.schemas import Id, Name
 
 # Scores may exceed 100 (bonus marks); weights are shares of the course in percent.
@@ -219,10 +220,10 @@ class AssessmentFields(_Input):
 
     title: Name = Field(description="Assessment title, e.g. 'Midterm 1'")
     category_id: Id | None = Field(default=None, description="Category id")
-    due_date: date | None = Field(
+    due_date: Day | None = Field(
         default=None, description="Deadline date in the Program's time zone"
     )
-    due_time: time | None = Field(
+    due_time: ClockTime | None = Field(
         default=None,
         description="Deadline time in the Program's time zone; without it the deadline is the end "
         "of due_date and only the date is shown",
@@ -286,8 +287,10 @@ class AssessmentUpdateInput(_Input):
     assessment_id: Id = Field(description="Assessment id")
     title: Name | None = Field(default=None, description="Title")
     category_id: Id | None = Field(default=None, description="Category id, or null for none")
-    due_date: date | None = Field(default=None, description="Deadline date, or null to clear")
-    due_time: time | None = Field(default=None, description="Deadline time, or null for date only")
+    due_date: Day | None = Field(default=None, description="Deadline date, or null to clear")
+    due_time: ClockTime | None = Field(
+        default=None, description="Deadline time, or null for date only"
+    )
     weight: Weight | None = Field(default=None, description="Share of the course in percent")
     score_percentage: Percent | None = Field(default=None, description="Score in percent, or null")
     points_earned: Annotated[float, Field(ge=0, le=100000)] | None = Field(

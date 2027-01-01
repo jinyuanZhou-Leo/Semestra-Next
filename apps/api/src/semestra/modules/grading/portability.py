@@ -15,6 +15,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from semestra.core.db import new_id
+from semestra.core.when import nearest_moment
 from semestra.migration_rules import course_grading_0115, default_scale_0115
 from semestra.modules.grading.models import (
     GradingAssessment,
@@ -60,7 +61,7 @@ def local_due(raw: Any, has_time: bool, zone: ZoneInfo) -> tuple[str | None, str
     if not isinstance(raw, str) or not raw:
         return None, None
     try:
-        local = datetime.fromisoformat(raw).astimezone(zone)
+        local = nearest_moment(datetime.fromisoformat(raw)).astimezone(zone)
     except ValueError:
         return None, None
     clock = local.time().replace(second=0, microsecond=0, tzinfo=None)

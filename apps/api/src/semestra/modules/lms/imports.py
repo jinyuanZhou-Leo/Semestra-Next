@@ -20,6 +20,7 @@ from sqlalchemy import select
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.core.when import nearest_moment
 from semestra.modules.academics import rules as academics_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.academics.models import AcademicsProgram
@@ -198,7 +199,7 @@ async def import_courses(ctx: Ctx, inp: CoursesImportInput) -> ImportStarted:
 def _local(due_at: str | None, tz: ZoneInfo) -> tuple[str | None, str | None]:
     if not due_at:
         return None, None
-    local = datetime.fromisoformat(due_at).astimezone(tz)
+    local = nearest_moment(datetime.fromisoformat(due_at)).astimezone(tz)
     return local.date().isoformat(), local.time().replace(microsecond=0).isoformat()
 
 
