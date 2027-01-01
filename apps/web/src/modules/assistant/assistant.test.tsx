@@ -1282,22 +1282,6 @@ test('a question from the find field carries the file and works in its term', as
   expect(created).toMatchObject({ scope: { program_id: 'p1', term_id: 't2' } })
 })
 
-test('a refused question from the find field comes back in the input with its file', async () => {
-  srv.reply = () => HttpResponse.json({ error: { code: 'common.unavailable' } }, { status: 503 })
-  renderWithRouter(
-    <FilePanel
-      item={syllabus}
-      programId="p1"
-      focusInput
-      question={{ text: 'What is due?', key: 1 }}
-      onClose={() => {}}
-    />,
-  )
-  await waitFor(() => expect(srv.sent).toHaveLength(1))
-  const input = await messageInput()
-  await waitFor(() => expect(input).toHaveTextContent(/^Syllabus.pdf\s*What is due\?$/))
-})
-
 test('a starting point asks about the file and empties the input only if nothing was added', async () => {
   srv.reply = () => sse([])
   const view = renderWithRouter(filePanel())
@@ -2588,7 +2572,7 @@ test('a question from the palette that cannot be sent goes into the input', asyn
   await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
 })
 
-test('a question about a file that cannot be sent takes the place of the file alone', async () => {
+test('a question about a file that cannot be sent comes back with the file', async () => {
   srv.reply = refuse
   renderWithRouter(
     <FilePanel
@@ -2600,7 +2584,8 @@ test('a question about a file that cannot be sent takes the place of the file al
     />,
   )
   expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
-  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
+  const input = await messageInput()
+  await waitFor(() => expect(input).toHaveTextContent(/^@?Syllabus.pdf\s*When is the lab due\?$/))
 })
 
 test('a question that cannot be sent leaves what was typed meanwhile', async () => {
