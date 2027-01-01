@@ -17,7 +17,21 @@ export async function loadSignedInErrors(): Promise<void> {
 /** The translated text of an error code, or undefined for a code without one. */
 export function knownErrorText(code: string, params: Record<string, unknown> = {}) {
   const key = `error_${code.replaceAll('.', '_')}`
-  return (signInErrorMessages[key] ?? signedInErrorMessages?.[key])?.(params)
+  const find = (name: string) => signInErrorMessages[name] ?? signedInErrorMessages?.[name]
+  const text = find(key)
+  if (!text) return undefined
+  // Some places keep only the code of what failed (a routine's run, a provider's check). A text
+  // that names a value it wasn't given would read "undefined": use its wording without the value
+  // (`error_<code>_unnamed`), or say no more than that it failed.
+  let missing = false
+  const values = new Proxy(params, {
+    get: (given, name) => {
+      if (typeof name === 'string' && !(name in given)) missing = true
+      return Reflect.get(given, name) as unknown
+    },
+  })
+  const filled = text(values)
+  return missing ? (find(`${key}_unnamed`) ?? signInErrorMessages.error_unknown)?.(params) : filled
 }
 
 function translateCode(code: string, params: Record<string, unknown>): string {

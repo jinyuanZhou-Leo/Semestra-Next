@@ -1184,6 +1184,7 @@
   "error_ai_timeout": "The AI took too long to answer.",
   "error_ai_quota_exceeded": "You've reached your AI usage limit.",
   "error_ai_model_not_found": "The model {model} wasn't found at this provider.",
+  "error_ai_model_not_found_unnamed": "The model wasn't found at this provider.",
   "error_ai_request_rejected": "The AI provider rejected the request.",
   "error_ai_cancelled": "Cancelled.",
   "schedule_name": "Schedule & calendar",
