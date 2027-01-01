@@ -23,9 +23,11 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useRef,
   useState,
   type FormEvent,
 } from 'react'
+import { flushSync } from 'react-dom'
 import { toast } from 'sonner'
 import { RowMenu, SectionAction, SettingsTable, settingsTableFeatures } from '@/app/settings'
 import { useSettingsDialog } from '@/app/settings/use-settings-dialog'
@@ -160,6 +162,11 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
     concurrencyValue === null ||
     (Number.isInteger(concurrencyValue) && concurrencyValue >= 1 && concurrencyValue <= 32)
   const [promptCache, setPromptCache] = useState(provider.prompt_cache)
+  // Open from the start when one of its fields is not on the default.
+  const [advancedOpen, setAdvancedOpen] = useState(
+    provider.max_concurrency !== null || provider.prompt_cache !== '5m',
+  )
+  const concurrencyInput = useRef<HTMLInputElement>(null)
   const update = useMutation(aiProviderUpdateMutation())
 
   const submit = (e: FormEvent) => {
@@ -170,7 +177,12 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
       body.base_url = baseUrl.trim()
     if (apiKey.trim()) body.api_key = apiKey.trim()
     if (provider.capabilities_editable) body.capabilities = capabilities
-    if (!concurrencyValid) return
+    if (!concurrencyValid) {
+      // The field is not there to go to while Advanced is closed: open it first.
+      flushSync(() => setAdvancedOpen(true))
+      concurrencyInput.current?.focus()
+      return
+    }
     if (concurrencyValue !== provider.max_concurrency) body.max_concurrency = concurrencyValue
     if (promptCache !== provider.prompt_cache) body.prompt_cache = promptCache
     update.mutate(
@@ -228,9 +240,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
           {provider.capabilities_editable ? (
             <CapabilityChecks value={capabilities} onChange={setCapabilities} />
           ) : null}
-          <Collapsible
-            defaultOpen={provider.max_concurrency !== null || provider.prompt_cache !== '5m'}
-          >
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
             <CollapsibleTrigger
               render={
                 <Button
@@ -287,6 +297,7 @@ function EditProviderForm({ provider, onDone }: { provider: Provider; onDone: ()
                     {m.ai_provider_max_concurrency()}
                   </FieldLabel>
                   <Input
+                    ref={concurrencyInput}
                     id={`${id}-concurrency`}
                     type="number"
                     inputMode="numeric"

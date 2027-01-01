@@ -5,7 +5,10 @@ import type {
   ScalePreset,
   ScaleUpdateInputBody,
 } from '@semestra/api-client'
-import { gradingScaleUpdateMutation } from '@semestra/api-client/react-query'
+import {
+  gradingScaleGetQueryKey,
+  gradingScaleUpdateMutation,
+} from '@semestra/api-client/react-query'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
@@ -54,13 +57,16 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
   const queryClient = useQueryClient()
   const update = useMutation({ ...gradingScaleUpdateMutation() })
   const { queue } = useAutosave<ScaleUpdateInputBody>({
+    cached: gradingScaleGetQueryKey({ path: { program_id: scale.program_id } }),
     save: async (body) => {
+      let saved: GradingScale
       try {
-        await update.mutateAsync({ path: { program_id: scale.program_id }, body })
+        saved = await update.mutateAsync({ path: { program_id: scale.program_id }, body })
       } catch (error) {
         toastError(error)
         throw error
       }
+      putScale(queryClient, saved)
       invalidateGrading(queryClient)
     },
   })
@@ -152,7 +158,7 @@ function ProgramGrading({ scale, scope }: { scale: GradingScale; scope?: Scope }
         </SettingsGroup>
       </SettingsBlock>
       <DefaultCategories
-        initial={scale.default_categories}
+        saved={scale.default_categories}
         onChange={(templates) => queue({ default_categories: templates })}
       />
     </div>
@@ -415,20 +421,27 @@ const TEMPLATE_COLUMN_CLASS: Record<string, string> = {
 
 /** Categories every new course of the Program starts with. */
 function DefaultCategories({
-  initial,
+  saved,
   onChange,
 }: {
-  initial: readonly CategoryTemplate[]
+  /** As last saved (or on its way): what the rows start from. */
+  saved: readonly CategoryTemplate[]
   onChange: (templates: CategoryTemplate[]) => void
 }) {
-  const [items, setItems] = useState<CategoryTemplate[]>([...initial])
+  const [items, setItems] = useState<CategoryTemplate[]>([...saved])
   const [adding, setAdding] = useState(false)
   // A fresh dialog (empty name) each time it opens.
   const [addKey, setAddKey] = useState(0)
   const removing = useDialogTarget<CategoryTemplate>()
   const apply = (next: CategoryTemplate[]) => {
     setItems(next)
-    if (next.every((t) => t.name.trim() !== '')) onChange(next)
+    // A row whose name was emptied keeps its saved one until it has another; the rest is saved.
+    onChange(
+      next.flatMap((t) => {
+        const name = t.name.trim() ? t.name : saved.find((s) => s.key === t.key)?.name
+        return name ? [{ ...t, name }] : []
+      }),
+    )
   }
   const add = (name: string) => {
     const taken = new Set(items.map((t) => t.key))

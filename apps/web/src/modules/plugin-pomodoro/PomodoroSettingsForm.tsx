@@ -1,7 +1,5 @@
-import { useId } from 'react'
-import { SettingRow, SettingsGroup } from '@/app/settings'
+import { NumberRow, SettingRow, SettingsGroup } from '@/app/settings'
 import { m } from '@/paraglide/messages'
-import { Input } from '@/ui/input'
 import { Switch } from '@/ui/switch'
 import type { PomodoroSettings } from './schema'
 
@@ -19,7 +17,6 @@ const LIMITS: Record<NumberField, [number, number]> = {
 
 /** Settings form of the pomodoro card: phase lengths, cycle, automation and alerts. */
 export default function PomodoroSettingsForm({ value, onChange }: Props) {
-  const id = useId()
   const numbers: [NumberField, string][] = [
     ['focus_min', m.pomodoro_settings_focus_min_label()],
     ['short_break_min', m.pomodoro_settings_short_break_min_label()],
@@ -35,21 +32,15 @@ export default function PomodoroSettingsForm({ value, onChange }: Props) {
     <SettingsGroup>
       {[
         ...numbers.map(([field, label]) => (
-          <SettingRow key={field} label={label} htmlFor={`${id}-${field}-input`}>
-            <Input
-              id={`${id}-${field}-input`}
-              type="number"
-              min={LIMITS[field][0]}
-              max={LIMITS[field][1]}
-              value={value[field]}
-              onChange={(event) => {
-                const n = Math.trunc(Number(event.target.value))
-                const [min, max] = LIMITS[field]
-                if (n >= min && n <= max) onChange({ ...value, [field]: n })
-              }}
-              className="w-28"
-            />
-          </SettingRow>
+          <NumberRow
+            key={field}
+            label={label}
+            integer
+            min={LIMITS[field][0]}
+            max={LIMITS[field][1]}
+            value={value[field]}
+            onChange={(n) => n !== null && onChange({ ...value, [field]: n })}
+          />
         )),
         ...switches.map(([field, label]) => (
           <SettingRow key={field} label={label}>

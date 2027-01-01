@@ -3,6 +3,7 @@ app, their links and attachments opening what the app has."""
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -457,3 +458,20 @@ async def test_a_course_whose_list_is_closed_is_announced_once_its_list_is_read(
     closed = False
     assert [await told(), await told()] == [1, 0]
     assert list(await _listed(api, course)) == ["n1"]
+
+
+async def test_a_since_without_an_offset_is_the_programs_time(
+    api: Api, fake: FakeProvider, clock: Clock
+):
+    board = Board(fake)
+    program_id, _, course = await _course(api)
+    program = await api.call("GET", f"/programs/{program_id}")
+    zone = ZoneInfo(program["timezone"])
+    board.post("old", "Old", clock.now - timedelta(days=3))
+    board.post("new", "New", clock.now - timedelta(hours=1))
+    await api.sync(program_id)
+    since = (clock.now - timedelta(days=1)).astimezone(zone).replace(tzinfo=None)
+    out = await api.call(
+        "GET", f"/courses/{course}/lms/announcements", params={"since": since.isoformat()}
+    )
+    assert [a["external_id"] for a in out["items"]] == ["new"]

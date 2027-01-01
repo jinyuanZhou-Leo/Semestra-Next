@@ -596,7 +596,9 @@ function MaxOutputRow({ assignment }: { assignment: Assignment }) {
   const purpose = assignment.purpose as AiPurpose
   const id = `ai-max-output-${purpose}`
   const saved = assignment.params.max_tokens ?? null
-  const [draft, setDraft] = useState(saved?.toString() ?? '')
+  // What is typed and not saved yet; null shows the saved limit.
+  const [draft, setDraft] = useState<string | null>(null)
+  const text = draft ?? saved?.toString() ?? ''
   const update = useMutation({
     ...aiAssignmentUpdateParamsMutation(),
     onSuccess: (assignments) => {
@@ -605,12 +607,15 @@ function MaxOutputRow({ assignment }: { assignment: Assignment }) {
     },
     onError: toastError,
   })
-  const tokens = draft.trim() === '' ? null : Number(draft)
+  const tokens = text.trim() === '' ? null : Number(text)
   const valid =
     tokens === null || (Number.isInteger(tokens) && tokens >= 1 && tokens <= MAX_OUTPUT_TOKENS)
   const save = () => {
     if (valid && tokens !== saved) {
-      update.mutate({ body: { purpose, params: { ...assignment.params, max_tokens: tokens } } })
+      update.mutate(
+        { body: { purpose, params: { ...assignment.params, max_tokens: tokens } } },
+        { onSuccess: () => setDraft((now) => (now === draft ? null : now)) },
+      )
     }
   }
   return (
@@ -627,7 +632,7 @@ function MaxOutputRow({ assignment }: { assignment: Assignment }) {
           inputMode="numeric"
           placeholder={m.ai_models_max_output_default()}
           aria-invalid={valid ? undefined : true}
-          value={draft}
+          value={text}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={save}
           onKeyDown={(event) => {

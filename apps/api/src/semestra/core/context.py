@@ -12,7 +12,8 @@ import re
 import uuid
 import weakref
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from concurrent.futures import Future
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, Concatenate, Literal, Protocol, cast
@@ -213,6 +214,13 @@ class Ctx(_BaseCtx):
             if not session_idle(self.db):
                 await _in_session_thread(self.state, self.db, self.db.rollback)
 
+    async def start_over(self) -> None:
+        """Rolls back and forgets what the work so far queued and worked out, so that it can run
+        once more from its beginning."""
+        await self.rollback()
+        self.after_commit.clear()
+        self.cache.clear()
+
     async def close(self) -> None:
         """Ends this ctx's session early (rolling back what was not committed), giving its
         connection back: a response that stays open for minutes (a stream) holds none."""
@@ -330,22 +338,51 @@ def in_write_transaction(db: Session) -> bool:
     return False
 
 
+async def _until_ended[R](fn: Callable[[], R], limiter: anyio.CapacityLimiter) -> R:
+    """`fn()` in a worker thread, returning only once the thread is done with it, however the
+    caller is cancelled. AnyIO alone waits only when one of its own scopes is cancelled:
+    `asyncio.Task.cancel()` (Stop in a chat, a timeout, the server shutting down) ends its wait at
+    once while the thread runs on, and the caller then closes the session under the running
+    statement, which reads freed memory and crashes the process. A call whose thread has not
+    begun when it is cancelled never runs."""
+    work = Future[None]()
+
+    def call() -> R | None:
+        if not work.set_running_or_notify_cancel():
+            return None  # cancelled first: nobody takes the result
+        try:
+            return fn()
+        finally:
+            work.set_result(None)
+
+    try:
+        return cast(R, await anyio.to_thread.run_sync(call, limiter=limiter))
+    except asyncio.CancelledError:
+        if not work.cancel():  # it began
+            ended = asyncio.wrap_future(work)
+            with anyio.CancelScope(shield=True):
+                while not ended.done():  # cancelled again meanwhile: keep waiting
+                    with suppress(asyncio.CancelledError):
+                        await asyncio.wait([ended])
+        raise
+
+
 async def db_thread[*A, R](state: State, fn: Callable[[*A], R], /, *args: *A) -> R:
     """Runs `fn(*args)` in a worker thread, where database code runs (M00 §3.4): never on the
     event loop. At most `DB_THREADS` at once (`DbThreads`), but never behind writers waiting for
     a lock that the calling task holds; the pool never makes a thread wait for a connection
-    (`core/db.py`). Not abandoned when cancelled: a transaction is never left half done. Code
-    with a ctx uses `Ctx.run`, code with a bare session `session_thread`; this is for work that
-    opens its own. Refuses a session (as an argument or the owner of a bound `fn`): only
-    `session_thread` can tell whether it has written, so a session here would wait behind
-    writers waiting for its own lock under load (`DbThreads`)."""
+    (`core/db.py`). Not abandoned when cancelled (`_until_ended`): a transaction is never left
+    half done. Code with a ctx uses `Ctx.run`, code with a bare session `session_thread`; this
+    is for work that opens its own. Refuses a session (as an argument or the owner of a bound
+    `fn`): only `session_thread` can tell whether it has written, so a session here would wait
+    behind writers waiting for its own lock under load (`DbThreads`)."""
     if isinstance(getattr(fn, "__self__", None), Session) or any(
         isinstance(arg, Session) for arg in args
     ):
         raise TypeError("db_thread got a session: use session_thread (or Ctx.run) for it")
     threads: DbThreads = state.db_threads
     call = _for_task(lambda: fn(*args))
-    return await anyio.to_thread.run_sync(call, limiter=threads.limiter())
+    return await _until_ended(call, threads.limiter())
 
 
 async def session_thread[*A, R](
@@ -375,7 +412,7 @@ async def _in_session_thread[*A, R](
             writing = in_write_transaction(db)
 
     try:
-        return await anyio.to_thread.run_sync(_for_task(call), limiter=threads.limiter(db))
+        return await _until_ended(_for_task(call), threads.limiter(db))
     finally:
         # Unchanged when the call was cancelled before its thread began.
         threads.note(db, writing)
@@ -435,14 +472,24 @@ async def where_locked[R](state: State, db: Session | None, fn: Callable[[Sessio
 
 async def close_session(state: State, session: Session) -> None:
     """Closes a session of its own (giving its connection back, rolling back what was not
-    committed), in a database thread, even when the caller is being cancelled. An idle
+    committed), in a database thread, even when the caller is being cancelled, however often:
+    a session left open would keep its connection, and the write lock if it wrote. An idle
     session (`session_idle`) holds no connection: closing it is done in place."""
+    cancelled = None
+    closed = False
     with anyio.CancelScope(shield=True):
-        async with session_turn(session):
-            if session_idle(session):
-                session.close()
-            else:
-                await _in_session_thread(state, session, session.close)
+        while not closed:
+            try:
+                async with session_turn(session):
+                    if session_idle(session):
+                        session.close()
+                    else:
+                        await _in_session_thread(state, session, session.close)
+                closed = True
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+    if cancelled is not None:
+        raise cancelled
 
 
 async def run_after_commit(ctx: Ctx) -> None:

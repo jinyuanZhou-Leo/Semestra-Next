@@ -229,10 +229,13 @@ function TermGradesView({ term, programId }: { term: TermGrades; programId: stri
   const [filter, setFilter] = useState<TermFilter>('all')
   const [search, setSearch] = useState('')
   const query = search.trim().toLocaleLowerCase()
+  // Plan mode takes the toolbar's filter and search off the screen, so it shows every course.
   const shown = term.courses.filter(
     (c) =>
-      (filter === 'all' || (filter === 'in_progress') === (c.status === 'in_progress')) &&
-      (!query || `${c.code ?? ''} ${c.title} ${c.alias ?? ''}`.toLocaleLowerCase().includes(query)),
+      planning ||
+      ((filter === 'all' || (filter === 'in_progress') === (c.status === 'in_progress')) &&
+        (!query ||
+          `${c.code ?? ''} ${c.title} ${c.alias ?? ''}`.toLocaleLowerCase().includes(query))),
   )
 
   const cells: TermCells = {

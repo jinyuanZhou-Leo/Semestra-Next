@@ -1,11 +1,11 @@
-import type { UsageLimit } from '@semestra/api-client'
+import type { AiStatusGet, UsageLimit } from '@semestra/api-client'
 import { settingsValueUpdateMutation } from '@semestra/api-client/react-query'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { SettingRow, SettingsGroup } from '@/app/settings'
 import { AsyncBoundary } from '@/components/AsyncBoundary'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
-import { toastError } from '@/lib/errors'
 import { formatDate, formatUsd } from '@/lib/format'
 import { m } from '@/paraglide/messages'
 import { FieldError } from '@/ui/field'
@@ -17,20 +17,33 @@ import { USAGE_LIMIT_NAMESPACE, invalidateAi } from '../queries'
 function LimitRow({ saved }: { saved: number | null }) {
   const queryClient = useQueryClient()
   const id = 'ai-budget-limit'
-  const [draft, setDraft] = useState(saved?.toString() ?? '')
-  const update = useMutation({
-    ...settingsValueUpdateMutation(),
-    onSuccess: () => invalidateAi(queryClient),
-    onError: toastError,
+  // What is typed and not saved yet; null shows the saved amount.
+  const [draft, setDraft] = useState<string | null>(null)
+  const text = draft ?? saved?.toString() ?? ''
+  const amount = text.trim() === '' ? null : Number(text)
+  const update = useOptimisticMutation(settingsValueUpdateMutation(), {
+    scope: 'ai-usage-limit',
+    changes: ({ body }) => [
+      cacheChange<AiStatusGet>({ queryKey: aiStatusOptions().queryKey, exact: true }, (status) => ({
+        ...status,
+        usage_limit: {
+          ...status.usage_limit,
+          monthly_limit_usd: body.values.monthly_limit_usd as number | null,
+        },
+      })),
+    ],
+    refresh: () => invalidateAi(queryClient),
   })
-  const amount = draft.trim() === '' ? null : Number(draft)
   const valid = amount === null || (Number.isFinite(amount) && amount > 0)
   const save = () => {
     if (!valid || amount === saved) return
-    update.mutate({
-      path: { namespace: USAGE_LIMIT_NAMESPACE },
-      body: { scope_type: 'account', values: { monthly_limit_usd: amount } },
-    })
+    update.mutate(
+      {
+        path: { namespace: USAGE_LIMIT_NAMESPACE },
+        body: { scope_type: 'account', values: { monthly_limit_usd: amount } },
+      },
+      { onSuccess: () => setDraft((now) => (now === draft ? null : now)) },
+    )
   }
   return (
     <SettingRow
@@ -50,7 +63,7 @@ function LimitRow({ saved }: { saved: number | null }) {
           inputMode="decimal"
           placeholder={m.ai_usage_limit_unlimited()}
           aria-invalid={valid ? undefined : true}
-          value={draft}
+          value={text}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={save}
           onKeyDown={(event) => {

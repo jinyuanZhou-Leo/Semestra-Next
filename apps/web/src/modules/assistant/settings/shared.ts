@@ -3,9 +3,9 @@ import {
   agentPreferenceGetQueryKey,
   agentPreferenceUpdateMutation,
 } from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
+import { cacheChange, useOptimisticMutation } from '@/app/optimistic'
 import { useModules } from '@/app/registry'
-import { useReportSectionStatus } from '@/app/settings'
 import { m } from '@/paraglide/messages'
 
 /**
@@ -54,28 +54,27 @@ export function useToolGroups(tools: readonly AgentToolInfo[]): ToolGroup[] {
   )
 }
 
-/** Saves the assistant preferences at once (the cache first), reporting beside the title. */
+/**
+ * Changes the assistant preferences at once. `auto_approve` is sent as the whole list, worked out
+ * from the cached one, so the cache must always hold the last click: an older answer never
+ * replaces it, and the changes reach the server in the order they were made.
+ */
 export function useUpdatePreferences() {
   const queryClient = useQueryClient()
-  const report = useReportSectionStatus()
-  const key = agentPreferenceGetQueryKey()
-  const mutation = useMutation({
-    ...agentPreferenceUpdateMutation(),
-    onMutate: ({ body }) => {
-      report({ status: 'saving' })
-      const previous = queryClient.getQueryData<AgentPreferencesOut>(key)
-      if (previous) queryClient.setQueryData(key, { ...previous, ...body })
-      return { previous }
+  const queryKey = agentPreferenceGetQueryKey()
+  const { mutate } = useOptimisticMutation(agentPreferenceUpdateMutation(), {
+    scope: 'agent-preferences',
+    changes: ({ body }) => [
+      cacheChange<AgentPreferencesOut>({ queryKey, exact: true }, (current) => ({
+        ...current,
+        ...(body as Partial<AgentPreferencesOut>),
+      })),
+    ],
+    onSuccess: (saved, _variables, latest) => {
+      if (latest) queryClient.setQueryData(queryKey, saved)
     },
-    onSuccess: (data) => {
-      queryClient.setQueryData(key, data)
-      report({ status: 'saved' })
-    },
-    onError: (_err, variables, context) => {
-      if (context?.previous) queryClient.setQueryData(key, context.previous)
-      report({ status: 'error', retry: () => mutation.mutate(variables) })
-    },
+    refresh: () => void queryClient.invalidateQueries({ queryKey, exact: true }),
   })
   return (body: Partial<Pick<AgentPreferencesOut, 'auto_approve' | 'mcp_allow_destructive'>>) =>
-    mutation.mutate({ body })
+    mutate({ body })
 }

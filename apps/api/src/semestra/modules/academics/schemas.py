@@ -1,11 +1,11 @@
 from datetime import date, datetime
 from typing import Annotated, Literal
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError, available_timezones
 
 from pydantic import AfterValidator, BaseModel, Field, JsonValue, StringConstraints
 
 from semestra.core.openapi_models import publish_schema
+from semestra.core.urls import split_url
 from semestra.modules.academics.rules import YEAR_LONG_CODE
 
 PALETTE_SIZE = 12
@@ -36,8 +36,8 @@ def _check_website(value: str) -> str:
     value = value.strip()
     if "://" not in value:
         value = f"https://{value}"
-    parts = urlsplit(value)
-    if parts.scheme.lower() not in ("http", "https") or not parts.netloc:
+    parts = split_url(value)
+    if parts is None or parts.scheme.lower() not in ("http", "https") or not parts.netloc:
         raise ValueError("website must be an http(s) address")
     return value
 

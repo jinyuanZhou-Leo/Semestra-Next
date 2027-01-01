@@ -6,6 +6,7 @@ Everything here fails with an error code instead of an ImportError, so an import
 missing piece fails its item or file, not the whole app.
 """
 
+import contextlib
 import importlib
 from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import aclosing
@@ -15,10 +16,11 @@ from typing import Any, cast
 from pydantic import BaseModel, ValidationError
 
 from semestra import parsing
-from semestra.core.capability import registry
+from semestra.core.capability import Capability, registry
 from semestra.core.config import Settings
-from semestra.core.context import Ctx, SyncCtx, is_async
+from semestra.core.context import Ctx, SyncCtx, is_async, run_after_commit
 from semestra.core.errors import AppError
+from semestra.core.jobs import JobCtx
 from semestra.modules import ai
 
 # Files up to this many pages are read whole (M08 §4.2 step 2).
@@ -46,21 +48,27 @@ def has_capability(name: str) -> bool:
     return True
 
 
-def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
-    """Runs a capability in the caller's transaction and returns its output as JSON data. The
-    targets only write the database, so they are synchronous; an async one is refused."""
+def _target(name: str, args: dict[str, Any]) -> tuple[Capability, BaseModel]:
+    """The capability and its input, or the error its item or file fails with."""
     try:
         cap = registry.get(name)
     except AppError:
         raise AppError("import.target_unavailable", 422, capability=name) from None
-    if is_async(cap.handler):
-        raise TypeError(f"{name}: an import target is synchronous (def taking SyncCtx)")
-    handler = cast(Callable[[SyncCtx, BaseModel], BaseModel], cap.handler)
     try:
-        inp = cap.input_model.model_validate(args)
+        return cap, cap.input_model.model_validate(args)
     except ValidationError as exc:
         errors = [{"loc": list(e["loc"]), "code": e["type"]} for e in exc.errors()]
         raise AppError("common.validation", 422, errors=errors) from exc
+
+
+def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Runs a capability in the caller's transaction and returns its output as JSON data. Only
+    for those that just use the database, which are synchronous (`test_deps.py` checks every
+    name called here); one that may wait on something else goes through `call_from_job`."""
+    cap, inp = _target(name, args)
+    if is_async(cap.handler):
+        raise TypeError(f"{name}: an import target is synchronous (def taking SyncCtx)")
+    handler = cast(Callable[[SyncCtx, BaseModel], BaseModel], cap.handler)
     # The target runs for the import, not for whoever committed it: as the app, with full output
     # and the import's own source kinds (lms, syllabus) allowed.
     outer = ctx.surface, ctx.actor
@@ -70,6 +78,12 @@ def call(ctx: SyncCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
     finally:
         ctx.surface, ctx.actor = outer
     return out.model_dump(mode="json")
+
+
+async def call_from_job(ctx: JobCtx, name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """`call` for a capability written either way, from a job: it already runs as the app."""
+    cap, inp = _target(name, args)
+    return (await ctx.call(cap.handler, inp)).model_dump(mode="json")
 
 
 def _files(submodule: str) -> ModuleType | None:
@@ -204,20 +218,29 @@ def _limits(settings: Settings) -> dict[str, Any]:
 
 def course_file_ready(ctx: SyncCtx, item_id: str) -> bool:
     """False while M07 is still processing the file (a missing file is "ready": reading it
-    fails that file with its own error). A file added while auto-indexing was off is read now:
-    the import needs its text."""
+    fails that file with its own error)."""
     try:
         item = call(ctx, "files.item.get", {"item_id": item_id})
-        if item.get("doc_status") == "none":
-            item = call(ctx, "files.item.reprocess", {"item_id": item_id})
     except AppError:
         return True
     return item.get("doc_status") not in PROCESSING
 
 
-def read_course_file(ctx: SyncCtx, item_id: str, program_id: str) -> list[ai.PageText]:
+async def read_unread_file(ctx: JobCtx, item_id: str) -> None:
+    """Has M07 read a file added while auto-indexing was off: the import needs its text. One
+    that cannot be read fails on its own in `read_course_file`."""
+    with contextlib.suppress(AppError):
+        item = await call_from_job(ctx, "files.item.get", {"item_id": item_id})
+        if item.get("doc_status") == "none":
+            await call_from_job(ctx, "files.item.reprocess", {"item_id": item_id})
+            # Not held while the next file is read from storage; its job starts at once.
+            await ctx.commit()
+            await run_after_commit(ctx)
+
+
+async def read_course_file(ctx: JobCtx, item_id: str, program_id: str) -> list[ai.PageText]:
     """Text of a course file that M07 has processed; long files only the relevant pages."""
-    item = call(ctx, "files.item.get", {"item_id": item_id})
+    item = await call_from_job(ctx, "files.item.get", {"item_id": item_id})
     status = item.get("doc_status")
     if status in PROCESSING:
         raise NotReady
@@ -228,7 +251,7 @@ def read_course_file(ctx: SyncCtx, item_id: str, program_id: str) -> list[ai.Pag
     if count > MAX_READ_PAGES:
         pages: set[int] = set()
         for query in SEARCH_QUERIES:
-            found = call(
+            found = await call_from_job(
                 ctx,
                 "files.document.search",
                 {"program_id": program_id, "query": query, "item_ids": [item_id], "top_k": 8,
@@ -243,7 +266,7 @@ def read_course_file(ctx: SyncCtx, item_id: str, program_id: str) -> list[ai.Pag
     for start, end in wanted:
         page: int | None = start
         while page is not None and page <= end:  # one read returns at most 30 pages
-            read = call(
+            read = await call_from_job(
                 ctx, "files.document.read", {"item_id": item_id, "page_from": page, "page_to": end}
             )
             out += [ai.PageText(int(p["page_no"]), str(p["markdown"])) for p in read["pages"]]

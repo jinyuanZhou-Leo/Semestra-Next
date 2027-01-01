@@ -522,6 +522,20 @@ test('a picker whose pick is final hands the wizard its session without a review
   expect(await outcome).toEqual({ session: picked })
 })
 
+test.each([
+  [null, 'Continue in New term to add these courses'],
+  ['t1', 'Continue from that term’s Add course menu'],
+])(
+  "a term's unfinished import opened from the history says where to continue it (term %s)",
+  async (termId, hint) => {
+    server.use(courses())
+    const waiting = session({ target: { kind: 'term_wizard', term_id: termId } })
+    renderWithRouter(<SessionView session={waiting} mode="direct" onDone={() => {}} />)
+    expect(await screen.findByText(hint)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Import/ })).not.toBeInTheDocument()
+  },
+)
+
 test('opening a second import cancels the first', async () => {
   const first = openImport({
     programId: 'p1',
@@ -645,6 +659,53 @@ test('the commit waits for a box still being saved', async () => {
   edit.answer(true)
   await waitFor(() => expect(onDone).toHaveBeenCalled())
   expect(edit.committed).toHaveBeenCalledTimes(1)
+})
+
+/** The dialog on an import of one event, whose edits the server applies. */
+function eventReview(data: ItemData<'event'>) {
+  let event = item({ id: 'e1', type: 'event', data })
+  server.use(
+    courses(),
+    http.get(`${API}/imports/s1`, () => HttpResponse.json(session({ items: [event] }))),
+    http.patch(`${API}/imports/s1/items/e1`, async ({ request }) => {
+      const body = (await request.json()) as { data: Partial<ItemData<'event'>> }
+      event = { ...event, data: { ...event.data, ...body.data } }
+      return HttpResponse.json(session({ items: [event] }))
+    }),
+  )
+  renderWithRouter(
+    <ImportDialog
+      request={{ programId: 'p1', mode: 'direct', source: 'session', sessionId: 's1' }}
+      onClose={() => {}}
+    />,
+  )
+}
+
+test('turning an event all day leaves the popover it was turned on in open', async () => {
+  eventReview({
+    course_ref: 'course:c1',
+    title: 'Review session',
+    date: '2026-01-20',
+    start_time: '14:00:00',
+  })
+  await userEvent.click(await screen.findByRole('button', { name: /Jan 20/ }))
+  const allDay = await screen.findByRole('switch', { name: 'All day' })
+  await userEvent.click(allDay)
+  // Its time chip goes; the popover stays.
+  await waitFor(() =>
+    expect(screen.queryByRole('button', { name: /14:00/ })).not.toBeInTheDocument(),
+  )
+  expect(screen.getByRole('switch', { name: 'All day' })).toBeChecked()
+})
+
+test("setting an event's start time keeps the end time field beside it", async () => {
+  eventReview({ course_ref: 'course:c1', title: 'Review session', date: '2026-01-20' })
+  await userEvent.click(await screen.findByRole('button', { name: /Jan 20/ }))
+  await userEvent.type(await screen.findByLabelText('Starts'), '14:00')
+  await userEvent.tab()
+  // The time now has its own chip.
+  expect(await screen.findByRole('button', { name: /14:00/ })).toBeInTheDocument()
+  expect(screen.getByLabelText('Ends')).toBeInTheDocument()
 })
 
 test('a to-do imported before shows its changes, each of which can be left out', async () => {

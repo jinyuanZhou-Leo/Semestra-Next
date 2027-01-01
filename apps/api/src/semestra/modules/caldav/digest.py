@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from urllib.request import parse_http_list, parse_keqv_list
 
+from semestra.core.security import same_secret
+
 REALM = "Semestra"
 # Devices reuse a nonce for every request of a sync; a sync takes seconds.
 NONCE_SECONDS = 10 * 60
@@ -84,7 +86,7 @@ def parse(value: str) -> Credentials | None:
 def nonce_state(secret: str, value: str, now: datetime) -> str:
     """Whether a nonce is `fresh`, `stale` (made here, but too old) or `invalid`."""
     stamp, _, signature = value.partition(".")
-    if not stamp.isdigit() or not hmac.compare_digest(signature, _sign(secret, stamp)):
+    if not stamp.isdigit() or not same_secret(signature, _sign(secret, stamp)):
         return "invalid"
     age = now.timestamp() - int(stamp)
     return "fresh" if 0 <= age <= NONCE_SECONDS else "stale"
@@ -96,4 +98,4 @@ def matches(credentials: Credentials, stored_ha1: str, method: str) -> bool:
         f"{stored_ha1}:{credentials.nonce}:{credentials.nc}:{credentials.cnonce}"
         f":{credentials.qop}:{ha2}"
     )
-    return hmac.compare_digest(expected, credentials.response)
+    return same_secret(credentials.response, expected)

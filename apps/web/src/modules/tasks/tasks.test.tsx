@@ -17,6 +17,7 @@ import { DueWatch } from './DueWatcher'
 import NewTaskButton from './cards/NewTaskButton'
 import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
+import CourseTasksSection from './mobile/CourseTasksSection'
 import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
 import { TaskDetail } from './components/TaskDetail'
@@ -272,6 +273,17 @@ test('the page lists the tasks and adds one from the header button with its chip
   await waitFor(() => expect(log.creates).toHaveLength(1))
   expect(log.creates[0]).toEqual({ title: 'Write essay', flagged: true })
   expect(await screen.findByText('Write essay')).toBeTruthy()
+})
+
+test('the Enter that ends a composition in Safari does not add the new task', async () => {
+  renderTasksPage()
+  await userEvent.click((await screen.findAllByRole('button', { name: 'New task' }))[0]!)
+  const input = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.type(input, 'Write essay')
+  // Safari: `compositionend` comes first, so only `keyCode` tells what this Enter was for.
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: false })
+  expect(input).toHaveValue('Write essay')
+  expect(log.creates).toHaveLength(0)
 })
 
 /** The fall term page, where the server answers each save with `leftFor`. */
@@ -1728,6 +1740,13 @@ test('on a phone the tasks are grouped by due date, checked off in place and edi
   const sheet = await screen.findByRole('dialog')
   await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
   await waitFor(() => expect(log.updates).toEqual([{ id: 't1', body: { priority: 'high' } }]))
+})
+
+test("on a phone a course's overview lists all its to-dos, however many there are", async () => {
+  items = many()
+  renderWithRouter(<CourseTasksSection programId="p1" courseId="c1" />)
+  const list = await screen.findByRole('list', { name: 'Tasks' })
+  expect(within(list).getByText('Task 300')).toBeInTheDocument()
 })
 
 test('a link to a task opens its details, also when the list on screen does not hold it', async () => {

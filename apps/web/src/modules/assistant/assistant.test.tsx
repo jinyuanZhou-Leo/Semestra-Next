@@ -34,6 +34,7 @@ import { forgetKeptQueries, installKeptQueries, loadKeptQueries } from '@/app/ke
 import { prefetchUiPrefs } from '@/app/ui-pref'
 import { createStore, set } from 'idb-keyval'
 import { SidebarProvider } from '@/ui/sidebar'
+import { Toaster } from '@/ui/sonner'
 import { AssistantPage } from './components/AssistantPage'
 import { Conversation } from './components/Conversation'
 import FilePanel from './components/FilePanel'
@@ -275,15 +276,18 @@ async function messageInput() {
 function Host({
   pageScope,
   onCreated,
+  question,
 }: {
   pageScope: AgentScope
   onCreated: (id: string) => void
+  question?: { text: string; key: number }
 }) {
   const [id, setId] = useState<string | null>(null)
   return (
     <Conversation
       sessionId={id}
       pageScope={pageScope}
+      question={question}
       onCreated={(created) => {
         onCreated(created)
         setId(created)
@@ -1974,6 +1978,57 @@ test('history groups pinned first, then by day', () => {
   ])
 })
 
+test('quick choices by feature all reach the server, whatever order its answers are in', async () => {
+  const write = (name: string, module: string) => ({
+    name,
+    module,
+    summary: name,
+    effect: 'write',
+    plugin_id: null,
+    core: true,
+    mcp: true,
+    confirm: true,
+  })
+  let approved: string[] = []
+  const answers: (() => void)[] = []
+  server.use(
+    http.get(`${API}/agent/tools`, () =>
+      HttpResponse.json({
+        items: [
+          write('grading.assessment.update', 'grading'),
+          write('layouts.card.add', 'layouts'),
+          write('tasks.item.create', 'tasks'),
+        ],
+      }),
+    ),
+    http.get(`${API}/agent/preferences`, () =>
+      HttpResponse.json({ auto_approve: approved, mcp_allow_destructive: false }),
+    ),
+    http.patch(`${API}/agent/preferences`, async ({ request }) => {
+      approved = ((await request.json()) as { auto_approve: string[] }).auto_approve
+      const answer = { auto_approve: approved, mcp_allow_destructive: false }
+      await new Promise<void>((resolve) => answers.push(resolve))
+      return HttpResponse.json(answer)
+    }),
+  )
+  renderWithRouter(<ApprovalsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'By feature' }))
+  const [first, second, third] = await screen.findAllByRole('switch')
+  await userEvent.click(first!)
+  await userEvent.click(second!)
+  await waitFor(() => expect(answers).toHaveLength(1))
+  answers[0]!()
+  // The answer to the first click leaves the second one showing.
+  await waitFor(() => expect(answers).toHaveLength(2))
+  expect(second).toBeChecked()
+  await userEvent.click(third!)
+  answers[1]!()
+  await waitFor(() => expect(answers).toHaveLength(3))
+  answers[2]!()
+  await waitFor(() => expect(approved).toHaveLength(3))
+  for (const one of [first, second, third]) expect(one).toBeChecked()
+})
+
 test('Sem changes ask every time, by feature or all auto-approved', async () => {
   const tool = (name: string, effect: string, module = 'grading', confirm = effect !== 'read') => ({
     name,
@@ -2430,6 +2485,104 @@ test('files dropped in quick succession into a new conversation create it once',
   expect(view.created()).toBe('s1')
 })
 
+test('files over the limit are left out, and it says so', async () => {
+  let uploads = 0
+  server.use(
+    http.post(`${API}/agent/attachments`, () => {
+      uploads += 1
+      return HttpResponse.json({
+        id: `f${uploads}`,
+        session_id: 's1',
+        kind: 'file',
+        name: 'notes.txt',
+        mime: 'text/plain',
+        size: 5,
+        created_at: NOW,
+      })
+    }),
+  )
+  renderWithRouter(
+    <>
+      <Host pageScope={{ program_id: 'p1', term_id: 't2' }} onCreated={() => {}} />
+      <Toaster />
+    </>,
+  )
+  await messageInput()
+  fireEvent.change(document.querySelector('input[type=file]') as HTMLInputElement, {
+    target: {
+      files: Array.from(
+        { length: 11 },
+        (_, i) => new File(['a'], `n${i}.txt`, { type: 'text/plain' }),
+      ),
+    },
+  })
+  expect(
+    await screen.findByText("You can attach at most 10 files. The rest weren't added."),
+  ).toBeInTheDocument()
+  await waitFor(() => expect(uploads).toBe(10))
+})
+
+/** The server refuses the message: no turn starts. */
+const refuse = () =>
+  HttpResponse.json(
+    { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+    { status: 500 },
+  )
+
+test('a question from the palette that cannot be sent goes into the input', async () => {
+  srv.reply = refuse
+  renderWithRouter(
+    <Host
+      pageScope={{ program_id: 'p1', term_id: 't2' }}
+      onCreated={() => {}}
+      question={{ text: 'When is the lab due?', key: 1 }}
+    />,
+  )
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
+})
+
+test('a question about a file that cannot be sent takes the place of the file alone', async () => {
+  srv.reply = refuse
+  renderWithRouter(
+    <FilePanel
+      item={syllabus}
+      programId="p1"
+      focusInput
+      question={{ text: 'When is the lab due?', key: 1 }}
+      onClose={() => {}}
+    />,
+  )
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  await waitFor(async () => expect((await messageInput()).textContent).toBe('When is the lab due?'))
+})
+
+test('a question that cannot be sent leaves what was typed meanwhile', async () => {
+  let answer: () => void = () => {}
+  server.use(
+    http.post(`${API}/agent/sessions/s1/messages`, async () => {
+      await new Promise<void>((resolve) => {
+        answer = resolve
+      })
+      return refuse()
+    }),
+  )
+  renderWithRouter(
+    <Host
+      pageScope={{ program_id: 'p1', term_id: 't2' }}
+      onCreated={() => {}}
+      question={{ text: 'When is the lab due?', key: 1 }}
+    />,
+  )
+  await screen.findByRole('button', { name: 'Stop' })
+  const input = await messageInput()
+  await userEvent.type(input, 'Something else')
+  answer()
+  expect(await screen.findByText('Something went wrong. Try again.')).toBeInTheDocument()
+  await whenIdle()
+  expect(input.textContent).toBe('Something else')
+})
+
 test('an attachment of a sent message can be saved to a course of the term', async () => {
   const saved: { path: string; body: unknown }[] = []
   server.use(
@@ -2603,11 +2756,51 @@ test('the memory page edits a memory and opens the memories it links to', async 
   await userEvent.clear(name)
   await userEvent.type(name, 'exchange-rules')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Majors in ECE' }))
-  // Switching discards the unsaved edit and shows the linked memory.
+  // Switching asks before it drops the unsaved edit, then shows the linked memory.
+  await userEvent.click(await screen.findByRole('button', { name: 'Discard' }))
   expect(within(dialog).getByLabelText('Summary')).toHaveValue('Majors in ECE')
   await userEvent.type(within(dialog).getByLabelText('Details'), 'Electrical, not computer.')
   await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(patched).toEqual([{ body: 'Electrical, not computer.' }]))
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+})
+
+test('closing or leaving an edited memory asks before dropping the changes', async () => {
+  const row = (id: string, description: string, body = '') => ({
+    id,
+    name: id,
+    type: 'user',
+    description,
+    body,
+    source_session_id: null,
+    created_at: NOW,
+    updated_at: NOW,
+  })
+  server.use(
+    http.get(`${API}/agent/memories`, () =>
+      HttpResponse.json({
+        items: [row('credits', 'Credits', 'See [[major]].'), row('major', 'Majors in ECE')],
+        limit: 60,
+      }),
+    ),
+  )
+  renderWithRouter(<MemorySection />)
+  await userEvent.click(await screen.findByRole('button', { name: /^Credits/ }))
+  const dialog = await screen.findByRole('dialog', { name: 'Edit memory' })
+  const summary = within(dialog).getByLabelText('Summary')
+  await userEvent.type(summary, ' count half')
+
+  // Keeping on editing: the dialog and what was typed stay, from either way out.
+  for (const way of ['Cancel', 'Majors in ECE']) {
+    await userEvent.click(within(dialog).getByRole('button', { name: way }))
+    const ask = await screen.findByRole('alertdialog', { name: 'Discard changes to this memory?' })
+    await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(summary).toHaveValue('Credits count half')
+  }
+
+  await userEvent.keyboard('{Escape}')
+  await userEvent.click(await screen.findByRole('button', { name: 'Discard' }))
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 })
 
@@ -2766,6 +2959,57 @@ test('approving everything keeps a row left out of a group card', async () => {
       },
     }),
   )
+})
+
+test('approving everything leaves the changes with conflicts for the user to see', async () => {
+  const conflicting = (id: string) =>
+    proposal({
+      id,
+      call_id: id,
+      capability: 'imports.session.commit',
+      preview: {
+        changes: [],
+        conflicts: [
+          {
+            key: 'i1',
+            subject: 'Lab 3',
+            kind: 'duplicate',
+            shown: { before: { k: 'none' }, after: { k: 'none' } },
+            keep: true,
+          },
+        ],
+      },
+    })
+  srv.detail.messages = [
+    msg('u1', 'user', [{ type: 'text', text: 'Add my readings' }]),
+    msg('a1', 'assistant', []),
+  ]
+  srv.detail.calls = [
+    taskProposal('pr1', 'Read ch. 1'),
+    conflicting('pr2'),
+    proposal({
+      id: 'pr3',
+      call_id: 'pr3',
+      capability: 'tasks.list.create',
+      args: { program_id: 'p1', name: 'Readings' },
+      preview: { target: 'Readings', changes: [] },
+    }),
+  ]
+  srv.reply = () => sse([])
+  renderWithRouter(<Conversation sessionId="s1" pageScope={null} onCreated={() => {}} />)
+  const card = await screen.findByLabelText('Add a task')
+  await userEvent.click(within(card).getByRole('button', { name: 'Approve all (2)' }))
+  await waitFor(() => expect(srv.sent).toHaveLength(1))
+  expect(srv.sent[0]?.body).toMatchObject({
+    decisions: [
+      { proposal_id: 'pr1', decision: 'approve' },
+      { proposal_id: 'pr3', decision: 'approve' },
+    ],
+  })
+  expect(srv.sent[0]?.body.decisions).toHaveLength(2)
+  // The one with a choice to make comes next; nothing else waits to be approved with it.
+  const next = await screen.findByLabelText('Apply an import')
+  expect(within(next).queryByRole('button', { name: /Approve all/ })).not.toBeInTheDocument()
 })
 
 test('opening a routine run that is unread marks it read', async () => {

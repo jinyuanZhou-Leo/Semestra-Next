@@ -5,6 +5,8 @@ SQLite's online backup API, so they are consistent while the server is writing.
 """
 
 import asyncio
+import contextlib
+import re
 import shutil
 import sqlite3
 import time
@@ -25,13 +27,34 @@ RETRY_SECONDS = 3600
 _DB_SUBDIR = "db"
 _STORAGE_SUBDIR = "storage"
 _REMOVED_SUBDIR = "storage-removed"
+# `semestra backup` may run while the server backs up: a newer partial can be the other one's.
+_ABANDONED_SECONDS = 24 * 3600
 
 
 def snapshot(src: Path, dest: Path) -> None:
     tmp = dest.with_name(dest.name + ".partial")
-    with closing(sqlite3.connect(src)) as source, closing(sqlite3.connect(tmp)) as target:
-        source.backup(target)
-    tmp.replace(dest)
+    try:
+        with closing(sqlite3.connect(src)) as source, closing(sqlite3.connect(tmp)) as target:
+            source.backup(target)
+        tmp.replace(dest)
+    except BaseException:
+        # Left behind it takes room on a disk that is likely full, one more with each retry.
+        # Both connections are closed by now, so Windows lets it go.
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
+
+
+def _clear_abandoned(db_dir: Path, name: str) -> None:
+    """Removes the partial snapshots (and SQLite's files beside them) of backups that were
+    killed before they could."""
+    ours = re.compile(rf"{re.escape(name)}-\d{{8}}T\d{{6}}Z\.sqlite\.partial(-journal|-wal|-shm)?")
+    before = time.time() - _ABANDONED_SECONDS
+    for file in db_dir.iterdir():
+        if ours.fullmatch(file.name):
+            with contextlib.suppress(OSError):  # gone meanwhile, or held open on Windows
+                if file.stat().st_mtime < before:
+                    file.unlink()
 
 
 def _sqlite_sources(settings: Settings) -> dict[str, Path]:
@@ -88,6 +111,7 @@ def run_backup(
     stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     created: list[Path] = []
     for name, src in _sqlite_sources(settings).items():
+        _clear_abandoned(db_dir, name)
         target = db_dir / f"{name}-{stamp}.sqlite"
         snapshot(src, target)
         created.append(target)
