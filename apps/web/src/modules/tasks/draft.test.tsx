@@ -20,6 +20,7 @@ const typing = () =>
         priority: 'none',
         flagged: false,
         course_id: null,
+        location: null,
         repeat: null,
       },
       { courses: [], timezone: 'America/Toronto', readCourse: false, enabled: true },
