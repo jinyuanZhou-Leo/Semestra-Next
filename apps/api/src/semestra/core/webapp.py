@@ -1,5 +1,6 @@
 """Serve the built SPA from the API process (all-in-one image, `SEMESTRA_SERVE_WEB=true`)."""
 
+from mimetypes import guess_type
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
@@ -9,6 +10,22 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 _IMMUTABLE = {"Cache-Control": "public, max-age=31536000, immutable"}
 _NO_CACHE = {"Cache-Control": "no-cache"}
 SPA_ROUTE_NAME = "serve_web_spa"
+
+
+def _send(file: Path, headers: dict[str, str], request: Request) -> FileResponse:
+    """The file, or the compressed copy beside it (`app.js.gz`) for a browser that takes gzip. The
+    image build makes the copies, so serving them costs no CPU. Only gzip: browsers offer the
+    better methods over HTTPS alone, where a reverse proxy serves the app."""
+    packed = file.with_name(f"{file.name}.gz")
+    if not packed.is_file():
+        return FileResponse(file, headers=headers)
+    headers = headers | {"Vary": "Accept-Encoding"}
+    if "gzip" not in request.headers.get("accept-encoding", ""):
+        return FileResponse(file, headers=headers)
+    media_type = guess_type(file.name)[0]
+    return FileResponse(
+        packed, headers=headers | {"Content-Encoding": "gzip"}, media_type=media_type
+    )
 
 
 def install_web(app: FastAPI, dist_dir: Path) -> None:
@@ -35,7 +52,7 @@ def install_web(app: FastAPI, dist_dir: Path) -> None:
             raise StarletteHTTPException(404) from None
         if path and candidate.is_file() and candidate.is_relative_to(root):
             hashed = candidate.is_relative_to(root / "assets")
-            return FileResponse(candidate, headers=_IMMUTABLE if hashed else _NO_CACHE)
+            return _send(candidate, _IMMUTABLE if hashed else _NO_CACHE, request)
         if "text/html" in request.headers.get("accept", ""):
-            return FileResponse(index, headers=_NO_CACHE)
+            return _send(index, _NO_CACHE, request)
         raise StarletteHTTPException(404)
