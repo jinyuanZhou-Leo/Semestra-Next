@@ -77,7 +77,9 @@ function Panel() {
   return (
     <section
       aria-label={m.files_uploads()}
-      className="fixed right-4 bottom-4 z-40 w-80 rounded-2xl border bg-popover p-3 text-popover-foreground shadow-lg"
+      // In the corner of the content: beside the assistant's panel and above the input of its page,
+      // not over them. A browser without anchors keeps it in the window's corner.
+      className="fixed right-4 bottom-4 z-40 w-80 supports-[right:anchor(right)]:right-[calc(anchor(--page-content_right,0px)+1rem)] supports-[right:anchor(right)]:bottom-[calc(anchor(--page-input_top,0px)+1rem)] rounded-2xl border bg-popover p-3 text-popover-foreground shadow-lg"
     >
       <div className="mb-2 flex h-7 items-center justify-between gap-2">
         <h2 className="text-sm font-medium">

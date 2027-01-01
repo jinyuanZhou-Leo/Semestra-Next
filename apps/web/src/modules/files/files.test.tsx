@@ -10,7 +10,7 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer'
 import { delay, http, HttpResponse } from 'msw'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { afterAll, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import type { Scope } from '@/app/extensions'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { countRenders, whenIdle } from '@/test-render-count'
@@ -27,6 +27,8 @@ import TermFilesPage from './pages/TermFilesPage'
 import { pageTarget } from './page-target'
 import { Toaster } from '@/ui/sonner'
 import { planUpload } from './upload'
+import { uploads as underWay } from './uploads'
+import { LocaleProvider, useLocale } from '@/app/locale'
 import { COALESCE_MS, connectRealtime } from '@/app/realtime'
 import { FakeEventSource } from '@/test-event-source'
 import files from './manifest'
@@ -294,6 +296,9 @@ beforeEach(() => {
   )
 })
 
+// The uploads belong to the account, not to what is on screen.
+afterEach(() => underWay.reset())
+
 /** The page with what the signed-in app shows around it. */
 const mount = () =>
   renderWithRouter(
@@ -520,7 +525,7 @@ test('an upload that fails after leaving the page says so there, and can be trie
   await waitFor(() => expect(uploads).toHaveLength(1))
 })
 
-test('signing out drops what is still to be uploaded', async () => {
+test('the whole app mounting again keeps what is still to be uploaded', async () => {
   let answer = () => {}
   server.use(
     http.post(`${API}/courses/c1/files\\:check-duplicates`, async () => {
@@ -528,16 +533,31 @@ test('signing out drops what is still to be uploaded', async () => {
       return HttpResponse.json({ duplicates: [] })
     }),
   )
-  const first = mount()
+  function App() {
+    const { refreshFormats } = useLocale()
+    return (
+      <>
+        <button type="button" onClick={refreshFormats}>
+          Change the clock
+        </button>
+        <CourseFilesPage scope={scope} />
+        <UploadsHost />
+      </>
+    )
+  }
+  const user = userEvent.setup()
+  renderWithRouter(
+    <LocaleProvider>
+      <App />
+    </LocaleProvider>,
+  )
   expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
   dropFiles([new File(['hello'], 'notes.txt')])
-  await screen.findByRole('region', { name: 'Uploads' })
-  first.unmount()
+  const before = await screen.findByRole('region', { name: 'Uploads' })
+  await user.click(screen.getByRole('button', { name: 'Change the clock' }))
+  expect(await screen.findByRole('region', { name: 'Uploads' })).not.toBe(before)
   answer()
-  mount()
-  expect(await screen.findByRole('button', { name: 'syllabus.pdf' })).toBeInTheDocument()
-  expect(screen.queryByRole('region', { name: 'Uploads' })).toBeNull()
-  expect(uploads).toHaveLength(0)
+  await waitFor(() => expect(uploads).toHaveLength(1))
 })
 
 test('"Upload anyway" on one batch does not skip the duplicates of the next one waiting', async () => {

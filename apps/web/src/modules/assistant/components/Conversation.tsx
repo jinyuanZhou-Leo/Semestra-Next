@@ -1150,6 +1150,8 @@ export function Conversation({
         </MessageScroller>
       </MessageScrollerProvider>
       <div
+        // At the bottom, where the page keeps the uploads panel above it (`AssistantPage`).
+        data-slot={fresh ? undefined : 'conversation-input'}
         className={cn(
           // Grows to hold the input in the middle; after the first message it eases to the bottom.
           'w-full shrink-0 space-y-2 px-3 pb-3 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none',

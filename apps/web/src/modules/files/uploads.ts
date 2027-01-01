@@ -35,7 +35,9 @@ const EMPTY: State = { rows: [], asking: [] }
 
 // The uploads under way belong to the signed-in app, not to the files page they were started on
 // (M07 §6.1): `UploadsHost` shows them wherever the student goes. What moves them on is in
-// `upload-queue.ts`, which only the files pages and the panel load.
+// `upload-queue.ts`, which only the files pages and the panel load. They outlive the components
+// showing them (a change of language mounts the whole app again) and end with the account
+// (`auth/sign-in.ts`).
 let state = EMPTY
 const listeners = new Set<() => void>()
 
