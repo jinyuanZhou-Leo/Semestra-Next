@@ -1753,9 +1753,12 @@ test.each([
   )
   expect(await screen.findByText('Lab report')).toBeInTheDocument()
   await waitFor(() => expect(log.queries.at(-1)).not.toHaveProperty('list_id'))
-  // Named as the list it shows, on the phone's line under the title and the computer's heading.
-  if (device === 'phone') expect(await screen.findByText(/^All · /)).toBeInTheDocument()
-  else expect(screen.getAllByRole('heading', { name: 'All' })[0]).toBeInTheDocument()
+  // Named as the list it shows: the phone's line under the title, the computer's heading.
+  const named =
+    device === 'phone'
+      ? await screen.findAllByText(/^All · /)
+      : screen.getAllByRole('heading', { name: 'All' })
+  expect(named[0]).toBeInTheDocument()
 })
 
 test('a link to a task opens its details, also when the list on screen does not hold it', async () => {
