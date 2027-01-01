@@ -1,10 +1,7 @@
 import type { CategoryWeights, ImportSessionDetail } from '@semestra/api-client'
 import type { ImportItem } from '../types'
-import { importsItemDecideManyMutation } from '@semestra/api-client/react-query'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ChevronsUpDown, CircleAlert, CircleCheck, ScanSearch } from 'lucide-react'
 import { createContext, Fragment, memo, use } from 'react'
-import { toastError } from '@/lib/errors'
 import { FRAMED_SCROLLBAR } from '@/lib/scroll-area'
 import { cn } from '@/lib/utils'
 import { courseColor } from '@/modules/academics/color'
@@ -24,7 +21,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { useTargetCategories } from '../categories'
 import { courseRef, issueText, itemTitle } from '../labels'
-import { storeSession, useItemUpdate } from '../queries'
+import { useDecideMany, useItemUpdate } from '../queries'
 import { CHIP, UNSURE_CHIP } from './Evidence'
 import { ISSUE_CHIP, isEditable, Marked, ReviewRow, type SessionStatus } from './ReviewRow'
 
@@ -474,14 +471,9 @@ export function ImportReview({
   onExpandedChange: (id: string | null) => void
   className?: string
 }) {
-  const queryClient = useQueryClient()
   const courses = useCourses(session.program_id).data?.items ?? []
-  const update = useItemUpdate({ onError: toastError })
-  const bulk = useMutation({
-    ...importsItemDecideManyMutation(),
-    onError: toastError,
-    onSuccess: (result) => storeSession(queryClient, result.session),
-  })
+  const update = useItemUpdate()
+  const bulk = useDecideMany()
   const groups = groupItems(session.items, courses, session.target.course_id)
   const families = new Map(groups.flatMap((g) => g.families))
   const nested = new Set(

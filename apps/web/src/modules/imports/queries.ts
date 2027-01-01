@@ -1,8 +1,10 @@
 import {
   type ImportSession,
   type ImportSessionDetail,
+  type ImportsItemDecideManyData,
   type ImportsItemUpdateData,
   type ImportsSessionCommitResponse,
+  importsItemDecideMany,
   importsItemUpdate,
   importsSessionCommit,
   importsSessionDiscard,
@@ -12,10 +14,18 @@ import {
   importsSessionGetQueryKey,
   importsSessionListOptions,
 } from '@semestra/api-client/react-query'
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  type Mutation,
+  type QueryClient,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { useState } from 'react'
+import { toast } from 'sonner'
 import { invalidateOperations } from '@/app/api'
-import { toastError } from '@/lib/errors'
+import { errorMessage, toastError } from '@/lib/errors'
+import { m } from '@/paraglide/messages'
 import { isReading } from './status'
 
 /** Polls while the session is being read (the job's SSE progress also refetches it). */
@@ -36,16 +46,38 @@ export function storeSession(queryClient: QueryClient, session: ImportSessionDet
   queryClient.setQueryData(importsSessionGetQueryKey({ path: { session_id: session.id } }), session)
 }
 
-/** Field edits still being saved; a commit waits for them so it writes what the review shows. */
-const pendingEdits = new Set<Promise<unknown>>()
+/** Every write to an item carries this key, so a commit can find the ones still on their way. */
+const EDIT_KEY = ['import-edit']
+/** One toast for a failed edit: a commit it stopped replaces it rather than adding a second. */
+const EDIT_TOAST = 'import-edit'
 
-export function trackEdit(edit: Promise<unknown>) {
-  pendingEdits.add(edit)
-  void edit.finally(() => pendingEdits.delete(edit))
+/**
+ * Waits until no edit of this session is on its way (ones started meanwhile and ones paused while
+ * offline included); false when one of those it waited for failed.
+ */
+export function settleEdits(queryClient: QueryClient, sessionId: string): Promise<boolean> {
+  const cache = queryClient.getMutationCache()
+  const waited = new Set<Mutation<unknown, Error, unknown>>()
+  return new Promise((resolve) => {
+    let unsubscribe: (() => void) | undefined
+    const check = () => {
+      const pending = cache
+        .findAll({ mutationKey: EDIT_KEY, status: 'pending' })
+        .filter((m) => (m.state.variables as SessionWrite).path.session_id === sessionId)
+      for (const mutation of pending) waited.add(mutation)
+      if (pending.length > 0) return
+      unsubscribe?.()
+      resolve([...waited].every((m) => m.state.status !== 'error'))
+    }
+    unsubscribe = cache.subscribe(check)
+    check()
+  })
 }
 
-export async function settleEdits() {
-  await Promise.allSettled([...pendingEdits])
+type SessionWrite = { path: { session_id: string } }
+
+function editFailed(error: unknown) {
+  toast.error(errorMessage(error), { id: EDIT_TOAST })
 }
 
 /** Saves of one session, one after another: a slow answer can never overwrite a later edit. */
@@ -80,10 +112,14 @@ type ItemEdit = Pick<ImportsItemUpdateData, 'path'> & {
   body: Omit<ImportsItemUpdateData['body'], 'only_touched'>
 }
 
-/** `imports.item.update` for the review: queued per session and merged into the cached one. */
-export function useItemUpdate({ onError }: { onError?: (error: unknown) => void } = {}) {
+/**
+ * `imports.item.update` for the review: queued per session and merged into the cached one. A
+ * failure is shown as a toast.
+ */
+export function useItemUpdate() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: EDIT_KEY,
     mutationFn: ({ path, body }: ItemEdit) =>
       queued(path.session_id, async () => {
         const { data } = await importsItemUpdate({
@@ -93,8 +129,23 @@ export function useItemUpdate({ onError }: { onError?: (error: unknown) => void 
         })
         return data
       }),
-    onError,
+    onError: editFailed,
     onSuccess: (session) => storeTouched(queryClient, session),
+  })
+}
+
+/** `imports.item.decide_many`, in the same queue as the single edits. */
+export function useDecideMany() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationKey: EDIT_KEY,
+    mutationFn: ({ path, body }: Pick<ImportsItemDecideManyData, 'path' | 'body'>) =>
+      queued(path.session_id, async () => {
+        const { data } = await importsItemDecideMany({ path, body, throwOnError: true })
+        return data
+      }),
+    onError: editFailed,
+    onSuccess: (result) => storeSession(queryClient, result.session),
   })
 }
 
@@ -103,7 +154,8 @@ type CommitResult = ImportsSessionCommitResponse
 /**
  * Committing and discarding an import from its review, wherever it is reviewed (the dialog, a
  * course's "Read from a file", text pasted into the to-do list): a commit waits for the edits still
- * being saved, so it writes what the review shows, and runs once however often it is clicked.
+ * being saved, so it writes what the review shows (and writes nothing if one fails), and runs once
+ * however often it is clicked.
  * Errors are shown as a toast; `commit` and `discard` then answer null and false.
  */
 export function useSessionActions(sessionId: string) {
@@ -122,7 +174,11 @@ export function useSessionActions(sessionId: string) {
   } = {}): Promise<CommitResult | null> => {
     if (committing) return null
     setCommitting(true)
-    await settleEdits()
+    if (!(await settleEdits(queryClient, sessionId))) {
+      toast.error(m.imports_edits_not_saved(), { id: EDIT_TOAST })
+      setCommitting(false)
+      return null
+    }
     const result = await importsSessionCommit({
       path: { session_id: sessionId },
       body: itemIds ? { item_ids: itemIds } : {},

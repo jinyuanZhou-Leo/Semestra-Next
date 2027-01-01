@@ -2381,6 +2381,7 @@
   "imports_continue_in_new_term": "Continue in New term to add these courses",
   "imports_continue_in_term": "Continue from that term’s Add course menu",
   "imports_add_to_new_term": "Add {count} courses to the new term",
+  "imports_edits_not_saved": "A change couldn't be saved, so nothing was imported. Check it and try again.",
   "imports_discard": "Discard",
   "imports_committed": "Saved: {created} added, {updated} updated",
   "imports_commit_partial": "{failed} items couldn't be saved",

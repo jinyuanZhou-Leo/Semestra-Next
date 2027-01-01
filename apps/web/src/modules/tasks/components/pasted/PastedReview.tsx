@@ -4,14 +4,13 @@ import { useQueryClient } from '@tanstack/react-query'
 import { ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
-import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { courseColor, courseLabel } from '@/modules/academics/color'
 import { NextToCheck } from '@/modules/imports/components/NextToCheck'
 import { ItemCheckbox, ReviewRow } from '@/modules/imports/components/ReviewRow'
 import { useWorthKeeping } from '@/modules/imports/components/worth-keeping'
 import { courseRef } from '@/modules/imports/labels'
-import { trackEdit, useItemUpdate, useSessionActions } from '@/modules/imports/queries'
+import { useItemUpdate, useSessionActions } from '@/modules/imports/queries'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/ui/dropdown-menu'
@@ -155,13 +154,9 @@ const SECTIONS = [
 ] as const satisfies readonly { key: string; label: () => string; types: readonly string[] }[]
 
 function useUpdate(item: ImportItem) {
-  const save = useItemUpdate({ onError: toastError })
+  const save = useItemUpdate()
   return (body: { data?: Record<string, unknown>; decision?: 'accept' | 'reject' }) =>
-    trackEdit(
-      save
-        .mutateAsync({ path: { session_id: item.session_id, item_id: item.id }, body })
-        .catch(() => undefined), // reported by onError
-    )
+    save.mutate({ path: { session_id: item.session_id, item_id: item.id }, body })
 }
 
 function DecideBox({ session, item }: { session: ImportSessionDetail; item: ImportItem }) {

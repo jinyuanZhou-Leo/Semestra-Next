@@ -218,7 +218,8 @@ export function SessionView({
   }
   // The wizard takes the courses as they are once the last edits are saved.
   const addToWizard = async () => {
-    await settleEdits()
+    // The failed edit has said why; the review stays for another try.
+    if (!(await settleEdits(queryClient, session.id))) return
     const key = importsSessionGetQueryKey({ path: { session_id: session.id } })
     onDone(queryClient.getQueryData<ImportSessionDetail>(key) ?? session)
   }

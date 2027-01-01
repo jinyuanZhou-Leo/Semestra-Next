@@ -4,14 +4,13 @@ import { ExternalLink, Quote, ScanSearch } from 'lucide-react'
 import { apiUrl } from '@/lib/api-extras'
 import { cn } from '@/lib/utils'
 import { useDialogTarget } from '@/lib/dialog-target'
-import { toastError } from '@/lib/errors'
 import { preload } from '@/app/extensions'
 import { PreviewDialog, type PreviewTarget } from '@/modules/files/preview'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
-import { trackEdit, useItemUpdate } from '../queries'
+import { useItemUpdate } from '../queries'
 import { OnDemand } from '@/components/OnDemand'
 
 /** Link to the uploaded file, at the page for PDFs (course files open in the M07 preview). */
@@ -136,16 +135,12 @@ export function EvidenceButton({ evidence, field }: { evidence?: EvidenceData; f
 
 /** "Looks right": keeps the values as read, which takes their marks off. */
 export function useConfirmUnsure(item: ImportItem) {
-  const save = useItemUpdate({ onError: toastError })
+  const save = useItemUpdate()
   const run = (confirmed: string[]) =>
-    void trackEdit(
-      save
-        .mutateAsync({
-          path: { session_id: item.session_id, item_id: item.id },
-          body: { confirmed },
-        })
-        .catch(() => undefined), // reported by onError
-    )
+    save.mutate({
+      path: { session_id: item.session_id, item_id: item.id },
+      body: { confirmed },
+    })
   return { run, pending: save.isPending }
 }
 
