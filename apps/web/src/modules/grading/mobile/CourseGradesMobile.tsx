@@ -1,6 +1,7 @@
 import type { Assessment } from '@semestra/api-client'
 import { ChevronRight, ClipboardList } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { RetryAlert } from '@/components/RetryAlert'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
 import { useExtensions } from '@/app/registry'
@@ -22,9 +23,17 @@ import { phoneGrade } from './headline'
  */
 export default function CourseGradesMobile({ scope }: PageProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
-  const data = useGradebook(courseId).data
+  const gradebook = useGradebook(courseId)
+  const data = gradebook.data
   const openers = useExtensions<MobileAssessmentOpener>(MOBILE_ASSESSMENT_OPENERS)
   if (!data) {
+    if (gradebook.isError) {
+      return (
+        <MobileSection title={m.grading_current_grade()}>
+          <RetryAlert error={gradebook.error} onRetry={() => void gradebook.refetch()} />
+        </MobileSection>
+      )
+    }
     return (
       <MobileSection title={m.grading_current_grade()}>
         <Skeleton className="h-24 rounded-2xl" />

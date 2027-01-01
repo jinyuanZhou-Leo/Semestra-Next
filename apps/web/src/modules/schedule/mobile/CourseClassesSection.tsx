@@ -1,5 +1,6 @@
 import { CalendarClock, MapPin } from 'lucide-react'
 import { useNow } from '@/hooks/use-now'
+import { RetryAlert } from '@/components/RetryAlert'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
 import { plusDays } from '@/lib/day'
 import { intl } from '@/lib/format'
@@ -21,7 +22,8 @@ export default function CourseClassesSection({
   programId: string
   courseId: string
 }) {
-  const today = useToday(programId).data
+  const todayQuery = useToday(programId)
+  const today = todayQuery.data
   const now = useNow()
   const occurrences = useOccurrences(
     programId,
@@ -36,6 +38,14 @@ export default function CourseClassesSection({
   const items = (occurrences.data?.items ?? []).filter(
     (o) => new Date(o.end_at ?? o.start_at).getTime() > now,
   )
+  const failed = !today ? todayQuery : occurrences
+  if ((!today || !occurrences.data) && failed.isError) {
+    return (
+      <MobileSection title={m.mobile_course_classes()}>
+        <RetryAlert error={failed.error} onRetry={() => void failed.refetch()} />
+      </MobileSection>
+    )
+  }
   if (!today || !occurrences.data) {
     return (
       <MobileSection title={m.mobile_course_classes()}>

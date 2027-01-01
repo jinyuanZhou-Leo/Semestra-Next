@@ -1,15 +1,15 @@
 import { lmsCourseLinkGetOptions } from '@semestra/api-client/react-query'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
-import { CircleAlert, ExternalLink, Flag, Megaphone, MegaphoneOff, SearchX } from 'lucide-react'
+import { ExternalLink, Flag, Megaphone, MegaphoneOff, SearchX } from 'lucide-react'
 import { useId, useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
+import { RetryAlert } from '@/components/RetryAlert'
 import { useNow } from '@/hooks/use-now'
 import { formatDateTime, formatStamp } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
-import { Alert, AlertTitle } from '@/ui/alert'
 import { Button } from '@/ui/button'
 import { Drawer, DrawerContent, DrawerDescription, DrawerHeader, DrawerTitle } from '@/ui/drawer'
 import { Label } from '@/ui/label'
@@ -67,10 +67,7 @@ export default function AnnouncementsMobile({ scope }: PageProps) {
   if (posts.failed && posts.rows.length === 0) {
     return (
       <div className="px-4 pt-5">
-        <Alert variant="destructive">
-          <CircleAlert aria-hidden />
-          <AlertTitle>{m.common_load_failed()}</AlertTitle>
-        </Alert>
+        <RetryAlert title={m.common_load_failed()} error={posts.error} onRetry={posts.retry} />
       </div>
     )
   }

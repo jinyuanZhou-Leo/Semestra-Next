@@ -3,6 +3,7 @@ import type { Occurrence } from '@semestra/api-client'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { CalendarCheck, ChevronLeft, ChevronRight, MapPin } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { RetryAlert } from '@/components/RetryAlert'
 import type { PageProps } from '@/app/extensions'
 import { PluginBoundary } from '@/app/host/PluginBoundary'
 import { useExtensions } from '@/app/registry'
@@ -36,7 +37,8 @@ import { MOBILE_TODAY_SECTIONS, type MobileTodaySection } from '../types'
  */
 export default function TodayAgenda({ scope }: PageProps) {
   const { programId } = scope
-  const today = useToday(programId).data
+  const todayQuery = useToday(programId)
+  const today = todayQuery.data
   const search = useSearch({ strict: false }) as { date?: string }
   // The address can be edited or shared: a date that is not a real day counts as none.
   const asked = search.date && parseDay(search.date) ? search.date : undefined
@@ -58,7 +60,7 @@ export default function TodayAgenda({ scope }: PageProps) {
     >
       {today && day ? (
         <WeekStrip programId={programId} today={today.day} day={day} timezone={today.timezone} />
-      ) : (
+      ) : todayQuery.isError ? null : (
         <WeekStripSkeleton />
       )}
       {isToday || !asked ? (
@@ -74,6 +76,10 @@ export default function TodayAgenda({ scope }: PageProps) {
         </>
       ) : today ? (
         <DayAgenda programId={programId} day={asked} timezone={today.timezone} />
+      ) : todayQuery.isError ? (
+        <MobileSection title={m.mobile_today_classes()}>
+          <RetryAlert error={todayQuery.error} onRetry={() => void todayQuery.refetch()} />
+        </MobileSection>
       ) : (
         <DayAgendaSkeleton />
       )}
@@ -90,7 +96,7 @@ const weekOf = (day: string) => weekStartOf(day, firstDayOfWeek())
 function useWeek(programId: string, start: string, enabled = true) {
   const week = useOccurrences(programId, { start, end: plusDays(start, 7) }, enabled)
   // Another week's data kept while this one loads is not this week's.
-  return week.isPlaceholderData ? undefined : week.data
+  return { data: week.isPlaceholderData ? undefined : week.data, query: week }
 }
 
 /**
@@ -105,7 +111,7 @@ function onDay(items: readonly Occurrence[], day: string, timezone: string): Occ
 
 /** The weekday and the term week of a day other than today, shown once both are known. */
 function DaySubtitle({ programId, day }: { programId: string; day: string }) {
-  const data = useWeek(programId, weekOf(day))
+  const { data } = useWeek(programId, weekOf(day))
   if (!data) return null
   const week = data.weeks.find((w) => w.start_date <= day && day <= w.end_date)
   const weekday = intl(Intl.DateTimeFormat, { weekday: 'long' }).format(dayDate(day))
@@ -262,7 +268,7 @@ function WeekDays({
   timezone: string
   onPick: (day: string) => void
 }) {
-  const items = useWeek(programId, start)?.items
+  const items = useWeek(programId, start).data?.items
   const weekday = intl(Intl.DateTimeFormat, { weekday: 'narrow' })
   return (
     <div className={WEEK_GRID}>
@@ -348,9 +354,22 @@ function DayAgenda({
   timezone: string
 }) {
   const start = weekOf(day)
-  const week = useWeek(programId, start)
-  const tasks = useTasksDueBetween(programId, start, plusDays(start, 6)).data?.items
-  if (!week || !tasks) return <DayAgendaSkeleton />
+  const { data: week, query: weekQuery } = useWeek(programId, start)
+  const tasksQuery = useTasksDueBetween(programId, start, plusDays(start, 6))
+  const tasks = tasksQuery.data?.items
+  if (!week || !tasks) {
+    const failed = [weekQuery, tasksQuery].filter((q) => q.isError && !q.data)
+    return failed.length > 0 ? (
+      <MobileSection title={m.mobile_today_classes()}>
+        <RetryAlert
+          error={failed[0]?.error}
+          onRetry={() => failed.forEach((q) => void q.refetch())}
+        />
+      </MobileSection>
+    ) : (
+      <DayAgendaSkeleton />
+    )
+  }
   const items = onDay(week.items, day, timezone).filter((o) => o.kind !== 'task')
   const due = tasks.filter((t) => t.due_date === day)
   if (items.length === 0 && due.length === 0) {
@@ -467,9 +486,17 @@ function AgendaRow({
 }
 
 function TodayClasses({ programId }: { programId: string }) {
-  const today = useToday(programId).data
+  const todayQuery = useToday(programId)
+  const today = todayQuery.data
   const now = useNow()
   if (!today) {
+    if (todayQuery.isError) {
+      return (
+        <MobileSection title={m.mobile_today_classes()}>
+          <RetryAlert error={todayQuery.error} onRetry={() => void todayQuery.refetch()} />
+        </MobileSection>
+      )
+    }
     return (
       <MobileSection title={m.mobile_today_classes()}>
         <Skeleton className="h-32 rounded-2xl" />

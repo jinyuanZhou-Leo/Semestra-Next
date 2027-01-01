@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { CircleCheck } from 'lucide-react'
+import { RetryAlert } from '@/components/RetryAlert'
 import { MobileSection } from '@/app/mobile/MobilePage'
 import { m } from '@/paraglide/messages'
 import { Button } from '@/ui/button'
@@ -14,9 +15,21 @@ import { plusDays } from '@/lib/day'
  */
 export function TodayTasks({ programId }: { programId: string }) {
   const today = useProgramToday(programId)
-  const due = useTodayTasks(programId).data?.items
-  const coming = useTasksDueBetween(programId, plusDays(today, 1), plusDays(today, 7)).data?.items
-  if (!due || !coming) return null
+  const dueQuery = useTodayTasks(programId)
+  const comingQuery = useTasksDueBetween(programId, plusDays(today, 1), plusDays(today, 7))
+  const due = dueQuery.data?.items
+  const coming = comingQuery.data?.items
+  if (!due || !coming) {
+    const failed = [dueQuery, comingQuery].filter((q) => q.isError && !q.data)
+    return failed.length > 0 ? (
+      <MobileSection title={m.tasks_name()}>
+        <RetryAlert
+          error={failed[0]?.error}
+          onRetry={() => failed.forEach((q) => void q.refetch())}
+        />
+      </MobileSection>
+    ) : null
+  }
   const groups = groupByDue([...due, ...coming], today)
   return (
     <>

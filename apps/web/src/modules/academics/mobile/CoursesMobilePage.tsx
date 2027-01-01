@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { BookOpen, ChevronRight } from 'lucide-react'
+import { RetryAlert } from '@/components/RetryAlert'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobilePage, MobileSection } from '@/app/mobile/MobilePage'
 import { PluginBoundary } from '@/app/host/PluginBoundary'
@@ -25,7 +26,8 @@ import {
  */
 export default function CoursesMobilePage({ scope }: PageProps) {
   const { programId } = scope
-  const terms = useTerms(programId).data?.items
+  const termList = useTerms(programId)
+  const terms = termList.data?.items
   const { term, setCurrentTerm } = useCurrentTerm(programId)
   const sections = useExtensions<MobileCourseSection>(MOBILE_COURSE_SECTIONS).toSorted(
     (a, b) => a.order - b.order,
@@ -55,7 +57,13 @@ export default function CoursesMobilePage({ scope }: PageProps) {
           <section.component programId={programId} termId={term?.id} />
         </PluginBoundary>
       ))}
-      <TermCourses programId={programId} term={term} loading={!terms} />
+      {!terms && termList.isError ? (
+        <MobileSection title={m.mobile_courses()}>
+          <RetryAlert error={termList.error} onRetry={() => void termList.refetch()} />
+        </MobileSection>
+      ) : (
+        <TermCourses programId={programId} term={term} loading={!terms} />
+      )}
     </MobilePage>
   )
 }
@@ -71,10 +79,18 @@ function TermCourses({
   loading: boolean
 }) {
   const termId = term?.id
-  const courses = useCourses(programId, termId, { enabled: !!termId }).data?.items
+  const courseList = useCourses(programId, termId, { enabled: !!termId })
+  const courses = courseList.data?.items
   // What other modules show on the right (the grade so far).
   const columns = useExtensions<CourseColumn>(COURSE_COLUMNS).filter((c) => c.showOnPhone)
   const data = useColumnData(columns, programId).data
+  if (termId && !courses && courseList.isError) {
+    return (
+      <MobileSection title={term?.name ?? m.mobile_courses()}>
+        <RetryAlert error={courseList.error} onRetry={() => void courseList.refetch()} />
+      </MobileSection>
+    )
+  }
   if (loading || (termId && !courses)) {
     return (
       <MobileSection title={term?.name ?? m.mobile_courses()}>

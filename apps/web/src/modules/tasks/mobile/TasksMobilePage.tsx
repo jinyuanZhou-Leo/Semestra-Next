@@ -1,7 +1,8 @@
 import { ListChecks, Plus } from 'lucide-react'
 import { useState } from 'react'
+import { RetryAlert } from '@/components/RetryAlert'
 import type { PageProps } from '@/app/extensions'
-import { MobilePage } from '@/app/mobile/MobilePage'
+import { MobilePage, MobileSection } from '@/app/mobile/MobilePage'
 import { useUiPref } from '@/app/ui-pref'
 import { m } from '@/paraglide/messages'
 import { useCourses } from '@/modules/academics/queries'
@@ -94,7 +95,11 @@ export default function TasksMobilePage({ scope }: PageProps) {
         </div>
       }
     >
-      {!items ? (
+      {!items && tasks.isError ? (
+        <MobileSection title={m.tasks_name()}>
+          <RetryAlert error={tasks.error} onRetry={() => void tasks.refetch()} />
+        </MobileSection>
+      ) : !items ? (
         <div className="flex flex-col gap-2 px-4 pt-5">
           <Skeleton className="h-14 rounded-2xl" />
           <Skeleton className="h-14 rounded-2xl" />

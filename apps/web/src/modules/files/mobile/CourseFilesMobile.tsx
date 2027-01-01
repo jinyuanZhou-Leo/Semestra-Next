@@ -6,6 +6,7 @@ import { ChevronLeft, ChevronRight, Folder, FolderOpen, SearchX } from 'lucide-r
 import { useState } from 'react'
 import type { PageProps } from '@/app/extensions'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
+import { RetryAlert } from '@/components/RetryAlert'
 import { SearchInput } from '@/components/SearchInput'
 import { formatBytes, formatDate } from '@/lib/format'
 import { cn } from '@/lib/utils'
@@ -30,9 +31,17 @@ export default function CourseFilesMobile({ scope }: PageProps) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const search = useSearch({ strict: false }) as { folder?: string; file?: string }
   const navigate = useNavigate()
-  const data = useCourseFiles(courseId).data
+  const files = useCourseFiles(courseId)
+  const data = files.data
   const [query, setQuery] = useState('')
   if (!data) {
+    if (files.isError) {
+      return (
+        <MobileSection title={m.files_nav()}>
+          <RetryAlert error={files.error} onRetry={() => void files.refetch()} />
+        </MobileSection>
+      )
+    }
     return (
       <MobileSection title={m.files_nav()}>
         <Skeleton className="h-48 rounded-2xl" />

@@ -1,6 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { ChevronRight } from 'lucide-react'
+import { RetryAlert } from '@/components/RetryAlert'
 import { MobileList, MobileSection } from '@/app/mobile/MobilePage'
+import { m } from '@/paraglide/messages'
 import { HideGrades } from '../components/GradeValue'
 import { useGradebook } from '../queries'
 import { phoneGrade } from './headline'
@@ -13,8 +15,15 @@ export default function CourseGradeSection({
   programId: string
   courseId: string
 }) {
-  const data = useGradebook(courseId).data
-  if (!data) return null
+  const gradebook = useGradebook(courseId)
+  const data = gradebook.data
+  if (!data) {
+    return gradebook.isError ? (
+      <MobileSection title={m.grading_current_grade()}>
+        <RetryAlert error={gradebook.error} onRetry={() => void gradebook.refetch()} />
+      </MobileSection>
+    ) : null
+  }
   const grade = phoneGrade(data)
   return (
     <MobileSection title={grade.label}>
