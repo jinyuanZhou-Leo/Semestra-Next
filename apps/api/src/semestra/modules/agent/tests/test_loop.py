@@ -1240,6 +1240,10 @@ async def test_a_client_picks_the_turn_up_again(agent: Agent, model: FakeModel):
     # An id from another turn: from the start.
     again, _ = await _follow(agent, session["id"], "elsewhere:3")
     assert again == sent
+    # So does one of this turn whose number is none.
+    turn = ids[0].rpartition(":")[0]
+    unreadable, _ = await _follow(agent, session["id"], f"{turn}:{'9' * 5000}")
+    assert unreadable == sent
 
 
 async def test_a_slow_title_does_not_hold_the_chat(app: FastAPI, agent: Agent, model: FakeModel):

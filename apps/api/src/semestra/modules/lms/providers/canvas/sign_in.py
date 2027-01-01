@@ -19,6 +19,7 @@ import httpx
 from pydantic import SecretStr
 
 from semestra.core.errors import AppError
+from semestra.core.urls import split_url
 from semestra.modules.lms.errors import lms_error
 from semestra.modules.lms.providers.base import Io
 from semestra.modules.lms.providers.canvas.config import CanvasConfig, CanvasCredentials
@@ -97,7 +98,10 @@ def code_from(pasted: str) -> str:
         raise lms_error("lms.sign_in_failed", reason="no_code")
     if "://" not in text and "=" not in text and "?" not in text:
         return text
-    query = parse_qs(urlsplit(text).query or text.lstrip("?"))
+    parts = split_url(text)
+    if parts is None:
+        raise lms_error("lms.sign_in_failed", reason="no_code")
+    query = parse_qs(parts.query or text.lstrip("?"))
     if query.get("error"):
         raise lms_error("lms.sign_in_failed", reason="denied")
     code = (query.get("code") or [""])[0].strip()
