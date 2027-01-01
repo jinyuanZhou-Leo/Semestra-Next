@@ -3,7 +3,7 @@ import type * as sdk from '@semestra/api-client'
 import type { QueryClient, UseQueryOptions } from '@tanstack/react-query'
 import { lazyRouteComponent } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
-import { type ComponentType, createElement, lazy, type ReactNode } from 'react'
+import { type ComponentType, createElement, lazy, type ReactNode, useState } from 'react'
 import type { ZodType } from 'zod'
 
 /**
@@ -54,8 +54,8 @@ export type Preloadable<P> = ComponentType<P> & { preload?: () => Promise<void> 
  * The wait is a `React.lazy` over the current load, not `use()`: inside a synchronous `act()` (a
  * click in tests) React keeps a render that suspended in `use()` in act's queue, which the act
  * drops as it ends, so the render is never resumed; one that suspended in a lazy component is
- * (`extensions.test.tsx`). Once the code is there it renders the component itself: a render that
- * waited in the lazy suspended and was not committed, so nothing mounted is remounted.
+ * (`extensions.test.tsx`). Once the code is there a new mount renders the component itself; one
+ * that mounted through the lazy keeps rendering it (the lazy renders the component).
  */
 export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }>): Preloadable<P> {
   type Tracked = Promise<void> & { status?: 'fulfilled' }
@@ -95,16 +95,19 @@ export function preloadable<P>(load: () => Promise<{ default: ComponentType<P> }
     }
     return loading
   }
-  // Whether the code is there for a render, starting the load if it is not.
-  const render = (): boolean => {
+  // What a new mount renders: `Inner` if the code is there, else the lazy, loading it.
+  const pick = () => {
     // A preload that failed before anything rendered it: this render is the first to want it.
     if (!rendered) forget()
     const ready = begin().status === 'fulfilled'
     rendered = true
-    return ready
+    return (ready ? Inner : waiting!) as ComponentType<P & object>
   }
   function Preloaded(props: P & object) {
-    return createElement((render() ? Inner : waiting) as ComponentType<P & object>, props)
+    // Chosen once for each mount: a render that waited can be the one React commits, and changing
+    // to `Inner` at the parent's next render would then remount it, losing what was typed in it
+    // and the focus.
+    return createElement(useState(pick)[0], props)
   }
   const component = Preloaded as unknown as Preloadable<P>
   // A failed load is tried again by the next preload (a hover, the next navigation).

@@ -1,6 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { memo, startTransition, Suspense, useEffect, useState } from 'react'
+import { createRoot } from 'react-dom/client'
 import { expect, test, vi } from 'vitest'
 import { PluginBoundary } from './host/PluginBoundary'
 import { pageComponent, preload, preloadable } from './extensions'
@@ -76,6 +77,36 @@ test('rendering before the code is there suspends once and resumes without a Rea
   // ("called use() to suspend in a previous render but did not call use() when it finished").
   expect(errors).not.toHaveBeenCalled()
   vi.restoreAllMocks()
+})
+
+test('a component that had to wait for its code keeps its state when its parent draws again', async () => {
+  const Field = () => {
+    const [text, setText] = useState('')
+    return <input value={text} onChange={(event) => setText(event.target.value)} />
+  }
+  // The code arrives while React is still on the render that asked for it, and React resumes that
+  // render where it waited. That happens only outside act(), which `render` uses.
+  const Lazy = preloadable<{ label: string }>(() => Promise.resolve({ default: Field }))
+  const page = (label: string) => (
+    <Suspense fallback={<p>loading</p>}>
+      <Lazy label={label} />
+    </Suspense>
+  )
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+  const container = document.body.appendChild(document.createElement('div'))
+  const root = createRoot(container)
+  root.render(<Suspense fallback={<p>loading</p>}>{null}</Suspense>)
+  startTransition(() => root.render(page('first')))
+  const input = await screen.findByRole('textbox')
+  await userEvent.type(input, '4')
+  root.render(page('second'))
+  await new Promise((done) => setTimeout(done, 20))
+  expect(screen.getByRole('textbox')).toBe(input)
+  expect(input).toHaveValue('4')
+  expect(input).toHaveFocus()
+  root.unmount()
+  container.remove()
+  vi.unstubAllGlobals()
 })
 
 test('"Try again" after a failed load loads the code again, without a React warning', async () => {
