@@ -1,5 +1,6 @@
 import type { Course, TaskCreateInputBody } from '@semestra/api-client'
 import { useEffect, useRef, useState } from 'react'
+import { isComposing } from '@/lib/composing'
 import { cn } from '@/lib/utils'
 import { m } from '@/paraglide/messages'
 import { ClipboardPaste } from 'lucide-react'
@@ -169,7 +170,7 @@ function NewTaskEditor({
   }
   const offered = pasted !== null && pasted.title === draft.title ? pasted.text : null
   const keys = (event: React.KeyboardEvent, enterAdds: boolean) => {
-    if (event.nativeEvent.isComposing) return
+    if (isComposing(event.nativeEvent)) return
     if (event.key === 'Enter' && (enterAdds || event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       add()

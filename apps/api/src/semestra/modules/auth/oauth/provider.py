@@ -37,6 +37,7 @@ from semestra.core.config import Settings
 from semestra.core.context import own_session
 from semestra.core.errors import AppError
 from semestra.core.http import safe_client
+from semestra.core.urls import split_url
 from semestra.modules.auth import crypto, ratelimit
 from semestra.modules.auth.models import AuthOAuthClient, AuthOAuthGrant, AuthPersonalAccessToken
 from semestra.modules.auth.oauth import common
@@ -191,8 +192,10 @@ class Provider:
         return Client.model_validate(row.info) if row is not None else None
 
     async def _document_client(self, url: str) -> Client | None:
-        parts = urlsplit(url)
-        if parts.path in ("", "/") or parts.fragment or parts.username or parts.password:
+        parts = split_url(url)
+        if parts is None or parts.path in ("", "/"):
+            return None
+        if parts.fragment or parts.username or parts.password:
             return None
         cached = self._documents.get(url)
         if cached is not None and cached[0] > time.monotonic():

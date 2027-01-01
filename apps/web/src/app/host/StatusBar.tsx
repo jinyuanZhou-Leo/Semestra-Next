@@ -524,7 +524,9 @@ function JobRow({
       ? ({
           icon: CircleAlert,
           tone: 'error',
-          detail: errorMessage({ error: { code: current.error_code ?? 'unknown' } }),
+          detail: errorMessage({
+            error: { code: current.error_code ?? 'unknown', params: current.error_params ?? {} },
+          }),
         } as const)
       : current.status === 'succeeded'
         ? ({ icon: CircleCheck, tone: 'success', detail: m.ai_action_done() } as const)

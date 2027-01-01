@@ -22,6 +22,7 @@ from semestra.core.storage import (
     get_storage,
     stage,
 )
+from semestra.core.urls import split_url
 from semestra.modules.academics import service as academics
 from semestra.modules.files import content, folders, service
 from semestra.modules.files.models import FilesItem
@@ -309,8 +310,8 @@ def normalize_url(url: str) -> str:
         raise AppError("files.invalid_url", 422)
     if "://" not in candidate and not re.match(r"^[a-z][a-z0-9+.-]*:(?!\d)", candidate, re.I):
         candidate = f"https://{candidate}"
-    parts = urlsplit(candidate)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
+    parts = split_url(candidate)
+    if parts is None or parts.scheme not in ("http", "https") or not parts.hostname:
         raise AppError("files.invalid_url", 422)
     return urlunsplit(parts)
 

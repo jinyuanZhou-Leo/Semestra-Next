@@ -11,6 +11,7 @@ import type { CalendarSourceContribution } from '@/app/extensions'
 import { SettingRow, SettingsGroup } from '@/app/settings/rows'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { DateField } from '@/components/DateField'
+import { daysBetween, plusDays } from '@/lib/day'
 import { toastError } from '@/lib/errors'
 import { courseLabel } from '@/modules/academics/color'
 import { useCourses } from '@/modules/academics/queries'
@@ -44,22 +45,9 @@ import { typeName } from '../labels'
 import { invalidateSchedule, putEvent, removeEvent, useEventTypes } from '../queries'
 import { toWall } from '../time'
 
-function calendarDay(value: string): string {
-  return /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : ''
-}
-
-function clock(value: string): string {
-  return value.match(/T(\d{2}:\d{2})/)?.[1] ?? ''
-}
-
-function withDay(value: string, day: string): string {
-  return `${day}T${clock(value) || '00:00'}`
-}
-
-function withClock(value: string, time: string): string {
-  const day = calendarDay(value)
-  if (!day) return time ? `T${time}` : ''
-  return `${day}T${time || '00:00'}`
+/** The day and the "HH:MM" of a wall-clock `yyyy-MM-ddTHH:mm`, each '' when there is none. */
+function dayAndTime(value: string): [string, string] {
+  return [value.slice(0, 10), value.slice(11, 16)]
 }
 
 const NONE = '__none__'
@@ -72,8 +60,10 @@ type Draft = {
   course_id: string
   type_code: string
   all_day: boolean
-  start: string
-  end: string
+  start_day: string
+  start_time: string
+  end_day: string
+  end_time: string
   location: string
   note: string
 }
@@ -87,24 +77,36 @@ function draftOf(
   if (event) {
     // All-day events keep their first and last day; timed ones their moments.
     const days = event.all_day && event.start_date && event.end_date
+    const [startDay, startTime] = dayAndTime(
+      days ? `${event.start_date}T00:00` : toWall(event.start_at, tz),
+    )
+    const [endDay, endTime] = dayAndTime(
+      days ? `${event.end_date}T00:00` : toWall(event.end_at, tz),
+    )
     return {
       title: event.title,
       course_id: event.course_id ?? NONE,
       type_code: event.type_code ?? NONE,
       all_day: event.all_day,
-      start: days ? `${event.start_date}T00:00` : toWall(event.start_at, tz).slice(0, 16),
-      end: days ? `${event.end_date}T00:00` : toWall(event.end_at, tz).slice(0, 16),
+      start_day: startDay,
+      start_time: startTime,
+      end_day: endDay,
+      end_time: endTime,
       location: event.location ?? '',
       note: event.note ?? '',
     }
   }
+  const [startDay, startTime] = dayAndTime(slot?.start ?? '')
+  const [endDay, endTime] = dayAndTime(slot?.end ?? '')
   return {
     title: '',
     course_id: courseId ?? NONE,
     type_code: NONE,
     all_day: slot?.allDay ?? false,
-    start: slot?.start ?? '',
-    end: slot?.end ?? '',
+    start_day: startDay,
+    start_time: startTime,
+    end_day: endDay,
+    end_time: endTime,
     location: '',
     note: '',
   }
@@ -158,6 +160,16 @@ export function EventDialog({
   const creator = kinds.find((c) => c.source === kind)
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) =>
     setDraft((d) => ({ ...d, [key]: value }))
+  // The last day moves with the first, so the event keeps its length.
+  const setStartDay = (day: string) =>
+    setDraft((d) => ({
+      ...d,
+      start_day: day,
+      end_day:
+        day && d.start_day && d.end_day
+          ? plusDays(d.end_day, daysBetween(d.start_day, day))
+          : d.end_day,
+    }))
 
   // The dialog closes with the server's answer: the event is put into the lists of events at
   // once, and the calendars refetch without being waited for (M00 §4.7).
@@ -190,17 +202,36 @@ export function EventDialog({
   })
   const pending = create.isPending || update.isPending
 
-  const startDay = calendarDay(draft.start)
-  const endDay = calendarDay(draft.end) || startDay
-  const end = draft.end || draft.start
+  // An all-day event's times are both midnight: as a timed one it would have no length, or end
+  // as its last day begins.
+  const setAllDay = (on: boolean) =>
+    setDraft((d) => {
+      const untimed =
+        !on && d.start_time === '00:00' && (d.end_time === '00:00' || (!d.end_day && !d.end_time))
+      return {
+        ...d,
+        all_day: on,
+        ...(untimed
+          ? { start_time: '09:00', end_day: d.end_day || d.start_day, end_time: '10:00' }
+          : {}),
+      }
+    })
+
+  // An end without a day is on the first day; a timed event with no end at all ends as it starts.
+  const endDay = draft.end_day || draft.start_day
+  const endTime = draft.end_day || draft.end_time ? draft.end_time : draft.start_time
+  const start = `${draft.start_day}T${draft.start_time}`
+  const end = `${endDay}T${endTime}`
   const titleMissing = draft.title.trim() === ''
-  const timeMissing = startDay === ''
-  const timeInvalid = !timeMissing && (draft.all_day ? endDay < startDay : end < draft.start)
+  const startMissing = !draft.start_day || (!draft.all_day && !draft.start_time)
+  const endTimeMissing = !draft.all_day && draft.end_day !== '' && !draft.end_time
+  const timeInvalid =
+    !startMissing && (draft.all_day ? endDay < draft.start_day : !endTimeMissing && end < start)
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
     setTouched(true)
-    if (titleMissing || timeMissing || timeInvalid) return
+    if (titleMissing || startMissing || endTimeMissing || timeInvalid) return
     const pickedCourse = draft.course_id === NONE ? null : draft.course_id
     // The list may still be loading: the course is kept either way, only the term check waits.
     const course = courses.find((c) => c.id === pickedCourse)
@@ -210,8 +241,8 @@ export function EventDialog({
       title: draft.title.trim(),
       // An all-day event is its first and last day; a timed one its start and end.
       ...(draft.all_day
-        ? { start_date: startDay, end_date: endDay }
-        : { start_at: draft.start, end_at: end }),
+        ? { start_date: draft.start_day, end_date: endDay }
+        : { start_at: start, end_at: end }),
       all_day: draft.all_day,
       course_id: pickedCourse,
       term_id: term && (!course || course.term_ids.includes(term)) ? term : null,
@@ -346,40 +377,36 @@ export function EventDialog({
                   <Switch
                     id={`${fid}-all-day`}
                     checked={draft.all_day}
-                    onCheckedChange={(on) => set('all_day', on)}
+                    onCheckedChange={setAllDay}
                   />
                 </SettingRow>
                 <SettingRow
                   label={m.schedule_starts()}
                   htmlFor={`${fid}-start`}
                   note={
-                    touched && timeMissing ? <FieldError>{m.schedule_required()}</FieldError> : null
+                    touched && startMissing ? (
+                      <FieldError>{m.schedule_required()}</FieldError>
+                    ) : null
                   }
                 >
                   <div className="flex gap-2">
                     <DateField
                       id={`${fid}-start`}
                       className="w-44"
-                      value={startDay}
+                      value={draft.start_day}
                       placeholder={m.schedule_date_placeholder()}
-                      invalid={touched && timeMissing}
-                      onChange={(day) =>
-                        set(
-                          'start',
-                          day ? withDay(draft.start, day) : withClock('', clock(draft.start)),
-                        )
-                      }
+                      invalid={touched && !draft.start_day}
+                      onChange={setStartDay}
                     />
                     {draft.all_day ? null : (
                       <InputGroup className="w-32 shrink-0">
                         <InputGroupInput
                           type="time"
                           aria-label={m.schedule_start_time()}
+                          aria-invalid={(touched && !draft.start_time) || undefined}
                           className={TIME_INPUT}
-                          value={clock(draft.start)}
-                          onChange={(input) =>
-                            set('start', withClock(draft.start, input.target.value))
-                          }
+                          value={draft.start_time}
+                          onChange={(input) => set('start_time', input.target.value)}
                         />
                         <InputGroupAddon>
                           <Clock2 aria-hidden />
@@ -392,7 +419,9 @@ export function EventDialog({
                   label={m.schedule_ends()}
                   htmlFor={`${fid}-end`}
                   note={
-                    touched && timeInvalid ? (
+                    touched && endTimeMissing ? (
+                      <FieldError>{m.schedule_required()}</FieldError>
+                    ) : touched && timeInvalid ? (
                       <FieldError>{m.error_schedule_time_range_invalid()}</FieldError>
                     ) : null
                   }
@@ -404,18 +433,17 @@ export function EventDialog({
                       value={endDay}
                       placeholder={m.schedule_date_placeholder()}
                       invalid={touched && timeInvalid}
-                      onChange={(day) =>
-                        set('end', day ? withDay(draft.end, day) : withClock('', clock(draft.end)))
-                      }
+                      onChange={(day) => set('end_day', day)}
                     />
                     {draft.all_day ? null : (
                       <InputGroup className="w-32 shrink-0">
                         <InputGroupInput
                           type="time"
                           aria-label={m.schedule_end_time()}
+                          aria-invalid={(touched && endTimeMissing) || undefined}
                           className={TIME_INPUT}
-                          value={clock(draft.end)}
-                          onChange={(input) => set('end', withClock(draft.end, input.target.value))}
+                          value={draft.end_time}
+                          onChange={(input) => set('end_time', input.target.value)}
                         />
                         <InputGroupAddon>
                           <Clock2 aria-hidden />

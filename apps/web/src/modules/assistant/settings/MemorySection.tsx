@@ -8,7 +8,16 @@ import {
 import { type CellContext, createColumnHelper } from '@tanstack/react-table'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bookmark, Pencil, Tag, Trash2 } from 'lucide-react'
-import { createContext, type FormEvent, use, useId, useState } from 'react'
+import {
+  createContext,
+  type FormEvent,
+  type Ref,
+  use,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from 'react'
 import { invalidateOperations } from '@/app/api'
 import { operation, putInLists, removeFromLists } from '@/app/cache-lists'
 import { ActionRow, RowMenu, SettingsTable, settingsTableFeatures } from '@/app/settings'
@@ -203,6 +212,7 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
   const queryClient = useQueryClient()
   const refresh = () => invalidateOperations(queryClient, MEMORY_QUERIES)
   const editing = useDialogTarget<string>()
+  const form = useRef<MemoryFormHandle>(null)
   const deleting = useDialogTarget<MemoryOut>()
   // The table shows each answer as it comes (M00 §4.7); the refetch follows.
   const update = useMutation({
@@ -240,7 +250,14 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
           footer={<ClearMemories />}
         />
       </RowContext>
-      <Dialog {...editing.props}>
+      <Dialog
+        {...editing.props}
+        onOpenChange={(next) => {
+          if (next) return
+          if (form.current) form.current.leave(editing.close)
+          else editing.close()
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{m.assistant_memory_edit()}</DialogTitle>
@@ -248,6 +265,7 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
           </DialogHeader>
           {open ? (
             <MemoryForm
+              ref={form}
               key={open.id}
               memory={open}
               memories={items}
@@ -269,13 +287,20 @@ function MemoryTable({ items }: { items: MemoryOut[] }) {
   )
 }
 
+type MemoryFormHandle = {
+  /** Runs `then`, which drops the form: at once, or once the user agrees to lose their changes. */
+  leave: (then: () => void) => void
+}
+
 /** One memory's fields; `[[name]]` links in the details open the memory they name. */
 function MemoryForm({
+  ref,
   memory,
   memories,
   onOpen,
   onSaved,
 }: {
+  ref: Ref<MemoryFormHandle>
   memory: MemoryOut
   memories: MemoryOut[]
   onOpen: (memory: MemoryOut) => void
@@ -305,6 +330,12 @@ function MemoryForm({
     ...(name.trim() !== memory.name ? { name: name.trim() } : {}),
   }
   const canSave = description.trim() !== '' && nameValid && Object.keys(changes).length > 0
+  // What waits for the user to agree to lose the changes.
+  const [leaving, setLeaving] = useState<{ then: () => void } | null>(null)
+  // A save on its way is not lost by leaving.
+  const unsaved = Object.keys(changes).length > 0 && !save.isPending
+  const leave = (then: () => void) => (unsaved ? setLeaving({ then }) : then())
+  useImperativeHandle(ref, () => ({ leave }))
   const submit = (e: FormEvent) => {
     e.preventDefault()
     if (canSave) save.mutate({ path: { id: memory.id }, body: changes })
@@ -371,7 +402,7 @@ function MemoryForm({
                     variant="secondary"
                     size="xs"
                     className="max-w-56"
-                    onClick={() => onOpen(target)}
+                    onClick={() => leave(() => onOpen(target))}
                   >
                     <span className="truncate">{target.description}</span>
                   </Button>
@@ -421,6 +452,19 @@ function MemoryForm({
           </Button>
         </DialogFooter>
       </FieldSet>
+      <ConfirmDialog
+        open={leaving !== null}
+        onOpenChange={(next) => {
+          if (!next) setLeaving(null)
+        }}
+        title={m.assistant_memory_discard_title()}
+        description={m.assistant_memory_discard_description()}
+        confirmLabel={m.assistant_memory_discard()}
+        onConfirm={() => {
+          setLeaving(null)
+          leaving?.then()
+        }}
+      />
     </form>
   )
 }

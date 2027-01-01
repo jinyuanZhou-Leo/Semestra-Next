@@ -599,7 +599,13 @@ async def test_course_websites_are_http_addresses(api: Api):
     program, fall, _ = await setup_year(api)
     course = await api.course(program["id"], [fall["id"]], website_url=" q.utoronto.ca/x ")
     assert course["website_url"] == "https://q.utoronto.ca/x"
-    for bad in ("ftp://files.example.com", "data://text/html,hi", "https://"):
+    for bad in (
+        "ftp://files.example.com",
+        "data://text/html,hi",
+        "https://",
+        "https://a\x00b.com",
+        "https://a.com:99999",
+    ):
         await api.call("PATCH", f"/courses/{course['id']}", 422, json={"website_url": bad})
     cleared = await api.call("PATCH", f"/courses/{course['id']}", json={"website_url": None})
     assert cleared["website_url"] is None

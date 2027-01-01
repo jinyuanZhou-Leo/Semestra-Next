@@ -50,27 +50,29 @@ export function ValuePopover({
 }) {
   const confirm = useConfirmUnsure(item)
   const popup = useRef<HTMLDivElement>(null)
-  const vouched = [...fields, ...also]
-  const current = item.decision === 'accept' && !item.result ? unsureFields(item, vouched) : []
+  const current =
+    item.decision === 'accept' && !item.result ? unsureFields(item, [...fields, ...also]) : []
   // While open it keeps what it opened with, so checking or fixing a value does not change its
-  // height: "Looks right" stays (and closes it), a fixed issue is ticked rather than removed.
+  // height or take a field away: "Looks right" stays (and closes it), a fixed issue is ticked
+  // rather than removed.
   const [open, setOpen] = useState(opened)
-  const [held, setHeld] = useState(() => ({ unsure: current, issues }))
+  const [held, setHeld] = useState(() => ({ fields, unsure: current, issues }))
   // "N to check" opens it in place (no remount, so closing it gives focus back to its value).
   const [wasOpened, setWasOpened] = useState(opened)
   if (opened !== wasOpened) {
     setWasOpened(opened)
     if (opened && !open) {
-      setHeld({ unsure: current, issues })
+      setHeld({ fields, unsure: current, issues })
       setOpen(true)
     }
   }
   const unsure = open ? held.unsure : current
   const shownIssues = open ? held.issues : issues
-  const evidence = evidenceFor(item, unsure.length > 0 ? unsure : vouched)
+  const shownFields = open ? held.fields : fields
+  const evidence = evidenceFor(item, unsure.length > 0 ? unsure : [...shownFields, ...also])
   const page = evidence?.page
   const change = (next: boolean) => {
-    if (next) setHeld({ unsure: current, issues })
+    if (next) setHeld({ fields, unsure: current, issues })
     setOpen(next)
     onOpenChange?.(next)
   }
@@ -124,8 +126,13 @@ export function ValuePopover({
               <p className="text-muted-foreground">{m.imports_unsure_no_quote()}</p>
             ) : null}
             {children}
-            {fields.length > 0 || destination ? (
-              <FieldsForm item={item} keys={fields} editable={editable} destination={destination} />
+            {shownFields.length > 0 || destination ? (
+              <FieldsForm
+                item={item}
+                keys={shownFields}
+                editable={editable}
+                destination={destination}
+              />
             ) : null}
           </div>
         </ScrollArea>

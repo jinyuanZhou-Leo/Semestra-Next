@@ -100,7 +100,9 @@ function receiptsOf(step: Step, cardTitles: ReadonlyMap<string, string>): Receip
     status = m.assistant_receipt_failed()
     outcome = step.errorCode
       ? m.assistant_receipt_failed_because({
-          reason: errorMessage({ error: { code: step.errorCode } }),
+          reason: errorMessage({
+            error: { code: step.errorCode, params: step.display?.error_params ?? {} },
+          }),
         })
       : status
   }

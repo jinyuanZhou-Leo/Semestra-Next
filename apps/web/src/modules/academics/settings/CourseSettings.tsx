@@ -217,6 +217,7 @@ function CourseBasics({ course, terms }: { course: Course; terms: Term[] }) {
     ),
   )
   const { queue } = useAutosave<CourseUpdateInputBody>({
+    cached: academicsCourseGetQueryKey({ path: { course_id: course.id } }),
     save: async (body) => {
       let saved: Course
       try {

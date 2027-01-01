@@ -26,6 +26,7 @@ from py_vapid import Vapid02
 
 from semestra.core.config import Settings
 from semestra.core.http import safe_client
+from semestra.core.urls import split_request_url
 
 log = structlog.get_logger()
 
@@ -45,7 +46,9 @@ def b64url_encode(value: bytes) -> str:
 
 
 def is_push_endpoint(endpoint: str) -> bool:
-    parts = urlsplit(endpoint)
+    parts = split_request_url(endpoint)
+    if parts is None:
+        return False
     host = (parts.hostname or "").lower()
     if parts.scheme != "https" or parts.username or parts.password or parts.port not in (None, 443):
         return False

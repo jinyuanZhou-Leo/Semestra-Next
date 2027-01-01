@@ -94,8 +94,12 @@ export function CardSettingsDialog({ card, scope, stored, open, onOpenChange, on
   if (!spec) return null
   const Custom = spec.component
 
-  const submit = async (event: FormEvent) => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
+    // A field that shows an error holds text the draft doesn't have: saving would quietly keep
+    // what was typed before it.
+    const bad = event.currentTarget.querySelector<HTMLElement>('[aria-invalid="true"]')
+    if (bad) return bad.focus()
     const parsed = spec.schema.safeParse(draft)
     if (!parsed.success) {
       setInvalid(true)

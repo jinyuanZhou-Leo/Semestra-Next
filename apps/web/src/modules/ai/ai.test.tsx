@@ -2,7 +2,7 @@ import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestr
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
 import { AuthContext } from '@/modules/auth/useAuth'
@@ -280,6 +280,26 @@ test('only an Anthropic provider has a cache duration, and saves the choice with
       body: { prompt_cache: '1h' },
     }),
   )
+})
+
+test('saving an invalid concurrency opens Advanced and goes to the field', async () => {
+  world.providers.push(provider())
+  const user = userEvent.setup()
+  renderWithRouter(<ProvidersSection />)
+  await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog')
+  const advanced = within(dialog).getByRole('button', { name: 'Advanced' })
+  await user.click(advanced)
+  await user.type(within(dialog).getByRole('spinbutton'), '99')
+  await user.click(advanced)
+  await waitFor(() => expect(within(dialog).queryByRole('spinbutton')).toBeNull())
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  const field = within(dialog).getByRole('spinbutton')
+  expect(field).toBeInvalid()
+  expect(field).toHaveFocus()
+  expect(within(dialog).getByRole('alert')).toBeVisible()
+  expect(requests.filter((r) => r.method === 'PATCH')).toEqual([])
 })
 
 test('adding a provider checks the key; a rejected key is explained in the form', async () => {
@@ -1038,6 +1058,36 @@ test('the budget limit is an amount or none, and says when AI is paused', async 
     }),
   )
   await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+})
+
+test('the budget opened again while a new limit is being saved shows the new limit', async () => {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  server.use(http.patch(`${API}/me/settings/ai.usage`, () => held.then(() => undefined)))
+  const user = userEvent.setup()
+  function Reopened() {
+    const [opened, setOpened] = useState(0)
+    return (
+      <>
+        <button type="button" onClick={() => setOpened(opened + 1)}>
+          Reopen
+        </button>
+        <BudgetSection key={opened} />
+      </>
+    )
+  }
+  renderWithQuery(<Reopened />)
+  await user.type(await screen.findByRole('textbox', { name: 'Monthly limit' }), '5')
+  await user.click(screen.getByRole('button', { name: 'Reopen' }))
+  release()
+  await waitFor(() => expect(requests).toHaveLength(1))
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Monthly limit' })).toHaveValue('5'),
+  )
+  // Leaving the field sends nothing: it holds what is saved, not the limit from before.
+  await user.click(screen.getByRole('textbox', { name: 'Monthly limit' }))
+  await user.tab()
+  expect(requests).toHaveLength(1)
 })
 
 test('usage bars are days, or weeks over long ranges, with tokens per purpose', () => {

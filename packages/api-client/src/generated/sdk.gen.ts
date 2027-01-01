@@ -6600,7 +6600,7 @@ export const lmsSyncSummary = <ThrowOnError extends boolean = false>(options: Op
  * Announcements of every LMS-linked course of a term, newest first.
  *
  * Each item names its `course_id`. Not for agents: they read one course with
- * lms.announcement.list.
+ * lms.activity.list.
  */
 export const lmsTermAnnouncementList = <ThrowOnError extends boolean = false>(options: Options<LmsTermAnnouncementListData, ThrowOnError>): RequestResult<LmsTermAnnouncementListResponses, LmsTermAnnouncementListErrors, ThrowOnError> => (options.client ?? client).get<LmsTermAnnouncementListResponses, LmsTermAnnouncementListErrors, ThrowOnError>({
     security: [{

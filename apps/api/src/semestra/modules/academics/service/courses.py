@@ -9,6 +9,7 @@ from semestra.core.context import SyncCtx, is_async
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import rules
 from semestra.modules.academics.models import (
     AcademicsCourse,
@@ -188,7 +189,7 @@ def list_courses(ctx: SyncCtx, inp: CourseListInput) -> CoursePage:
         courses = [c for c in courses if c.subject_code == inp.subject_code.strip().upper()]
     if inp.search:
         courses = [c for c in courses if rules.matches(inp.search, c.code, c.title, c.alias)]
-    offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    offset = cursor_offset(inp.cursor)
     more = offset + inp.limit < len(courses)
     return CoursePage(
         items=courses[offset : offset + inp.limit],

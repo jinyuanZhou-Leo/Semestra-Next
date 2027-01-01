@@ -28,6 +28,7 @@ from fastapi import APIRouter, Depends, Header, Request
 from sse_starlette import EventSourceResponse
 
 from semestra.core.context import Ctx, get_ctx
+from semestra.core.pagination import position
 
 REPLAY_SIZE = 200
 # What a connection may fall behind by before its backlog becomes `core.resync`. One commit can
@@ -136,9 +137,9 @@ class Broadcaster:
             return []
         log = self._log(user_id)
         key, _, number = last_event_id.rpartition("-")
-        if key != log.key or not number.isdigit() or not log.floor <= int(number) <= log.sequence:
+        last = position(number)
+        if key != log.key or last is None or not log.floor <= last <= log.sequence:
             return [self._resync(log)]
-        last = int(number)
         return [(self._id(log, n), m) for n, m in log.recent if n > last]
 
     @contextmanager

@@ -12,10 +12,14 @@ import { readTitle, stripTokens, type Token, type TokenKind } from './parse'
 type Dates = typeof import('./dates')
 
 let dates: Dates | null = null
-let loading: Promise<Dates> | null = null
+let loading: Promise<Dates | null> | null = null
 
-function loadDates(): Promise<Dates> {
-  loading ??= import('./dates')
+/** Null when it could not be loaded; asked again then, the load is tried again. */
+function loadDates(): Promise<Dates | null> {
+  loading ??= import('./dates').catch(() => {
+    loading = null
+    return null
+  })
   return loading
 }
 
@@ -26,6 +30,7 @@ function useDates(enabled: boolean): Dates | null {
     if (loaded || !enabled) return
     let live = true
     void loadDates().then((module) => {
+      if (!module) return
       dates = module
       if (live) setLoaded(module)
     })
