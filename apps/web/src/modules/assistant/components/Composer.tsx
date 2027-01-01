@@ -23,6 +23,7 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/ui/input-group'
 import { Spinner } from '@/ui/spinner'
 import { EMPTY_PROMPT, type MessageReference, type PromptValue, readPrompt } from '../prompt'
+import { joinDocs } from '../drafts'
 import { ContextMeter } from './ContextMeter'
 import { ModelPicker } from './ModelPicker'
 import { IconSwap, INPUT_FRAME } from './motion'
@@ -44,6 +45,8 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
+  /** Puts a message that could not be sent back, before what was written since. */
+  putBack: (doc: JSONContent) => void
 }
 
 export type ComposerSubmit = {
@@ -87,6 +90,7 @@ export function Composer({
   onFiles,
   onRemoveAttachment,
   onSubmit,
+  onUnsent,
   onStop,
   model,
   onModel,
@@ -105,8 +109,9 @@ export function Composer({
   attachments: readonly PendingAttachment[]
   onFiles: (files: File[]) => void
   onRemoveAttachment: (key: string) => void
-  /** Resolves false when the message could not be sent; the text is kept. */
+  /** Resolves false when the message could not be sent: its text then goes to `onUnsent`. */
   onSubmit: (input: ComposerSubmit) => Promise<boolean>
+  onUnsent: (doc: JSONContent) => void
   onStop: () => void
   /** The model picked for the conversation; null answers with the AI settings' choice. */
   model: AgentModelChoice | null
@@ -137,6 +142,11 @@ export function Composer({
     // Before the editor exists (it is created a render later), what it starts with.
     read: () => editor.current?.read() ?? value,
     clear: () => editor.current?.setContent(null),
+    putBack: (unsent) => {
+      const doc = joinDocs(unsent, editorDoc.current)
+      if (editor.current) editor.current.setContent(doc)
+      else if (doc) onContentChange?.(doc)
+    },
   }))
 
   // Creating and focusing the editor (ProseMirror) is a long task: the conversation draws first,
@@ -165,7 +175,7 @@ export function Composer({
     const ok = await (compact ? compact(value.text.trim()) : onSubmit(sent)).finally(() => {
       submitting.current = false
     })
-    if (!ok) editor.current?.setContent(doc)
+    if (!ok && doc) onUnsent(doc)
   }
 
   return (

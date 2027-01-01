@@ -23,7 +23,22 @@ export type Draft = {
   temporary?: boolean
 }
 
+/** What was sent and did not go through: the input's text, or the files. */
+export type Unsent = Pick<Draft, 'doc' | 'attachments'>
+
 const drafts = new Map<string, Draft>()
+// The conversations on screen, which take back themselves what could not be sent from them.
+const shown = new Map<string, (unsent: Unsent) => void>()
+
+/** `first`, then what is written in `next`, if anything. */
+export function joinDocs(
+  first: JSONContent | null | undefined,
+  next: JSONContent | null | undefined,
+): JSONContent | null {
+  const written = next?.content?.some((node) => node.content?.length) ?? false
+  if (!first || !written) return first ?? next ?? null
+  return { ...first, content: [...(first.content ?? []), ...(next?.content ?? [])] }
+}
 
 export const conversationDrafts = {
   get: (key: string): Draft => drafts.get(key) ?? {},
@@ -35,6 +50,33 @@ export const conversationDrafts = {
     const draft = drafts.get(from)
     drafts.delete(from)
     if (draft) drafts.set(id, { ...drafts.get(id), ...draft })
+    const show = shown.get(from)
+    if (show) shown.set(id, show)
+  },
+  /**
+   * Puts back what could not be sent, before anything prepared since. The conversation may have
+   * left the screen after sending, or be shown by another component by now.
+   */
+  giveBack(key: string, { doc, attachments }: Unsent) {
+    const show = shown.get(key)
+    if (show) {
+      show({ doc, attachments })
+      return
+    }
+    const draft = drafts.get(key)
+    drafts.set(key, {
+      ...draft,
+      doc: joinDocs(doc, draft?.doc),
+      attachments: [...(attachments ?? []), ...(draft?.attachments ?? [])],
+    })
+  },
+  /** The conversation is on screen and takes back itself what could not be sent. */
+  show(key: string, take: (unsent: Unsent) => void): () => void {
+    shown.set(key, take)
+    return () => {
+      // Under the id too, when the conversation was created meanwhile.
+      for (const [at, taking] of shown) if (taking === take) shown.delete(at)
+    }
   },
   forget(key: string) {
     drafts.delete(key)

@@ -94,7 +94,7 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
-import { conversationDrafts, newConversationKey } from '../drafts'
+import { conversationDrafts, newConversationKey, type Unsent } from '../drafts'
 import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
@@ -710,8 +710,11 @@ export function Conversation({
   // What was prepared here before (another page, a closed panel, the other view): drafts belong
   // to the conversation, not to this component. A new one is the Program's it opened in.
   const [newKey] = useState(() => newDraftKey ?? newConversationKey(pageScope?.program_id))
+  // Where its draft is: under the id as soon as the conversation is created.
+  const home = useRef(sessionId ?? newKey)
   const chat = useChat(sessionId, (id) => {
     conversationDrafts.created(newKey, id)
+    home.current = id
     onCreated(id)
   })
   // Its actions are called by name, not as methods of `chat`, which is new on every render: a
@@ -739,6 +742,11 @@ export function Conversation({
       attachments: attachments.filter((a) => a.id !== null && a.error === null),
     })
   }, [draftKey, attachments])
+  const takeBack = useEffectEvent(({ doc, attachments: unsent }: Unsent) => {
+    if (doc) composer.current?.putBack(doc)
+    if (unsent) setAttachments((current) => [...unsent, ...current])
+  })
+  useEffect(() => conversationDrafts.show(draftKey, (unsent) => takeBack(unsent)), [draftKey])
   // Keys removed from the composer, so an upload that finishes later is deleted, not kept.
   const removed = useRef(new Set<string>())
   const detail = chat.detail
@@ -918,8 +926,11 @@ export function Conversation({
   }
 
   async function submit(input: ComposerSubmit): Promise<boolean> {
-    const ready = attachments.filter((a) => a.id !== null)
+    const taken = attachments
+    const ready = taken.filter((a) => a.id !== null)
     setSent((n) => n + 1)
+    // With the text: what is attached from now on is for the next message.
+    setAttachments([])
     const ok = await send({
       text: input.text,
       references: input.references,
@@ -928,10 +939,8 @@ export function Conversation({
       temporary,
       model,
     })
-    if (ok) {
-      for (const a of attachments) if (a.preview) URL.revokeObjectURL(a.preview)
-      setAttachments([])
-    }
+    if (ok) for (const a of taken) if (a.preview) URL.revokeObjectURL(a.preview)
+    if (!ok && ready.length > 0) conversationDrafts.giveBack(home.current, { attachments: ready })
     return ok
   }
 
@@ -1189,6 +1198,7 @@ export function Conversation({
               onFiles={(files) => void addFiles(files)}
               onRemoveAttachment={removeAttachment}
               onSubmit={submit}
+              onUnsent={(doc) => conversationDrafts.giveBack(home.current, { doc })}
               onStop={() => void stop()}
               model={model}
               onModel={(next) => void changeModel(next)}
