@@ -14,7 +14,7 @@ def test_items_get_their_tasks_program_and_go_back(tmp_path: Path):
     cfg = Config(str(API_DIR / "alembic.ini"))
     cfg.set_main_option("script_location", str(API_DIR / "migrations"))
     cfg.attributes["database_url"] = f"sqlite:///{path}"
-    command.upgrade(cfg, "0125")
+    command.upgrade(cfg, "0126")
     db = sqlite3.connect(path)  # foreign keys are off: only the rows read are needed
     for task, program in (("t1", "p1"), ("t2", "p2")):
         db.execute(
@@ -41,6 +41,6 @@ def test_items_get_their_tasks_program_and_go_back(tmp_path: Path):
     assert rows == [("t1", "p1"), ("t2", "p2")]
     db.close()
 
-    command.downgrade(cfg, "0125")
+    command.downgrade(cfg, "0126")
     db = sqlite3.connect(path)
     assert db.execute("SELECT task_id FROM caldav_items").fetchall() == [("t2",)]

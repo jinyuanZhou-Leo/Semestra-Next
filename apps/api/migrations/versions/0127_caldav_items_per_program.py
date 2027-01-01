@@ -5,7 +5,7 @@ deleting it from the other, under the same UID. With names and UIDs unique over 
 the write took them from the to-do in the other Program, whose deletion then found nothing.
 
 Revision ID: 0127
-Revises: 0125
+Revises: 0126
 Create Date: 2027-01-01 06:00:00
 
 """
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0127"
-down_revision: str | Sequence[str] | None = "0125"
+down_revision: str | Sequence[str] | None = "0126"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
