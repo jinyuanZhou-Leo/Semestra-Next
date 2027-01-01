@@ -2,15 +2,19 @@
 
 import hashlib
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from sqlalchemy import event, select, text
 
 from semestra.core.capability import registry
 from semestra.core.config import Settings
 from semestra.core.context import system_ctx
-from semestra.modules.files import pipeline, search, transcribe
+from semestra.modules.files import indexing, pipeline, search, transcribe
+from semestra.modules.files.chunking import Chunk
+from semestra.modules.files.models import FilesDocument
 from semestra.modules.files.tests.conftest import (
     DIM,
     FILLER,
@@ -1397,6 +1401,38 @@ async def test_a_local_embedding_model_still_to_download_is_fetched_and_then_add
 
 
 # --- quota, delete, cascade ----------------------------------------------------------------------
+
+
+async def test_deleting_many_chunks_leaves_the_text_index_in_one_statement(fx: Fx):
+    """In batches, each one made FTS5 merge its index: a Program with 21,000 chunks held the write
+    lock for 7 s and other saves failed."""
+    item = await fx.upload_ready("notes.pdf", make_pdf([FILLER]))
+    with direct_session(fx.app) as db:
+        document = db.scalars(select(FilesDocument)).one()
+        chunk = Chunk(100, 1, 1, [], "filler", 1, "hash")
+        indexing.insert_chunks(
+            db,
+            user_id=document.user_id,
+            document_id=document.id,
+            item_id=item["id"],
+            course_id=fx.course_id,
+            chunks=[replace(chunk, chunk_no=100 + n) for n in range(1100)],
+        )
+        db.commit()
+    deletes: list[str] = []
+
+    def record(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        if statement.startswith("DELETE FROM files_chunks_fts"):
+            deletes.append(statement)
+
+    event.listen(fx.app.state.engine, "before_cursor_execute", record)
+    try:
+        await fx.call("DELETE", f"/courses/{fx.course_id}")
+    finally:
+        event.remove(fx.app.state.engine, "before_cursor_execute", record)
+    assert len(deletes) == 1
+    with direct_session(fx.app) as db:
+        assert db.scalar(text("SELECT count(*) FROM files_chunks_fts")) == 0
 
 
 async def test_quota_and_size_limits_leave_no_orphans(fx: Fx, settings: Settings):
