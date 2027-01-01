@@ -4,6 +4,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -134,6 +135,34 @@ def test_run_backup_snapshots_and_prunes(settings: Settings, tmp_path: Path) -> 
     with sqlite3.connect(snapshots[-1]) as conn:
         assert conn.execute("SELECT v FROM t").fetchone() == ("hello",)
     assert (dest / "storage" / "users" / "u1" / "file.bin").read_bytes() == b"abc"
+
+
+def test_a_failed_snapshot_leaves_nothing_behind(settings: Settings, tmp_path: Path) -> None:
+    (tmp_path / "test.db").write_bytes(b"not a database" * 100)
+    dest = tmp_path / "backups"
+    with pytest.raises(sqlite3.DatabaseError):
+        run_backup(settings, dest, include_storage=False)
+    assert list((dest / "db").iterdir()) == []
+
+
+def test_run_backup_clears_what_killed_backups_left(settings: Settings, tmp_path: Path) -> None:
+    _make_db(tmp_path / "test.db", "hello")
+    db_dir = tmp_path / "backups" / "db"
+    db_dir.mkdir(parents=True)
+    old = time.time() - 2 * BACKUP_INTERVAL_SECONDS
+    left = ["semestra-20260101T000000Z.sqlite.partial"]
+    left.append(f"{left[0]}-journal")
+    other = ["semestra-mine.sqlite.partial", "other-20260101T000000Z.sqlite.partial"]
+    for name in left + other:
+        (db_dir / name).write_bytes(b"x")
+        os.utime(db_dir / name, (old, old))
+    # Recent enough to be one another process (`semestra backup`) is writing right now.
+    running = "semestra-20260102T000000Z.sqlite.partial"
+    (db_dir / running).write_bytes(b"x")
+
+    (created,) = run_backup(settings, tmp_path / "backups", include_storage=False)
+
+    assert sorted(p.name for p in db_dir.iterdir()) == sorted([created.name, running, *other])
 
 
 def test_storage_mirror_lets_removed_files_go_with_the_last_snapshot(tmp_path: Path) -> None:
