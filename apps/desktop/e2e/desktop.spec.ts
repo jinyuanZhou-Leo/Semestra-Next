@@ -65,6 +65,8 @@ async function launch(): Promise<void> {
     env: env(),
   })
   page = await app.firstWindow()
+  // Electron would show a dialog and wait for someone to close it. What went wrong is in `app.log`.
+  await app.evaluate(({ app }) => void process.on('uncaughtException', () => app.exit(1)))
 }
 
 test.beforeAll(() => feed.start())
@@ -76,13 +78,14 @@ test.afterAll(async () => {
 // oxlint-disable-next-line no-empty-pattern -- Playwright reads the pattern
 test.afterEach(async ({}, info) => {
   if (info.status !== info.expectedStatus) {
-    await info.attach('window', { body: await page.screenshot(), contentType: 'image/png' })
     // In the output, where CI shows them.
     for (const name of ['app.log', 'server.log']) {
       const log = join(root, 'logs', name)
       if (existsSync(log)) console.log(`--- ${name}\n${readFileSync(log, 'utf8').slice(-6000)}`)
     }
+    // Last: an app that is gone has neither.
     console.log(`--- the page\n${await page.locator('body').innerText()}`)
+    await info.attach('window', { body: await page.screenshot(), contentType: 'image/png' })
   }
 })
 
@@ -774,6 +777,20 @@ test('from the first download to a failed update', async () => {
       .toContain('Dark')
     await close()
     await expect.poll(() => shown('/window/settings')).toBeUndefined()
+
+    // A window that goes just after its page does is not loaded again.
+    const gone = await app.browserWindow(await windowAt('/window/spare'))
+    await gone.evaluate(async (window: BrowserWindow) => {
+      const { webContents: contents } = window
+      const destroyed = new Promise<void>((resolve) => {
+        contents.once('destroyed', () => resolve())
+      })
+      contents.once('render-process-gone', () => window.destroy())
+      contents.forcefullyCrashRenderer()
+      await destroyed
+      // Long enough for what was to load it.
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    })
   })
 
   await test.step('it ends when the page closes itself, and comes back where it was', async () => {
