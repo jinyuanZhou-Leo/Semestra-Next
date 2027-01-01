@@ -117,6 +117,7 @@ jobs:
           curl -fsS -H 'Accept: text/html' http://localhost:8001/p/some/deep/link | grep -qi '<div id="root">'
           asset="$(curl -fsS -H 'Accept: text/html' http://localhost:8001/ | grep -o '/assets/[^"]*\.js' | head -n 1)"
           curl -fsSI "http://localhost:8001${asset}" | grep -i 'cache-control: .*immutable'
+          curl -fsSI -H 'Accept-Encoding: gzip' "http://localhost:8001${asset}" | grep -i 'content-encoding: gzip'
           code="$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: application/json' http://localhost:8001/definitely-missing)"
           test "$code" = 404
           docker rm -f allinone

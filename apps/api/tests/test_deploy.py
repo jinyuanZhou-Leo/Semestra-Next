@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import shutil
@@ -99,6 +100,29 @@ async def test_serve_web_hashed_assets_are_immutable(web_client: AsyncClient) ->
     r = await web_client.get("/favicon.svg")
     assert r.status_code == 200
     assert r.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize(
+    ("url", "name"),
+    [("/assets/app-abc123.js", "assets/app-abc123.js"), ("/p/deep/link", "index.html")],
+)
+async def test_serve_web_sends_the_compressed_copy_to_a_browser_that_takes_it(
+    web_client: AsyncClient, web_dist: Path, url: str, name: str
+) -> None:
+    content = (web_dist / name).read_bytes()
+    (web_dist / f"{name}.gz").write_bytes(gzip.compress(content))
+    packed, plain = [
+        await web_client.get(url, headers={"accept": "text/html", "accept-encoding": encoding})
+        for encoding in ("gzip", "identity")
+    ]
+    assert packed.headers["content-encoding"] == "gzip"
+    assert "content-encoding" not in plain.headers
+    assert packed.content == plain.content == content
+    for answer in (packed, plain):
+        assert "Accept-Encoding" in answer.headers["vary"]
+    assert packed.headers["etag"] != plain.headers["etag"]
+    for header in ("content-type", "cache-control"):
+        assert packed.headers[header] == plain.headers[header]
 
 
 @pytest.mark.parametrize(
