@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
 from sqlalchemy import inspect, select
+from sqlalchemy.orm import Mapper
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
@@ -80,7 +81,7 @@ def choices_for(field: str) -> Choices | None:
 
 def owned_names(model: type[Any], name: Callable[[Any], str | None]) -> Resolver:
     """Names of the user's own rows of `model`, read in one query."""
-    mapper = inspect(model)
+    mapper: Mapper[Any] = inspect(model, raiseerr=True)
     key = mapper.get_property_by_column(mapper.primary_key[0]).key
 
     def resolve(ctx: SyncCtx, ids: list[str], args: dict[str, Any]) -> dict[str, str]:
