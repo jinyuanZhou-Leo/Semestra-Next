@@ -2,7 +2,7 @@ import type { Assignment, Provider, PurposeStatus, UsageSummary } from '@semestr
 import { act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import type { ReactNode } from 'react'
+import { type ReactNode, useState } from 'react'
 import { beforeEach, expect, test, vi } from 'vitest'
 import { AiRequired } from '@/components/AiRequired'
 import { AuthContext } from '@/modules/auth/useAuth'
@@ -1038,6 +1038,36 @@ test('the budget limit is an amount or none, and says when AI is paused', async 
     }),
   )
   await waitFor(() => expect(screen.queryByRole('progressbar')).not.toBeInTheDocument())
+})
+
+test('the budget opened again while a new limit is being saved shows the new limit', async () => {
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  server.use(http.patch(`${API}/me/settings/ai.usage`, () => held.then(() => undefined)))
+  const user = userEvent.setup()
+  function Reopened() {
+    const [opened, setOpened] = useState(0)
+    return (
+      <>
+        <button type="button" onClick={() => setOpened(opened + 1)}>
+          Reopen
+        </button>
+        <BudgetSection key={opened} />
+      </>
+    )
+  }
+  renderWithQuery(<Reopened />)
+  await user.type(await screen.findByRole('textbox', { name: 'Monthly limit' }), '5')
+  await user.click(screen.getByRole('button', { name: 'Reopen' }))
+  release()
+  await waitFor(() => expect(requests).toHaveLength(1))
+  await waitFor(() =>
+    expect(screen.getByRole('textbox', { name: 'Monthly limit' })).toHaveValue('5'),
+  )
+  // Leaving the field sends nothing: it holds what is saved, not the limit from before.
+  await user.click(screen.getByRole('textbox', { name: 'Monthly limit' }))
+  await user.tab()
+  expect(requests).toHaveLength(1)
 })
 
 test('usage bars are days, or weeks over long ranges, with tokens per purpose', () => {
