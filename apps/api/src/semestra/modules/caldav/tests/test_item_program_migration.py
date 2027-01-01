@@ -25,7 +25,7 @@ def test_items_get_their_tasks_program_and_go_back(tmp_path: Path):
         )
     db.execute(
         "INSERT INTO caldav_items (task_id, uid, name, ical, user_id) "
-        "VALUES ('t1', 'X', 'X.ics', '', 'u')"
+        "VALUES ('t1', 'X', 'X.ics', '', 'u'), ('gone', 'Y', 'Y.ics', '', 'u')"
     )
     db.commit()
     db.close()

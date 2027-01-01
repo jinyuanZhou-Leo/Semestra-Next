@@ -27,6 +27,8 @@ def upgrade() -> None:
         "UPDATE caldav_items SET program_id = "
         "(SELECT t.program_id FROM tasks_items t WHERE t.id = caldav_items.task_id)"
     )
+    # Foreign keys leave no row without its to-do; one left by other means would stop the upgrade.
+    op.execute("DELETE FROM caldav_items WHERE program_id IS NULL")
     with op.batch_alter_table("caldav_items", schema=None) as batch_op:
         batch_op.alter_column("program_id", existing_type=sa.String(), nullable=False)
         batch_op.create_foreign_key(
