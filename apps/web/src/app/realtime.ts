@@ -8,6 +8,7 @@ import {
 } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { eventsStreamUrl } from '@/lib/api-extras'
+import { useAuth } from '@/modules/auth/useAuth'
 import type {
   InvalidationTarget,
   KeptQueries,
@@ -18,6 +19,7 @@ import type {
 } from './extensions'
 import { operationIdOf } from './api'
 import { HOST_REALTIME } from './host/realtime'
+import { openEventStream } from './event-stream'
 import { dropKeptQueries } from './kept-queries'
 import { answeredAt, readSince, shows, trackFetches, whenAnswered } from './own-requests'
 import { keptQueries, useModules } from './registry'
@@ -179,18 +181,18 @@ export type RealtimeConfig = {
 }
 
 /**
- * Opens the SSE connection. `config` is read when each event arrives, so it may change (a
- * plugin installed) without reconnecting. A burst of events (deleting a course sends several)
- * is coalesced into one refetch. The server replays what a reconnecting stream missed, or sends
+ * Listens to the SSE connection, which the account's tabs share (`event-stream.ts`). `config` is
+ * read when each event arrives, so it may change (a plugin installed) without reconnecting. A
+ * burst of events (deleting a course sends several) is coalesced into one refetch. The server replays what a reconnecting stream missed, or sends
  * `core.resync` when it cannot, so a reconnect itself refetches nothing.
  */
 export function connectRealtime(
   queryClient: QueryClient,
   config: RealtimeConfig | (() => RealtimeConfig),
   url = eventsStreamUrl(),
+  account = '',
 ): () => void {
   const read = typeof config === 'function' ? config : () => config
-  const source = new EventSource(url, { withCredentials: true })
   const untrack = trackFetches(queryClient)
   let pending = empty()
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -204,10 +206,10 @@ export function connectRealtime(
     pending.entries.push(entry)
     timer ??= setTimeout(flush, COALESCE_MS)
   }
-  source.onmessage = (event: MessageEvent<string>) => {
+  const close = openEventStream(url, account, (text) => {
     let message: Message
     try {
-      message = JSON.parse(event.data) as Message
+      message = JSON.parse(text) as Message
     } catch {
       return
     }
@@ -239,22 +241,26 @@ export function connectRealtime(
     if (origin !== undefined && answered === 'waiting')
       whenAnswered(origin, () => add({ targets, origin, after: answeredAt(origin) as number }))
     else add({ targets, origin, after: answered === 'waiting' ? undefined : answered })
-  }
+  })
   return () => {
     if (timer !== undefined) clearTimeout(timer)
     untrack()
-    source.close()
+    close()
   }
 }
 
-/** Keeps the SSE connection open while mounted (inside the signed-in layout). */
+/** Applies the server's events while mounted (inside the signed-in layout). */
 export function useRealtime() {
   const queryClient = useQueryClient()
+  const account = useAuth().user?.id
   const modules = useModules()
   const config = useRef<RealtimeConfig>({ modules: HOST_REALTIME })
   useEffect(() => {
     config.current = { modules: [...HOST_REALTIME, ...modules], kept: keptQueries(modules) }
   }, [modules])
   // One connection for the session: installing a plugin only changes what events do.
-  useEffect(() => connectRealtime(queryClient, () => config.current), [queryClient])
+  useEffect(() => {
+    if (account === undefined) return
+    return connectRealtime(queryClient, () => config.current, eventsStreamUrl(), account)
+  }, [queryClient, account])
 }
