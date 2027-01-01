@@ -44,6 +44,8 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
+  /** Puts back a message that could not be sent, unless something else was written since. */
+  restore: (doc: JSONContent) => void
 }
 
 export type ComposerSubmit = {
@@ -129,6 +131,8 @@ export function Composer({
     initialContent ? readPrompt(initialContent) : EMPTY_PROMPT,
   )
   const editor = useRef<PromptEditorHandle>(null)
+  // What the editor starts with, should something be put back before it exists.
+  const [startContent, setStartContent] = useState(initialContent)
   // What is written, to put back when sending fails.
   const editorDoc = useRef<JSONContent | null>(initialContent)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -137,6 +141,15 @@ export function Composer({
     // Before the editor exists (it is created a render later), what it starts with.
     read: () => editor.current?.read() ?? value,
     clear: () => editor.current?.setContent(null),
+    restore: (doc) => {
+      const now = editor.current?.read() ?? value
+      if (now.compact || now.text.trim()) return
+      if (editor.current) return editor.current.setContent(doc)
+      setStartContent(doc)
+      setValue(readPrompt(doc))
+      editorDoc.current = doc
+      onContentChange?.(doc)
+    },
   }))
 
   // Creating and focusing the editor (ProseMirror) is a long task: the conversation draws first,
@@ -215,7 +228,7 @@ export function Composer({
             canCompact={Boolean(onCompact) && canCompact}
             disabled={disabled}
             focusOnMount={focusInput}
-            initialContent={initialContent}
+            initialContent={startContent}
             className="w-full"
             onChange={(next, doc) => {
               setValue(next)

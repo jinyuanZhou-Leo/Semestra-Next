@@ -815,7 +815,10 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void send({ text: question.text, scope: newScope, temporary, model })
+    const { text } = question
+    void send({ text, scope: newScope, temporary, model }).then((ok) => {
+      if (!ok) composer.current?.restore(promptDoc(text))
+    })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
@@ -844,6 +847,9 @@ export function Conversation({
   async function addFiles(files: File[]) {
     const room = MAX_ATTACHMENTS - attachments.length
     const accepted = files.slice(0, Math.max(0, room))
+    if (accepted.length < files.length) {
+      toast.error(m.assistant_attach_limit({ count: MAX_ATTACHMENTS }))
+    }
     if (accepted.length === 0) return
     const pending = accepted.map((file) => ({
       key: `${file.name}-${file.size}-${Math.random()}`,
