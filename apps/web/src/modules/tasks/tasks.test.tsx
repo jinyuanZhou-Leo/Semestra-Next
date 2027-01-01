@@ -17,6 +17,7 @@ import { DueWatch } from './DueWatcher'
 import NewTaskButton from './cards/NewTaskButton'
 import TodayCard from './cards/TodayCard'
 import { flushCompletions } from './completion'
+import CourseTasksSection from './mobile/CourseTasksSection'
 import TasksMobilePage from './mobile/TasksMobilePage'
 import TasksPage from './pages/TasksPage'
 import { TaskDetail } from './components/TaskDetail'
@@ -1739,6 +1740,13 @@ test('on a phone the tasks are grouped by due date, checked off in place and edi
   const sheet = await screen.findByRole('dialog')
   await userEvent.click(within(sheet).getByRole('button', { name: 'High' }))
   await waitFor(() => expect(log.updates).toEqual([{ id: 't1', body: { priority: 'high' } }]))
+})
+
+test("on a phone a course's overview lists all its to-dos, however many there are", async () => {
+  items = many()
+  renderWithRouter(<CourseTasksSection programId="p1" courseId="c1" />)
+  const list = await screen.findByRole('list', { name: 'Tasks' })
+  expect(within(list).getByText('Task 300')).toBeInTheDocument()
 })
 
 test('a link to a task opens its details, also when the list on screen does not hold it', async () => {
