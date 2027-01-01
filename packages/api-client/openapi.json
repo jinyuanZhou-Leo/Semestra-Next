@@ -17049,7 +17049,7 @@
           "lms"
         ],
         "summary": "Announcements of every LMS-linked course of a term, newest first.",
-        "description": "Each item names its `course_id`. Not for agents: they read one course with\nlms.announcement.list.",
+        "description": "Each item names its `course_id`. Not for agents: they read one course with\nlms.activity.list.",
         "operationId": "lmsTermAnnouncementList",
         "security": [
           {
