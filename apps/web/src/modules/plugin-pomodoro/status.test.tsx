@@ -15,24 +15,45 @@ import {
 import { flushUiPrefs, prefetchUiPrefs } from '@/app/ui-pref'
 import { usePomodoroStatus } from './status'
 
+/** The cards that were removed; every other card the timer asks about still exists. */
+let removed: Set<string>
+
 beforeEach(() => {
+  removed = new Set()
+  server.use(
+    http.get(`${API}/layouts/cards/:id/settings`, ({ params }) =>
+      removed.has(String(params.id))
+        ? HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+        : HttpResponse.json({ instance_id: params.id, card_id: 'pomodoro.timer', settings: {} }),
+    ),
+  )
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-15T12:00:00Z') })
 })
 afterEach(() => vi.useRealTimers())
 
 const phase = 25 * 60_000
 
+/** Every value written to the UI state. */
+let written: [string, unknown][]
+
 function withStored(items: Record<string, unknown>) {
+  written = []
   server.use(
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items })),
-    http.put(`${API}/me/ui-state/:key`, () => HttpResponse.json({})),
+    http.put(`${API}/me/ui-state/:key`, async ({ params, request }) => {
+      written.push([String(params.key), ((await request.json()) as { value: unknown }).value])
+      return HttpResponse.json({})
+    }),
   )
   const client = newQueryClient()
-  return renderHook(() => usePomodoroStatus(), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  })
+  return {
+    client,
+    ...renderHook(() => usePomodoroStatus(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }),
+  }
 }
 
 const base = {
@@ -243,4 +264,18 @@ test('a timer kept from the last visit is not ended here: reset on another devic
   } finally {
     await forgetKeptQueries()
   }
+})
+
+test('the timer of a removed card leaves the sidebar, and is forgotten', async () => {
+  const { result, client } = withStored({
+    'pomodoro.active': { instanceId: 'i1', path: '/p/p1' },
+    'pomodoro.i1': { ...base, status: 'paused', remainingMs: 10 * 60_000 },
+  })
+  await waitFor(() => expect(result.current).not.toBeNull())
+  removed.add('i1')
+  // What `layouts.card.deleted` does (`app/host/realtime.ts`).
+  await client.invalidateQueries({ queryKey: [{ _id: 'layoutsCardGetSettings' }] })
+  await waitFor(() => expect(result.current).toBeNull())
+  await flushUiPrefs(client)
+  expect(written).toContainEqual(['pomodoro.active', null])
 })

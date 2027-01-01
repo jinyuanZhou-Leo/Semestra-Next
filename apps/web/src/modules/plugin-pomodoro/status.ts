@@ -1,5 +1,8 @@
+import { layoutsCardGetSettingsOptions } from '@semestra/api-client/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { Timer } from 'lucide-react'
 import { useEffect, useRef } from 'react'
+import { toApiError } from '@/app/api'
 import type { StatusItem } from '@/app/extensions'
 import { useUiPref } from '@/app/ui-pref'
 import { useNow } from '@/hooks/use-now'
@@ -25,6 +28,17 @@ export function usePomodoroStatus(): StatusItem | null {
     INITIAL_STATE,
   )
   const { mutate: recordSession } = useRecordSession()
+  // The timer outlives its card: one removed (here, on another device or by Sem) would stay in the
+  // sidebar with nothing left to end it.
+  const card = useQuery({
+    ...layoutsCardGetSettingsOptions({ path: { instance_id: active?.instanceId ?? '' } }),
+    enabled: active !== null && activeLoaded,
+    retry: false,
+  })
+  const removed = active !== null && card.isError && toApiError(card.error).status === 404
+  useEffect(() => {
+    if (removed) setActive(null)
+  }, [removed, setActive])
   const running = state.status === 'running'
   const now = useNow(1000, () => running)
 
@@ -36,7 +50,9 @@ export function usePomodoroStatus(): StatusItem | null {
   useEffect(() => {
     latest.current = { active, state }
   })
-  const watching = running && active?.runtime !== undefined && activeLoaded && stateLoaded
+  // Not before the card has been looked for: a phase of a removed one has nothing to record to.
+  const watching =
+    running && active?.runtime !== undefined && activeLoaded && stateLoaded && !card.isPending
   useEffect(() => {
     if (!watching || state.endsAt === null) return
     const check = () => {
@@ -60,7 +76,7 @@ export function usePomodoroStatus(): StatusItem | null {
     return () => window.clearInterval(timer)
   }, [watching, state.endsAt, setState, setActive, recordSession])
 
-  if (!active || state.status === 'idle') return null
+  if (!active || removed || state.status === 'idle') return null
   const left =
     running && state.endsAt !== null ? Math.max(0, state.endsAt - now) : (state.remainingMs ?? 0)
   const total = state.phaseMs
