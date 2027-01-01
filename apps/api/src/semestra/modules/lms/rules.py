@@ -15,6 +15,7 @@ from enum import StrEnum
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from semestra.core.when import nearest_moment
 from semestra.modules.lms.answers import (
     AREA_HIDDEN,
     STOPPING,
@@ -48,7 +49,7 @@ class Action(StrEnum):
 def _due(raw: str | None, tz: ZoneInfo) -> dict[str, str | None] | None:
     if not raw:
         return None
-    local = datetime.fromisoformat(raw).astimezone(tz)
+    local = nearest_moment(datetime.fromisoformat(raw)).astimezone(tz)
     at = local.time().replace(second=0, microsecond=0).isoformat()
     return {"date": local.date().isoformat(), "time": at}
 

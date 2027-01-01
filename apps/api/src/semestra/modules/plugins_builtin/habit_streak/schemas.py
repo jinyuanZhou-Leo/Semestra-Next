@@ -3,6 +3,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
+from semestra.core.when import Day
+
 PLUGIN_ID = "habit-streak"
 # The habit calendar ("habit.board") became the ring card's M and L sizes (migration 0028).
 CARD_IDS = ("habit.ring",)
@@ -26,21 +28,21 @@ InstanceId = Annotated[str, Field(min_length=1, max_length=64)]
 
 class CheckinToggleInput(BaseModel):
     instance_id: InstanceId = Field(description="Habit card instance id")
-    date: dt.date = Field(
+    date: Day = Field(
         description="Day to check or uncheck, in the Program's time zone: today or up to 7 days ago"
     )
 
 
 class CheckinSetInput(BaseModel):
     instance_id: InstanceId = Field(description="Habit card instance id (layouts.card.list)")
-    date: dt.date = Field(description="Day in the Program's time zone: today or up to 7 days ago")
+    date: Day = Field(description="Day in the Program's time zone: today or up to 7 days ago")
     checked: bool = Field(default=True, description="True checks the day, false unchecks it")
 
 
 class CheckinListInput(BaseModel):
     instance_id: InstanceId = Field(description="Habit card instance id")
-    from_date: dt.date = Field(description="First day to list (inclusive)")
-    to_date: dt.date = Field(description="Last day to list (inclusive)")
+    from_date: Day = Field(description="First day to list (inclusive)")
+    to_date: Day = Field(description="Last day to list (inclusive)")
 
 
 class StatsInput(BaseModel):

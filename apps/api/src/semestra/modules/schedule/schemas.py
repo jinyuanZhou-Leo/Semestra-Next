@@ -4,6 +4,7 @@ from typing import Annotated, Literal, Self
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
+from semestra.core.when import ClockTime, Day, Moment
 from semestra.modules.schedule.calendar import Occurrence, OccurrenceKind
 
 Id = Annotated[str, Field(min_length=1, max_length=64)]
@@ -162,8 +163,8 @@ class SectionFields(BaseModel):
 
 class MeetingTime(BaseModel):
     weekday: Weekday = Field(description="1 = Monday .. 7 = Sunday")
-    start_time: time = Field(description="Start, wall-clock time in the Program's time zone")
-    end_time: time = Field(description="End, after the start")
+    start_time: ClockTime = Field(description="Start, wall-clock time in the Program's time zone")
+    end_time: ClockTime = Field(description="End, after the start")
     location: ShortText | None = Field(default=None, description="Room or building")
 
 
@@ -261,8 +262,8 @@ class MeetingUpdateInput(BaseModel):
 
     meeting_id: Id = Field(description="Meeting id")
     weekday: Weekday | None = Field(default=None, description="1 = Monday .. 7 = Sunday")
-    start_time: time | None = Field(default=None, description="Start time")
-    end_time: time | None = Field(default=None, description="End time")
+    start_time: ClockTime | None = Field(default=None, description="Start time")
+    end_time: ClockTime | None = Field(default=None, description="End time")
     location: ShortText | None = Field(default=None, description="Location, or null")
     title: ShortText | None = Field(default=None, description="Title, or null")
     enabled: bool | None = Field(default=None, description="Shown in the calendar")
@@ -290,11 +291,11 @@ class MeetingSetEnabledInput(BaseModel):
 
 class ExceptionUpsertInput(BaseModel):
     meeting_id: Id = Field(description="Meeting id")
-    original_date: date = Field(description="The regular date of the class to change")
+    original_date: Day = Field(description="The regular date of the class to change")
     kind: Literal["cancelled", "moved"] = Field(description="Cancel it, or move it")
-    new_date: date | None = Field(default=None, description="Moved: new date (default: same day)")
-    new_start_time: time | None = Field(default=None, description="Moved: new start time")
-    new_end_time: time | None = Field(default=None, description="Moved: new end time")
+    new_date: Day | None = Field(default=None, description="Moved: new date (default: same day)")
+    new_start_time: ClockTime | None = Field(default=None, description="Moved: new start time")
+    new_end_time: ClockTime | None = Field(default=None, description="Moved: new end time")
     new_location: ShortText | None = Field(
         default=None, description='Moved: new location; null keeps the meeting\'s, "" means none'
     )
@@ -306,7 +307,7 @@ class ExceptionUpsertInput(BaseModel):
 
 class ExceptionRef(BaseModel):
     meeting_id: Id = Field(description="Meeting id")
-    original_date: date = Field(description="Regular date of the changed class")
+    original_date: Day = Field(description="Regular date of the changed class")
 
 
 class ConflictPair(BaseModel):
@@ -385,19 +386,19 @@ class EventFields(BaseModel):
     and, when it lasts more than a day, `end_date`."""
 
     title: Name = Field(description="E.g. 'Midterm'")
-    start_at: datetime | None = Field(
+    start_at: Moment | None = Field(
         default=None,
         description="Start of a timed event; without an offset it is read in the Program's "
         "time zone",
     )
-    end_at: datetime | None = Field(
+    end_at: Moment | None = Field(
         default=None, description="End of a timed event (not before the start)"
     )
     all_day: bool = Field(default=False, description="Whole days, given as start_date/end_date")
-    start_date: date | None = Field(
+    start_date: Day | None = Field(
         default=None, description="First day of an all-day event, in the Program's time zone"
     )
-    end_date: date | None = Field(
+    end_date: Day | None = Field(
         default=None, description="Last day of an all-day event (included); default start_date"
     )
     course_id: Id | None = Field(default=None, description="Course it belongs to")
@@ -444,15 +445,15 @@ class EventCreateManyResult(BaseModel):
 class EventUpdateInput(BaseModel):
     event_id: Id = Field(description="Event id")
     title: Name | None = Field(default=None, description="Title")
-    start_at: datetime | None = Field(default=None, description="Start of a timed event")
-    end_at: datetime | None = Field(default=None, description="End of a timed event")
+    start_at: Moment | None = Field(default=None, description="Start of a timed event")
+    end_at: Moment | None = Field(default=None, description="End of a timed event")
     all_day: bool | None = Field(
         default=None,
         description="Whole days; switching needs the other kind's start (start_date or start_at "
         "and end_at)",
     )
-    start_date: date | None = Field(default=None, description="First day of an all-day event")
-    end_date: date | None = Field(
+    start_date: Day | None = Field(default=None, description="First day of an all-day event")
+    end_date: Day | None = Field(
         default=None, description="Last day of an all-day event (included)"
     )
     course_id: Id | None = Field(default=None, description="Course, or null")
@@ -471,8 +472,8 @@ class EventRef(BaseModel):
 
 class OccurrencesInput(BaseModel):
     program_id: Id = Field(description="Program id")
-    start: date = Field(description="First day, in the Program's time zone")
-    end: date = Field(description="Day after the last day (exclusive); at most 400 days later")
+    start: Day = Field(description="First day, in the Program's time zone")
+    end: Day = Field(description="Day after the last day (exclusive); at most 400 days later")
     sources: list[SourceName] | None = Field(
         default=None,
         description="Sources to include, e.g. ['schedule.meetings', 'tasks.due']; all by default",

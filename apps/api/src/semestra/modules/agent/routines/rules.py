@@ -15,6 +15,8 @@ from zoneinfo import ZoneInfo
 from dateutil.rrule import DAILY, FR, MO, MONTHLY, SA, SU, TH, TU, WE, WEEKLY, rrule, weekday
 from pydantic import BaseModel, Field, model_validator
 
+from semestra.core.when import nearest_day
+
 Kind = Literal["once", "daily", "weekly", "monthly"]
 Weekday = Literal["mo", "tu", "we", "th", "fr", "sa", "su"]
 WEEKDAYS: tuple[Weekday, ...] = ("mo", "tu", "we", "th", "fr", "sa", "su")
@@ -82,7 +84,7 @@ def next_run(schedule: Schedule, zone: ZoneInfo, after: datetime) -> datetime | 
     local_after = after.astimezone(zone).replace(tzinfo=None)
     if schedule.kind == "once":
         assert schedule.date is not None
-        when = to_utc(datetime.combine(schedule.date, at), zone)
+        when = to_utc(datetime.combine(nearest_day(schedule.date), at), zone)
         return when if when > after else None
     day = schedule.day or 1
     rule = rrule(

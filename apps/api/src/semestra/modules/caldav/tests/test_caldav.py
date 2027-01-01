@@ -1159,3 +1159,23 @@ async def test_removing_a_list_on_the_device_keeps_what_the_device_never_showed(
     left = await tasks(client, pid)
     assert set(left) == {"Last term", "Done"}
     assert {t["list_id"] for t in left.values()} == {None}
+
+
+async def test_a_due_date_out_of_range_is_refused_and_the_list_goes_on(
+    app: FastAPI, client: AsyncClient, user: UserHandle, caldav_on: None
+):
+    s = await setup(client)
+    device = await connect(app, client, s["program"])
+    for uid, due in (("A", "DUE;VALUE=DATE:00010101"), ("B", "DUE:99991231T235900Z")):
+        r = await device.request("PUT", f"/caldav/lists/inbox/{uid}.ics", vtodo(uid, uid, due))
+        assert r.status_code == 400
+    # "Repeat forever", as some clients write it, in a zone behind UTC.
+    forever = vtodo(
+        "C", "Rent", "DUE;VALUE=DATE:20260201", "RRULE:FREQ=MONTHLY;UNTIL=99991231T235959Z"
+    )
+    r = await device.request("PUT", "/caldav/lists/inbox/C.ics", forever)
+    assert r.status_code == 201
+    await call(client, "POST", f"/programs/{s['program']}/tasks", json={
+        "title": "Last day", "due_date": "2199-12-31", "due_time": "23:59",
+    })  # fmt: skip
+    assert set(await device.todos("/caldav/lists/inbox/")) == {"Rent", "Last day"}

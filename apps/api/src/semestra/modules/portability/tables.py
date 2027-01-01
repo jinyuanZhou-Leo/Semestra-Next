@@ -30,6 +30,7 @@ from sqlalchemy import JSON, Date, DateTime, Time, delete, insert, inspect, not_
 
 from semestra.core.context import Ctx, SyncCtx, is_async
 from semestra.core.db import Base, new_id
+from semestra.core.when import nearest_day, nearest_moment
 from semestra.modules.portability.registry import (
     IdMap,
     ImportOptions,
@@ -126,14 +127,15 @@ def _dump(value: Any) -> Any:
 
 
 def _load(column: Any, value: Any) -> Any:
+    """A column's value from a backup. Old backups may hold dates Semestra no longer accepts."""
     if value is None:
         return None
     kind = column.type
     impl = getattr(kind, "impl", kind)
     if isinstance(impl, DateTime):
-        return datetime.fromisoformat(value)
+        return nearest_moment(datetime.fromisoformat(value))
     if isinstance(impl, Date):
-        return date.fromisoformat(value)
+        return nearest_day(date.fromisoformat(value))
     if isinstance(impl, Time):
         return time.fromisoformat(value)
     return value
