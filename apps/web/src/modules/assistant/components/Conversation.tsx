@@ -95,7 +95,14 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
 import { conversationDrafts, newConversationKey } from '../drafts'
-import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
+import {
+  EMPTY_PROMPT,
+  type MessageReference,
+  type PromptValue,
+  promptDoc,
+  readPrompt,
+  segments,
+} from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
 import { triggerCount } from '../routines/trigger'
@@ -811,11 +818,20 @@ export function Conversation({
     return result !== 'failed'
   }
 
+  /** Nothing was written beyond what the input started with (the file, beside a preview). */
+  const untouched = (written: PromptValue) =>
+    samePrompt(written, EMPTY_PROMPT) ||
+    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
+
   const questionKey = question?.key
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void send({ text: question.text, scope: newScope, temporary, model })
+    const { text } = question
+    void send({ text, scope: newScope, temporary, model }).then((ok) => {
+      const written = composer.current?.read()
+      if (!ok && written && untouched(written)) composer.current?.put(promptDoc(text))
+    })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
@@ -844,6 +860,9 @@ export function Conversation({
   async function addFiles(files: File[]) {
     const room = MAX_ATTACHMENTS - attachments.length
     const accepted = files.slice(0, Math.max(0, room))
+    if (accepted.length < files.length) {
+      toast.error(m.assistant_attach_limit({ count: MAX_ATTACHMENTS }))
+    }
     if (accepted.length === 0) return
     const pending = accepted.map((file) => ({
       key: `${file.name}-${file.size}-${Math.random()}`,
@@ -1212,7 +1231,7 @@ export function Conversation({
               // The input still holds only what it started with (the file): the starting point
               // asks about it already, so the input empties rather than repeating it.
               const written = composer.current?.read()
-              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
+              if (written && untouched(written)) {
                 composer.current?.clear()
               }
               setSent((n) => n + 1)
