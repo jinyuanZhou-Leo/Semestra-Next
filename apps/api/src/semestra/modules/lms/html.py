@@ -76,7 +76,10 @@ def _resolve_links(
 
     def repl(match: re.Match[str]) -> str:
         tag, before, attr, value = match.group(1, 2, 3, 4)
-        url = urljoin(base, htmllib.unescape(value).strip())
+        try:
+            url = urljoin(base, htmllib.unescape(value).strip())
+        except ValueError:  # no address ("https://[draft]/…"): one bad link, not a lost page
+            return match.group(0)
         ref = rewrite(url) if rewrite is not None else None
         extra = ""
         if ref is not None and (tag.lower() == "a" or ref.kind == "file"):

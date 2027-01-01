@@ -24,6 +24,7 @@ from fastapi import Body, Depends, FastAPI, Path, Query
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
+from sqlalchemy.exc import IntegrityError
 from starlette.routing import BaseRoute, Match, compile_path
 from starlette.types import Receive, Scope, Send
 
@@ -39,6 +40,7 @@ from semestra.core.context import (
     refuse_awaitable,
     run_after_commit,
 )
+from semestra.core.db import is_duplicate
 from semestra.core.errors import AppError, validation_error
 from semestra.core.labels import Loader
 
@@ -708,8 +710,24 @@ def _endpoint_for(cap: Capability, reg: Registry) -> Callable[..., Awaitable[Any
             raw.update({k: getattr(body, k) for k in body.model_fields_set})
         ctx.origin_request = ctx.request_id
         ctx.reading = is_read
-        out = await reg.invoke(ctx, cap.name, raw, "http", sign_in=req.sign_in)
-        await ctx.commit()
+
+        async def run() -> Any:
+            out = await reg.invoke(ctx, cap.name, raw, "http", sign_in=req.sign_in)
+            await ctx.commit()
+            return out
+
+        try:
+            out = await run()
+        except IntegrityError as exc:
+            # Two requests made the same thing at once: both looked, neither found it, and the
+            # other one wrote first. Run again, this one finds it there and answers as it does
+            # whenever it is ("already exists", or its update). Only for a synchronous handler,
+            # which does nothing but database work, all of it rolled back; the others, which may
+            # have called a service, answer `common.conflict` (`install_error_handlers`).
+            if not is_duplicate(exc) or is_async(cap.handler):
+                raise
+            await ctx.start_over()
+            out = await run()
         await run_after_commit(ctx)
         return out
 

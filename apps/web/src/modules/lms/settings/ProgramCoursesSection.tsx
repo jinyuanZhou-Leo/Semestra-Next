@@ -73,40 +73,43 @@ export function ProgramCoursesSection({ scope }: SettingsSectionProps) {
   })
   const provider = useProviderName(binding.data?.connection?.provider) ?? m.lms_name()
 
-  if (binding.data && !bound) {
-    return (
-      <Empty className="rounded-2xl border border-solid border-border p-6">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <Link2 aria-hidden />
-          </EmptyMedia>
-          <EmptyTitle>{m.lms_links_unbound()}</EmptyTitle>
-          <EmptyDescription>{m.lms_links_unbound_hint()}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    )
-  }
   return (
-    <AsyncBoundary query={courses}>
-      {(courseData) => (
-        <AsyncBoundary query={links}>
-          {(linkData) =>
-            // The suggestions sit above the list: wait for them, so nothing moves down after.
-            // Without the platform's courses (it can't be reached) the list shows without them.
-            externals.isPending ? (
-              <Skeleton className="h-40 rounded-2xl" />
-            ) : (
-              <CourseLinks
-                programId={programId}
-                provider={provider}
-                courses={courseData.items}
-                links={linkData.items}
-                externals={externals.data?.items ?? []}
-              />
-            )
-          }
-        </AsyncBoundary>
-      )}
+    <AsyncBoundary query={binding}>
+      {({ connection_id }) =>
+        !connection_id ? (
+          <Empty className="rounded-2xl border border-solid border-border p-6">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <Link2 aria-hidden />
+              </EmptyMedia>
+              <EmptyTitle>{m.lms_links_unbound()}</EmptyTitle>
+              <EmptyDescription>{m.lms_links_unbound_hint()}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        ) : (
+          <AsyncBoundary query={courses}>
+            {(courseData) => (
+              <AsyncBoundary query={links}>
+                {(linkData) =>
+                  // The suggestions sit above the list: wait for them, so nothing moves down after.
+                  // Without the platform's courses (it can't be reached) the list shows without them.
+                  externals.isPending ? (
+                    <Skeleton className="h-40 rounded-2xl" />
+                  ) : (
+                    <CourseLinks
+                      programId={programId}
+                      provider={provider}
+                      courses={courseData.items}
+                      links={linkData.items}
+                      externals={externals.data?.items ?? []}
+                    />
+                  )
+                }
+              </AsyncBoundary>
+            )}
+          </AsyncBoundary>
+        )
+      }
     </AsyncBoundary>
   )
 }

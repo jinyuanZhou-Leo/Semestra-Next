@@ -267,6 +267,25 @@ async def test_exceptions_cancel_and_move(api: Api):
     await api.call("DELETE", f"/meetings/{mid}/exceptions/2026-02-09", 404)
 
 
+async def test_a_class_moved_by_one_time_keeps_the_other_when_the_weekly_time_changes(api: Api):
+    program_id, term_id, course_id = await api.setup()
+    meeting = await api.meeting(course_id, term_id, start_time="10:00", end_time="12:00")
+    url = f"/meetings/{meeting['id']}"
+    day = "2026-03-02"
+    await api.call(
+        "PUT", f"{url}/exceptions/{day}", json={"kind": "moved", "new_start_time": "11:30"}
+    )
+    # One that only changes rooms goes on following the weekly time.
+    other = {"kind": "moved", "new_location": "MY150"}
+    await api.call("PUT", f"{url}/exceptions/2026-03-09", json=other)
+    await api.call("PATCH", url, json={"start_time": "09:00", "end_time": "11:00"})
+    got = classes(await api.calendar(program_id, day, "2026-03-15"))
+    assert [(o["start_at"], o["end_at"]) for o in got] == [
+        ("2026-03-02T16:30:00Z", "2026-03-02T17:00:00Z"),
+        ("2026-03-09T13:00:00Z", "2026-03-09T15:00:00Z"),
+    ]
+
+
 async def test_disabled_and_biweekly_and_conflicts(api: Api):
     program_id, term_id, course_id = await api.setup()
     lec = await api.meeting(course_id, term_id)

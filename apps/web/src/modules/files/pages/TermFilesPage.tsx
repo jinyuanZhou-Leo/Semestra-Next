@@ -31,7 +31,7 @@ import { useExternalLink } from '@/components/ExternalLink'
 import { ViewToggle } from '../components/FileBrowser'
 import { PreviewDialog } from '../preview'
 import { SearchResults, useContentSearch } from '../components/SearchResults'
-import { type Uploads, useUploads } from '../components/Uploads'
+import { useStartUploads } from '../components/UploadsPanel'
 import { UsageBar } from '../components/UsageBar'
 import { searchTerms } from '../highlight'
 import { matchNames } from '../search-names'
@@ -78,9 +78,6 @@ function TermFiles({
   courses: Course[]
 }) {
   const location = useFilesLocation()
-  // One upload queue for the whole page: its panel and duplicate question stay up when the
-  // student opens a course or goes back to the courses mid-upload.
-  const uploads = useUploads()
   // One place for the term's files, so its top level and an open course search and preview alike.
   const term: TermScope = {
     id: termId,
@@ -116,14 +113,11 @@ function TermFiles({
           course={course}
           programId={programId}
           term={term}
-          uploads={uploads}
           back={() => location.go({ course: null, folder: null, file: null })}
         />
       ) : (
-        <CourseFolders term={term} programId={programId} uploads={uploads} location={location} />
+        <CourseFolders term={term} programId={programId} location={location} />
       )}
-      {uploads.panel}
-      {uploads.dialog}
     </FilesNavProvider>
   )
 }
@@ -132,13 +126,11 @@ function OpenCourse({
   course,
   programId,
   term,
-  uploads,
   back,
 }: {
   course: Course
   programId: string
   term: TermScope
-  uploads: Uploads
   back: () => void
 }) {
   return (
@@ -151,7 +143,6 @@ function OpenCourse({
           name={courseLabel(course)}
           up={{ label: m.files_all_courses(), onClick: back }}
           term={term}
-          uploads={uploads}
         />
       )}
     </AsyncBoundary>
@@ -309,12 +300,10 @@ function FolderTile({ folder }: { folder: Folder }) {
 function CourseFolders({
   term,
   programId,
-  uploads,
   location,
 }: {
   term: TermScope
   programId: string
-  uploads: Uploads
   location: FilesLocation
 }) {
   const [search, setSearch] = useState('')
@@ -327,6 +316,7 @@ function CourseFolders({
   const query = useDebounced(search, 300)
   const contentSearch = useContentSearch(programId, query, { termId: term.id })
   const { courses, lists } = term.files
+  const upload = useStartUploads()
 
   const folders: Folder[] = courses.map((course, index) => ({ course, list: lists[index] }))
   const byCourse = new Map(courses.map((c) => [c.id, c]))
@@ -348,7 +338,7 @@ function CourseFolders({
     over,
     setOver,
     drop: (courseId, files) =>
-      uploads.start(files, {
+      upload(files, {
         courseId,
         folderId: null,
       }),

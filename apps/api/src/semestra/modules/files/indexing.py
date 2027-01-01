@@ -20,8 +20,6 @@ from semestra.modules.files.models import (
 )
 from semestra.modules.files.vectors import VectorStore
 
-BATCH = 500
-
 
 def heading_text(path: Sequence[str]) -> str:
     return " > ".join(path)
@@ -76,22 +74,17 @@ def delete_documents(db: Session, store: VectorStore, document_ids: Sequence[str
     if not document_ids:
         return []
     ids = list(document_ids)
-    chunk_rows = (
-        db.execute(
-            select(FilesChunk.id, FilesChunk.fts_rowid).where(FilesChunk.document_id.in_(ids))
-        )
-    ).all()
-    for start in range(0, len(chunk_rows), BATCH):
-        part = chunk_rows[start : start + BATCH]
-        rowids = [r[1] for r in part if r[1] is not None]
-        if rowids:
-            db.execute(
-                text("DELETE FROM files_chunks_fts WHERE rowid IN :rowids").bindparams(
-                    bindparam("rowids", expanding=True)
-                ),
-                {"rowids": rowids},
-            )
-        store.delete(db, [r[0] for r in part])
+    # One statement however many chunks there are: after each delete FTS5 merges what is left of
+    # its index, so batches paid for that again and again (5 s of the write lock for 21,000
+    # chunks; 0.1 s in one).
+    db.execute(
+        text(
+            "DELETE FROM files_chunks_fts WHERE rowid IN "
+            "(SELECT fts_rowid FROM files_chunks WHERE document_id IN :ids)"
+        ).bindparams(bindparam("ids", expanding=True)),
+        {"ids": ids},
+    )
+    store.delete(db, db.scalars(select(FilesChunk.id).where(FilesChunk.document_id.in_(ids))).all())
     keys = list(
         (
             db.scalars(

@@ -53,14 +53,11 @@ function usePlanQuery<B, T>(
 export function usePlanSimulation(gradebook: Gradebook, whatIf: WhatIf): GradebookSummary | null {
   const courseId = gradebook.course_id
   const scores = activeScores(gradebook.assessments, whatIf.scores)
-  // The course's own settings (target, forecast model, official grade) change the answer too.
-  const version = [
-    gradebook.result.updated_at,
-    ...gradebook.assessments.map((a) => a.updated_at),
-  ].join('|')
   return usePlanQuery(
     `course:${courseId}`,
-    version,
+    // Anything in the gradebook (a score, a category, the scale, the course's target) can change
+    // the answer.
+    JSON.stringify(gradebook),
     whatIf.plan,
     { scores, target: null },
     async (body) =>

@@ -14,6 +14,7 @@ import { useUiPref } from '@/app/ui-pref'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { FileDropzone } from '@/components/FileDropzone'
 import { JobProgress } from '@/components/JobProgress'
+import { RetryAlert } from '@/components/RetryAlert'
 import { useJob } from '@/hooks/use-job'
 import { errorCode, errorMessage, toastError } from '@/lib/errors'
 import { formatBytes, formatCount, formatDateTime } from '@/lib/format'
@@ -112,12 +113,16 @@ function BackupDropzone({ onUploaded }: { onUploaded: (id: string) => void }) {
 
 function UploadedBackup({ id, onDone }: { id: string; onDone: () => void }) {
   const backup = useQuery({ ...portabilityImportGetOptions({ path: { id } }), retry: false })
-  // Gone (expired or discarded elsewhere): back to the drop zone.
-  const missing = backup.isError
+  // Gone (expired or discarded elsewhere): back to the drop zone. A read that failed for another
+  // reason says nothing of the backup, which is kept.
+  const missing = backup.isError && errorCode(backup.error) === 'common.not_found'
   useEffect(() => {
     if (missing) onDone()
   }, [missing, onDone])
   if (!backup.data) {
+    if (backup.isError && !missing) {
+      return <RetryAlert error={backup.error} onRetry={() => void backup.refetch()} />
+    }
     return (
       <div className="flex justify-center py-6">
         <Spinner />

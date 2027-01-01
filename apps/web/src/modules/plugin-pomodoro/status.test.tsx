@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
@@ -15,24 +15,45 @@ import {
 import { flushUiPrefs, prefetchUiPrefs } from '@/app/ui-pref'
 import { usePomodoroStatus } from './status'
 
+/** The cards that were removed; every other card the timer asks about still exists. */
+let removed: Set<string>
+
 beforeEach(() => {
+  removed = new Set()
+  server.use(
+    http.get(`${API}/layouts/cards/:id/settings`, ({ params }) =>
+      removed.has(String(params.id))
+        ? HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+        : HttpResponse.json({ instance_id: params.id, card_id: 'pomodoro.timer', settings: {} }),
+    ),
+  )
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-01-15T12:00:00Z') })
 })
 afterEach(() => vi.useRealTimers())
 
 const phase = 25 * 60_000
 
+/** Every value written to the UI state. */
+let written: [string, unknown][]
+
 function withStored(items: Record<string, unknown>) {
+  written = []
   server.use(
     http.post(`${API}/me/ui-state\\:get`, () => HttpResponse.json({ items })),
-    http.put(`${API}/me/ui-state/:key`, () => HttpResponse.json({})),
+    http.put(`${API}/me/ui-state/:key`, async ({ params, request }) => {
+      written.push([String(params.key), ((await request.json()) as { value: unknown }).value])
+      return HttpResponse.json({})
+    }),
   )
   const client = newQueryClient()
-  return renderHook(() => usePomodoroStatus(), {
-    wrapper: ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  })
+  return {
+    client,
+    ...renderHook(() => usePomodoroStatus(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    }),
+  }
 }
 
 const base = {
@@ -243,4 +264,64 @@ test('a timer kept from the last visit is not ended here: reset on another devic
   } finally {
     await forgetKeptQueries()
   }
+})
+
+test('the timer of a removed card leaves the sidebar, and is forgotten', async () => {
+  const { result, client } = withStored({
+    'pomodoro.active': { instanceId: 'i1', path: '/p/p1' },
+    'pomodoro.i1': { ...base, status: 'paused', remainingMs: 10 * 60_000 },
+  })
+  await waitFor(() => expect(result.current).not.toBeNull())
+  removed.add('i1')
+  // What `layouts.card.deleted` does (`app/host/realtime.ts`).
+  await client.invalidateQueries({ queryKey: [{ _id: 'layoutsCardGetSettings' }] })
+  await waitFor(() => expect(result.current).toBeNull())
+  await flushUiPrefs(client)
+  expect(written).toContainEqual(['pomodoro.active', null])
+})
+
+test('a phase that ran out on a card since removed records nothing, and the timer is forgotten', async () => {
+  const recorded: unknown[] = []
+  server.use(
+    http.post(`${API}/pomodoro/sessions`, async ({ request }) => {
+      recorded.push(await request.json())
+      return HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+    }),
+  )
+  server.use(
+    // The card's answer arrives after the timer has been read.
+    http.get(`${API}/layouts/cards/:id/settings`, async () => {
+      await delay(100)
+      return HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+    }),
+  )
+  const startedAt = Date.now() - 26 * 60_000
+  const config = {
+    focus_min: 25,
+    short_break_min: 5,
+    long_break_min: 15,
+    long_break_every: 4,
+    auto_start_next: false,
+  }
+  const { result, client } = withStored({
+    'pomodoro.active': {
+      instanceId: 'i9',
+      path: '/p/p1',
+      runtime: { courseId: null, sound: false, notify: false, config },
+    },
+    'pomodoro.i9': {
+      ...base,
+      status: 'running',
+      endsAt: Date.now() - 60_000,
+      sessionStartedAt: startedAt,
+      runStartedAt: startedAt,
+    },
+  })
+  await waitFor(() => expect(written).toContainEqual(['pomodoro.active', null]))
+  // Long enough for a record that should not be sent to arrive.
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await flushUiPrefs(client)
+  expect(recorded).toEqual([])
+  expect(written.filter(([key]) => key === 'pomodoro.active').at(-1)?.[1]).toBeNull()
+  expect(result.current).toBeNull()
 })

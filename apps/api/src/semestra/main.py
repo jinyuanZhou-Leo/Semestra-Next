@@ -19,7 +19,7 @@ from semestra.core.capability import mount_http
 from semestra.core.config import Settings, get_settings
 from semestra.core.context import DbThreads, own_session
 from semestra.core.db import DB_THREADS, make_engine, make_sessionmaker, utcnow
-from semestra.core.errors import AppError, ErrorResponse, install_error_handlers
+from semestra.core.errors import AppError, ErrorResponse, Faults, install_error_handlers
 from semestra.core.http import close_shared_transports
 from semestra.core.logging import configure_logging
 from semestra.core.memory import limit_malloc_arenas
@@ -113,6 +113,7 @@ def create_app(settings: Settings | None = None, *, channel: AppChannel | None =
     app.state.backups = Backups(settings)
     app.state.storage = storage.LocalStorage(settings.storage_local_root)
 
+    app.add_middleware(Faults)  # innermost: the others add their headers to its answer
     app.add_middleware(UploadBodyLimit)  # the limits modules declare with `limit_upload`
     app.add_middleware(
         CORSMiddleware,

@@ -66,9 +66,12 @@ function CourseGrades({ gradebook, programId }: { gradebook: Gradebook; programI
 
   // Only rows on screen are checked: a filter or a collapsed group hides a row from the batch,
   // plan mode all of them.
+  // Plan mode takes the toolbar's filter and search off the screen, so it shows every row: the ones
+  // to assume a score for are what a filter like "Graded" hides. They apply again on leaving it.
   const visible = (a: Assessment) =>
-    matchesSearch(a, search) &&
-    (filter === 'all' || progressOf(a, platformProgress(a), now) === filter)
+    planning ||
+    (matchesSearch(a, search) &&
+      (filter === 'all' || progressOf(a, platformProgress(a), now) === filter))
   const matching = gradebook.assessments.filter(visible)
   const shown = planning
     ? []

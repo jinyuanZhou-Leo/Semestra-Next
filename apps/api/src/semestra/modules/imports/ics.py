@@ -10,6 +10,7 @@ they fall into terms and weeks (every other week, cancelled weeks) is the builde
 since only it knows the terms' weeks and breaks (`build.py`).
 """
 
+import hashlib
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -146,6 +147,44 @@ class _Raw:
     instructor: str | None
 
 
+def _digest(component: Any) -> str:
+    """Tells an event without a UID of its own from the others, the same each time the file is
+    read, so importing it again finds what it made before."""
+    parts = [str(component.get("summary") or ""), str(component.get("location") or "")]
+    for name in ("dtstart", "dtend", "duration", "rrule"):
+        value = component.get(name)
+        parts.append(value.to_ical().decode() if hasattr(value, "to_ical") else "")
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:16]
+
+
+def _give_own_uids(calendar: Any) -> None:
+    """Some exports leave UIDs out, or give different events the same one. The expansion takes
+    events with one UID for versions of a single event and keeps one, so each gets its own here.
+    Real versions (another SEQUENCE) stay together, and so do changed dates (RECURRENCE-ID) with
+    the first event of their UID."""
+    by_uid: defaultdict[str, list[Any]] = defaultdict(list)
+    for component in calendar.walk("VEVENT"):
+        uid = _text(component, "uid")
+        if uid is None:
+            component["uid"] = f"event-{_digest(component)}"
+        elif component.get("recurrence-id") is None:
+            by_uid[uid].append(component)
+    for uid, components in by_uid.items():
+        latest = max(_sequence(c) for c in components)
+        first, *others = [c for c in components if _sequence(c) == latest]
+        for component in others:
+            # The same event listed twice stays one.
+            if (digest := _digest(component)) != _digest(first):
+                component["uid"] = f"{uid}:{digest}"
+
+
+def _sequence(component: Any) -> int:
+    try:
+        return int(component.get("sequence") or 0)
+    except TypeError, ValueError:
+        return 0
+
+
 def _read(data: bytes, tz: ZoneInfo, span: tuple[date, date]) -> tuple[list[_Raw], bool]:
     """Every occurrence in the file between the span's first and last day, recurring events
     expanded by `recurring-ical-events` (RRULE, RDATE, EXDATE and RECURRENCE-ID overrides),
@@ -163,6 +202,7 @@ def _read(data: bytes, tz: ZoneInfo, span: tuple[date, date]) -> tuple[list[_Raw
         if rule and str((rule.get("FREQ") or [""])[0]).upper() in SUB_DAILY:
             del component["rrule"]
             cut = True
+    _give_own_uids(calendar)
     try:
         components = recurring_ical_events.of(calendar, skip_bad_series=True).between(
             span[0], span[1] + timedelta(days=1)
@@ -188,7 +228,7 @@ def _read(data: bytes, tz: ZoneInfo, span: tuple[date, date]) -> tuple[list[_Raw
             end = start
         raws.append(
             _Raw(
-                uid=_text(component, "uid") or f"event-{len(raws)}",
+                uid=_text(component, "uid") or "",
                 summary=_text(component, "summary") or "",
                 start=start,
                 end=end,

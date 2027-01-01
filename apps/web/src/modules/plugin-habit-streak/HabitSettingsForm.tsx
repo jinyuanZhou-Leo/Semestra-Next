@@ -1,6 +1,6 @@
 import { Clock2 } from 'lucide-react'
 import { useId } from 'react'
-import { ChoiceControl, SettingRow, SettingsGroup } from '@/app/settings'
+import { ChoiceControl, NumberRow, SettingRow, SettingsGroup } from '@/app/settings'
 import { COLLAPSE } from '@/lib/collapse'
 
 import { TIME_INPUT } from '@/lib/time-input'
@@ -92,23 +92,14 @@ export default function HabitSettingsForm({ value, onChange }: Props) {
             </SettingRow>
             <CollapsibleContent className={COLLAPSE}>
               <ItemSeparator className="my-0" />
-              <SettingRow
+              <NumberRow
                 label={m.habit_settings_weekly_target_label()}
-                htmlFor={`${id}-target-input`}
-              >
-                <Input
-                  id={`${id}-target-input`}
-                  type="number"
-                  min={1}
-                  max={7}
-                  value={value.weekly_target}
-                  onChange={(event) => {
-                    const n = Math.trunc(Number(event.target.value))
-                    if (n >= 1 && n <= 7) set({ weekly_target: n })
-                  }}
-                  className="w-28"
-                />
-              </SettingRow>
+                integer
+                min={1}
+                max={7}
+                value={value.weekly_target}
+                onChange={(n) => n !== null && set({ weekly_target: n })}
+              />
             </CollapsibleContent>
           </Collapsible>,
           <SettingRow

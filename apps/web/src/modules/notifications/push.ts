@@ -75,6 +75,11 @@ function worker(): Promise<ServiceWorkerRegistration> {
   registration ??= navigator.serviceWorker
     .register(`/sw.js?api=${api}`)
     .then(() => navigator.serviceWorker.ready)
+    .catch((error: unknown) => {
+      // The next call registers again.
+      registration = undefined
+      throw error
+    })
   return registration
 }
 
@@ -123,7 +128,8 @@ function fromPermission(): DeviceState {
 
 /**
  * On every start of the signed-in app: registers the worker and, when this device is on, sends
- * the subscription again (it moves to the current sign-in session and stays current).
+ * the subscription again (it moves to the current sign-in session and stays current). A device
+ * whose subscription could not be sent stays on, and it is sent on the next start.
  */
 export async function syncDevice(): Promise<void> {
   if (desktopApp()) {
@@ -133,7 +139,8 @@ export async function syncDevice(): Promise<void> {
   const initial = fromPermission()
   if (initial !== 'off' || Notification.permission !== 'granted') {
     set(initial)
-    if (initial === 'off') void worker()
+    // Failing is silent here: turning notifications on registers it again.
+    if (initial === 'off') void worker().catch(() => undefined)
     return
   }
   try {
@@ -142,7 +149,11 @@ export async function syncDevice(): Promise<void> {
     await subscribeAndSave()
     set('on')
   } catch {
-    set('off')
+    // On for as long as the browser holds a subscription, whether or not the server got it.
+    const sub = await worker()
+      .then((reg) => reg.pushManager.getSubscription())
+      .catch(() => null)
+    set(sub ? 'on' : 'off')
   }
 }
 

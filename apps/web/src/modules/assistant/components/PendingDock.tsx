@@ -405,7 +405,7 @@ function ConfirmPanel({
   proposals: readonly AgentCallOut[]
   disabled: boolean
   pager: ReactNode
-  /** Changes waiting besides these, which "approve all" also approves. */
+  /** Changes waiting besides these that "approve all" also approves: none with conflicts. */
   others: number
   onDecide: (decisions: Decision[]) => void
   /** Approves the other changes along with this card's decisions, rows left out included. */
@@ -419,7 +419,7 @@ function ConfirmPanel({
   const proposal = proposals[0] as AgentCallOut
   const single = proposals.length === 1
   const kept = proposals.filter((p) => !choices.left.has(p.id)).length
-  const conflicts = (proposal.preview as { conflicts?: Conflict[] } | null)?.conflicts ?? []
+  const conflicts = conflictsOf(proposal)
   const destructive = proposal.effect === 'destructive'
   const name = capabilityTitle(proposal.capability)
   const title = single ? name : m.assistant_proposal_group_title({ name, count: proposals.length })
@@ -576,14 +576,17 @@ function ConfirmPanel({
   )
 }
 
+const conflictsOf = (proposal: AgentCallOut) =>
+  (proposal.preview as { conflicts?: Conflict[] } | null)?.conflicts ?? []
+
+const hasConflicts = (proposal: AgentCallOut) => conflictsOf(proposal).length > 0
+
 /** The waiting cards as the dock shows them: a question alone, and changes of the same kind
  * that wait together (one per call of the same capability) as one card. A change with
  * conflicts to choose on stays alone. */
 function groupCards(proposals: readonly AgentCallOut[]): AgentCallOut[][] {
   const groups: AgentCallOut[][] = []
-  const alone = (p: AgentCallOut) =>
-    p.capability === ASK_USER ||
-    ((p.preview as { conflicts?: unknown[] } | null)?.conflicts?.length ?? 0) > 0
+  const alone = (p: AgentCallOut) => p.capability === ASK_USER || hasConflicts(p)
   for (const proposal of proposals) {
     const group = alone(proposal)
       ? undefined
@@ -628,7 +631,10 @@ export function PendingDock({
       }}
     />
   )
-  const changes = proposals.filter((p) => p.capability !== ASK_USER)
+  // A change with conflicts is approved only from its own card, where they can be seen.
+  const others = proposals.filter(
+    (p) => p.capability !== ASK_USER && !current.includes(p) && !hasConflicts(p),
+  )
   return (
     // Paging slides sideways; the next card after a decision comes up from below.
     <SmoothHeight>
@@ -645,17 +651,14 @@ export function PendingDock({
             proposals={current}
             disabled={disabled}
             pager={pager}
-            others={changes.length - current.length}
+            others={others.length}
             onDecide={onDecide}
-            onDecideAll={(mine) => {
-              const own = new Set(current.map((p) => p.id))
+            onDecideAll={(mine) =>
               onDecide([
                 ...mine,
-                ...changes
-                  .filter((p) => !own.has(p.id))
-                  .map((p) => ({ proposalId: p.id, decision: 'approve' as const })),
+                ...others.map((p) => ({ proposalId: p.id, decision: 'approve' as const })),
               ])
-            }}
+            }
           />
         )}
       </Swap>
