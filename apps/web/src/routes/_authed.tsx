@@ -15,6 +15,7 @@ import { prefetchUiPrefs } from '@/app/ui-pref'
 import { aiStatusOptions } from '@/hooks/use-ai-status'
 import { hasOwnWindow } from '@/lib/desktop'
 import { requireSignIn } from '@/modules/auth/redirect'
+import { useAuth } from '@/modules/auth/useAuth'
 
 /** Everything below requires a signed-in user; others are sent to /login?redirect=… */
 export const Route = createFileRoute('/_authed')({
@@ -57,7 +58,7 @@ export const Route = createFileRoute('/_authed')({
 })
 
 function AuthedLayout() {
-  useRealtime()
+  useRealtime(useAuth().user?.id)
   // The desktop app's windows of a page of their own: the palette and the settings are elsewhere.
   const alone = useLocation({ select: (location) => hasOwnWindow(location.pathname) })
   return (

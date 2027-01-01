@@ -45,7 +45,7 @@ afterEach(() => {
 })
 
 test("an account's tabs share one connection, closed with the last of them", () => {
-  const [first, second] = [vi.fn(), vi.fn()]
+  const [first, second] = [vi.fn<(data: string) => void>(), vi.fn<(data: string) => void>()]
   const closeFirst = join('ann', first)
   const closeSecond = join('ann', second)
   expect(open()).toHaveLength(1)
@@ -64,7 +64,7 @@ test("an account's tabs share one connection, closed with the last of them", () 
 })
 
 test('the tabs of another account do not get its messages', () => {
-  const [ann, bob] = [vi.fn(), vi.fn()]
+  const [ann, bob] = [vi.fn<(data: string) => void>(), vi.fn<(data: string) => void>()]
   join('ann', ann)
   const [annSource] = open()
   join('bob', bob)
@@ -74,7 +74,7 @@ test('the tabs of another account do not get its messages', () => {
 })
 
 test('a new tab reopens a connection the server refused, and the others refetch', () => {
-  const [first, second] = [vi.fn(), vi.fn()]
+  const [first, second] = [vi.fn<(data: string) => void>(), vi.fn<(data: string) => void>()]
   join('ann', first)
   FakeEventSource.last().close()
   join('ann', second)
@@ -84,7 +84,7 @@ test('a new tab reopens a connection the server refused, and the others refetch'
 })
 
 test('a page kept for "back" leaves, then joins again and refetches', () => {
-  const onMessage = vi.fn()
+  const onMessage = vi.fn<(data: string) => void>()
   join('ann', onMessage)
   window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }))
   expect(open()).toHaveLength(0)
@@ -95,9 +95,9 @@ test('a page kept for "back" leaves, then joins again and refetches', () => {
 
 test('a tab that cannot load the shared worker has a connection of its own', () => {
   // The worker's file is gone (a new version was deployed): nothing answers on the port.
-  const silent = vi.fn(() => () => undefined)
+  const silent = vi.fn<ReturnType<typeof createHub>>(() => () => undefined)
   FakeSharedWorker.hubs.set('ann', silent)
-  const onMessage = vi.fn()
+  const onMessage = vi.fn<(data: string) => void>()
   const close = join('ann', onMessage)
   expect(open()).toHaveLength(0)
   FakeSharedWorker.last.onerror!()

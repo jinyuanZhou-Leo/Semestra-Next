@@ -8,7 +8,6 @@ import {
 } from '@tanstack/react-query'
 import { useEffect, useRef } from 'react'
 import { eventsStreamUrl } from '@/lib/api-extras'
-import { useAuth } from '@/modules/auth/useAuth'
 import type {
   InvalidationTarget,
   KeptQueries,
@@ -249,10 +248,9 @@ export function connectRealtime(
   }
 }
 
-/** Applies the server's events while mounted (inside the signed-in layout). */
-export function useRealtime() {
+/** Applies the server's events while mounted (inside the signed-in layout), for this account. */
+export function useRealtime(account: string | undefined) {
   const queryClient = useQueryClient()
-  const account = useAuth().user?.id
   const modules = useModules()
   const config = useRef<RealtimeConfig>({ modules: HOST_REALTIME })
   useEffect(() => {
