@@ -704,7 +704,7 @@ export function Conversation({
   /** What an empty conversation says Sem is for, when not everything (one about a file). */
   emptyDescription?: string
   /** Sent once as soon as the conversation shows (the palette's "Ask AI"). */
-  question?: { text: string; key: number } | null
+  question?: { text: string; key: number; references?: MessageReference[] } | null
   onQuestionTaken?: () => void
   /** Puts the caret in the input when the conversation shows. */
   focusInput?: boolean
@@ -827,10 +827,13 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    const { text } = question
-    void send({ text, scope: newScope, temporary, model }).then((ok) => {
+    const { text, references } = question
+    void send({ text, references, scope: newScope, temporary, model }).then((ok) => {
       const written = composer.current?.read()
-      if (!ok && written && untouched(written)) composer.current?.put(promptDoc(text))
+      if (ok || !written || !untouched(written)) return
+      // Its references are written into it again, so sending it from the input keeps them.
+      const mentions = (references ?? []).map((r) => `@${r.label} `).join('')
+      composer.current?.put(promptDoc(mentions + text, references))
     })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
