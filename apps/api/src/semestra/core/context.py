@@ -213,6 +213,13 @@ class Ctx(_BaseCtx):
             if not session_idle(self.db):
                 await _in_session_thread(self.state, self.db, self.db.rollback)
 
+    async def start_over(self) -> None:
+        """Rolls back and forgets what the work so far queued and worked out, so that it can run
+        once more from its beginning."""
+        await self.rollback()
+        self.after_commit.clear()
+        self.cache.clear()
+
     async def close(self) -> None:
         """Ends this ctx's session early (rolling back what was not committed), giving its
         connection back: a response that stays open for minutes (a stream) holds none."""
