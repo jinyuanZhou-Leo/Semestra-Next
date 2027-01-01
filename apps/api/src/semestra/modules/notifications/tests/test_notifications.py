@@ -676,3 +676,65 @@ def test_clock_and_lead_texts() -> None:
     assert texts.lead("en", 1440) == "1 day"
     assert texts.lead("zh-CN", 180) == "3 小时"
     assert texts.lead("en", 5) == "5 minutes"
+
+
+async def test_a_reminder_at_the_start_is_not_repeated_by_replanning(
+    app: FastAPI, client: AsyncClient, user: UserHandle, clock: Clock, push: respx.MockRouter
+) -> None:
+    program = await call(
+        client, "POST", "/programs", json={"name": "BASc", "timezone": "America/Toronto"}
+    )
+    pid = program["id"]
+    browser = Browser()
+    await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
+    await call(
+        client,
+        "PATCH",
+        "/me/settings/notifications",
+        json={"values": {"event_reminder": "0", "daily_digest": "off"}},
+    )
+    # 07:00 in Toronto; the exam starts at 09:00.
+    await call(
+        client,
+        "POST",
+        f"/programs/{pid}/events",
+        json={"title": "Midterm", "start_at": "2026-01-15T09:00:00",
+              "end_at": "2026-01-15T11:00:00"},
+    )  # fmt: skip
+    await drain(app.state)
+    clock.advance(hours=2, seconds=20)
+    await reminders.send_due(app.state)
+    assert len(received(push, browser)) == 1
+    clock.advance(minutes=2)
+    # Any calendar change plans again.
+    await call(
+        client, "POST", f"/programs/{pid}/tasks", json={"title": "n", "due_date": "2026-02-01"}
+    )
+    await drain(app.state)
+    await reminders.send_due(app.state)
+    assert len(received(push, browser)) == 1
+
+
+async def test_the_summary_survives_replanning_between_its_hour_and_the_tick(
+    app: FastAPI, client: AsyncClient, user: UserHandle, clock: Clock, push: respx.MockRouter
+) -> None:
+    program = await call(
+        client, "POST", "/programs", json={"name": "BASc", "timezone": "America/Toronto"}
+    )
+    pid = program["id"]
+    browser = Browser()
+    await call(client, "POST", "/me/notifications/devices", json=browser.subscription())
+    await call(
+        client, "PATCH", "/me/settings/notifications", json={"values": {"daily_digest": "8"}}
+    )
+    await call(
+        client, "POST", f"/programs/{pid}/tasks", json={"title": "Essay", "due_date": "2026-01-15"}
+    )
+    await drain(app.state)
+    clock.advance(hours=1, seconds=20)  # 08:00:20
+    await call(
+        client, "POST", f"/programs/{pid}/tasks", json={"title": "n", "due_date": "2026-02-01"}
+    )
+    await drain(app.state)
+    await reminders.send_due(app.state)
+    assert len(received(push, browser)) == 1
