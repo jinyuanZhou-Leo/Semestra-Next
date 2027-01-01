@@ -1,7 +1,6 @@
 import { useId, useState } from 'react'
 import { m } from '@/paraglide/messages'
-import { SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
-import { FieldError } from '@/ui/field'
+import { NumberField, SettingRow, SettingsGroup, SettingsNote } from '@/app/settings'
 import { Input } from '@/ui/input'
 import { Switch } from '@/ui/switch'
 import { applyEdit, problemOf } from './counter'
@@ -9,24 +8,23 @@ import { COUNTER_LABEL_MAX, type CounterSettings } from './schema'
 
 type Props = { value: CounterSettings; onChange: (value: CounterSettings) => void }
 
-type NumberField = 'min' | 'max' | 'step' | 'initial'
+type Field = 'min' | 'max' | 'step' | 'initial'
 
 /** Settings form of the counter card: range checks, and a note when the count had to move. */
 export default function CounterSettingsForm({ value, onChange }: Props) {
   const [clampedTo, setClampedTo] = useState<number | null>(null)
   const id = useId()
   const problem = problemOf(value)
+  // The count the dialog opened with: it moves only as far as the settings to be saved need, not
+  // to every number passed through while typing ("2" on the way to "20").
+  const [count] = useState(value.value)
 
   const edit = (patch: Partial<CounterSettings>) => {
-    const { settings, clampedTo: moved } = applyEdit(value, patch)
+    const { settings, clampedTo: moved } = applyEdit({ ...value, value: count }, patch)
     setClampedTo(moved)
     onChange(settings)
   }
-  const number = (field: NumberField) => (event: { target: { value: string } }) => {
-    const parsed = Number(event.target.value)
-    if (event.target.value !== '' && Number.isFinite(parsed)) edit({ [field]: Math.trunc(parsed) })
-  }
-  const numbers: [NumberField, string, string | null][] = [
+  const numbers: [Field, string, string | null][] = [
     [
       'min',
       m.counter_settings_min_label(),
@@ -64,24 +62,21 @@ export default function CounterSettingsForm({ value, onChange }: Props) {
             />
           </SettingRow>,
           ...numbers.map(([field, label, error]) => (
-            <SettingRow key={field} label={label} htmlFor={`${id}-${field}`}>
-              <div className="flex flex-col items-end gap-1">
-                <Input
-                  id={`${id}-${field}`}
-                  type="number"
-                  className="w-28"
-                  min={field === 'step' ? 1 : undefined}
-                  value={value[field]}
-                  onChange={number(field)}
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? `${id}-${field}-error` : undefined}
-                />
-                {error ? (
-                  <FieldError id={`${id}-${field}-error`} className="text-xs">
-                    {error}
-                  </FieldError>
-                ) : null}
-              </div>
+            <SettingRow
+              key={field}
+              label={label}
+              labelId={`${id}-${field}-label`}
+              htmlFor={`${id}-${field}`}
+            >
+              <NumberField
+                id={`${id}-${field}`}
+                labelId={`${id}-${field}-label`}
+                integer
+                min={field === 'step' ? 1 : undefined}
+                error={error}
+                value={value[field]}
+                onChange={(n) => n !== null && edit({ [field]: n })}
+              />
             </SettingRow>
           )),
           <SettingRow key="ring" label={m.counter_settings_show_ring_label()}>

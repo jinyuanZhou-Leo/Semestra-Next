@@ -274,6 +274,17 @@ test('the page lists the tasks and adds one from the header button with its chip
   expect(await screen.findByText('Write essay')).toBeTruthy()
 })
 
+test('the Enter that ends a composition in Safari does not add the new task', async () => {
+  renderTasksPage()
+  await userEvent.click((await screen.findAllByRole('button', { name: 'New task' }))[0]!)
+  const input = screen.getByRole('textbox', { name: 'New task' })
+  await userEvent.type(input, 'Write essay')
+  // Safari: `compositionend` comes first, so only `keyCode` tells what this Enter was for.
+  fireEvent.keyDown(input, { key: 'Enter', keyCode: 229, isComposing: false })
+  expect(input).toHaveValue('Write essay')
+  expect(log.creates).toHaveLength(0)
+})
+
 /** The fall term page, where the server answers each save with `leftFor`. */
 function renderFallPage() {
   return renderWithRouter(

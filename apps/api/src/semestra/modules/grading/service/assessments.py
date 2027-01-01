@@ -14,6 +14,7 @@ from semestra.core.context import SyncCtx
 from semestra.core.db import new_id
 from semestra.core.errors import AppError, not_found
 from semestra.core.events import events
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import rules as academic_rules
 from semestra.modules.academics import service as academics
 from semestra.modules.grading import models
@@ -591,7 +592,7 @@ def list_assessments(ctx: SyncCtx, inp: AssessmentListInput) -> AssessmentPage:
     outs = [assessment_out(r, program.timezone) for r in rows]
     if inp.status is not None:
         outs = [a for a in outs if a.status == inp.status]
-    offset = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    offset = cursor_offset(inp.cursor)
     page = outs[offset : offset + inp.limit]
     more = offset + inp.limit < len(outs)
     return AssessmentPage(items=page, next_cursor=str(offset + inp.limit) if more else None)

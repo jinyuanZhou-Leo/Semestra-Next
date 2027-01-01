@@ -94,8 +94,15 @@ import { Spinner } from '@/ui/spinner'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/ui/tooltip'
 import { Toggle } from '@/ui/toggle'
 import { Trace, TraceIcon, TraceLine, TraceTitle } from '@/ui/trace'
-import { conversationDrafts, newConversationKey, type Unsent } from '../drafts'
-import { type MessageReference, type PromptValue, promptDoc, readPrompt, segments } from '../prompt'
+import { conversationDrafts, joinDocs, newConversationKey, type Unsent } from '../drafts'
+import {
+  EMPTY_PROMPT,
+  type MessageReference,
+  type PromptValue,
+  promptDoc,
+  readPrompt,
+  segments,
+} from '../prompt'
 import { useProgramEntities } from '../scope'
 import { wallDay, wallTime } from '../routines/schedule'
 import { triggerCount } from '../routines/trigger'
@@ -723,7 +730,7 @@ export function Conversation({
   const { send, edit, regenerate, retry, resume, decide, ensureSession, stop, itemKey } = chat
   const compactTurns = chat.compact
   const draftKey = sessionId ?? newKey
-  const [draft] = useState(() => conversationDrafts.get(draftKey))
+  const [draft, setDraft] = useState(() => conversationDrafts.get(draftKey))
   const showReasoning = useShowReasoning()
   // Counts the messages sent from here, so the transcript can follow each one.
   const [sent, setSent] = useState(0)
@@ -742,8 +749,20 @@ export function Conversation({
       attachments: attachments.filter((a) => a.id !== null && a.error === null),
     })
   }, [draftKey, attachments])
+  /** Nothing was written beyond what the input started with (the file, beside a preview). */
+  const untouched = (written: PromptValue) =>
+    samePrompt(written, EMPTY_PROMPT) ||
+    (initialDoc !== undefined && samePrompt(written, readPrompt(initialDoc)))
   const takeBack = useEffectEvent(({ doc, attachments: unsent }: Unsent) => {
-    if (doc) composer.current?.putBack(doc)
+    if (doc) {
+      const written = conversationDrafts.get(draftKey).doc
+      const kept = written && !untouched(readPrompt(written)) ? joinDocs(doc, written) : { ...doc }
+      // Kept in the draft too: the input may be left before its editor exists to report it.
+      conversationDrafts.update(draftKey, { doc: kept })
+      if (kept && composer.current) composer.current.put(kept)
+      // Still loading, without an input: it starts with this.
+      else setDraft((current) => ({ ...current, doc: kept }))
+    }
     if (unsent) setAttachments((current) => [...unsent, ...current])
   })
   useEffect(() => conversationDrafts.show(draftKey, (unsent) => takeBack(unsent)), [draftKey])
@@ -823,7 +842,10 @@ export function Conversation({
   useEffect(() => {
     if (!question || !canSend) return
     onQuestionTaken?.()
-    void send({ text: question.text, scope: newScope, temporary, model })
+    const { text } = question
+    void send({ text, scope: newScope, temporary, model }).then((ok) => {
+      if (!ok) conversationDrafts.giveBack(home.current, { doc: promptDoc(text) })
+    })
     // Only a new question is sent; the rest of the state is read as it is now.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [questionKey, canSend])
@@ -852,6 +874,9 @@ export function Conversation({
   async function addFiles(files: File[]) {
     const room = MAX_ATTACHMENTS - attachments.length
     const accepted = files.slice(0, Math.max(0, room))
+    if (accepted.length < files.length) {
+      toast.error(m.assistant_attach_limit({ count: MAX_ATTACHMENTS }))
+    }
     if (accepted.length === 0) return
     const pending = accepted.map((file) => ({
       key: `${file.name}-${file.size}-${Math.random()}`,
@@ -1159,6 +1184,8 @@ export function Conversation({
         </MessageScroller>
       </MessageScrollerProvider>
       <div
+        // At the bottom, where the page keeps the uploads panel above it (`AssistantPage`).
+        data-slot={fresh ? undefined : 'conversation-input'}
         className={cn(
           // Grows to hold the input in the middle; after the first message it eases to the bottom.
           'w-full shrink-0 space-y-2 px-3 pb-3 transition-[flex-grow] duration-500 ease-out motion-reduce:transition-none',
@@ -1220,7 +1247,7 @@ export function Conversation({
               // The input still holds only what it started with (the file): the starting point
               // asks about it already, so the input empties rather than repeating it.
               const written = composer.current?.read()
-              if (initialDoc && written && samePrompt(written, readPrompt(initialDoc))) {
+              if (written && untouched(written)) {
                 composer.current?.clear()
               }
               setSent((n) => n + 1)

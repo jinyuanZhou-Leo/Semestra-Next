@@ -23,7 +23,6 @@ import {
 import { InputGroup, InputGroupAddon, InputGroupButton } from '@/ui/input-group'
 import { Spinner } from '@/ui/spinner'
 import { EMPTY_PROMPT, type MessageReference, type PromptValue, readPrompt } from '../prompt'
-import { joinDocs } from '../drafts'
 import { ContextMeter } from './ContextMeter'
 import { ModelPicker } from './ModelPicker'
 import { IconSwap, INPUT_FRAME } from './motion'
@@ -45,8 +44,8 @@ export type ComposerHandle = {
   read: () => PromptValue
   /** Empties the input. */
   clear: () => void
-  /** Puts a message that could not be sent back, before what was written since. */
-  putBack: (doc: JSONContent) => void
+  /** Replaces what is written, e.g. with a message that could not be sent. */
+  put: (doc: JSONContent) => void
 }
 
 export type ComposerSubmit = {
@@ -134,6 +133,8 @@ export function Composer({
     initialContent ? readPrompt(initialContent) : EMPTY_PROMPT,
   )
   const editor = useRef<PromptEditorHandle>(null)
+  // Put in from outside; the editor may not exist yet.
+  const [put, setPut] = useState<JSONContent | null>(null)
   // What is written, to put back when sending fails.
   const editorDoc = useRef<JSONContent | null>(initialContent)
   const fileInput = useRef<HTMLInputElement>(null)
@@ -142,10 +143,10 @@ export function Composer({
     // Before the editor exists (it is created a render later), what it starts with.
     read: () => editor.current?.read() ?? value,
     clear: () => editor.current?.setContent(null),
-    putBack: (unsent) => {
-      const doc = joinDocs(unsent, editorDoc.current)
-      if (editor.current) editor.current.setContent(doc)
-      else if (doc) onContentChange?.(doc)
+    put: (doc) => {
+      setPut(doc)
+      setValue(readPrompt(doc))
+      editorDoc.current = doc
     },
   }))
 
@@ -226,6 +227,7 @@ export function Composer({
             disabled={disabled}
             focusOnMount={focusInput}
             initialContent={initialContent}
+            put={put}
             className="w-full"
             onChange={(next, doc) => {
               setValue(next)

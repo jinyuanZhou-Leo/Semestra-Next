@@ -62,6 +62,21 @@ def _id_fields(args: dict[str, Any]) -> list[tuple[str, list[str]]]:
     return found
 
 
+async def _names_of(
+    ctx: Ctx, capability: str, field: str, ids: list[str], args: dict[str, Any]
+) -> dict[str, str]:
+    """The names behind `ids`, the one way a resolver is called: a name that cannot be read
+    leaves out only itself, never the rest of the card."""
+    fn = lookup(capability, field)
+    if fn is None or not ids:
+        return {}
+    try:
+        return await ctx.call(fn, ids, args)
+    except Exception:
+        log.exception("agent_display_failed", capability=capability, field=field)
+        return {}
+
+
 async def labels(ctx: Ctx, capability: str, args: dict[str, Any]) -> list[str]:
     """The names behind the id arguments of a call, in argument order, without repeats. The
     Program a call works in goes without saying (Sem works in the current one); it is named only
@@ -71,10 +86,7 @@ async def labels(ctx: Ctx, capability: str, args: dict[str, Any]) -> list[str]:
     for field, ids in _id_fields(args):
         if field == "program" and not own_program:
             continue
-        fn = lookup(capability, field)
-        if fn is None or not ids:
-            continue
-        found = await ctx.call(fn, ids, args)
+        found = await _names_of(ctx, capability, field, ids, args)
         out += [found[i] for i in ids if i in found and found[i] not in out]
     return out
 
@@ -187,8 +199,7 @@ async def _shown(
                 continue
             if key.endswith("_ref"):
                 ref = _ref(v)
-                fn = lookup(capability, ref[0]) if ref else None
-                found = (await ctx.call(fn, [ref[1]], args)).get(ref[1]) if ref and fn else None
+                found = await _name_of(ctx, capability, ref[0], ref[1], args) if ref else None
                 if found:
                     kept[key.removesuffix("_ref")] = found
                 continue
@@ -241,8 +252,7 @@ def _without_defaults(value: Any, schema: dict[str, Any] | None, root: dict[str,
 async def _name_of(ctx: Ctx, capability: str, field: str, id_: Any, args: dict[str, Any]) -> Any:
     if not isinstance(id_, str):
         return None
-    fn = lookup(capability, field)
-    return (await ctx.call(fn, [id_], args)).get(id_) if fn is not None else None
+    return (await _names_of(ctx, capability, field, [id_], args)).get(id_)
 
 
 async def preview(ctx: Ctx, capability: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -375,14 +385,33 @@ async def _target(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, 
     return {"target": " · ".join(names)} if names else {}
 
 
+def _plain(value: Any) -> Any:
+    """An argument without ids, refs and bookkeeping, needing no lookup."""
+    if isinstance(value, dict):
+        return {
+            str(k): _plain(v)  # pyright: ignore[reportUnknownArgumentType]
+            for k, v in value.items()  # pyright: ignore[reportUnknownVariableType]
+            if not (_is_id(str(k)) or str(k) in _BOOKKEEPING or str(k).endswith("_ref"))  # pyright: ignore[reportUnknownArgumentType]
+        }
+    if isinstance(value, list):
+        return [_plain(v) for v in value]  # pyright: ignore[reportUnknownVariableType]
+    return value
+
+
 async def _generic_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, Any]:
     """Each argument as a change, before → after for an update, ids by name.
-    A failure here leaves the card without details, never without the card."""
+    A failure here leaves the card with the arguments as sent (without ids): an empty list
+    would read as "nothing changes"."""
     try:
         return await preview(ctx, cap.name, args)
     except Exception:
         log.exception("agent_display_failed", capability=cap.name)
-        return {"changes": [], **await _target(ctx, cap, args)}
+        changes = [
+            {"field": _CATALOG.get(key, key), "after": value}
+            for key, value in _plain(args).items()
+            if value is not None
+        ]
+        return {"changes": changes, **await _target(ctx, cap, args)}
 
 
 async def make_preview(ctx: Ctx, cap: Capability, args: dict[str, Any]) -> dict[str, Any]:

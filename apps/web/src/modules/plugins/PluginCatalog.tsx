@@ -19,6 +19,7 @@ import { invalidateOperations } from '@/app/api'
 import { operation, putInLists } from '@/app/cache-lists'
 import type { ModuleManifest } from '@/app/extensions'
 import { useAllModules } from '@/app/registry'
+import { reloadUiPrefs } from '@/app/ui-pref-reload'
 import { useMotionPreference } from '@/app/theme'
 import { PluginSettingsSections, RowMenu, SettingsBlock, SettingsGroup } from '@/app/settings'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
@@ -113,8 +114,9 @@ function usePluginActions() {
         query: { purge_data: purge },
         throwOnError: true,
       })
-      // Deleted data may include remembered UI state (a running timer): forget this tab's copy.
-      if (purge) queryClient.removeQueries({ queryKey: ['ui-pref'] })
+      // Deleted data may include remembered UI state (a running timer): read it again. Not
+      // dropped from the cache, which would make every other stored value count as never set.
+      if (purge) void reloadUiPrefs(queryClient)
       saved(data)
       toast.success(m.plugins_uninstalled_toast({ name: entry.name }))
       done = true

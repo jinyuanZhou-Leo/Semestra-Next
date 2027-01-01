@@ -82,8 +82,11 @@ async def test_cookie_writes_require_the_csrf_header(
     assert r.status_code == 403
     assert r.json()["error"]["code"] == "auth.csrf_failed"
 
-    client.headers["x-semestra-csrf"] = "forged"
-    assert (await client.patch("/account/profile", json={"display_name": "New"})).status_code == 403
+    for forged in (b"forged", "forgé".encode("latin-1")):
+        r = await client.patch(
+            "/account/profile", json={"display_name": "New"}, headers={b"x-semestra-csrf": forged}
+        )
+        assert r.status_code == 403
 
     client.headers.update(good)
     assert (await client.patch("/account/profile", json={"display_name": "New"})).status_code == 200

@@ -14,6 +14,7 @@ from starlette.datastructures import State
 
 from semestra.core.capability import Capability, Surface, registry
 from semestra.core.context import AuthInfo, Ctx, ScopeRef, run_after_commit
+from semestra.core.db import is_duplicate
 from semestra.core.errors import AppError, agent_hint
 from semestra.modules.agent import display, tools
 from semestra.modules.agent.runtime import agent_ctx
@@ -127,7 +128,10 @@ async def invoke(
         except AppError as exc:
             await ctx.rollback()
             return Outcome(False, error_payload(exc), exc.code)
-        except Exception:
+        except Exception as exc:
+            if is_duplicate(exc):  # someone made the same thing at the same time
+                await ctx.rollback()
+                return error("common.conflict")
             # A bug in one capability fails that call, not the whole turn. The model is told it
             # is not its fault (the hint) and the id the log line carries, for the user to report.
             log.exception("agent_capability_failed", capability=name, request_id=ctx.request_id)

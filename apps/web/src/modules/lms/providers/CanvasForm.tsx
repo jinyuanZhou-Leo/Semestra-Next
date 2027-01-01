@@ -21,7 +21,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } f
 import { Spinner } from '@/ui/spinner'
 import type { LmsConfigFormProps } from '../types'
 import {
-  canvasAddress,
+  canvasConfig,
   canvasBase,
   makeToken,
   takeCallback,
@@ -185,6 +185,14 @@ export default function CanvasForm({
   const [step, setStep] = useState<SignInStep>(savedSignIn ? 'saved' : 'notice')
   const start = useMutation(lmsConnectionSignInStartMutation())
   const address = config.base_url?.trim() ?? ''
+  // Set once signing in was asked for with an address that can't be read.
+  const [addressAsked, setAddressAsked] = useState(false)
+  const unreadable = addressAsked && !canvasBase(address) ? m.error_lms_invalid_config() : undefined
+  const askForAddress = () => {
+    setAddressAsked(true)
+    // By id: the field is drawn by a function called during render, which takes no ref.
+    document.getElementById(`${id}-url`)?.focus()
+  }
   // The desktop app signs in in a window of its own; an older one has none.
   const signInWindow: SignInWindow | undefined = desktopApp()?.signIn
   const [pasteToken, setPasteToken] = useState(false)
@@ -201,19 +209,20 @@ export default function CanvasForm({
     if (next === 'token') onSignIn('')
     else onCredentials({})
     setProblem(null)
+    setAddressAsked(false)
     start.reset()
   }
 
   const signInForToken = async (open: SignInWindow) => {
+    if (waiting) return
     const base = canvasBase(address)
-    if (!base || waiting) return
+    if (!base) return askForAddress()
     setWaiting(true)
     setProblem(null)
     const result = await makeToken(open, base).catch(() => ({ status: 'failed' }) as const)
     setWaiting(false)
     if (result.status === 'made') {
-      const at = { ...config, base_url: canvasAddress(base) }
-      onSignedIn({ config: at, credentials: result.credentials, signIn: '' })
+      onSignedIn({ config, credentials: result.credentials, signIn: '' })
     } else if (result.status === 'moved') {
       onConfig({ ...config, base_url: result.to })
       setProblem({ movedTo: result.to })
@@ -231,38 +240,41 @@ export default function CanvasForm({
 
   const addressField = ({
     onEnter,
-    error,
+    error: refused,
     description,
-  }: { onEnter?: () => void; error?: string; description?: string } = {}) => (
-    <Field data-invalid={error ? true : undefined}>
-      <FieldLabel htmlFor={`${id}-url`}>{m.lms_canvas_base_url()}</FieldLabel>
-      <Input
-        id={`${id}-url`}
-        aria-invalid={error ? true : undefined}
-        aria-describedby={error ? `${id}-url-error` : undefined}
-        inputMode="url"
-        spellCheck={false}
-        autoComplete="off"
-        disabled={waiting}
-        placeholder="canvas.example.edu"
-        value={config.base_url ?? ''}
-        onChange={(e) => {
-          onConfig({ ...config, base_url: e.target.value })
-          // What came from the old address is no use for the new one.
-          onSignIn('')
-          setProblem(null)
-          start.reset()
-        }}
-        onKeyDown={(e) => {
-          if (!onEnter || e.key !== 'Enter') return
-          e.preventDefault()
-          onEnter()
-        }}
-      />
-      {error ? <FieldError id={`${id}-url-error`}>{error}</FieldError> : null}
-      {description && !error ? <FieldDescription>{description}</FieldDescription> : null}
-    </Field>
-  )
+  }: { onEnter?: () => void; error?: string; description?: string } = {}) => {
+    const error = unreadable ?? refused
+    return (
+      <Field data-invalid={error ? true : undefined}>
+        <FieldLabel htmlFor={`${id}-url`}>{m.lms_canvas_base_url()}</FieldLabel>
+        <Input
+          id={`${id}-url`}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? `${id}-url-error` : undefined}
+          inputMode="url"
+          spellCheck={false}
+          autoComplete="off"
+          disabled={waiting}
+          placeholder="canvas.example.edu"
+          value={config.base_url ?? ''}
+          onChange={(e) => {
+            onConfig({ ...config, base_url: e.target.value })
+            // What came from the old address is no use for the new one.
+            onSignIn('')
+            setProblem(null)
+            start.reset()
+          }}
+          onKeyDown={(e) => {
+            if (!onEnter || e.key !== 'Enter') return
+            e.preventDefault()
+            onEnter()
+          }}
+        />
+        {error ? <FieldError id={`${id}-url-error`}>{error}</FieldError> : null}
+        {description && !error ? <FieldDescription>{description}</FieldDescription> : null}
+      </Field>
+    )
+  }
 
   if (method === null) {
     return frame(
@@ -398,10 +410,11 @@ export default function CanvasForm({
 
   if (step === 'address') {
     const getLink = () => {
-      if (!address || start.isPending || waiting) return
+      if (start.isPending || waiting) return
+      if (!canvasBase(address)) return askForAddress()
       setProblem(null)
       start.mutate(
-        { body: { provider: kind, config: { base_url: address } } },
+        { body: { provider: kind, config: canvasConfig({ base_url: address }) } },
         {
           onSuccess: ({ authorize_url }) => {
             if (!signInWindow) return setStep('login')
