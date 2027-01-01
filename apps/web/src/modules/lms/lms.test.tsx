@@ -134,7 +134,11 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   // The form's code loads after the dialog opens (a spinner meanwhile): wait for it.
   const save = await within(dialog).findByRole('button', { name: 'Check and save' })
   expect(save).toBeDisabled()
-  await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
+  // Copied from a page inside Canvas.
+  await userEvent.type(
+    within(dialog).getByLabelText('Canvas address'),
+    'https://q.utoronto.ca/calendar?include=1#view_name=month',
+  )
   // The steps to make a token stay in view; the first links to the school's settings.
   expect(
     within(dialog).getByRole('link', { name: 'In Canvas, open Account → Settings' }),
@@ -154,7 +158,7 @@ test('adding a connection sends the form; a rejected token shows and saves nothi
   expect(created).toHaveBeenLastCalledWith({
     provider: 'canvas',
     display_name: null,
-    config: { base_url: 'q.utoronto.ca' },
+    config: { base_url: 'https://q.utoronto.ca' },
     credentials: { access_token: '7~abcdefghxy' },
   })
   expect(await screen.findByText('U of T Quercus')).toBeInTheDocument()
@@ -172,7 +176,7 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
     http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: saved })),
     http.post(`${API}/lms/connections:sign-in`, async ({ request }) => {
       const body = (await request.json()) as { config: { base_url: string } }
-      expect(body.config.base_url).toBe('q.utoronto.ca')
+      expect(body.config.base_url).toBe('https://q.utoronto.ca')
       return HttpResponse.json({
         authorize_url: 'https://q.utoronto.ca/login/oauth2/auth?client_id=1',
       })
@@ -190,7 +194,11 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
   const dialog = await screen.findByRole('dialog')
   await userEvent.click(await within(dialog).findByRole('button', { name: /School account/ }))
   await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
-  await userEvent.type(within(dialog).getByLabelText('Canvas address'), 'q.utoronto.ca')
+  // Copied from a page inside Canvas.
+  await userEvent.type(
+    within(dialog).getByLabelText('Canvas address'),
+    'https://q.utoronto.ca/calendar?include=1#view_name=month',
+  )
   await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }))
   const login = await within(dialog).findByRole('button', { name: 'Open Canvas sign-in' })
   expect(login).toHaveAttribute('href', 'https://q.utoronto.ca/login/oauth2/auth?client_id=1')
@@ -206,7 +214,7 @@ test('school-page sign-in links to Canvas and pastes the callback address', asyn
   expect(created).toHaveBeenCalledWith({
     provider: 'canvas',
     display_name: null,
-    config: { base_url: 'q.utoronto.ca' },
+    config: { base_url: 'https://q.utoronto.ca' },
     sign_in: 'https://sso.canvaslms.com/canvas/login?code=abc',
   })
 })

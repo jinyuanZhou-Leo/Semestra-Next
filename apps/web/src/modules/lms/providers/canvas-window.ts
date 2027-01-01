@@ -47,6 +47,12 @@ export function canvasBase(typed: string): URL | null {
 /** The address as the connection keeps it. */
 export const canvasAddress = (base: URL) => `${base.origin}${base.pathname.replace(/\/+$/, '')}`
 
+/** The config to send for the address typed; one that can't be read is left for the server to refuse. */
+export function canvasConfig(config: Record<string, string>): Record<string, string> {
+  const base = canvasBase(config.base_url ?? '')
+  return base ? { ...config, base_url: canvasAddress(base) } : config
+}
+
 export type TokenResult =
   | { status: 'made'; credentials: Record<string, string> }
   /** Canvas does not let this account create tokens. */

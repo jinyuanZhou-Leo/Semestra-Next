@@ -21,7 +21,7 @@ import { Item, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } f
 import { Spinner } from '@/ui/spinner'
 import type { LmsConfigFormProps } from '../types'
 import {
-  canvasAddress,
+  canvasConfig,
   canvasBase,
   makeToken,
   takeCallback,
@@ -222,8 +222,7 @@ export default function CanvasForm({
     const result = await makeToken(open, base).catch(() => ({ status: 'failed' }) as const)
     setWaiting(false)
     if (result.status === 'made') {
-      const at = { ...config, base_url: canvasAddress(base) }
-      onSignedIn({ config: at, credentials: result.credentials, signIn: '' })
+      onSignedIn({ config, credentials: result.credentials, signIn: '' })
     } else if (result.status === 'moved') {
       onConfig({ ...config, base_url: result.to })
       setProblem({ movedTo: result.to })
@@ -415,7 +414,7 @@ export default function CanvasForm({
       if (!canvasBase(address)) return askForAddress()
       setProblem(null)
       start.mutate(
-        { body: { provider: kind, config: { base_url: address } } },
+        { body: { provider: kind, config: canvasConfig({ base_url: address }) } },
         {
           onSuccess: ({ authorize_url }) => {
             if (!signInWindow) return setStep('login')
