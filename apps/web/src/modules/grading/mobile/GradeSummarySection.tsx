@@ -1,3 +1,4 @@
+import { RetryAlert } from '@/components/RetryAlert'
 import { MobileSection } from '@/app/mobile/MobilePage'
 import { m } from '@/paraglide/messages'
 import { Skeleton } from '@/ui/skeleton'
@@ -15,7 +16,8 @@ export default function GradeSummarySection({
   programId: string
   termId: string | undefined
 }) {
-  const program = useProgramGrades(programId).data
+  const programGrades = useProgramGrades(programId)
+  const program = programGrades.data
   const termData = useTermGrades(termId).data
   return (
     <MobileSection title={m.mobile_grades_summary()}>
@@ -30,6 +32,8 @@ export default function GradeSummarySection({
             </Figure>
           </dl>
         </HideGrades>
+      ) : programGrades.isError ? (
+        <RetryAlert error={programGrades.error} onRetry={() => void programGrades.refetch()} />
       ) : (
         <Skeleton className="h-20 rounded-2xl" />
       )}

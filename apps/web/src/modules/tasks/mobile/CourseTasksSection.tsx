@@ -1,3 +1,5 @@
+import { MobileSection } from '@/app/mobile/MobilePage'
+import { RetryAlert } from '@/components/RetryAlert'
 import { m } from '@/paraglide/messages'
 import { useTasks } from '../queries'
 import { TaskSections } from './TaskSections'
@@ -14,11 +16,19 @@ export default function CourseTasksSection({
   programId: string
   courseId: string
 }) {
-  const tasks = useTasks(
+  const query = useTasks(
     { programId },
     { kind: 'course', courseId },
     { sort: 'due', completed: 'hide', limit: 50 },
-  ).data?.items
+  )
+  const tasks = query.data?.items
+  if (!tasks && query.isError) {
+    return (
+      <MobileSection title={m.tasks_name()}>
+        <RetryAlert error={query.error} onRetry={() => void query.refetch()} />
+      </MobileSection>
+    )
+  }
   if (!tasks || tasks.length === 0) return null
   return (
     <TaskSections

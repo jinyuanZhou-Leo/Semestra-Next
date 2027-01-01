@@ -43,7 +43,8 @@ export function prefetchAnnouncements(scope: Scope, queryClient: QueryClient) {
 export function useAnnouncements(scope: Scope) {
   const courseId = scope.kind === 'course' ? scope.courseId : ''
   const termId = scope.kind === 'term' ? scope.termId : ''
-  const course = useCourse(courseId, { enabled: courseId !== '' }).data
+  const courseQuery = useCourse(courseId, { enabled: courseId !== '' })
+  const course = courseQuery.data
   const link = useQuery({
     ...lmsCourseLinkGetOptions({ path: { course_id: courseId } }),
     enabled: courseId !== '',
@@ -54,9 +55,10 @@ export function useAnnouncements(scope: Scope) {
     ...lmsAnnouncementListOptions({ path: { course_id: courseId } }),
     enabled: courseId !== '' && linked,
   })
-  const courses = useCourses(scope.programId, termId || undefined, {
+  const courseList = useCourses(scope.programId, termId || undefined, {
     enabled: termId !== '',
-  }).data?.items
+  })
+  const courses = courseList.data?.items
   const termList = useQuery({
     ...lmsTermAnnouncementListOptions({ path: { term_id: termId } }),
     enabled: termId !== '',
@@ -68,7 +70,7 @@ export function useAnnouncements(scope: Scope) {
       linked,
       notRead: own.data?.not_read ?? null,
       loading: link.isPending || (linked && own.isPending) || !course,
-      failed: own.isError,
+      ...readFailure([courseQuery, link, own]),
     }
   }
   const byId = new Map((courses ?? []).map((c) => [c.id, c]))
@@ -86,6 +88,18 @@ export function useAnnouncements(scope: Scope) {
     linked: linkedCourses.length > 0,
     notRead: termList.data?.not_read ?? null,
     loading: termList.isPending || !courses,
-    failed: termList.isError,
+    ...readFailure([courseList, termList]),
+  }
+}
+
+/** Whether any of these reads failed with nothing to show for it, why, and how to try again. */
+function readFailure(
+  queries: { isError: boolean; data: unknown; error: unknown; refetch: () => unknown }[],
+) {
+  const failed = queries.filter((q) => q.isError && q.data === undefined)
+  return {
+    failed: failed.length > 0,
+    error: failed[0]?.error,
+    retry: () => failed.forEach((q) => void q.refetch()),
   }
 }
