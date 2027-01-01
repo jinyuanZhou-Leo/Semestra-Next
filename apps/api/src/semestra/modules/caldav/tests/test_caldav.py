@@ -336,6 +336,7 @@ async def test_edits_from_the_device(
     # MOVE between lists changes only the list.
     href = f"{lists['Errands']['href']}AAA-1.ics"
     back = f"{TEST_ORIGIN}{inbox}AAA-1.ics"
+    assert (await device.request("MOVE", href, Destination="http://[bad")).status_code == 403
     assert (await device.request("MOVE", href, Destination=back)).status_code == 201
     after = (await tasks(client, pid))["APS105 PS1"]
     assert (after["list_id"], after["course_id"]) == (None, s["course"])
@@ -650,6 +651,12 @@ async def test_plain_http_signs_in_with_digest(
         auth=httpx.DigestAuth(account["CalDAVUsername"], "not-the-password"),
     )
     assert (await wrong.request("PROPFIND", "/caldav/principal/")).status_code == 401
+    for uri, made_up in (("http://[bad", "n"), ("/caldav/principal/", "1.é")):
+        unreadable = apple_digest(account, "PROPFIND", uri, made_up, "c").encode("latin-1")
+        r = await anonymous.request(
+            "PROPFIND", "/caldav/principal/", headers={b"Authorization": unreadable}
+        )
+        assert r.status_code == 401
 
     # Apple devices reuse the nonce for every request, each at nc=1 with a new cnonce.
     first = await anonymous.request("PROPFIND", "/caldav/principal/")

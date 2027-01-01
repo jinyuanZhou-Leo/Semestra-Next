@@ -147,10 +147,11 @@ export function itemChips(item: ImportItem): ValueChip[] {
       add(
         'date',
         e.date && formatDate(e.date, { short: true }),
-        time ? ['date'] : ['date', 'all_day', 'start_time', 'end_time'],
+        // All day stays with the date: turning it on takes the time chip away.
+        time ? ['date', 'all_day'] : ['date', 'all_day', 'start_time', 'end_time'],
         true,
       )
-      add('time', time, ['all_day', 'start_time', 'end_time'])
+      add('time', time, ['start_time', 'end_time'])
       add('place', e.location, ['location'])
       break
     }

@@ -51,6 +51,7 @@ export const errorMessages = {
   error_ai_local_model_missing: m.error_ai_local_model_missing,
   error_ai_local_ocr_download_failed: m.error_ai_local_ocr_download_failed,
   error_ai_model_not_found: m.error_ai_model_not_found,
+  error_ai_model_not_found_unnamed: m.error_ai_model_not_found_unnamed,
   error_ai_not_configured: m.error_ai_not_configured,
   error_ai_out_of_credit: m.error_ai_out_of_credit,
   error_ai_output_invalid: m.error_ai_output_invalid,

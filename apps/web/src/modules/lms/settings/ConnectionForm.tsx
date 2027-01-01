@@ -69,6 +69,7 @@ export function ConnectionForm({
       Object.entries(values.credentials).filter(([, v]) => v.trim() !== ''),
     )
     const trimmed = Object.fromEntries(Object.entries(values.config).map(([k, v]) => [k, v.trim()]))
+    const sent = ui?.typedConfig?.(trimmed) ?? trimmed
     const displayName = name.trim() || null
     const pasted = values.signIn.trim()
     onSaving(true)
@@ -77,7 +78,7 @@ export function ConnectionForm({
           path: { id: connection.id },
           body: {
             display_name: displayName,
-            config: trimmed,
+            config: sent,
             credentials: !pasted && Object.keys(filled).length > 0 ? filled : null,
             sign_in: pasted || null,
           },
@@ -86,7 +87,7 @@ export function ConnectionForm({
           body: {
             provider: kind,
             display_name: displayName,
-            config: trimmed,
+            config: sent,
             ...(pasted ? { sign_in: pasted } : { credentials: filled }),
           },
         })

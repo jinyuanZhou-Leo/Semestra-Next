@@ -1,6 +1,6 @@
 import type { Occurrence, Term } from '@semestra/api-client'
 import { describe, expect, test } from 'vitest'
-import { toCalendarEvents } from './calendar-events'
+import { shownHours, toCalendarEvents } from './calendar-events'
 
 const base = {
   show: true,
@@ -68,5 +68,32 @@ describe('toCalendarEvents', () => {
 
   test('items are not shown until a source is wanted', () => {
     expect(toCalendarEvents([item({})], { ...base, show: false })).toEqual([])
+  })
+})
+
+describe('shownHours', () => {
+  const hours = (events: Parameters<typeof shownHours>[0], weekends = true) =>
+    shownHours(events, '08:00', '22:00', weekends)
+
+  test('items within the hours shown leave them as they are', () => {
+    expect(hours([{ start: '2026-01-13T09:00:00', end: '2026-01-13T22:00:00' }])).toEqual({
+      from: '08:00',
+      to: '22:00',
+    })
+  })
+
+  test('one running past midnight needs the end of its day and the start of the next', () => {
+    expect(hours([{ start: '2026-01-13T23:00:00', end: '2026-01-14T00:30:00' }])).toEqual({
+      from: '00:00',
+      to: '24:00',
+    })
+    expect(hours([{ start: '2026-01-13T23:00:00', end: '2026-01-14T00:00:00' }]).from).toBe('08:00')
+  })
+
+  test('a day that is not drawn widens nothing', () => {
+    // 2026-01-17 is a Saturday.
+    const saturday = [{ start: '2026-01-17T06:00:00', end: '2026-01-17T07:00:00' }]
+    expect(hours(saturday, false).from).toBe('08:00')
+    expect(hours(saturday).from).toBe('06:00')
   })
 })

@@ -15,10 +15,11 @@ import auth from '@/modules/auth/manifest'
 import settings from '@/modules/settings/manifest'
 import { routeTree } from '@/routeTree.gen'
 import { FakeEventSource } from '@/test-event-source'
-import { API, newQueryClient, server, user } from '@/test-utils'
+import { API, newQueryClient, renderWithRouter, server, user } from '@/test-utils'
 import academics from './manifest'
+import { TermBasicsSection } from './settings/TermSettings'
 import { closeNewTerm, openNewTerm as openNewTermDialog } from './new-term'
-import { type World, academicsHandlers, defaultWorld } from './test-data'
+import { type World, academicsHandlers, defaultWorld, term } from './test-data'
 import { type CourseDraft, TERM_WIZARD_IMPORT_SOURCES, type TermWizardImportSource } from './types'
 
 afterEach(() => {
@@ -1344,4 +1345,25 @@ test("leaving a term asks first when the course's schedule there is deleted with
   await removeWinter()
   await waitFor(() => expect(saved).toEqual([{ term_ids: ['t1'], planned_terms: 1 }]))
   expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+})
+
+test('an unfinished break row does not hold back the other rows', async () => {
+  const fall = { id: 'b1', name: 'Fall break', start_date: '2026-02-16', end_date: '2026-02-20' }
+  const week = { id: 'b2', name: 'Reading week', start_date: '2026-03-09', end_date: '2026-03-13' }
+  const saved: unknown[] = []
+  world.terms = [term({ id: 't2', breaks: [fall, week] })]
+  server.use(
+    http.patch(`${API}/terms/:id`, async ({ request }) => {
+      saved.push(await request.json())
+      return HttpResponse.json(world.terms[0])
+    }),
+  )
+  renderWithRouter(<TermBasicsSection scope={{ kind: 'term', programId: 'p1', termId: 't2' }} />)
+  // A new row without dates has never been saved; a saved one can lose its name for a moment.
+  await userEvent.click(await screen.findByRole('button', { name: 'Add break' }))
+  const names = () => screen.getAllByRole('textbox', { name: 'Break name' })
+  await userEvent.type(names()[2]!, 'Exams')
+  await userEvent.clear(names()[1]!)
+  await userEvent.click(screen.getByRole('button', { name: 'Remove Fall break' }))
+  await waitFor(() => expect(saved).toEqual([{ breaks: [week] }]), { timeout: 3000 })
 })

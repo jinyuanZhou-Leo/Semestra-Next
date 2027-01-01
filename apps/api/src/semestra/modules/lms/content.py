@@ -22,6 +22,7 @@ from sqlalchemy import select
 
 from semestra.core.context import Ctx, SyncCtx
 from semestra.core.errors import AppError
+from semestra.core.pagination import cursor_offset
 from semestra.modules.academics import service as academics
 from semestra.modules.files import documents, sources
 from semestra.modules.files import search as file_search
@@ -289,7 +290,7 @@ def _page(page: LmsOutlinePage, kept: dict[str, FilesItem]) -> LmsOutlinePage:
 async def outline(ctx: Ctx, inp: LmsOutlineInput) -> LmsCourseOutline:
     course = await _course(ctx, inp.course_id, inp.refresh)
     kept = await ctx.run(_kept, course.link)
-    start = int(inp.cursor) if inp.cursor and inp.cursor.isdigit() else 0
+    start = cursor_offset(inp.cursor)
     modules: list[LmsOutlineModule] = []
     count, next_cursor = 0, None
     for n, module in enumerate(course.modules[start:], start):

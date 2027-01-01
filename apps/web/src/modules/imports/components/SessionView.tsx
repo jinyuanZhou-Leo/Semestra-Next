@@ -297,7 +297,14 @@ export function SessionView({
                   ? m.imports_add_to_new_term({ count: courses })
                   : m.imports_add_to_wizard({ count: courses })}
               </Button>
-            ) : wizardPending ? null : (
+            ) : wizardPending ? (
+              // Only the term it was read for can take these courses.
+              <p className="text-sm text-muted-foreground">
+                {session.target.term_id
+                  ? m.imports_continue_in_term()
+                  : m.imports_continue_in_new_term()}
+              </p>
+            ) : (
               <Button
                 disabled={toWrite.length === 0 || actions.committing}
                 onClick={() => void runCommit()}

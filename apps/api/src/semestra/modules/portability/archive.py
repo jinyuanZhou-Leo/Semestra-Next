@@ -56,6 +56,13 @@ _COMPRESSION = (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
 _UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, RuntimeError)
 
 
+def _method_for(start: bytes) -> int:
+    """How to pack a stored file, from its first chunk. Most course files (PDF, Office, pictures)
+    are compressed already: doing it again costs CPU and saves next to nothing."""
+    packed = len(zlib.compress(start, 1))
+    return zipfile.ZIP_STORED if packed > 0.9 * len(start) else zipfile.ZIP_DEFLATED
+
+
 def invalid() -> AppError:
     return AppError("portability.invalid_archive", 400)
 
@@ -82,10 +89,15 @@ class ArchiveWriter:
             return
         if not _FILE_KEY.fullmatch(key):
             raise ValueError(f"invalid archive file key {key!r}")
-        with self.zip.open(f"files/{key}", "w", force_zip64=True) as out:
-            async for chunk in stream:
-                self.file_bytes += len(chunk)
+        chunks = aiter(stream)
+        first = await anext(chunks, b"")
+        entry = zipfile.ZipInfo(f"files/{key}")
+        entry.compress_type = await anyio.to_thread.run_sync(_method_for, first)
+        with self.zip.open(entry, "w", force_zip64=True) as out:
+            await anyio.to_thread.run_sync(out.write, first)
+            async for chunk in chunks:
                 await anyio.to_thread.run_sync(out.write, chunk)
+        self.file_bytes += entry.file_size
 
     async def add_text(self, key: str, data: bytes) -> None:
         """Adds what was read in a stored file (JSON); a no-op when the export leaves files out,
