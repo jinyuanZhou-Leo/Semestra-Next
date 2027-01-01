@@ -93,6 +93,108 @@ test('a board edit that fails to save is rolled back', async () => {
   expect(await screen.findByRole('region', { name: 'Storage' })).toBeInTheDocument()
 })
 
+test('an edit still open is saved when the page is hidden, and editing goes on', async () => {
+  wideScreen()
+  const saves: { cards: string[]; answer: () => void }[] = []
+  const realFetch = globalThis.fetch
+  const keepalives: boolean[] = []
+  vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+    if (input instanceof Request && input.method === 'PUT') keepalives.push(input.keepalive)
+    return realFetch.call(globalThis, input, init)
+  })
+  server.use(
+    http.get(`${API}/storage/usage`, () =>
+      HttpResponse.json({ used_bytes: 0, quota_bytes: 1, by_module: {} }),
+    ),
+    http.get(`${API}/layouts/boards/term/t1`, () =>
+      HttpResponse.json(board([{ instance_id: 'c1', card_id: 'template.storage' }])),
+    ),
+    http.put(`${API}/layouts/boards/term/t1`, async ({ request }) => {
+      const body = (await request.json()) as { cards: { instance_id: string }[] }
+      await new Promise<void>((answer) =>
+        saves.push({ cards: body.cards.map((c) => c.instance_id), answer }),
+      )
+      return HttpResponse.json(board([]))
+    }),
+  )
+  const { queryClient } = renderWithRouter(
+    <ModuleRegistry value={[template]}>
+      <Board scope={scope} board="scope" />
+    </ModuleRegistry>,
+  )
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
+  await user.click(screen.getByRole('region', { name: 'Storage' }))
+  await user.click(screen.getByRole('button', { name: 'Remove' }))
+  await user.click(
+    within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+  )
+
+  act(() => void window.dispatchEvent(new Event('pagehide')))
+  // The desktop app waits for the mutations on their way before it closes.
+  expect(queryClient.isMutating()).toBe(1)
+  await waitFor(() => expect(saves).toHaveLength(1))
+  expect(saves[0]!.cards).toEqual([])
+  expect(keepalives).toEqual([true])
+
+  // The page lives on: editing goes on, and "Done" has nothing new to send.
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  expect(queryClient.isMutating()).toBe(1)
+  act(() => saves[0]!.answer())
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+  expect(saves).toHaveLength(1)
+})
+
+test('board saves reach the server one at a time, in the order made', async () => {
+  wideScreen()
+  const saves: { cards: string[]; answer: () => void }[] = []
+  const cards = [
+    { instance_id: 'c1', card_id: 'template.storage' },
+    { instance_id: 'c2', card_id: 'template.storage' },
+  ]
+  server.use(
+    http.get(`${API}/storage/usage`, () =>
+      HttpResponse.json({ used_bytes: 0, quota_bytes: 1, by_module: {} }),
+    ),
+    http.get(`${API}/layouts/boards/term/t1`, () => HttpResponse.json(board(cards))),
+    http.put(`${API}/layouts/boards/term/t1`, async ({ request }) => {
+      const body = (await request.json()) as { cards: { instance_id: string }[] }
+      const ids = body.cards.map((c) => c.instance_id)
+      await new Promise<void>((answer) => saves.push({ cards: ids, answer }))
+      return HttpResponse.json(board(cards.filter((c) => ids.includes(c.instance_id))))
+    }),
+  )
+  const { queryClient } = renderWithRouter(
+    <ModuleRegistry value={[template]}>
+      <Board scope={scope} board="scope" />
+    </ModuleRegistry>,
+  )
+  const user = userEvent.setup()
+  const removeFirst = async () => {
+    await user.click(screen.getAllByRole('region', { name: 'Storage' })[0]!)
+    await user.click(screen.getByRole('button', { name: 'Remove' }))
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }),
+    )
+  }
+  await user.click(await screen.findByRole('button', { name: 'Edit cards' }))
+  await removeFirst()
+  act(() => void window.dispatchEvent(new Event('pagehide')))
+  await removeFirst()
+  await user.click(screen.getByRole('button', { name: 'Done' }))
+  await waitFor(() => expect(saves).toHaveLength(1))
+  await delay(20)
+  expect(saves).toHaveLength(1)
+
+  act(() => saves[0]!.answer())
+  await waitFor(() => expect(saves).toHaveLength(2))
+  expect(saves.map((s) => s.cards)).toEqual([['c2'], []])
+  // The first answer does not bring back what the second save removed.
+  expect(screen.queryByRole('region', { name: 'Storage' })).not.toBeInTheDocument()
+  act(() => saves[1]!.answer())
+  await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+})
+
 test('a single-instance card removed while editing comes back when added again', async () => {
   wideScreen()
   let adds = 0
