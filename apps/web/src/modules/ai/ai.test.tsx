@@ -282,6 +282,26 @@ test('only an Anthropic provider has a cache duration, and saves the choice with
   )
 })
 
+test('saving an invalid concurrency opens Advanced and goes to the field', async () => {
+  world.providers.push(provider())
+  const user = userEvent.setup()
+  renderWithRouter(<ProvidersSection />)
+  await user.click(await screen.findByRole('button', { name: 'Actions for Anthropic' }))
+  await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+  const dialog = await screen.findByRole('dialog')
+  const advanced = within(dialog).getByRole('button', { name: 'Advanced' })
+  await user.click(advanced)
+  await user.type(within(dialog).getByRole('spinbutton'), '99')
+  await user.click(advanced)
+  await waitFor(() => expect(within(dialog).queryByRole('spinbutton')).toBeNull())
+  await user.click(within(dialog).getByRole('button', { name: 'Save' }))
+  const field = within(dialog).getByRole('spinbutton')
+  expect(field).toBeInvalid()
+  expect(field).toHaveFocus()
+  expect(within(dialog).getByRole('alert')).toBeVisible()
+  expect(requests.filter((r) => r.method === 'PATCH')).toEqual([])
+})
+
 test('adding a provider checks the key; a rejected key is explained in the form', async () => {
   const user = userEvent.setup()
   renderWithRouter(<ProvidersSection />)

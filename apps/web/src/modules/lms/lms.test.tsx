@@ -1041,6 +1041,70 @@ test('program course links: a failed read says so and can be retried', async () 
   expect(await screen.findByRole('region', { name: 'Not linked · 1' })).toBeInTheDocument()
 })
 
+test('program course links: a failed read of the connection says so and can be retried', async () => {
+  let fail = true
+  server.use(
+    http.get(`${API}/programs/p1/lms-binding`, () => {
+      if (fail) {
+        const { status, body } = apiError('common.internal', 500)
+        return HttpResponse.json(body, { status })
+      }
+      return HttpResponse.json({
+        program_id: 'p1',
+        connection_id: null,
+        connection: null,
+        link_count: 0,
+      })
+    }),
+    http.get(`${API}/programs/p1/courses`, () => HttpResponse.json({ items: [] })),
+  )
+  renderWithRouter(<ProgramCoursesSection scope={{ kind: 'program', programId: 'p1' }} />)
+  const retry = await screen.findByRole('button', { name: 'Retry' })
+  fail = false
+  await userEvent.click(retry)
+  expect(await screen.findByText('No account chosen')).toBeVisible()
+})
+
+test('in the desktop app, signing in without a readable address says so at the address', async () => {
+  server.use(
+    http.get(`${API}/lms/providers`, () =>
+      HttpResponse.json({ items: [{ ...PROVIDERS.items[0], sign_in: true }] }),
+    ),
+    http.get(`${API}/lms/connections`, () => HttpResponse.json({ items: [] })),
+    ...materialsHandlers(),
+  )
+  const signIn = vi.fn<NonNullable<DesktopBridge['signIn']>>(async () => null)
+  Object.assign(installApp().bridge, { signIn })
+  onTestFinished(removeApp)
+  await import('./providers/CanvasForm')
+  renderWithRouter(<ConnectionsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'Add account' }))
+  const dialog = await screen.findByRole('dialog')
+  const expectAddressError = () => {
+    const address = within(dialog).getByLabelText('Canvas address')
+    expect(address).toBeInvalid()
+    expect(address).toHaveAccessibleDescription('Check the address')
+    expect(address).toHaveFocus()
+    return address
+  }
+
+  // A token made by signing in, with nothing typed.
+  await userEvent.click(await within(dialog).findByRole('button', { name: /Access token/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  await userEvent.type(expectAddressError(), 'my school')
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expectAddressError()
+
+  // The school sign-in asks for the same address.
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Back' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: /School account/ }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'I understand, continue' }))
+  await userEvent.clear(within(dialog).getByLabelText('Canvas address'))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Sign in to Canvas' }))
+  expectAddressError()
+  expect(signIn).not.toHaveBeenCalled()
+})
+
 test('course settings: guidance without a binding, then the sync switch and unlink', async () => {
   const scope = { kind: 'course', programId: 'p1', courseId: 'c1' } as const
   server.use(

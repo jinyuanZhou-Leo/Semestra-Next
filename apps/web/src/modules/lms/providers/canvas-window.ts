@@ -12,6 +12,25 @@ export type SignInWindow = NonNullable<DesktopBridge['signIn']>
  */
 const TOKEN_DAYS = [119, 29] as const
 
+/** Canvas's own top-level pages: what follows one in a path is not where Canvas is installed. */
+const PAGES = [
+  'about',
+  'accounts',
+  'calendar',
+  'calendar2',
+  'conversations',
+  'courses',
+  'dashboard',
+  'files',
+  'grades',
+  'groups',
+  'login',
+  'profile',
+  'search',
+  'users',
+]
+const PAGE_PATH = new RegExp(`/(${PAGES.join('|')})(/.*)?$`)
+
 /** The school's Canvas as typed, with https when no scheme was given; null if unreadable. */
 export function canvasBase(typed: string): URL | null {
   const value = typed.trim()
@@ -19,7 +38,7 @@ export function canvasBase(typed: string): URL | null {
   const url = URL.parse(value.includes('://') ? value : `https://${value}`)
   if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:')) return null
   // An address copied from a page inside Canvas means the site it is on.
-  url.pathname = url.pathname.replace(/\/(courses|login|profile|accounts)(\/.*)?$/, '')
+  url.pathname = url.pathname.replace(PAGE_PATH, '')
   url.search = ''
   url.hash = ''
   return url
