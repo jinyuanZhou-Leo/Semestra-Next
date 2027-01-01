@@ -62,12 +62,12 @@ export function MoveDialog({
       onOpenChange(false)
     },
   })
-  const invalid = !date || !start || !end || start >= end
+  const endInvalid = !end || (start !== '' && start >= end)
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     setTouched(true)
-    if (invalid) return
+    if (!date || !start || endInvalid) return
     save.mutate({
       path: { meeting_id: target.meetingId, original_date: target.originalDate },
       body: {
@@ -97,7 +97,7 @@ export function MoveDialog({
           onSubmit={submit}
           className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)] gap-4"
         >
-          <Field>
+          <Field data-invalid={(touched && !date) || undefined}>
             <FieldLabel htmlFor={`${fid}-1`}>{m.schedule_date()}</FieldLabel>
             <DateField
               id={`${fid}-1`}
@@ -105,12 +105,14 @@ export function MoveDialog({
               onChange={setDate}
               placeholder={m.schedule_date_placeholder()}
             />
+            {touched && !date ? <FieldError>{m.schedule_required()}</FieldError> : null}
           </Field>
-          <Field>
+          <Field data-invalid={(touched && !start) || undefined}>
             <FieldLabel htmlFor={`${fid}-2`}>{m.schedule_start_time()}</FieldLabel>
             <InputGroup>
               <InputGroupInput
                 id={`${fid}-2`}
+                aria-invalid={(touched && !start) || undefined}
                 type="time"
                 className={TIME_INPUT}
                 value={start}
@@ -120,13 +122,14 @@ export function MoveDialog({
                 <Clock2 aria-hidden />
               </InputGroupAddon>
             </InputGroup>
+            {touched && !start ? <FieldError>{m.schedule_required()}</FieldError> : null}
           </Field>
-          <Field data-invalid={(touched && invalid) || undefined}>
+          <Field data-invalid={(touched && endInvalid) || undefined}>
             <FieldLabel htmlFor={`${fid}-3`}>{m.schedule_end_time()}</FieldLabel>
             <InputGroup>
               <InputGroupInput
                 id={`${fid}-3`}
-                aria-invalid={(touched && invalid) || undefined}
+                aria-invalid={(touched && endInvalid) || undefined}
                 type="time"
                 className={TIME_INPUT}
                 value={end}
@@ -136,8 +139,10 @@ export function MoveDialog({
                 <Clock2 aria-hidden />
               </InputGroupAddon>
             </InputGroup>
-            {touched && invalid ? (
-              <FieldError>{m.error_schedule_time_range_invalid()}</FieldError>
+            {touched && endInvalid ? (
+              <FieldError>
+                {end ? m.error_schedule_time_range_invalid() : m.schedule_required()}
+              </FieldError>
             ) : null}
           </Field>
           <Field className="col-span-3">

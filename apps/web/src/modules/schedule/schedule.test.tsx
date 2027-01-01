@@ -1026,7 +1026,8 @@ test('moving one class asks for a start time', async () => {
   )
   await userEvent.clear(await screen.findByLabelText('Starts', { selector: 'input' }))
   await userEvent.click(screen.getByRole('button', { name: 'Save' }))
-  expect(await screen.findByText('The end must be after the start.')).toBeInTheDocument()
+  expect(await screen.findByText('Required')).toBeInTheDocument()
+  expect(screen.queryByText('The end must be after the start.')).not.toBeInTheDocument()
   expect(log.requests).toEqual([])
 })
 
