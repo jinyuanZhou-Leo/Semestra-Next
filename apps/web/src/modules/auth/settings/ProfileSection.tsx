@@ -36,6 +36,7 @@ export function ProfileSection({ user }: { user: UserOut }) {
   })
   // Saved as typed, like every other text setting; the section header shows "Saved".
   const autosave = useAutosave<{ display_name: string }>({
+    cached: accountProfileGetQueryKey(),
     save: (patch) => update.mutateAsync({ body: patch }),
   })
   const upload = useMutation({

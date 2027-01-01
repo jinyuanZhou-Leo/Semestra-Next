@@ -2,6 +2,7 @@ import type { GradingScale, ScalePreset } from '@semestra/api-client'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
+import { useState } from 'react'
 import { expect, test } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
 import ScalePresetSummary from '../extensions/SetupSummary'
@@ -42,8 +43,8 @@ const scaleOf = (preset: ScalePreset): GradingScale => ({
 })
 
 /** A Program on the US table, with the server keeping whatever table is PUT. */
-function serve() {
-  let scale = scaleOf(US)
+function serve(start: Partial<GradingScale> = {}) {
+  let scale = { ...scaleOf(US), ...start }
   const puts: unknown[] = []
   server.use(
     http.get(`${API}/grading/scale-presets`, () =>
@@ -172,4 +173,61 @@ test("the end of onboarding names the Program's own table", async () => {
   )
   renderWithRouter(<ScalePresetSummary programId="p1" />)
   expect(await screen.findByText('· Custom')).toBeInTheDocument()
+})
+
+/** The section with a button that leaves it and opens it again, as switching groups does. */
+function Reopened() {
+  const [shown, setShown] = useState(true)
+  return (
+    <>
+      <button type="button" onClick={() => setShown((now) => !now)}>
+        {shown ? 'Leave' : 'Return'}
+      </button>
+      {shown ? <ProgramGradingSection scope={{ kind: 'program', programId: 'p1' }} /> : null}
+    </>
+  )
+}
+
+const CATEGORIES = [
+  { key: 'quiz', name: 'Quiz', color: 'subject-1' },
+  { key: 'exam', name: 'Exam', color: 'subject-2' },
+]
+
+test('the section opened again while its change is being saved starts from the change', async () => {
+  const puts = serve({ default_categories: CATEGORIES })
+  let release: () => void = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  server.use(http.put(`${API}/programs/p1/grading-scale`, () => held.then(() => undefined)))
+  const user = userEvent.setup()
+  renderWithRouter(<Reopened />)
+  await user.click(await screen.findByRole('button', { name: 'Add category' }))
+  const dialog = await screen.findByRole('dialog')
+  await user.type(within(dialog).getByRole('textbox'), 'Lab')
+  await user.keyboard('{Enter}')
+  await screen.findByDisplayValue('Lab')
+  await user.click(screen.getByRole('button', { name: 'Leave' }))
+  await user.click(screen.getByRole('button', { name: 'Return' }))
+
+  const name = await screen.findByDisplayValue('Quiz')
+  expect(screen.getByDisplayValue('Lab')).toBeInTheDocument()
+  release()
+  await user.type(name, 'zes')
+  await waitFor(() =>
+    expect(puts.at(-1)).toMatchObject({
+      default_categories: [{ name: 'Quizzes' }, { name: 'Exam' }, { name: 'Lab' }],
+    }),
+  )
+})
+
+test('a default category without a name does not hold back changes to the others', async () => {
+  const puts = serve({ default_categories: CATEGORIES })
+  const user = userEvent.setup()
+  renderWithRouter(<ProgramGradingSection scope={{ kind: 'program', programId: 'p1' }} />)
+  await user.clear(await screen.findByDisplayValue('Quiz'))
+  await user.type(screen.getByDisplayValue('Exam'), 's')
+  await waitFor(() =>
+    expect(puts.at(-1)).toMatchObject({
+      default_categories: [{ name: 'Quiz' }, { name: 'Exams' }],
+    }),
+  )
 })
