@@ -2192,3 +2192,24 @@ async def test_a_failed_write_says_it_was_one(agent: Agent, model: FakeModel):
     ]
     detail = await agent.detail(session["id"])
     assert [c["write"] for c in detail["calls"]] == [True, False]
+
+
+async def test_a_card_for_a_board_card_shows_what_it_writes_and_to_which(
+    agent: Agent, model: FakeModel
+):
+    p = await agent.program()
+    await agent.call("PUT", "/plugins/sticky-note/installation")
+    added = await agent.call(
+        "POST", f"/layouts/boards/program/{p['id']}/cards", json={"card_id": "sticky.note"}
+    )
+    note = (added if "instance_id" in added else added["board"]["cards"][-1])["instance_id"]
+    await agent.call("PUT", f"/sticky/notes/{note}", json={"content": "Shopping"})
+    session = await agent.session({"program_id": p["id"]})
+    model.then(
+        calls([("search_tools", {"queries": ["sticky note update"]})]),
+        call("sticky.note.update", {"instance_id": note, "content": "milk", "mode": "append"}),
+        say("done"),
+    )
+    [card] = cards(await agent.send(session["id"], "add milk to my note"))
+    assert card["preview"]["target"] == "Shopping"
+    assert "milk" in str(card["preview"]["changes"])

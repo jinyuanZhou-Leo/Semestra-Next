@@ -74,7 +74,11 @@ async def labels(ctx: Ctx, capability: str, args: dict[str, Any]) -> list[str]:
         fn = lookup(capability, field)
         if fn is None or not ids:
             continue
-        found = await ctx.call(fn, ids, args)
+        try:
+            found = await ctx.call(fn, ids, args)
+        except Exception:  # a name that cannot be read leaves out only itself
+            log.exception("agent_display_failed", capability=capability, field=field)
+            continue
         out += [found[i] for i in ids if i in found and found[i] not in out]
     return out
 
