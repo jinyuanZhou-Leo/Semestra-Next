@@ -52,7 +52,12 @@ export function usePomodoroStatus(): StatusItem | null {
   })
   // Not before the card has been looked for: a phase of a removed one has nothing to record to.
   const watching =
-    running && active?.runtime !== undefined && activeLoaded && stateLoaded && !card.isPending
+    running &&
+    active?.runtime !== undefined &&
+    activeLoaded &&
+    stateLoaded &&
+    !card.isPending &&
+    !removed
   useEffect(() => {
     if (!watching || state.endsAt === null) return
     const check = () => {

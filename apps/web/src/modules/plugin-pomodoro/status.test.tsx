@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { renderHook, waitFor } from '@testing-library/react'
 import { createStore, keys } from 'idb-keyval'
-import { http, HttpResponse } from 'msw'
+import { delay, http, HttpResponse } from 'msw'
 import type { ReactNode } from 'react'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { API, newQueryClient, server } from '@/test-utils'
@@ -278,4 +278,50 @@ test('the timer of a removed card leaves the sidebar, and is forgotten', async (
   await waitFor(() => expect(result.current).toBeNull())
   await flushUiPrefs(client)
   expect(written).toContainEqual(['pomodoro.active', null])
+})
+
+test('a phase that ran out on a card since removed records nothing, and the timer is forgotten', async () => {
+  const recorded: unknown[] = []
+  server.use(
+    http.post(`${API}/pomodoro/sessions`, async ({ request }) => {
+      recorded.push(await request.json())
+      return HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+    }),
+  )
+  server.use(
+    // The card's answer arrives after the timer has been read.
+    http.get(`${API}/layouts/cards/:id/settings`, async () => {
+      await delay(100)
+      return HttpResponse.json({ error: { code: 'common.not_found' } }, { status: 404 })
+    }),
+  )
+  const startedAt = Date.now() - 26 * 60_000
+  const config = {
+    focus_min: 25,
+    short_break_min: 5,
+    long_break_min: 15,
+    long_break_every: 4,
+    auto_start_next: false,
+  }
+  const { result, client } = withStored({
+    'pomodoro.active': {
+      instanceId: 'i9',
+      path: '/p/p1',
+      runtime: { courseId: null, sound: false, notify: false, config },
+    },
+    'pomodoro.i9': {
+      ...base,
+      status: 'running',
+      endsAt: Date.now() - 60_000,
+      sessionStartedAt: startedAt,
+      runStartedAt: startedAt,
+    },
+  })
+  await waitFor(() => expect(written).toContainEqual(['pomodoro.active', null]))
+  // Long enough for a record that should not be sent to arrive.
+  await new Promise((resolve) => setTimeout(resolve, 200))
+  await flushUiPrefs(client)
+  expect(recorded).toEqual([])
+  expect(written.filter(([key]) => key === 'pomodoro.active').at(-1)?.[1]).toBeNull()
+  expect(result.current).toBeNull()
 })
