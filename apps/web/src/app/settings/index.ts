@@ -10,6 +10,7 @@ export {
 } from './SettingsSections'
 export {
   ActionRow,
+  NumberField,
   NumberRow,
   SettingRow,
   SettingsBlock,
