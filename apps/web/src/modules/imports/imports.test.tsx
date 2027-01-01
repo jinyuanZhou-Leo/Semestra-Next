@@ -3,8 +3,9 @@ import type { ImportItem, ItemData, ItemType } from './types'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { beforeEach, expect, test, vi } from 'vitest'
+import { beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { API, renderWithRouter, server } from '@/test-utils'
+import { Toaster } from '@/ui/sonner'
 import { countRenders, whenIdle } from '@/test-render-count'
 import { CourseInfoFill } from './components/CourseInfoFill'
 import { ImportDialog } from './components/ImportDialog'
@@ -569,6 +570,81 @@ test('an edit is saved on blur and the commit waits for it', async () => {
   await waitFor(() =>
     expect(calls).toEqual(['patch {"data":{"weight":35},"only_touched":true}', 'commit']),
   )
+})
+
+/** A held PATCH on a1 and a record of the commits sent. */
+function heldEdit() {
+  const committed = vi.fn<() => void>()
+  let answer: (ok: boolean) => void = () => {}
+  const held = new Promise<boolean>((resolve) => {
+    answer = resolve
+  })
+  server.use(
+    courses(),
+    http.patch(`${API}/imports/s1/items/a1`, async () => {
+      if (await held) return HttpResponse.json(session())
+      return HttpResponse.json(
+        { error: { code: 'common.internal', params: {}, request_id: 'r' } },
+        { status: 500 },
+      )
+    }),
+    http.post(`${API}/imports/s1:commit`, () => {
+      committed()
+      return HttpResponse.json({
+        session: session({ status: 'committed' }),
+        created: 2,
+        updated: 0,
+        failed: 0,
+      })
+    }),
+  )
+  // A held request would keep this session's queue busy for later tests.
+  onTestFinished(() => answer(true))
+  return { committed, answer: (ok: boolean) => answer(ok) }
+}
+
+test('an edit that fails to save stops the import, which can then be tried again', async () => {
+  const edit = heldEdit()
+  const onDone = vi.fn<(session: ImportSessionDetail | null) => void>()
+  renderWithRouter(
+    <>
+      <SessionView session={session()} mode="direct" onDone={onDone} />
+      <Toaster />
+    </>,
+  )
+  const midterm = (await screen.findByDisplayValue('Midterm')).closest<HTMLElement>(
+    '[data-import-item]',
+  )!
+  await userEvent.click(within(midterm).getByRole('button', { name: /30%/ }))
+  const weight = await screen.findByLabelText('Weight (%)')
+  await userEvent.clear(weight)
+  await userEvent.type(weight, '35')
+  const importButton = screen.getByRole('button', { name: 'Import 2 items' })
+  await userEvent.click(importButton)
+  edit.answer(false)
+  expect(await screen.findByText(m.imports_edits_not_saved())).toBeInTheDocument()
+  await waitFor(() => expect(importButton).toBeEnabled())
+  expect(edit.committed).not.toHaveBeenCalled()
+  expect(onDone).not.toHaveBeenCalled()
+
+  await userEvent.click(importButton)
+  await waitFor(() => expect(onDone).toHaveBeenCalled())
+  expect(edit.committed).toHaveBeenCalledTimes(1)
+})
+
+test('the commit waits for a box still being saved', async () => {
+  const edit = heldEdit()
+  const onDone = vi.fn<(session: ImportSessionDetail | null) => void>()
+  renderWithRouter(<SessionView session={session()} mode="direct" onDone={onDone} />)
+  await userEvent.click(await screen.findByRole('checkbox', { name: 'Import Midterm' }))
+  const importButton = screen.getByRole('button', { name: 'Import 2 items' })
+  await userEvent.click(importButton)
+  // Held: the button says it is working and nothing has been sent.
+  await waitFor(() => expect(importButton).toBeDisabled())
+  expect(edit.committed).not.toHaveBeenCalled()
+  edit.answer(true)
+  await waitFor(() => expect(onDone).toHaveBeenCalled())
+  expect(edit.committed).toHaveBeenCalledTimes(1)
 })
 
 test('a to-do imported before shows its changes, each of which can be left out', async () => {

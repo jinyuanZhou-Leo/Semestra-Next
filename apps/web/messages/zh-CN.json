@@ -2378,6 +2378,7 @@
   "imports_commit_one": "导入 1 项",
   "imports_add_to_wizard": "添加 {count} 门课程",
   "imports_add_to_new_term": "将 {count} 门课程加入新学期",
+  "imports_edits_not_saved": "有修改没有保存成功，尚未导入。请检查后重试。",
   "imports_discard": "放弃",
   "imports_committed": "已保存：新增 {created} 项，更新 {updated} 项",
   "imports_commit_partial": "{failed} 项未能保存",

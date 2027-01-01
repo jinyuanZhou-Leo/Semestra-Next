@@ -1,7 +1,6 @@
 import type { FieldChange } from '@semestra/api-client'
 import { Clock2 } from 'lucide-react'
 import { useId, useState } from 'react'
-import { toastError } from '@/lib/errors'
 import { cn } from '@/lib/utils'
 import { DateField } from '@/components/DateField'
 import { WeekdayPicker } from '@/components/WeekdayPicker'
@@ -19,7 +18,7 @@ import { SEGMENT, SEGMENTED } from '@/lib/segmented'
 import { type FieldSpec, patchLabel, switchIsOn, switchStored, typeFields } from '../fields'
 import { maxLengthOf } from '../limits'
 import { changeValue, draftValues, unsureFields } from '../labels'
-import { trackEdit, useItemUpdate } from '../queries'
+import { useItemUpdate } from '../queries'
 import type { ImportItem } from '../types'
 import { EvidenceButton, LOOKS_RIGHT, UnsureIcon, useConfirmUnsure } from './Evidence'
 
@@ -27,13 +26,9 @@ type Values = Record<string, unknown>
 
 /** An assessment goes to the gradebook (with its to-do) or only to the to-dos (M08 §6.2). */
 function DestinationField({ item, editable }: { item: ImportItem; editable: boolean }) {
-  const save = useItemUpdate({ onError: toastError })
+  const save = useItemUpdate()
   const retype = (type: 'assessment' | 'task') =>
-    trackEdit(
-      save
-        .mutateAsync({ path: { session_id: item.session_id, item_id: item.id }, body: { type } })
-        .catch(() => undefined), // reported by onError
-    )
+    save.mutate({ path: { session_id: item.session_id, item_id: item.id }, body: { type } })
   return (
     <SettingRow label={m.imports_field_destination()}>
       <ToggleGroup
@@ -71,17 +66,13 @@ export function useFieldSave(item: ImportItem) {
   const save = useItemUpdate()
   return (key: string, value: unknown, undo: () => void) => {
     if (same(value, draftValues(item)[key])) return
-    trackEdit(
-      save
-        .mutateAsync({
-          path: { session_id: item.session_id, item_id: item.id },
-          body: { data: { [key]: value ?? null } },
-        })
-        .catch((error: unknown) => {
-          toastError(error)
-          undo()
-        }),
-    )
+    // `mutateAsync`, not `mutate`: its promise settles even when the field has closed meanwhile.
+    void save
+      .mutateAsync({
+        path: { session_id: item.session_id, item_id: item.id },
+        body: { data: { [key]: value ?? null } },
+      })
+      .catch(undo) // the hook says why
   }
 }
 
@@ -260,18 +251,14 @@ function FieldInput({
  * (`changes[field].apply`, M08 §6.2).
  */
 export function PatchEditor({ item, editable }: { item: ImportItem; editable: boolean }) {
-  const save = useItemUpdate({ onError: toastError })
+  const save = useItemUpdate()
   const confirm = useConfirmUnsure(item)
   const changes = 'changes' in item.data ? item.data.changes : {}
   const toggle = (field: string, change: FieldChange, apply: boolean) =>
-    trackEdit(
-      save
-        .mutateAsync({
-          path: { session_id: item.session_id, item_id: item.id },
-          body: { data: { changes: { [field]: { ...change, apply } } } },
-        })
-        .catch(() => undefined), // reported by onError
-    )
+    save.mutate({
+      path: { session_id: item.session_id, item_id: item.id },
+      body: { data: { changes: { [field]: { ...change, apply } } } },
+    })
   return (
     <ul className="divide-y rounded-2xl border">
       {Object.entries(changes).map(([field, change]) => {
