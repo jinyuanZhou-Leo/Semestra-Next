@@ -11,6 +11,7 @@ import {
 } from 'lucide-react'
 import { type KeyboardEvent, type ReactNode, useState } from 'react'
 import { preload } from '@/app/extensions'
+import { isComposing } from '@/lib/composing'
 import { EditForm } from '../on-demand'
 import { OnDemand } from '@/components/OnDemand'
 import { isEditable } from '@/app/hotkeys'
@@ -156,7 +157,7 @@ function Panel({
             value={reply.value}
             onChange={(event) => reply.onChange(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+              if (event.key !== 'Enter' || isComposing(event.nativeEvent)) return
               event.preventDefault()
               if (reply.value.trim() && !reply.disabled) reply.onSend()
             }}
