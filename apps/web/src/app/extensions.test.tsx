@@ -2,7 +2,7 @@ import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { memo, startTransition, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { PluginBoundary } from './host/PluginBoundary'
 import { pageComponent, preload, preloadable } from './extensions'
 import type { PageContribution, PageProps } from './extensions'
@@ -80,9 +80,11 @@ test('rendering before the code is there suspends once and resumes without a Rea
 })
 
 test('a component that had to wait for its code keeps its state when its parent draws again', async () => {
-  const Field = () => {
+  const Field = ({ label }: { label: string }) => {
     const [text, setText] = useState('')
-    return <input value={text} onChange={(event) => setText(event.target.value)} />
+    return (
+      <input aria-label={label} value={text} onChange={(event) => setText(event.target.value)} />
+    )
   }
   // The code arrives while React is still on the render that asked for it, and React resumes that
   // render where it waited. That happens only outside act(), which `render` uses.
@@ -95,18 +97,19 @@ test('a component that had to wait for its code keeps its state when its parent 
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
   const container = document.body.appendChild(document.createElement('div'))
   const root = createRoot(container)
+  onTestFinished(() => {
+    root.unmount()
+    container.remove()
+    vi.unstubAllGlobals()
+  })
   root.render(<Suspense fallback={<p>loading</p>}>{null}</Suspense>)
   startTransition(() => root.render(page('first')))
   const input = await screen.findByRole('textbox')
   await userEvent.type(input, '4')
   root.render(page('second'))
-  await new Promise((done) => setTimeout(done, 20))
-  expect(screen.getByRole('textbox')).toBe(input)
+  expect(await screen.findByRole('textbox', { name: 'second' })).toBe(input)
   expect(input).toHaveValue('4')
   expect(input).toHaveFocus()
-  root.unmount()
-  container.remove()
-  vi.unstubAllGlobals()
 })
 
 test('"Try again" after a failed load loads the code again, without a React warning', async () => {
