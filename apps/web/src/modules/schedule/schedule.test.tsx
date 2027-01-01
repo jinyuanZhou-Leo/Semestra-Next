@@ -34,6 +34,7 @@ type CalendarProps = {
     extendedProps?: Record<string, unknown>
   }[]
   eventDrop: (info: unknown) => void
+  select: (info: unknown) => void
   eventClick: (info: unknown) => void
   eventContent: (arg: unknown) => ReactNode
   datesSet: (info: unknown) => void
@@ -664,6 +665,71 @@ test('a one-off event or to-do dragged to another time shows there with no event
     }),
   )
   await waitFor(() => expect(shownStarts()).toContain(movedTask.start_at))
+})
+
+test('an all-day event dragged onto a time gets an hour rather than no length', async () => {
+  const sent = vi.fn<(body: unknown) => void>()
+  const allDay: Occurrence = { ...oneOff, all_day: true }
+  serveCalendar(() => [allDay])
+  server.use(
+    http.patch(`${API}/events/:id`, async ({ request }) => {
+      sent(await request.json())
+      return HttpResponse.json({})
+    }),
+  )
+  await openCalendar()
+  await screen.findByText('Study group', { selector: '[data-testid=calendar] li' })
+  const setEnd = vi.fn<(end: Date) => void>()
+  act(() =>
+    calendar.props!.eventDrop({
+      event: {
+        extendedProps: { occurrence: allDay },
+        start: new Date(2026, 0, 13, 14, 0),
+        end: null,
+        allDay: false,
+        setEnd,
+      },
+      revert: vi.fn<() => void>(),
+    }),
+  )
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith({
+      start_at: '2026-01-13T14:00:00',
+      end_at: '2026-01-13T15:00:00',
+      all_day: false,
+    }),
+  )
+  // The block shows its hour at once.
+  expect(setEnd).toHaveBeenCalledWith(new Date(2026, 0, 13, 15, 0))
+})
+
+test('turning "All day" off for a new event gives it a time span', async () => {
+  const sent = vi.fn<(body: unknown) => void>()
+  server.use(
+    http.post(`${API}/programs/:id/events`, async ({ request }) => {
+      sent(await request.json())
+      return HttpResponse.json({})
+    }),
+  )
+  await openCalendar()
+  // A day picked in the month view.
+  act(() =>
+    calendar.props!.select({
+      start: new Date(2026, 0, 13),
+      end: new Date(2026, 0, 14),
+      allDay: true,
+      view: { calendar: { unselect() {} } },
+    }),
+  )
+  const dialog = await screen.findByRole('dialog', {}, { timeout: 10_000 })
+  await userEvent.type(within(dialog).getByLabelText('Title'), 'Review')
+  await userEvent.click(within(dialog).getByRole('switch', { name: 'All day' }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith(
+      expect.objectContaining({ start_at: '2026-01-13T09:00', end_at: '2026-01-13T10:00' }),
+    ),
+  )
 })
 
 test('checking a to-do off in the calendar reads the calendar again with no event from the server', async () => {

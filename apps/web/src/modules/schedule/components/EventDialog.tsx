@@ -190,6 +190,17 @@ export function EventDialog({
   })
   const pending = create.isPending || update.isPending
 
+  // An all-day event's times are both midnight: as a timed one that would have no length.
+  const setAllDay = (on: boolean) =>
+    setDraft((d) => {
+      const empty = !on && clock(d.start) === '00:00' && (d.end || d.start) === d.start
+      return {
+        ...d,
+        all_day: on,
+        ...(empty ? { start: withClock(d.start, '09:00'), end: withClock(d.start, '10:00') } : {}),
+      }
+    })
+
   const startDay = calendarDay(draft.start)
   const endDay = calendarDay(draft.end) || startDay
   const end = draft.end || draft.start
@@ -346,7 +357,7 @@ export function EventDialog({
                   <Switch
                     id={`${fid}-all-day`}
                     checked={draft.all_day}
-                    onCheckedChange={(on) => set('all_day', on)}
+                    onCheckedChange={setAllDay}
                   />
                 </SettingRow>
                 <SettingRow
