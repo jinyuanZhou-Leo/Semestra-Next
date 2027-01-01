@@ -56,6 +56,18 @@ export function parseSelection(key: string | null | undefined): Selection {
   return { kind: 'smart', view: view?.view ?? 'all' }
 }
 
+/**
+ * The selection to show: a remembered list that is not among the Program's lists (deleted
+ * elsewhere) gives way to All. `lists` undefined: not read yet, so the selection stands.
+ */
+export function knownSelection(
+  selection: Selection,
+  lists: readonly TaskList[] | undefined,
+): Selection {
+  const gone = selection.kind === 'list' && lists && !lists.some((l) => l.id === selection.listId)
+  return gone ? parseSelection('all') : selection
+}
+
 /** The lists of one term, or the Program-wide ones (`termId` null), in their order. */
 export type ListGroup = { termId: string | null; lists: TaskList[] }
 

@@ -1730,6 +1730,34 @@ test('on a phone the tasks are grouped by due date, checked off in place and edi
   await waitFor(() => expect(log.updates).toEqual([{ id: 't1', body: { priority: 'high' } }]))
 })
 
+test.each([
+  ['computer', 'tasks.selection.p1'],
+  ['phone', 'tasks.phone_selection'],
+])('on a %s a remembered list deleted elsewhere gives way to All', async (device, pref) => {
+  // It was the only list.
+  lists = []
+  server.use(
+    http.post(`${API}/me/ui-state\\:get`, () =>
+      HttpResponse.json({ items: { [pref]: 'list:gone' } }),
+    ),
+  )
+  const scope = { kind: 'program', programId: 'p1' } as const
+  renderWithRouter(
+    device === 'phone' ? (
+      <TasksMobilePage scope={scope} />
+    ) : (
+      <SidebarProvider>
+        <TasksPage scope={scope} />
+      </SidebarProvider>
+    ),
+  )
+  expect(await screen.findByText('Lab report')).toBeInTheDocument()
+  await waitFor(() => expect(log.queries.at(-1)).not.toHaveProperty('list_id'))
+  // Named as the list it shows, on the phone's line under the title and the computer's heading.
+  if (device === 'phone') expect(await screen.findByText(/^All · /)).toBeInTheDocument()
+  else expect(screen.getAllByRole('heading', { name: 'All' })[0]).toBeInTheDocument()
+})
+
 test('a link to a task opens its details, also when the list on screen does not hold it', async () => {
   const done = task({ id: 't9', title: 'Old lab', completed_at: stamp })
   server.use(http.get(`${API}/tasks/t9`, () => HttpResponse.json(done)))
