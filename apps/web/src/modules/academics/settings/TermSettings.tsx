@@ -48,6 +48,7 @@ function TermBasics({ term }: { term: Term }) {
     },
   })
   const { queue } = useAutosave<TermUpdateInputBody>({
+    cached: academicsTermGetOptions({ path: { term_id: term.id } }).queryKey,
     save: async (body) => {
       try {
         await update.mutateAsync({ path: { term_id: term.id }, body })

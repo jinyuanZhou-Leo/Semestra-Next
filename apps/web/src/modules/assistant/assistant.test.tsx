@@ -1974,6 +1974,57 @@ test('history groups pinned first, then by day', () => {
   ])
 })
 
+test('quick choices by feature all reach the server, whatever order its answers are in', async () => {
+  const write = (name: string, module: string) => ({
+    name,
+    module,
+    summary: name,
+    effect: 'write',
+    plugin_id: null,
+    core: true,
+    mcp: true,
+    confirm: true,
+  })
+  let approved: string[] = []
+  const answers: (() => void)[] = []
+  server.use(
+    http.get(`${API}/agent/tools`, () =>
+      HttpResponse.json({
+        items: [
+          write('grading.assessment.update', 'grading'),
+          write('layouts.card.add', 'layouts'),
+          write('tasks.item.create', 'tasks'),
+        ],
+      }),
+    ),
+    http.get(`${API}/agent/preferences`, () =>
+      HttpResponse.json({ auto_approve: approved, mcp_allow_destructive: false }),
+    ),
+    http.patch(`${API}/agent/preferences`, async ({ request }) => {
+      approved = ((await request.json()) as { auto_approve: string[] }).auto_approve
+      const answer = { auto_approve: approved, mcp_allow_destructive: false }
+      await new Promise<void>((resolve) => answers.push(resolve))
+      return HttpResponse.json(answer)
+    }),
+  )
+  renderWithRouter(<ApprovalsSection />)
+  await userEvent.click(await screen.findByRole('button', { name: 'By feature' }))
+  const [first, second, third] = await screen.findAllByRole('switch')
+  await userEvent.click(first!)
+  await userEvent.click(second!)
+  await waitFor(() => expect(answers).toHaveLength(1))
+  answers[0]!()
+  // The answer to the first click leaves the second one showing.
+  await waitFor(() => expect(answers).toHaveLength(2))
+  expect(second).toBeChecked()
+  await userEvent.click(third!)
+  answers[1]!()
+  await waitFor(() => expect(answers).toHaveLength(3))
+  answers[2]!()
+  await waitFor(() => expect(approved).toHaveLength(3))
+  for (const one of [first, second, third]) expect(one).toBeChecked()
+})
+
 test('Sem changes ask every time, by feature or all auto-approved', async () => {
   const tool = (name: string, effect: string, module = 'grading', confirm = effect !== 'read') => ({
     name,

@@ -1,6 +1,7 @@
 import type { Program, ProgramUpdateInputBody } from '@semestra/api-client'
 import {
   academicsProgramDeleteMutation,
+  academicsProgramGetQueryKey,
   academicsProgramSetSubjectColorMutation,
   academicsProgramUpdateMutation,
 } from '@semestra/api-client/react-query'
@@ -46,6 +47,7 @@ function ProgramBasics({ program }: { program: Program }) {
   const queryClient = useQueryClient()
   const update = useMutation({ ...academicsProgramUpdateMutation() })
   const { queue } = useAutosave<ProgramUpdateInputBody>({
+    cached: academicsProgramGetQueryKey({ path: { program_id: program.id } }),
     save: async (body) => {
       let saved: Program
       try {

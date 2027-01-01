@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from semestra.core.capability import withheld_fields
 from semestra.core.context import AnyCtx, Ctx, SyncCtx, own_session
 from semestra.core.errors import not_found
+from semestra.core.pagination import cursor_offset
 from semestra.modules.imports.models import ImportsItem, ImportsSession
 from semestra.modules.imports.schemas import (
     DATA_MODELS,
@@ -223,7 +224,7 @@ def detail(
         for i in session_items(ctx, row.id)
         if (item_ids is None or i.id in item_ids) and (types is None or i.type in types)
     ]
-    start = int(cursor) if cursor and cursor.isdigit() else 0
+    start = cursor_offset(cursor)
     end = start + limit if limit is not None else len(items)
     return ImportSessionDetail(
         **session_out(row).model_dump(),

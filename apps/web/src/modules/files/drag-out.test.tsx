@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { installApp, removeApp } from '@/modules/desktop/test-app'
 import { API, renderWithRouter, server } from '@/test-utils'
 import { Toaster } from '@/ui/sonner'
+import { UploadsHost } from './components/UploadsHost'
 import CourseFilesPage from './pages/CourseFilesPage'
 
 const at = '2026-01-10T12:00:00Z'
@@ -120,6 +121,7 @@ async function mount() {
   renderWithRouter(
     <>
       <CourseFilesPage scope={{ kind: 'course', programId: 'p1', courseId: 'c1' }} />
+      <UploadsHost />
       <Toaster />
     </>,
   )
