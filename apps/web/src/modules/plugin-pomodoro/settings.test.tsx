@@ -27,8 +27,18 @@ const box = (name: string) => screen.findByRole('spinbutton', { name })
 
 async function retype(name: string, text: string) {
   const input = await box(name)
+  const log: string[] = [`start ${document.activeElement?.tagName}:${document.activeElement?.textContent}`]
+  const on = (e: Event) => {
+    const t = e.target as HTMLInputElement
+    log.push(`${e.type} ${(e as KeyboardEvent).key ?? ''} ${t.tagName}:${t.value || t.textContent} conn=${input.isConnected}`)
+  }
+  const types = ['focusin', 'input', 'keydown']
+  for (const type of types) document.addEventListener(type, on, true)
   await userEvent.clear(input)
   await userEvent.type(input, text)
+  for (const type of types) document.removeEventListener(type, on, true)
+  if ((input as HTMLInputElement).value !== text)
+    process.stderr.write(`BADLOG ${log.join(' | ')} | end ${(input as HTMLInputElement).value} conn=${input.isConnected}\n`)
   return input
 }
 
