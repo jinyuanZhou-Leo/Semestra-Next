@@ -1,5 +1,65 @@
 # @semestra/api
 
+## 2.22.0
+
+### Patch Changes
+
+- cd9b367: <!-- area: imports -->
+  <!-- en -->
+  Fixed calendar file imports leaving out some events.
+  <!-- zh -->
+  修复导入日历文件时漏掉部分事件的问题。
+- 9c96dbf: <!-- area: self-hosting -->
+  <!-- en -->
+  Fixed failed backups leaving files that fill up the disk.
+  <!-- zh -->
+  修复备份失败后残留文件占用磁盘的问题。
+- d5ba2c6: <!-- area: imports -->
+  <!-- en -->
+  Fixed recognizing content from long course files and from files that were not indexed.
+  <!-- zh -->
+  修复从超过 60 页或未读取的课程文件识别内容失败。
+- 9e919ef: <!-- area: calendar -->
+  <!-- en -->
+  Fixed a rescheduled class ending before it starts after its weekly time changed.
+  <!-- zh -->
+  修复修改每周上课时间后，改过期的那次课结束早于开始的问题。
+- 213ad3d: <!-- area: general -->
+  <!-- en -->
+  Fixed a server error when a web address or list position was malformed.
+  <!-- zh -->
+  修复网址或列表翻页位置格式有误时服务器出错的问题。
+- 13a2b06: <!-- area: sem -->
+  <!-- en -->
+  Fixed empty confirmation cards for sticky notes, habit check-ins and cards.
+  <!-- zh -->
+  修复便签、习惯打卡和卡片操作的确认卡片为空白。
+- fb4ff0a: <!-- area: tasks -->
+  <!-- en -->
+  Fixed a reminder showing up twice after moving it between two programs in Apple Reminders.
+  <!-- zh -->
+  修复在 Apple 提醒事项中把提醒移到另一个 Program 后出现两条的问题。
+- 4163796: <!-- area: notifications -->
+  <!-- en -->
+  Fixed repeated "starts now" reminders and daily summaries that were sometimes not sent.
+  <!-- zh -->
+  修复“现在开始”提醒重复发送，以及每日摘要偶尔漏发。
+- f2d62d1: <!-- area: canvas -->
+  <!-- en -->
+  Fixed an error when listing announcements after a time given without a time zone.
+  <!-- zh -->
+  修复按不带时区的时间查公告时出错。
+- c090aba: <!-- area: general -->
+  <!-- en -->
+  Fixed a server error when the same thing was created twice at once.
+  <!-- zh -->
+  修复同时重复创建时服务器出错的问题。
+- ca08c06: <!-- area: general -->
+  <!-- en -->
+  Fixed slow or failing pages when a date was in a year like 1 or 9999.
+  <!-- zh -->
+  修复日期年份过早或过晚（如 1 年、9999 年）时页面很慢或打不开的问题。
+
 ## 2.21.0
 
 ### Minor Changes
