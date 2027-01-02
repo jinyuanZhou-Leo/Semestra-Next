@@ -3,6 +3,80 @@
 Generated from `release-notes/*.json` by `scripts/release.mjs`; do not edit by hand.
 The same notes in Chinese are in the JSON files and on the docs site.
 
+## 2.22.0 (2027-01-02)
+
+### New
+
+- **Desktop app:** The desktop app now updates itself completely when you restart it. Download and install this version by hand once to get this; the Linux .deb still updates by hand.
+
+### Improved
+
+- **General:** Redesigned holiday touches, with new animations for every holiday and greetings in its colors. Christmas now lasts until December 30, with snow on top of your cards.
+
+### Fixed
+
+- **General:** Error messages no longer say "undefined" where a name should be.
+- **General:** Typing in a window or panel right after it opens for the first time no longer loses the cursor after the first character.
+- **General:** Fixed a server error when a web address or list position was malformed.
+- **General:** On a phone, pages that fail to load now say why and offer a retry instead of showing grey placeholders.
+- **General:** Fixed Safari submitting what you were typing when Enter or Esc was only meant to pick or drop an input method's suggestion.
+- **General:** Fixed a server error when the same thing was created twice at once.
+- **General:** Fixed slow or failing pages when a date was in a year like 1 or 9999.
+- **Sem:** Fixed the server sometimes crashing when Sem was stopped.
+- **Sem:** Asking Sem from a file's find box now includes that file and uses its course's term, and starting a new conversation no longer asks the old question again.
+- **Sem:** Fixed empty confirmation cards for sticky notes, habit check-ins and cards.
+- **Sem:** Fixed "Approve all" also approving changes whose conflicts you hadn't seen.
+- **Sem:** Sem now says when files are left out because a message already has 10 attachments.
+- **Sem:** Sem's memory editor now asks before dropping unsaved changes.
+- **Sem:** Fixed a question asked from the command palette being lost when it couldn't be sent.
+- **Sem:** Files added while Sem answers stay for your next message, and sent ones are not sent twice.
+- **Overview & Today:** Fixed card layout changes being lost when the tab or window was closed while still editing.
+- **Terms & courses:** Fixed changes to term breaks not saving while a new break was only half filled in.
+- **Grades:** Fixed archived categories showing up when moving several assessments to a category.
+- **Grades:** Plan mode now lists everything you can plan, even when the table was filtered before you turned it on.
+- **Grades:** Fixed the planned grade not updating after a grading scale or category changed.
+- **Calendar:** Fixed event times: moving the start date now moves the end date too, and an end time typed without an end date counts on the start date.
+- **Calendar:** Fixed an all-day event turned into a timed one ending the moment it starts.
+- **Calendar:** Fixed moving a class with an empty start time showing an unclear error.
+- **Calendar:** Fixed a rescheduled class ending before it starts after its weekly time changed.
+- **Calendar:** The week view shows classes and events outside your visible hours instead of leaving them out.
+- **Tasks:** If the list you were looking at was deleted on another device, To-dos now shows All instead of an empty, untitled page.
+- **Tasks:** Fixed a course's overview on phones leaving out to-dos when the course had more than 50.
+- **Tasks:** Fixed a reminder showing up twice after moving it between two programs in Apple Reminders.
+- **Tasks:** Fixed dates in new to-do titles being ignored until reload after one failed load.
+- **Tasks:** A new task that could not be saved comes back in full, notes, date and course included.
+- **Notifications:** Fixed notifications showing as off on this device after a network glitch.
+- **Notifications:** Fixed notifications not turning on until reload after they failed to start once.
+- **Notifications:** Fixed repeated "starts now" reminders and daily summaries that were sometimes not sent.
+- **Files:** Faster deletion of Programs and courses with many files; other changes no longer fail meanwhile.
+- **Files:** Faster file processing, most of all in the desktop app on Windows.
+- **Files:** Uploads go on when you leave the files page, and a failed one is always shown.
+- **Import:** Fixed an import going ahead when a change you had made in the review could not be saved.
+- **Import:** Fixed calendar file imports leaving out some events.
+- **Import:** An unfinished term import opened from import history now says where to continue it.
+- **Import:** Fixed an event's editor closing or losing fields when changing All day or setting a time while reviewing an import.
+- **Import:** Fixed recognizing content from long course files and from files that were not indexed.
+- **Canvas:** Fixed Canvas sign-in doing nothing when the address is missing or can't be read.
+- **Canvas:** Fixed Canvas sign-in failing with an address copied from the calendar, dashboard or inbox.
+- **Canvas:** Fixed course links loading forever when the connection settings fail to load.
+- **Canvas:** Fixed an error when listing announcements after a time given without a time zone.
+- **Plugins:** Number boxes in card settings can be cleared and typed again.
+- **Plugins:** Fixed pinned items and other remembered layout being lost after uninstalling a plugin and deleting its data.
+- **Plugins:** Removing a pomodoro card now also removes its timer from the sidebar.
+- **AI:** Fixed Save doing nothing when the concurrency limit under Advanced isn't valid.
+- **Settings:** Fixed settings changed in quick succession, or reopened right after a change, going back to older values.
+- **Settings:** Fixed: “Retry” and unsaved changes after switching to the settings of the level above.
+- **Account:** Fixed an action still going ahead after you closed it during the identity check.
+- **Data:** Faster backup exports that include files.
+- **Data:** Fixed an uploaded backup being forgotten when its preview fails to load.
+- **Desktop app:** Better progress bar while the app starts.
+- **Desktop app:** Fixed closing windows and quitting when the disk is full.
+- **Desktop app:** Fixed an error message that could appear when a window closed just as its page crashed.
+- **Self-hosting:** Fixed failed backups leaving files that fill up the disk.
+- **Self-hosting:** Fixed Semestra no longer loading with seven or more tabs open over plain `http://`.
+- **Self-hosting:** Fixed the server not starting again after an interrupted upgrade.
+- **Self-hosting:** Faster first load on self-hosted servers without HTTPS.
+
 ## 2.21.0 (2026-12-27)
 
 ### New

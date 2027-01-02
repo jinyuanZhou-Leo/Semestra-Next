@@ -1,5 +1,300 @@
 # @semestra/web
 
+## 2.22.0
+
+### Minor Changes
+
+- 2f28510: <!-- area: general -->
+  <!-- improved -->
+  <!-- en -->
+  Redesigned holiday touches, with new animations for every holiday and greetings in its colors. Christmas now lasts until December 30, with snow on top of your cards.
+  <!-- zh -->
+  重新设计节日彩蛋：每个节日都有新的动画，问候带上节日的颜色；圣诞彩蛋显示到 12 月 30 日，卡片顶上会积雪。
+
+### Patch Changes
+
+- faf0cbd: <!-- area: data -->
+  <!-- en -->
+  Faster backup exports that include files.
+  <!-- zh -->
+  优化包含文件的备份的导出速度。
+- 300450c: <!-- area: grades -->
+  <!-- en -->
+  Fixed archived categories showing up when moving several assessments to a category.
+  <!-- zh -->
+  修复批量移动分类时会列出已归档分类的问题。
+- f1d884e: <!-- area: files -->
+  <!-- en -->
+  Faster deletion of Programs and courses with many files; other changes no longer fail meanwhile.
+  <!-- zh -->
+  优化删除含大量文件的 Program 和课程的速度，并修复删除期间其他修改可能保存失败的问题。
+- 770a34f: <!-- area: overview -->
+  <!-- en -->
+  Fixed card layout changes being lost when the tab or window was closed while still editing.
+  <!-- zh -->
+  修复编辑卡片布局时直接关闭标签页或窗口会丢失改动的问题。
+- 1cdfeb0: <!-- area: account -->
+  <!-- en -->
+  Fixed an action still going ahead after you closed it during the identity check.
+  <!-- zh -->
+  修复关闭身份验证后操作仍会继续的问题
+- 9ef8ef2: <!-- area: sem -->
+  <!-- en -->
+  Fixed the server sometimes crashing when Sem was stopped.
+  <!-- zh -->
+  修复停止 Sem 时服务器偶尔崩溃。
+- c39623a: <!-- area: plugins -->
+  <!-- en -->
+  Number boxes in card settings can be cleared and typed again.
+  <!-- zh -->
+  修复卡片设置里的数字框删不掉、输不进的问题。
+- d54c785: <!-- area: imports -->
+
+  <!-- en -->
+
+  Fixed an import going ahead when a change you had made in the review could not be saved.
+
+  <!-- zh -->
+
+  修复在核对界面里做的修改没有保存成功时，仍然照常导入的问题。
+
+- f3cba28: <!-- area: tasks -->
+
+  <!-- en -->
+
+  If the list you were looking at was deleted on another device, To-dos now shows All instead of an empty, untitled page.
+
+  <!-- zh -->
+
+  修复所看列表在别处删除后，待办页标题和内容空白。
+
+- 1b2b98a: <!-- area: general -->
+  <!-- en -->
+  Error messages no longer say "undefined" where a name should be.
+  <!-- zh -->
+  修复部分错误提示里出现 undefined。
+- 6636825: <!-- area: calendar -->
+  <!-- en -->
+  Fixed event times: moving the start date now moves the end date too, and an end time typed without an end date counts on the start date.
+  <!-- zh -->
+  修复事件时间的问题：改开始日期时结束日期会一起移动，只填结束时间时算在开始那天。
+- f168a89: <!-- area: sem -->
+
+  <!-- en -->
+
+  Asking Sem from a file's find box now includes that file and uses its course's term, and starting a new conversation no longer asks the old question again.
+
+  <!-- zh -->
+
+  修复从文件查找框提问时未带上文件和学期、新对话重复发送旧问题。
+
+- c2757db: <!-- area: calendar -->
+
+  <!-- en -->
+
+  Fixed an all-day event turned into a timed one ending the moment it starts.
+
+  <!-- zh -->
+
+  修复全天日程改为定时后，开始和结束时间相同的问题。
+
+- 5cdeb97: <!-- area: imports -->
+  <!-- en -->
+  An unfinished term import opened from import history now says where to continue it.
+  <!-- zh -->
+  从导入历史打开未完成的学期导入时，现在会说明在哪里继续。
+- 5cdeb97: <!-- area: imports -->
+  <!-- en -->
+  Fixed an event's editor closing or losing fields when changing All day or setting a time while reviewing an import.
+  <!-- zh -->
+  修复核对导入时切换“全天”或填写时间后，活动的编辑框关闭或字段消失的问题。
+- 207c698: <!-- area: general -->
+  <!-- en -->
+
+  Typing in a window or panel right after it opens for the first time no longer loses the cursor after the first character.
+
+  <!-- zh -->
+
+  第一次打开某个窗口或面板后马上输入，不会再在打完第一个字符后丢失光标。
+
+- df4dd03: <!-- area: settings -->
+
+  <!-- en -->
+
+  Fixed settings changed in quick succession, or reopened right after a change, going back to older values.
+
+  <!-- zh -->
+
+  修复连续修改设置，或修改后马上重新打开设置时，变回旧内容的问题。
+
+- 1441feb: <!-- area: self-hosting -->
+  <!-- en -->
+  Fixed Semestra no longer loading with seven or more tabs open over plain `http://`.
+  <!-- zh -->
+  修复使用普通 `http://` 访问时，同时打开 7 个以上标签页后页面无法加载的问题。
+- 6636825: <!-- area: calendar -->
+  <!-- en -->
+  Fixed moving a class with an empty start time showing an unclear error.
+  <!-- zh -->
+  修复调课时开始时间留空导致报错不清楚的问题。
+- bc6a9a7: <!-- area: tasks -->
+  <!-- en -->
+  Fixed a course's overview on phones leaving out to-dos when the course had more than 50.
+  <!-- zh -->
+  修复手机上课程概览在待办超过 50 项时漏掉一部分的问题。
+- b396d6f: <!-- area: general -->
+
+  <!-- en -->
+
+  On a phone, pages that fail to load now say why and offer a retry instead of showing grey placeholders.
+
+  <!-- zh -->
+
+  修复手机页面读取失败时一直显示灰色占位、无法重试。
+
+- 02f3c12: <!-- area: plugins -->
+
+  <!-- en -->
+
+  Fixed pinned items and other remembered layout being lost after uninstalling a plugin and deleting its data.
+
+  <!-- zh -->
+
+  修复卸载插件并删除数据后，置顶项等记住的界面状态丢失的问题。
+
+- 1653258: <!-- area: grades -->
+  <!-- en -->
+  Plan mode now lists everything you can plan, even when the table was filtered before you turned it on.
+  <!-- zh -->
+  修复开启规划前的筛选让要填假设分数的行看不到。
+- 300450c: <!-- area: grades -->
+  <!-- en -->
+  Fixed the planned grade not updating after a grading scale or category changed.
+  <!-- zh -->
+  修复换算表或分类改动后规划成绩不更新的问题。
+- 527a439: <!-- area: files -->
+  <!-- en -->
+  Faster file processing, most of all in the desktop app on Windows.
+  <!-- zh -->
+  优化文件处理速度，Windows 桌面应用提升最明显。
+- 3f79032: <!-- area: plugins -->
+  <!-- en -->
+  Removing a pomodoro card now also removes its timer from the sidebar.
+  <!-- zh -->
+  修复删掉番茄钟卡片后，计时仍留在侧边栏。
+- f5a2124: <!-- area: notifications -->
+  <!-- en -->
+  Fixed notifications showing as off on this device after a network glitch.
+  <!-- zh -->
+  修复网络短暂异常后，本设备的通知显示为已关闭的问题。
+- f5a2124: <!-- area: notifications -->
+  <!-- en -->
+  Fixed notifications not turning on until reload after they failed to start once.
+  <!-- zh -->
+  修复通知启动失败一次后，刷新页面前无法开启的问题。
+- f5a2124: <!-- area: tasks -->
+  <!-- en -->
+  Fixed dates in new to-do titles being ignored until reload after one failed load.
+  <!-- zh -->
+  修复一次加载失败后，新待办标题里的日期一直无法识别（刷新页面才恢复）的问题。
+- e63c244: <!-- area: general -->
+  <!-- en -->
+  Fixed Safari submitting what you were typing when Enter or Esc was only meant to pick or drop an input method's suggestion.
+  <!-- zh -->
+  修复在 Safari 里用输入法时，选词或取消的回车、Esc 键会直接提交或关闭的问题。
+- f49a2f7: <!-- area: sem -->
+  <!-- en -->
+  Fixed "Approve all" also approving changes whose conflicts you hadn't seen.
+  <!-- zh -->
+  修复“全部批准”会连带批准你还没看过冲突的修改的问题。
+- f49a2f7: <!-- area: sem -->
+  <!-- en -->
+  Sem now says when files are left out because a message already has 10 attachments.
+  <!-- zh -->
+  附件超过 10 个时，Sem 现在会说明其余文件未添加。
+- f49a2f7: <!-- area: sem -->
+  <!-- en -->
+  Sem's memory editor now asks before dropping unsaved changes.
+  <!-- zh -->
+  编辑 Sem 的记忆时，放弃未保存的修改前会先确认。
+- f49a2f7: <!-- area: sem -->
+  <!-- en -->
+  Fixed a question asked from the command palette being lost when it couldn't be sent.
+  <!-- zh -->
+  修复从命令面板向 Sem 提问时，发送失败后问题丢失的问题。
+- 3745adb: <!-- area: sem -->
+  <!-- en -->
+  Files added while Sem answers stay for your next message, and sent ones are not sent twice.
+  <!-- zh -->
+  修复 Sem 回答时新加的附件被清掉、已发送的附件重复发送的问题。
+- 45f30d1: <!-- area: canvas -->
+  <!-- en -->
+  Fixed Canvas sign-in doing nothing when the address is missing or can't be read.
+  <!-- zh -->
+  修复未填写 Canvas 地址或地址无法识别时，点登录没有反应的问题。
+- 45f30d1: <!-- area: canvas -->
+  <!-- en -->
+  Fixed Canvas sign-in failing with an address copied from the calendar, dashboard or inbox.
+  <!-- zh -->
+  修复填入从日历、仪表板或收件箱复制的地址后无法登录 Canvas 的问题。
+- 45f30d1: <!-- area: ai -->
+  <!-- en -->
+  Fixed Save doing nothing when the concurrency limit under Advanced isn't valid.
+  <!-- zh -->
+  修复“高级”中并发数填写有误时，点保存没有反应的问题。
+- 45f30d1: <!-- area: data -->
+  <!-- en -->
+  Fixed an uploaded backup being forgotten when its preview fails to load.
+  <!-- zh -->
+  修复备份预览读取失败时，已上传的备份被丢弃的问题。
+- 45f30d1: <!-- area: canvas -->
+  <!-- en -->
+  Fixed course links loading forever when the connection settings fail to load.
+  <!-- zh -->
+  修复连接设置读取失败时，课程关联一直加载的问题。
+- b781f1f: <!-- area: settings -->
+
+  <!-- en -->
+
+  Fixed: “Retry” and unsaved changes after switching to the settings of the level above.
+
+  <!-- zh -->
+
+  修复切换到上一级设置时“重试”失灵和改动丢失的问题
+
+- da5a87a: <!-- area: self-hosting -->
+  <!-- en -->
+  Fixed the server not starting again after an interrupted upgrade.
+  <!-- zh -->
+  修复升级中断后服务器无法启动的问题
+- 300450c: <!-- area: courses -->
+  <!-- en -->
+  Fixed changes to term breaks not saving while a new break was only half filled in.
+  <!-- zh -->
+  修复有未填完的假期时，其他假期的修改不会保存的问题。
+- 8961a56: <!-- area: tasks -->
+  <!-- en -->
+  A new task that could not be saved comes back in full, notes, date and course included.
+  <!-- zh -->
+  修复新建待办保存失败后内容丢失的问题，备注、日期和课程都会保留。
+- e1a0c14: <!-- area: files -->
+  <!-- en -->
+  Uploads go on when you leave the files page, and a failed one is always shown.
+  <!-- zh -->
+  修复离开文件页后上传中断的问题，上传失败时也会提示。
+- 1fded34: <!-- area: self-hosting -->
+  <!-- en -->
+  Faster first load on self-hosted servers without HTTPS.
+  <!-- zh -->
+  优化没有使用 HTTPS 的自托管服务器的首次加载速度。
+- 7e646a6: <!-- area: calendar -->
+  <!-- en -->
+  The week view shows classes and events outside your visible hours instead of leaving them out.
+  <!-- zh -->
+  修复周视图看不到显示时段以外的课和事件。
+- @semestra/api-client@2.22.0
+  - @semestra/desktop-bridge@2.22.0
+
 ## 2.21.0
 
 ### Minor Changes
